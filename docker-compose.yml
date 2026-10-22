@@ -1,0 +1,56 @@
+# office-agent-mvp 单机编排：web(8080) + api(8000)
+# 启动：docker compose up --build -d
+# 访问：http://127.0.0.1:8080 （api 直连 http://127.0.0.1:8000/api/health）
+# 默认 mock 模式，无 Key、断网可演示。所有变量都可用 .env 覆盖（可选）。
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    image: office-agent-mvp-api:latest
+    container_name: office-agent-api
+    environment:
+      APP_ENV: "${APP_ENV:-prod}"
+      HOST: "0.0.0.0"
+      PORT: "8000"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      MOCK_MODE: "${MOCK_MODE:-true}"
+      MODEL_PROVIDER: "${MODEL_PROVIDER:-mock}"
+      MODEL_NAME: "${MODEL_NAME:-mock-scripted}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
+      MODEL_TIMEOUT_SECONDS: "${MODEL_TIMEOUT_SECONDS:-20}"
+      MOCK_MODEL_SPEED: "${MOCK_MODEL_SPEED:-0.05}"
+      DATABASE_URL: "sqlite:////app/data/app.db"
+      UPLOAD_DIR: "/app/data/uploads"
+      ARTIFACT_DIR: "/app/data/artifacts"
+      OUTBOX_DIR: "/app/data/outbox"
+      APPROVAL_RULES: "${APPROVAL_RULES:-mail.send,file.delete}"
+      APPROVAL_TIMEOUT_SECONDS: "${APPROVAL_TIMEOUT_SECONDS:-180}"
+      MAIL_TO: "${MAIL_TO:-me@example.com}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}"
+      MAX_UPLOAD_MB: "${MAX_UPLOAD_MB:-20}"
+    volumes:
+      - app-data:/app/data
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_BASE: "/api"
+    image: office-agent-mvp-web:latest
+    container_name: office-agent-web
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+volumes:
+  app-data:

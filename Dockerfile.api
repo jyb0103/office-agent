@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+# office-agent-mvp API 镜像：FastAPI + 进程内确定性 Agent + SQLite/本地目录
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple \
+    PYTHONPATH=/app \
+    HOST=0.0.0.0 \
+    PORT=8000 \
+    MOCK_MODE=true \
+    DATABASE_URL=sqlite:////app/data/app.db \
+    UPLOAD_DIR=/app/data/uploads \
+    ARTIFACT_DIR=/app/data/artifacts
+
+WORKDIR /app
+
+# 依赖层单独缓存：只有 requirements 变化才重装
+COPY deploy/requirements.api.txt /app/requirements.api.txt
+RUN python -m pip install --upgrade pip && \
+    python -m pip install -r /app/requirements.api.txt
+
+# 应用代码（backend/ 由后端负责人维护，镜像只读拷贝）
+COPY backend/ /app/backend/
+COPY scripts/ /app/scripts/
+
+RUN mkdir -p /app/data/uploads /app/data/artifacts /app/data/outbox /app/data/samples
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD python -c "import sys,urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status==200 else 1)"
+
+CMD ["sh", "-c", "python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

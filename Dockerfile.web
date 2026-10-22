@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+# office-agent-mvp Web 镜像：Vite 构建静态资源 + Nginx 反代 /api
+FROM node:20-alpine AS build
+
+WORKDIR /app
+
+# 依赖层缓存：lock 文件存在则优先 npm ci，否则 npm install
+COPY frontend/package*.json ./
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+COPY frontend/ ./
+# 生产环境同源部署，API 走 Nginx 反代，前端只用相对路径 /api
+ARG VITE_API_BASE=/api
+ENV VITE_API_BASE=${VITE_API_BASE}
+RUN npm run build
+
+FROM nginx:1.27-alpine
+
+COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=5s --retries=5 \
+    CMD wget -q -O /dev/null http://127.0.0.1/ || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

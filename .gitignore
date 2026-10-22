@@ -1,0 +1,54 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# ---- 运行时数据（不提交）----
+# 用 data/* 而不是 data/，否则 !data/.gitkeep 无法生效（git 不重新包含被忽略父目录内的文件）
+data/*
+!data/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+logs/
+*.log
+outbox/
+uploads/
+artifacts/
+
+# ---- Node / 前端 ----
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# ---- 环境变量与密钥（只提交 .env.example）----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# ---- 编辑器 / 系统 ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+
+# ---- 临时产物 ----
+tmp/
+.tmp/
+scratch/
+# pip 安装临时目录（中断的安装会留在项目根）
+pip-*/
+pytest-of-*/
