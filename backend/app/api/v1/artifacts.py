@@ -1,0 +1,120 @@
+"""产物接口：分页列表、元数据、下载、预览、软删、重新生成。"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import APIRouter, Query, Request, status
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+
+from ...core.events import sse_comment, sse_frame
+from ..deps import ContainerDep
+from .schemas import ArtifactEnvelope, ArtifactListOut, DeleteOut
+
+router = APIRouter(tags=["artifacts"])
+
+
+@router.get("/artifacts", response_model=ArtifactListOut, summary="产物列表（分页/筛选）")
+async def list_artifacts(
+    request: Request,
+    container: ContainerDep,
+    thread_id: str | None = Query(default=None),
+    run_id: str | None = Query(default=None),
+    type: str | None = Query(default=None, description="docx | pdf | txt | xlsx | upload"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> dict[str, Any]:
+    result = container.artifacts.list_artifacts(
+        thread_id=thread_id,
+        run_id=run_id,
+        type_filter=type,
+        page=page,
+        page_size=page_size,
+    )
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.get("/artifacts/{artifact_id}", response_model=ArtifactEnvelope, summary="产物元数据")
+async def get_artifact(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    artifact = container.artifacts.get(artifact_id)
+    return {"trace_id": request.state.trace_id, **container.artifacts.metadata(artifact)}
+
+
+@router.get(
+    "/artifacts/{artifact_id}/download",
+    response_model=None,
+    status_code=status.HTTP_200_OK,
+    summary="产物下载（软删后 404）",
+)
+async def download_artifact(artifact_id: str, container: ContainerDep) -> FileResponse:
+    path, filename, media_type = container.artifacts.download_target(artifact_id)
+    return FileResponse(path=str(path), filename=filename, media_type=media_type)
+
+
+@router.get(
+    "/artifacts/{artifact_id}/preview",
+    response_model=None,
+    status_code=status.HTTP_200_OK,
+    summary="产物预览（HTML 片段）",
+    responses={200: {"content": {"text/html": {}}}},
+)
+async def preview_artifact(artifact_id: str, container: ContainerDep) -> HTMLResponse:
+    return HTMLResponse(
+        content=container.artifacts.preview(artifact_id),
+        media_type="text/html; charset=utf-8",
+    )
+
+
+@router.delete(
+    "/artifacts/{artifact_id}",
+    response_model=DeleteOut,
+    status_code=status.HTTP_200_OK,
+    summary="软删产物（文件移入 data/trash，下载/预览返回 404）",
+)
+async def delete_artifact(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.artifacts.delete(artifact_id)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post(
+    "/artifacts/{artifact_id}/regenerate",
+    response_model=None,
+    status_code=status.HTTP_200_OK,
+    summary="基于原 run 的任务消息重新生成（SSE 返回新 run）",
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def regenerate_artifact(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> StreamingResponse:
+    artifact = container.artifacts.get(artifact_id)
+    thread_id, message = container.runs.regenerate_source(artifact)
+    chunks = container.runs.start(thread_id, message, trace_id=request.state.trace_id)
+
+    async def event_stream() -> AsyncIterator[str]:
+        try:
+            async for chunk in chunks:
+                if chunk.comment:
+                    yield sse_comment(chunk.comment)
+                elif chunk.event is not None:
+                    yield sse_frame(chunk.seq or 0, chunk.event, chunk.data)
+
+        finally:
+            aclose = getattr(chunks, "aclose", None)
+            if aclose is not None:
+                await aclose()
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+            "X-Trace-ID": request.state.trace_id,
+        },
+    )

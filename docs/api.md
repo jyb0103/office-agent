@@ -1,90 +1,220 @@
-# 接口契约（v1）
+# 接口契约（V2.1 / API v1）
 
-Base path：`/api`。开发环境前端 Vite 代理 `/api -> http://127.0.0.1:8000`；
-生产环境由 Nginx 反代。
+> **本文件是前后端合同**（与 `contracts/openapi.v1.json` 快照、`/openapi.json` 自动生成一致）。
+> 变更规则：**只允许追加**字段/接口；破坏性变更升 `/api/v2` 并补 ADR。已有字段名称、语义、类型不得修改。
+>
+> - 代码事实来源：`backend/app/api/v1/`（router 注册见 `router.py`）
+> - 契约快照：`contracts/openapi.v1.json`（`scripts/export_openapi.py` 生成，CI diff 校验）
+> - 事件协议：`docs/events.md`（v1.1）与 `contracts/events.v1.schema.json`
 
-约定：
+## 0. 通用约定
 
-- 所有 JSON 响应都带 `trace_id`（响应体顶层字段），便于排查。
-- 时间统一 ISO-8601 带时区（`Asia/Shanghai`）。
-- 错误响应：`{"trace_id":"...","error":{"code":"...","message":"..."}}`，HTTP 状态码语义化。
-- OpenAPI 由 FastAPI 自动生成：`/docs`、`/openapi.json`。
+- **Base path**：`/api/v1`。旧的 `/api/*` 为兼容别名（响应头 `Deprecation: true`、`Link: </api/v1>; rel="successor-version"`），
+  计划在 v0.3 移除；新代码一律用 `/api/v1`。
+- **trace_id**：所有 JSON 响应顶层带 `trace_id`，且与响应头 `X-Trace-ID` 一致；便于日志检索。
+- **时间**：ISO-8601 带时区（`Asia/Shanghai`），如 `2026-10-23T15:01:45+08:00`。
+- **错误体**：`{"trace_id":"...","error":{"code":"...","message":"...","details":...}}`
+  （错误码目录见 `backend/app/core/errors.py` 的 `ERROR_CODE_CATALOG`）。
+- **分页**：`page`（≥1）、`page_size`（1–100）；列表响应含 `total/page/page_size`。
+- **认证**：本版单用户，无鉴权；不要将服务暴露到公网。
+- **OpenAPI**：`/openapi.json`、`/docs`（40 个操作 / 32 条路径）。
 
-## 1. 接口清单
+## 1. 接口清单（32 paths / 40 operations）
 
-| 方法 | 路径 | 用途 |
-|------|------|------|
-| GET | `/api/health` | 健康检查 + 当前模式（mock/real） |
-| POST | `/api/threads` | 新建会话 |
-| GET | `/api/threads` | 会话列表（左栏） |
-| GET | `/api/threads/{tid}` | 会话详情 + 历史消息 |
-| POST | `/api/threads/{tid}/files` | 上传素材（multipart，字段名 `file`） |
-| GET | `/api/threads/{tid}/files` | 当前会话的素材列表 |
-| POST | `/api/threads/{tid}/runs/stream` | 发起任务，SSE 返回（见 events.md） |
-| POST | `/api/threads/{tid}/approvals/{aid}` | 提交审批决议 |
-| GET | `/api/threads/{tid}/audit` | 审计：运行摘要 + 审批 + 产物 |
-| GET | `/api/artifacts/{aid}` | 产物元数据 |
-| GET | `/api/artifacts/{aid}/download` | 产物下载 |
-| GET | `/api/artifacts/{aid}/preview` | 产物预览（HTML 片段） |
+### 1.1 健康检查
 
-> 计划书 7.2 的 4 个接口是主链路最小集；此处为满足 FR2-01（上传）与 FR2-08（审计）
-> 增加了会话/文件/审计/预览接口，均为**附加**，不改变主链路语义。
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/health` | 状态、版本、git_sha、模式（mock/real）、供应商/模型、降级标记、工具/子智能体/技能、引擎状态 |
 
-## 2. 关键结构
+`engine`（配置值：mock/real/deepagents）与 `engine_effective`（实际生效）可能不同：
+无 Key / `MOCK_MODE=true` / 真实模型不可用时实际生效为 `mock`。
 
-### 2.1 会话
+### 1.2 会话
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/threads` | 新建会话（`title` 可选）→ 201 |
+| GET | `/threads` | 列表：`q` 标题/ID 搜索、分页、置顶优先 |
+| GET | `/threads/{thread_id}` | 详情：会话字段 + `messages` + `artifacts` |
+| PATCH | `/threads/{thread_id}` | 重命名（`title`）/ 置顶（`pinned`） |
+| DELETE | `/threads/{thread_id}` | 软删（列表不再返回；再次 GET → 404） |
+
+### 1.3 素材上传
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/threads/{thread_id}/files` | 单文件字段 `file`；多文件字段 `files`（可重复）；→ 201 |
+| GET | `/threads/{thread_id}/files` | 当前会话素材列表（含解析字数/预览） |
+| DELETE | `/files/{file_id}` | 软删素材（移入 `data/trash`） |
+
+- 支持格式：**`.docx .xlsx .pdf .txt .md .csv`**（6 种）。
+- 校验：扩展名 + MIME + magic bytes 三重校验；文件名 sanitize；大小上限 `MAX_UPLOAD_MB`。
+- 失败：`415 UNSUPPORTED_FILE_TYPE`（`details.reason ∈ unsupported_type | mime_mismatch | magic_mismatch`）、
+  `422 FILE_PARSE_ERROR`、`413 PAYLOAD_TOO_LARGE`。
+
+### 1.4 运行（含 SSE）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real` |
+| GET | `/runs` | 运行列表（`thread_id`、`status` 过滤 + 分页） |
+| GET | `/threads/{thread_id}/runs` | 会话运行列表 |
+| GET | `/runs/{run_id}` | 运行详情（status/mode/engine/provider/model/tokens/cost/耗时） |
+| POST | `/runs/{run_id}/cancel` | 取消：中断生产并保证推送 `run.cancelled`；重复调用幂等（`idempotent=true`） |
+| **POST** | **`/runs/{run_id}/retry`** | **重试：返回 SSE 流**（新 run；前端按 `run.started.run_id` 重新挂流） |
+| GET | `/runs/{run_id}/events` | 事件回放 JSON（`after=<seq>` 只返回 `seq > after`） |
+| GET | `/runs/{run_id}/events/stream` | 事件回放 **SSE**：支持 `Last-Event-ID` / `?after=` 断线续传 |
+
+- 运行状态：`running | completed | rejected | failed | cancelled`。
+- 断线续传：客户端重连带 `Last-Event-ID: <最后收到的 seq>`，服务端回放 `> seq` 的事件；
+  事件 `id` 与 `run_events.seq` 一致（从 1 递增）。
+- `run_id` 形如 `r_20261023_ccc2a2`；`run.completed` 后从 `GET /runs/{run_id}` 可查最终状态与用量。
+
+### 1.5 审批
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/threads/{thread_id}/approvals/{approval_id}` | 提交决议：`decision ∈ approved | rejected`，`comment` 可选 |
+
+- 审批挂起期间 SSE 连接保持打开；决议后同一流继续推送后续事件。
+- 重复提交 / 已超时 → `409 APPROVAL_ALREADY_DECIDED`；审批不存在 → `404 NOT_FOUND`；
+  `decision` 非法 → `400 BAD_REQUEST`。
+- 超时（`APPROVAL_TIMEOUT_SECONDS`，默认 180s）→ `run.failed`，`error.code=APPROVAL_TIMEOUT`。
+
+### 1.6 产物中心
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/artifacts` | 跨会话产物列表：`thread_id` / `run_id` / `type` 过滤 + 分页 |
+| GET | `/artifacts/{artifact_id}` | 元数据（含 `sha256`、`download_url`、`preview_url`） |
+| GET | `/artifacts/{artifact_id}/download` | 下载文件（软删后 404） |
+| GET | `/artifacts/{artifact_id}/preview` | HTML 片段预览 |
+| DELETE | `/artifacts/{artifact_id}` | 软删（文件移入 `data/trash`；下载/预览 404） |
+| POST | `/artifacts/{artifact_id}/regenerate` | 基于原 run 任务消息**重新生成（返回 SSE）**，产生新 run/新产物 |
+
+- `type ∈ docx | pdf | txt | xlsx | upload`。
+
+### 1.7 设置中心（热更新）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/settings` | 当前生效值 + 来源（`db/env/default`）+ 环境变量提示 + 密钥**引用**（不返回明文） |
+| PUT | `/settings` | 保存即热生效（无需重启）；未知字段/非法值 → 400 |
+
+可写白名单：`approval_rules`、`mock_mode`、`model_provider`、`model_name`、`fallback_chain`、
+`mail_to`、`max_upload_mb`、`model_timeout_seconds`、`approval_timeout_seconds`、`feature_flags`。
+
+### 1.8 模型供应商
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/models` | 供应商列表（内置 + 自定义）；`api_key_ref` 只返回引用，如 `env:DEEPSEEK_API_KEY` |
+| POST | `/models` | 新增/更新登记；`api_key_ref` **只允许 `env:NAME`**，禁止明文 Key |
+| POST | `/models/{model_id}/test` | 真实探测（无 Key 立即返回 `ok=false`；失败原因脱敏，不泄露 Key） |
+
+- 内置模型 id 形如 `env:deepseek` / `env:qwen` / `env:glm` / `env:openai`；自定义登记生成 `mc_xxxxxxxx`。
+- 供应商默认 Base URL：DeepSeek `https://api.deepseek.com/v1`、
+  千问 DashScope `https://dashscope.aliyuncs.com/compatible-mode/v1`、
+  GLM `https://open.bigmodel.cn/api/paas/v4`（可被环境变量/设置覆盖）。
+- fallback 链：`MODEL_FALLBACK_CHAIN=deepseek,qwen,glm,mock`；`mock` 表示降级到 mock 引擎。
+
+### 1.9 模板 / 技能 / 扩展点
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/templates` | 模板列表（内置 weekly/meeting/summary + 自定义） |
+| POST | `/templates` | 创建自定义模板（`sections: [{heading, source}]`） |
+| DELETE | `/templates/{template_id}` | 删除自定义模板（内置不可删） |
+| POST | `/templates/{template_id}/render?thread_id=` | 用模板同步生成 DOCX 产物 |
+| GET | `/skills` | 已加载技能、启用状态、当前提示词长度 |
+| PATCH | `/skills/{skill_id}` | 启用/停用（立即影响运行时提示词） |
+| GET | `/tools` | 工具注册表（含 JSON Schema 与 risk） |
+| GET | `/subagents` | 子智能体（1 实现 + 2 占位） |
+
+### 1.10 审计与用量
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/threads/{thread_id}/audit` | 会话审计：runs / approvals / artifacts |
+| GET | `/usage/summary` | 用量聚合：`range ∈ 7d|30d|today|all`，可选 `thread_id`；按日/供应商/模型 |
+| GET | `/audit/export` | 审计导出：`format ∈ json|csv`，返回文件下载（CSV 带 BOM） |
+
+## 2. 关键结构示例
+
+### 2.1 健康检查
 
 ```json
-{"thread_id":"th_001","title":"整理周报","created_at":"2026-10-22T22:00:00+08:00","updated_at":"2026-10-22T22:00:00+08:00","message_count":4,"artifact_count":1}
+{"trace_id":"tr_x","status":"ok","version":"0.2.0","git_sha":"b230706",
+ "mode":"real","provider":"deepseek","model":"deepseek-chat","degraded":false,"mock":false,
+ "tools":6,"subagents":3,"skills":["weekly-report"],"prompt_version":"1.2.0",
+ "engines":["mock","real","deepagents"],"engine":"real","engine_effective":"real",
+ "engine_supported":true,"approval_tools":["mail.send"]}
 ```
 
-### 2.2 上传结果
+### 2.2 会话
 
 ```json
-{"trace_id":"...","file_id":"art_upload_01","filename":"会议记录.docx","size":18234,"type":"docx","chars":860,"parsed":true,"ext":"docx"}
+{"trace_id":"tr_x","thread_id":"th_001","title":"整理周报",
+ "created_at":"2026-10-23T15:00:00+08:00","updated_at":"2026-10-23T15:00:00+08:00",
+ "pinned":false,"message_count":4,"artifact_count":1}
 ```
 
-支持扩展名：`.docx .txt .md .csv .pdf`（pdf 依赖 pypdf，缺失时返回
-`FILE_PARSE_ERROR` 并提示，不中断会话）。
-
-### 2.3 发起运行
-
-请求：
+### 2.3 上传（单文件兼容 v0.1；多文件多 `files` 列表）
 
 ```json
-{"message":"把这份材料整理成 600 字周报，发我邮箱草稿","mode":"mock"}
+{"trace_id":"tr_x","file_id":"art_upload_01","artifact_id":"art_upload_01",
+ "filename":"会议记录.docx","size":18234,"type":"docx","ext":"docx",
+ "chars":860,"parsed":true,"text_preview":"本周……","files":[{...}]}
 ```
 
-响应：`text/event-stream`（契约见 `docs/events.md`）。
+### 2.4 发起运行 / 断线续传
 
-### 2.4 提交审批
+```json
+{"message":"把这份材料整理成 600 字周报，发我邮箱草稿","mode":"real"}
+```
+```json
+{"message":"...","run_id":"r_20261023_ccc2a2","mode":"real"}
+```
+带 `run_id` 时等价于回放该运行的事件（配合 `Last-Event-ID`/`after`），不产生新 run。
 
-请求：
+### 2.5 审批
 
 ```json
 {"decision":"approved","comment":"可以"}
 ```
-
-`decision ∈ approved | rejected`。响应：
-
 ```json
-{"trace_id":"...","approval_id":"a_01","decision":"approved","decided_at":"2026-10-22T22:01:00+08:00","resumed":true}
+{"trace_id":"tr_x","approval_id":"a_01","decision":"approved",
+ "decided_at":"2026-10-23T15:01:00+08:00","resumed":true}
 ```
 
-### 2.5 产物元数据
+### 2.6 产物元数据
 
 ```json
-{"trace_id":"...","artifact_id":"art_01","type":"docx","filename":"周报_2026-W43.docx",
- "size":18234,"sha256":"9f2c...","created_at":"...","download_url":"/api/artifacts/art_01/download",
- "preview_url":"/api/artifacts/art_01/preview","thread_id":"th_001","run_id":"r_001"}
+{"trace_id":"tr_x","artifact_id":"art_01","type":"docx","filename":"周报_2026-W43.docx",
+ "size":18234,"sha256":"9f2c...","created_at":"...","thread_id":"th_001","run_id":"r_001",
+ "download_url":"/api/v1/artifacts/art_01/download","preview_url":"/api/v1/artifacts/art_01/preview"}
 ```
 
-### 2.6 审计
+### 2.7 设置（来源 + 密钥引用）
 
 ```json
-{"trace_id":"...","thread_id":"th_001","runs":[
-  {"run_id":"r_001","started_at":"...","finished_at":"...","status":"completed","tokens":8123,"cost_cny":0.06,"elapsed_ms":41700,
-   "approvals":[{"approval_id":"a_01","tool":"mail.send","decision":"approved","decided_at":"..."}],
+{"trace_id":"tr_x","approval_rules":["mail.send"],"mock_mode":false,
+ "model_provider":"deepseek","model_name":"deepseek-chat",
+ "fallback_chain":["deepseek","qwen","glm","mock"],
+ "sources":{"model_provider":"env","approval_rules":"db"},
+ "secrets":{"deepseek":{"configured":true,"ref":"env:DEEPSEEK_API_KEY"}},
+ "feature_flags":{},"database_url":"sqlite:///data/app.db"}
+```
+
+### 2.8 审计
+
+```json
+{"trace_id":"tr_x","thread_id":"th_001","runs":[
+  {"run_id":"r_001","status":"completed","mode":"real","engine":"real",
+   "provider":"deepseek","model":"deepseek-chat","tokens":14800,"cost_cny":0.036,
+   "started_at":"...","finished_at":"...","elapsed_ms":41700,
+   "approvals":[{"approval_id":"a_01","tool":"mail.send","decision":"approved"}],
    "artifacts":[{"artifact_id":"art_01","type":"docx","filename":"周报_2026-W43.docx"}]}]}
 ```
 
@@ -92,12 +222,21 @@ Base path：`/api`。开发环境前端 Vite 代理 `/api -> http://127.0.0.1:80
 
 | HTTP | code | 场景 |
 |------|------|------|
-| 400 | `BAD_REQUEST` | 参数缺失/格式错误 |
-| 404 | `NOT_FOUND` | thread / artifact / approval 不存在 |
-| 409 | `APPROVAL_ALREADY_DECIDED` | 重复提交审批 |
-| 415 | `UNSUPPORTED_FILE_TYPE` | 上传类型不支持 |
-| 422 | `FILE_PARSE_ERROR` | 文件解析失败 |
-| 500 | `INTERNAL` | 未预期异常 |
+| 400 | `BAD_REQUEST` | 参数缺失/格式错误（含设置未知字段、未知状态） |
+| 404 | `NOT_FOUND` | thread / run / artifact / approval / template / model 不存在 |
+| 409 | `CONFLICT` | 资源冲突（如模板 ID 重复） |
+| 409 | `APPROVAL_ALREADY_DECIDED` | 审批已处理/已超时/已随运行取消 |
+| 415 | `UNSUPPORTED_FILE_TYPE` | 上传扩展名 / MIME / magic bytes 校验失败 |
+| 422 | `FILE_PARSE_ERROR` | 文件解析失败或内容为空 |
+| 413 | `PAYLOAD_TOO_LARGE` | 超过 `MAX_UPLOAD_MB` |
+| 429 | `MODEL_RATE_LIMIT` | 模型限流 |
+| 504 | `MODEL_TIMEOUT` | 模型调用超时 |
+| 504 | `APPROVAL_TIMEOUT` | 审批超时导致运行终止 |
+| 500 | `TOOL_ERROR` | 工具执行失败（运行不中断） |
+| 500 | `INTERNAL` | 未预期内部错误 |
+
+> 错误码的单一事实来源：`backend/app/core/errors.py`（`ERROR_CODE_CATALOG` / `ErrorCode` / `_STATUS_BY_CODE`）。
+> 新增错误码时同步本节与 `docs/events.md` 的 `run.failed.error.code`。
 
 ## 4. 前端状态机（与事件对应）
 
@@ -107,4 +246,12 @@ Base path：`/api`。开发环境前端 Vite 代理 `/api -> http://127.0.0.1:80
 | `streaming` | `run.started` | 输入变「停止」，流式追加 | 终态事件 |
 | `waiting_approval` | `approval.required` | 右栏审批卡，输入禁用 | 审批决议 |
 | `done` | `run.completed` | 产物卡 + 用量 | 用户继续输入 |
+| `cancelling` | 用户点「停止」 | 停止按钮 loading | `run.cancelled` |
+| `reconnecting` | SSE 断开且 run 未结束 | 「重连中」提示 | 携带 `Last-Event-ID` 续传成功 |
 | `error` | `run.failed` / 超时 | 错误条 + 重试 | 重试或新建 |
+
+## 5. 版本与兼容
+
+- v1 接口只追加；`contracts/openapi.v1.json` 快照入库，CI `contract` 门禁要求 diff 为空。
+- 旧 `/api/*` 别名保留一个迭代（响应头 Deprecation），v0.3 移除。
+- 破坏性变更：新增 `/api/v2` 与 ADR，旧版保留一个迭代。

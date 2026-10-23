@@ -1,55 +1,77 @@
-# 事件协议 v1（SSE 流式事件契约）
+# 事件协议 v1.1（SSE 流式事件契约）
 
 > 本文件是前后端的**合同**。后端按此发送，前端按此渲染。
 > 变更规则：**只允许追加**新事件类型或新字段；已有字段的名称、语义、类型不得修改。
 > 前端遇到未知事件类型必须忽略，不得报错。
+>
+> - 代码事实来源：`backend/app/core/events.py`（`EVENT_NAMES` / `REQUIRED_FIELDS` / `EVENT_VERSION`）
+> - 机器可校验 Schema：`contracts/events.v1.schema.json`（由 `scripts/export_openapi.py` 生成）
+> - 事件持久化：`run_events` 表；`id`（帧序号）= `run_events.seq`
 
 ## 1. 传输格式
-
-`POST /api/threads/{thread_id}/runs/stream` 的响应为 `text/event-stream`。
 
 ```
 id: 12
 event: tool.finished
-data: {"version":1,"run_id":"r_20261022_ab12","tool":"file.read", ...}
+data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 
 ```
 
-- 每帧格式固定：`id: <序号>` / `event: <事件名>` / `data: <单行 JSON>` / 空行。
-- **所有** `data` 都必须包含 `version`（当前固定为 `1`）和 `run_id`。
-- 连接在 `run.completed` 或 `run.failed` 后关闭。
-- 审批期间连接**保持打开**（不主动断开），审批决议通过
-  `POST /api/threads/{thread_id}/approvals/{approval_id}` 提交后，事件继续在本流上推送。
+- 每帧固定：`id: <seq>` / `event: <事件名>` / `data: <单行 JSON>` / 空行。
+- `id` 从 1 递增，与 `run_events.seq` 一致；**断线续传靠它**。
+- **所有** `data` 必须包含 `version`（当前固定 `1`）与 `run_id`；
+  另含 `trace_id`（请求追踪，可选但当前均带）。
+- 连接在 `run.completed` / `run.failed` / `run.cancelled` 后关闭。
+- **心跳**：审批等待期间每 15s 发一帧 SSE **注释** `: ping`（非事件帧，不占 `seq`），
+  防止反代/浏览器断开长连接。v1.1 保留 `heartbeat` 事件名作为未来可选事件，当前不发送事件帧。
+- 事件 JSON 的单行格式：`ensure_ascii=False`、紧凑分隔符（`{"version":1,...}`）。
 
-## 2. 事件清单（v1 = 计划中的 6 类 + 2 类文本流补充）
+### 1.1 断线续传（v1.1 新增能力）
 
-| # | 事件 | 触发时机 | 前端用途 | 状态 |
+- SSE 主链路：`POST /api/v1/threads/{thread_id}/runs/stream`
+  - 原始请求体 `{message}` 发起新 run；
+  - 断线后带 `{"run_id": "r_xxx"}` 重新 POST（或访问 `/runs/{run_id}/events/stream`），
+    并带 `Last-Event-ID: <seq>` 或 `?after=<seq>`，服务端回放 `> seq` 的事件。
+- JSON 回放：`GET /api/v1/runs/{run_id}/events?after=<seq>`。
+- 30 秒内重连不丢事件（事件先落库再推送）。
+
+## 2. 事件清单（v1.1 = v1 的 6 类 + 2 类文本流 + 3 类 v1.1 追加）
+
+| # | 事件 | 触发时机 | 前端用途 | 版本 |
 |---|------|----------|----------|------|
-| 1 | `run.started` | 运行开始 | 切到 `streaming` | 契约内 |
-| 2 | `message.delta` | 助手文本增量 | 追加渲染流式文本（首字 ≤ 3s） | **追加** |
-| 3 | `message.completed` | 助手单条消息结束 | 固定气泡，结束打字态 | **追加** |
-| 4 | `plan.updated` | 计划新增/变更 | 渲染/更新计划卡 | 契约内 |
-| 5 | `tool.finished` | 工具调用结束（成功或失败） | 追加/更新工具卡 | 契约内 |
-| 6 | `approval.required` | 高风险动作执行前 | 弹出审批卡并阻塞 | 契约内 |
-| 7 | `artifact.ready` | 产物登记完成 | 右栏出现产物卡 | 契约内 |
-| 8 | `run.completed` | 运行正常结束（含审批拒绝） | 收尾、显示用量 | 契约内 |
-| 9 | `run.failed` | 运行异常结束 | 错误条 + 重试 | 契约内 |
+| 1 | `run.started` | 运行开始 | 切到 `streaming` | v1 |
+| 2 | `message.delta` | 助手文本增量 | 追加渲染流式文本（首字 ≤ 3s） | v1（追加于 v1.0 实现） |
+| 3 | `message.completed` | 助手单条消息结束 | 固定气泡，结束打字态 | v1（同上） |
+| 4 | `plan.updated` | 计划新增/变更 | 渲染/更新计划卡 | v1 |
+| 5 | `tool.started` | 工具调用开始（真实引擎） | 工具卡进入 running | **v1.1 追加** |
+| 6 | `tool.finished` | 工具调用结束（成功或失败） | 追加/更新工具卡 | v1 |
+| 7 | `approval.required` | 高风险动作执行前 | 弹出审批卡并阻塞 | v1 |
+| 8 | `artifact.ready` | 产物登记完成 | 右栏出现产物卡 | v1 |
+| 9 | `run.completed` | 运行正常结束（含审批拒绝） | 收尾、显示用量 | v1（v1.1 追加字段） |
+| 10 | `run.failed` | 运行异常结束 | 错误条 + 重试 | v1 |
+| 11 | `run.cancelled` | 用户取消 / 服务端终止 | 显示已取消 | **v1.1 追加** |
+| 12 | `heartbeat` | 预留（当前用 SSE 注释帧） | 保活 | **v1.1 预留** |
 
-`message.delta` / `message.completed` 是为满足 FR2-03「首字 ≤ 3s 的流式输出」而追加的
-类型，不修改上述 6 类事件的任何语义。
+`tool.started` / `run.cancelled` / `heartbeat` 是 v1.1 追加，不修改上述 6 类事件的任何语义；
+v1 前端遇到未知事件类型必须忽略。
 
 ## 3. 各事件 data 结构
 
 ### 3.1 run.started
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","thread_id":"th_001","mode":"mock","model":"mock-scripted","started_at":"2026-10-22T22:00:00+08:00"}
+{"version":1,"run_id":"r_20261023_ccc2a2","trace_id":"tr_x","thread_id":"th_001",
+ "mode":"real","model":"deepseek-chat","engine":"real","provider":"deepseek",
+ "started_at":"2026-10-23T15:00:00+08:00","degraded":false}
 ```
+
+- `mode ∈ mock | real`；mock 引擎不发送 `provider`（v1 字段集），真实引擎追加 `engine/provider`。
+- `degraded=true` 表示真实模型不可用、本次降级（前端顶部提示「演示模式」）。
 
 ### 3.2 message.delta
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","message_id":"m_01","delta":"我先读取你上传的材料，","index":0}
+{"version":1,"run_id":"r_x","message_id":"m_open","delta":"我先读取你上传的素材，","index":0}
 ```
 
 - `index` 从 0 递增，前端按 `message_id` 聚合。
@@ -57,13 +79,13 @@ data: {"version":1,"run_id":"r_20261022_ab12","tool":"file.read", ...}
 ### 3.3 message.completed
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","message_id":"m_01","content":"我先读取你上传的材料，然后按周报模板成文。"}
+{"version":1,"run_id":"r_x","message_id":"m_open","content":"我先读取你上传的素材，然后按周报模板成文。"}
 ```
 
 ### 3.4 plan.updated
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","todos":[
+{"version":1,"run_id":"r_x","todos":[
   {"id":"t1","content":"读取上传材料","status":"completed"},
   {"id":"t2","content":"提炼周报要点","status":"in_progress"},
   {"id":"t3","content":"生成 DOCX 周报","status":"pending"},
@@ -71,81 +93,153 @@ data: {"version":1,"run_id":"r_20261022_ab12","tool":"file.read", ...}
 ]}
 ```
 
-- `status` ∈ `pending | in_progress | completed | cancelled`
+- `status ∈ pending | in_progress | completed | cancelled`
 - 每次推送**完整** todos 列表（前端整体替换，不做增量 diff）。
 
-### 3.5 tool.finished
+### 3.5 tool.started（v1.1 追加）
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","tool":"file.read","ok":true,"risk":"low",
+{"version":1,"run_id":"r_x","trace_id":"tr_x","tool":"file.read","risk":"low",
+ "input":{"files":["会议记录.docx"]},"step":1}
+```
+
+- 真实引擎（ReAct）在每次工具调用前发送；mock 引擎不发送（仍只发 `tool.finished`）。
+- `step` 为本次运行内的工具调用步序（从 1 开始）。
+
+### 3.6 tool.finished
+
+```json
+{"version":1,"run_id":"r_x","tool":"file.read","ok":true,"risk":"low",
  "summary":"已读取 2 个文件，共 1,240 字","duration_ms":180,
- "input":{"files":["会议记录.docx","素材.txt"]},
+ "input":{"files":["会议记录.docx"]},
  "output":{"files":[{"filename":"会议记录.docx","chars":860}],"chars":1240},
  "artifact_id":null}
 ```
 
-- 工具失败时 `ok=false`，并带 `error":{"code":"TOOL_ERROR","message":"..."}`；**运行不中断**。
-- 敏感字段（邮箱地址以外的个人信息、密钥）由后端脱敏后才写入 `input`/`output`。
+- 工具失败时 `ok=false` 并带 `error:{"code":"TOOL_ERROR","message":"..."}`；**运行不中断**。
+- 敏感字段（密钥、密码等）由后端 `sanitize()` 脱敏后才写入 `input/output`；邮箱允许展示。
+- 邮件 mock 成功时 `output.outbox_file` 为写入 `data/outbox/` 的文件名（`external_send=false`）。
 
-### 3.6 approval.required
+### 3.7 approval.required
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","approval_id":"a_01","tool":"mail.send","risk":"high",
- "message":"即将发送邮件，请确认",
- "preview":{"to":"me@example.com","subject":"本周周报（2026-W43）","body_preview":"领导好，本周……","impact":"将写入 mock 发件箱，不会真实外发"}}
+{"version":1,"run_id":"r_x","approval_id":"a_01","tool":"mail.send","risk":"high",
+ "message":"即将发送邮件，请确认（mock 模式不会真实外发）",
+ "preview":{"to":"me@example.com","subject":"本周周报（2026-W43）",
+  "body_preview":"领导好，本周……","impact":"将写入 mock 发件箱，不会真实外发"}}
 ```
 
-- 此事件之后运行**暂停**，直到审批决议提交或超时（180s）。
-- 超时 → `run.failed`，`error.code = "APPROVAL_TIMEOUT"`。
+- 此事件之后运行**暂停**，直到审批决议提交或超时（`APPROVAL_TIMEOUT_SECONDS`，默认 180s）。
+- 超时 → `run.failed`，`error.code="APPROVAL_TIMEOUT"`（HTTP 层对应 504 语义）。
+- 钉住时序见第 4 节；审批期间 SSE 连接保持打开并每 15s 发 `: ping` 注释帧。
 
-### 3.7 artifact.ready
+### 3.8 artifact.ready
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","artifact_id":"art_01","type":"docx",
+{"version":1,"run_id":"r_x","artifact_id":"art_01","type":"docx",
  "filename":"周报_2026-W43.docx","size":18234,
- "download_url":"/api/artifacts/art_01/download",
- "preview_url":"/api/artifacts/art_01/preview"}
+ "download_url":"/api/v1/artifacts/art_01/download",
+ "preview_url":"/api/v1/artifacts/art_01/preview"}
 ```
 
-- `type` ∈ `docx | pdf | txt | upload`
+- `type ∈ docx | pdf | txt | xlsx | upload`
 - `preview_url` 返回 HTML 片段（DOCX 渲染为只读 HTML），供右栏预览。
 
-### 3.8 run.completed
+### 3.9 run.completed
+
+**v1 字段（不变）**：
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","status":"completed",
+{"version":1,"run_id":"r_x","status":"completed",
  "tokens":8123,"cost_cny":0.06,"elapsed_ms":41700,
- "artifact_ids":["art_01"],"approvals":[{"approval_id":"a_01","tool":"mail.send","decision":"approved"}],
+ "artifact_ids":["art_01"],
+ "approvals":[{"approval_id":"a_01","tool":"mail.send","decision":"approved"}],
  "degraded":false}
 ```
 
-- `status` ∈ `completed | rejected`
-- 审批被拒绝时 `status="rejected"`，运行正常结束，产物保留。
-
-### 3.9 run.failed
+**v1.1 追加字段（只加不改；真实引擎均带，mock 引擎带 `engine/model/usage`）**：
 
 ```json
-{"version":1,"run_id":"r_20261022_ab12","error":{"code":"MODEL_TIMEOUT","message":"模型调用超时，已切换演示模式","retryable":true},"degraded":true}
+{"engine":"real","model":"deepseek-chat","provider":"deepseek",
+ "stop_reason":"completed",
+ "fallback_actions":["deepseek:retry_once","qwen:circuit_open"],
+ "usage":{"provider":"deepseek","model":"deepseek-chat",
+   "input_tokens":12000,"output_tokens":2800,"total_tokens":14800,"cost_cny":0.036}}
 ```
 
-- `error.code` ∈ `MODEL_TIMEOUT | MODEL_RATE_LIMIT | TOOL_ERROR | FILE_PARSE_ERROR | APPROVAL_TIMEOUT | INTERNAL`
-- 前端在错误条上展示 `message`，保留已生成内容，提供「重试」。
+- `status ∈ completed | rejected`（审批被拒时 `status="rejected"`，运行正常结束，产物保留）。
+- `stop_reason ∈ completed | max_steps | token_budget | degraded | cancelled` 等（真实引擎；
+  达到步数上限/Token 预算时终止并在 `message.completed` 说明）。
+- `fallback_actions`：本次运行发生的降级/重试动作（脱敏，便于审计）。
+- `usage`：输入/输出 tokens 分开；mock 引擎给估算值，真实引擎来自供应商返回。
 
-## 4. 审批交互时序
+### 3.10 run.failed
+
+```json
+{"version":1,"run_id":"r_x",
+ "error":{"code":"MODEL_TIMEOUT","message":"模型调用超时，已切换演示模式","retryable":true},
+ "degraded":true,"elapsed_ms":2805}
+```
+
+- `error.code ∈ MODEL_TIMEOUT | MODEL_RATE_LIMIT | TOOL_ERROR | FILE_PARSE_ERROR | APPROVAL_TIMEOUT | INTERNAL`。
+- 前端在错误条上展示 `message`，保留已生成内容，提供「重试」（`POST /runs/{id}/retry`，返回 SSE）。
+
+### 3.11 run.cancelled（v1.1 追加）
+
+```json
+{"version":1,"run_id":"r_x","reason":"cancelled_by_user","degraded":false}
+```
+
+- 由 `POST /api/v1/runs/{run_id}/cancel` 触发；该帧落库后关闭 SSE 流。
+- 重复取消幂等：HTTP 200 + `{cancelled:false,status:"cancelled",idempotent:true}`，不再补发事件。
+
+### 3.12 heartbeat（v1.1 预留）
+
+- 当前保活使用 SSE 注释帧：`: ping`（约每 15s，审批等待期间）。
+- 未来如需要应用层心跳事件，将发送 `event: heartbeat` + `data: {"version":1,"run_id":...}`；
+  前端 `switch` 的 `default` 分支已能忽略未知事件，兼容无成本。
+
+## 4. 事件顺序（主链路）
+
+```
+run.started
+  -> message.delta* -> message.completed            # 开场说明
+  -> plan.updated
+  -> tool.started* / tool.finished(file.list)
+  -> plan.updated
+  -> tool.finished(file.read)
+  -> plan.updated
+  -> tool.finished(doc.generate_report)
+  -> artifact.ready
+  -> plan.updated
+  -> approval.required                              # 挂起；15s 注释心跳
+      批准 -> tool.finished(mail.send, ok=true)
+      拒绝 -> tool.finished(mail.send, ok=false, output.skipped=true)
+      超时 -> run.failed(APPROVAL_TIMEOUT)
+  -> plan.updated
+  -> message.delta* -> message.completed            # 结论
+  -> run.completed(status=completed|rejected)
+```
+
+- 取消可在任意执行阶段发生：`run.cancelled` 为终态（之后不再有 `run.completed`）。
+- 审批拒绝是**正常结束**：发 `run.completed(status=rejected)`，不发 `run.failed`。
+
+## 5. 审批交互时序
 
 ```
 frontend                                  backend
-   |  POST /runs/stream --------------------> |
-   | <---- run.started / message.delta ...    |
-   | <---- approval.required (运行挂起)       |
-   |  POST /approvals/{aid} {approved} ----> |  (解除挂起)
-   | <---- tool.finished(mail.send)           |
-   | <---- run.completed                      |
+   |  POST /v1/threads/{tid}/runs/stream -> |
+   | <---- run.started / message.delta ...  |
+   | <---- approval.required (运行挂起)      |
+   | <---- : ping (每 15s 心跳，保持连接)     |
+   |  POST /v1/threads/{tid}/approvals/{aid} -> |  (解除挂起)
+   | <---- tool.finished(mail.send)          |
+   | <---- run.completed                     |
 ```
 
-## 5. 版本兼容
+## 6. 版本兼容
 
-- 前端匿名解析 JSON，只依赖本文档列出的字段。
-- 新增字段：直接加，前端忽略未知字段。
-- 新增事件：在本文档追加一节 + 前端 `types/events.ts` 追加类型 + 前端 `switch` 的 `default` 分支忽略。
-- 破坏性变更：升 `version` 为 2，同时保留 v1 端点一个迭代周期。
+- 前端匿名解析 JSON，只依赖本文档列出的字段；未知字段忽略、未知事件忽略。
+- 新增字段：直接加（v1.1 的 `run.completed` 追加字段即此方式）。
+- 新增事件：在本文档追加一节 + `contracts/events.v1.schema.json` 更新 + 前端 `types/events.ts` 追加类型。
+- 破坏性变更：升 `version` 为 2，同时保留 v1 端点一个迭代，并补 ADR。

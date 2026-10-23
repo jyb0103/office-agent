@@ -1,82 +1,117 @@
-# Frontend · Office Agent 工作台
+# Frontend · Office Agent 工作台（v0.3 · B3 基础功能页面）
 
-React 19 + Vite 7 + TypeScript + Tailwind CSS v4 + react-router-dom。单页三区布局，
-由 `docs/events.md` 的 SSE 事件驱动状态机；所有请求走 `src/lib/api.ts`。
+React 19 + Vite 7 + TypeScript + Tailwind CSS v4 + react-router-dom。
+单页三区工作台，由 `docs/events.md` 的 SSE 事件驱动状态机；数据请求全部收敛到 feature api 层。
 
-## 命令
-
-```bash
-npm install                      # registry 慢时加 --registry=https://registry.npmmirror.com
-npm run dev                      # http://127.0.0.1:5173（/api 代理到 http://127.0.0.1:8000）
-npm run build                    # tsc -b && vite build（零错误）
-npm run typecheck                # 仅类型检查
-```
-
-联调时如果后端不在 8000：
+## 质量脚本
 
 ```bash
-VITE_API_TARGET=http://127.0.0.1:8099 npm run dev
+npm install                # 依赖解析见 .npmrc（legacy-peer-deps）；慢时可加 --registry=https://registry.npmmirror.com
+npm run dev                # http://127.0.0.1:5173（/api 代理到 http://127.0.0.1:8000）
+npm run lint               # ESLint flat config（strict + import/order + feature 边界）
+npm run lint:fix
+npm run format             # Prettier 全量格式化
+npm run format:check       # CI 用：只检查
+npm run typecheck          # tsc -b（strict + noUncheckedIndexedAccess）
+npm run build              # scripts/build.mjs：tsc -b + vite build（用仓库内 .tmp 规避 Windows TEMP 锁）
+npm test                   # Vitest + RTL（reducer / 卡片）
+npm run test:coverage      # 覆盖率报告（lcov + text）
+npm run gen:api            # 后端 OpenAPI → src/shared/api/generated/schema.d.ts
+npm run e2e                # Playwright 冒烟（本机 Chrome，无需下载浏览器）
 ```
 
-`?mock=1`（或 `VITE_MOCK=1`）启用本地 mock 事件流：事件序列与 `docs/events.md`
-一致，走同一套 reducer，用于后端未就绪时的演示兜底。
+联调时后端不在 8000：`VITE_API_TARGET=http://127.0.0.1:8099 npm run dev`。
+`?mock=1`（或 `VITE_MOCK=1`）启用本地 mock 事件流（同一套 reducer，演示兜底）。
+`?run_mode=mock|real`（或 `VITE_RUN_MODE`）覆盖单次运行模式（随 `POST /runs/stream` 的 mode 下发；真实模型不可用时演示兜底）。
 
-## 目录
+## 目录结构（feature 化）
 
 ```
 src/
-  pages/Workbench.tsx        三区工作台（左 220 / 中自适应 / 右 380，<1024 右栏抽屉）
-  pages/PlaceholderPage.tsx  /settings /knowledge /tasks「即将上线」占位页
-  components/
-    chat/ChatStream.tsx      对话流：自动滚动、回到底部、卡片按事件顺序内联
-    chat/MessageBubble.tsx   用户/助手/系统消息 + typing 光标
-    cards/PlanCard.tsx       todos、进行中高亮、完成打勾、可折叠
-    cards/ToolCard.tsx       入参/出参折叠、失败标红、敏感字段脱敏
-    cards/ApprovalCard.tsx   阻塞式审批（批准并继续/拒绝/查看详情）
-    cards/ArtifactCard.tsx   iframe 预览 + 下载 + 元数据
-    cards/SubagentCard.tsx   子智能体状态
-    layout/SessionList.tsx   会话列表 + 新建 + 模板 + 占位页导航
-    layout/StatusBar.tsx     模式/连接/降级提示 + 错误条重试 + 通知
-    layout/RightPanel.tsx    审批 + 产物 + 素材
-    layout/AuditDrawer.tsx   审计记录
-    Composer.tsx             多行输入、Enter 发送、上传、停止
-    EmptyState.tsx           空状态引导（上传素材/选模板/输入任务）
-  state/workbench.ts         reducer + 状态机 idle/streaming/waiting_approval/done/error
-  state/useWorkbench.ts      API 调用与 action 编排
-  lib/api.ts                 baseURL、超时、统一 ApiError、trace_id
-  lib/sse.ts                 fetch ReadableStream 解析 SSE（支持 abort、未知事件忽略）
-  lib/mockRun.ts             本地 mock 事件流 fixture（仅 ?mock=1）
-  types/events.ts            与 docs/events.md 一一对应（version=1）
-  types/api.ts               与 docs/api.md 对应
-  config/featureFlags.ts     占位页入口开关
-  config/templates.ts        周报/纪要/文件摘要模板
+  app/                     # App.tsx / router.tsx / providers.tsx / error-boundary.tsx
+  features/
+    workbench/             # 工作台页面、ChatStream/Composer/StatusBar/RightPanel、state（reducer+hook）
+    sessions/              # 会话列表（服务端搜索/分页）、改名/置顶/软删、会话 API
+    runs/                  # 计划/工具/子智能体/审批卡、运行中心 /tasks、事件回放、运行 API
+    artifacts/             # 产物卡、产物中心 /artifacts（筛选/预览/软删/重新生成）、上传 API
+    audit/                 # 审计抽屉、审计用量 /audit（按日聚合、JSON/CSV 导出）、审计 API
+    settings/              # 设置中心 /settings（模型/Key 状态/连通性测试/审批/热更新）、设置 API
+  shared/
+    ui/                    # 设计系统 primitives / Icons / PageShell / 通用占位页
+    lib/                   # api 内核（超时/错误/trace）、sse、format、markdown、redact、mock fixture
+    types/                 # 手写类型（events/api/view），与 docs 契约对应
+    api/generated/         # openapi-typescript 生成物（禁止手改）
+    config/                # runtime（baseURL/mock）、feature flags、任务模板
+  styles/tokens.css        # Tailwind @theme 设计 token
+  test/setup.ts            # Vitest + jest-dom 初始化
+e2e/                       # Playwright 冒烟
+scripts/gen-api.mjs        # OpenAPI → TS 类型脚本
+scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
 ```
 
-## 约定
+### 职责归类说明
 
-- 设计 token 在 `src/index.css` 的 `@theme` 中（颜色/字号/间距/圆角/阴影），换皮只改这里。
-- 组件只接收纯数据 props，不直接 fetch；事件类型统一在 `types/events.ts`。
-- 状态迁移只由 reducer 处理，组件只读 `state.status`。
-- `tool.finished.subagent` 为契约允许的可选追加字段，用于渲染子智能体卡；缺失则忽略。
+- `features/workbench`：页面编排、状态机、中栏对话流、右栏容器、顶部状态条（工作台 chrome）。
+- `features/sessions`：会话列表与 `/threads` 接口（左栏）。
+- `features/runs`：运行过程可视化的卡片（计划/工具/子智能体/审批）与 SSE/审批接口。
+- `features/artifacts`：产物与上传（素材）能力及接口。
+- `features/audit`：审计抽屉与接口。
+- 跨 feature 的纯数据类型放 `shared/types/view.ts`，组件通过 props 接收数据，不互相依赖内部状态。
 
-## 截图（frontend/screenshots/）
+### feature 边界（ESLint 强制）
 
-真实后端（8000 mock 模式，已联调通过）：
+- `features/*` 之间只能通过目标 feature 的 `index.ts` 引用；引用内部文件会 `boundaries/entry-point` 报错。
+- `shared/*` 不得反向依赖 any feature；`app` 可以依赖 feature 与 shared。
+- 验证方式：临时新建 `src/features/workbench/__probe.ts` 引 `../sessions/components/SessionList`，
+  运行 `npx eslint` 会报 “no policy allowing dependencies…”（验证后删除）。
 
-| 文件 | 内容 |
-| --- | --- |
-| `home.png` | 初始空状态 + 三区布局 |
-| `real-backend-upload.png` | 上传 txt 后的素材卡 |
-| `real-backend-streaming.png` | 流式输出 + 计划卡 + 工具卡 + 子智能体卡 |
-| `real-backend-approval.png` | 审批卡阻塞（输入禁用） |
-| `real-backend-done.png` | 完成态：产物卡 + 用量摘要 + 审计入口 |
-| `real-backend-reject.png` | 拒绝态：动作被拦截、产物保留、审批历史 |
-| `real-backend-artifact.png` | 产物卡元数据（预览 iframe / 下载 / sha256） |
-| `real-backend-history.png` | 选中历史会话：消息 + 产物 + 审批从接口恢复 |
-| `real-backend-audit.png` | 审计抽屉（运行摘要 / 审批 / 产物） |
-| `settings.png` | /settings 占位页（/knowledge、/tasks 同款） |
+## B3 页面与联调（v0.3）
 
-本地 mock 事件流与边界态：`streaming.png`、`approval.png`、`done.png`、`audit.png`、
-`reject.png`（拒绝）、`stop.png`（停止）、`error.png`（run.failed 错误条 + 重试）、
-`narrow-drawer.png`（<1024 抽屉）、`home-real.png`（后端断开时的降级提示）、
-`sse-transport-*.png`（用临时 HTTP+SSE 服务校验传输层：审批恢复 / 产物预览 / 上传）。
+| 路由         | 功能                                                                                | 关键接口                                                                      |
+| ------------ | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `/`          | 工作台三区：会话管理（搜索/分页/改名/置顶/软删）、流式对话、审批、产物、多文件上传  | `/api/v1/threads`、`/runs/stream`、`/approvals/{id}`、`/files`                |
+| `/settings`  | 设置中心：供应商/模型/Key 状态/连通性测试/审批工具/mock/上传上限/降级链；保存即生效 | `GET/PUT /settings`、`GET /models`、`POST /models/{id}/test`                  |
+| `/tasks`     | 运行中心：跨会话列表、状态/会话筛选、分页、取消、重试、事件回放、5s 自动刷新        | `GET /runs`、`POST /runs/{id}/cancel                                          | retry`、`GET /runs/{id}/events` |
+| `/artifacts` | 产物中心：跨会话、类型/会话筛选、分页、iframe 预览、下载、软删、重新生成            | `GET /artifacts`、`DELETE /artifacts/{id}`、`POST /artifacts/{id}/regenerate` |
+| `/audit`     | 审计用量：全局/会话范围、按日聚合、状态分布、运行/审批/产物明细、后端 JSON/CSV 导出 | `GET /usage/summary`、`GET /threads/{id}/audit`、`GET /audit/export`          |
+
+- 类型来源：`npm run gen:api` → `shared/api/generated/schema.d.ts`；业务代码通过 `shared/api/types.ts` 的别名使用，禁止手改生成目录。
+- SSE 断线重连：失败后进入 `reconnecting` 状态，最多 3 次退避重连 `GET /runs/{id}/events/stream`（带 `Last-Event-ID`），按事件 seq 去重；失败给出错误条 + 重试。
+- 上传：支持多文件（`files` 字段一次提交，后端不支持时回退 `file` 逐个上传）、XHR 真实进度、扩展名/大小前端校验、解析预览（后端 `text_preview` 前 200 字）。
+- 设置保存白名单字段：`model_provider/model_name/mock_mode/approval_rules/mail_to/max_upload_mb/fallback_chain/model_timeout_seconds/approval_timeout_seconds`；Key 不回显，仅展示 `configured` 与 `api_key_ref`。
+- 真实模型不可用时可加 `?run_mode=mock` 强制 mock 运行（仅影响运行时 mode 字段，不写配置）。
+
+## 契约与类型生成
+
+- 手写契约类型：`shared/types/events.ts`（SSE v1，一一对应 docs/events.md）、`shared/types/api.ts`。
+- 生成类型：`npm run gen:api`，优先 `/api/v1/openapi.json`，回退 `/openapi.json`；
+  后端未启动时脚本明确提示并以非 0 退出。生成文件**禁止手改**，契约变更后重跑。
+- B1 的 `/api/v1` 契约发生变化后请重新生成（当前生成的 `schema.d.ts` 来自同机 8000 的
+  最新 OpenAPI，包含 `/api/v1/*` 路径）。
+
+## 测试
+
+- `workbench.test.ts`：状态机 idle → streaming → waiting_approval → done/error、事件解析忽略未知项、
+  审批阻塞、停止/失败收尾。
+- `PlanCard.test.tsx` / `ApprovalCard.test.tsx`：计划进度与折叠、审批三按钮/提交中/已决议状态。
+- 新增 B3 单测：设置表单校验（`settings/form.test.ts`）、产物筛选（`artifacts/filter.test.ts`）、运行状态/耗时汇总（`runs/lib/run-view.test.ts`）。
+- `e2e/smoke.spec.ts`：工作台/知识库可达 + 设置保存生效 + 运行中心重试/取消入口/事件回放 + 产物中心筛选/预览（Playwright，channel=chrome；后端不可用时自动 skip）。
+- 覆盖率约 12%（24+ 条单测）；V2.1 60% 目标在 B5 随组件/E2E 测试补齐。
+
+## 安全
+
+- 模型 Key 只存在于项目根 `.env`；前端不读取、不打印、不写入任何密钥。
+- 工具入参/出参在 ToolCard 中再次脱敏（密钥字段打码、邮箱保留首字母）。
+- 上传/产物展示只使用接口返回的 URL，不在前端拼接凭据。
+
+## 截图
+
+- B3 真实后端联调：`frontend/screenshots/lead21/`
+  - `settings.png` / `settings-saved.png`（设置中心 + 保存生效）
+  - `sessions-managed.png`（会话搜索/改名/置顶）
+  - `upload-multi.png`（txt + xlsx 多文件上传与解析预览）
+  - `tasks.png` / `tasks-replay.png`（运行中心 + 事件回放）
+  - `artifacts.png` / `artifacts-filter.png` / `artifacts-preview.png`（产物筛选/预览）
+  - `audit.png` / `audit-thread.png`（用量聚合 + 会话明细）
+  - `workbench-approval.png` / `workbench-done.png`（v1 主链路：审批→产物→用量）
+- B2/v0.1 历史证据保留在 `frontend/screenshots/`（`real-backend-*.png`、`b2-*.png` 等）。

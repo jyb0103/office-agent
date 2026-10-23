@@ -1,0 +1,65 @@
+# 模型价格表（成本估算口径：元 / 每百万 tokens，输入 / 输出分开）
+#
+# 说明：
+# - 这里是**估算**口径，用于 run.completed 与审计页展示，真实账单以供应商为准；
+# - 价格随官网调整，改本文件即可，无需改代码（配置文件位于 backend/config/）；
+# - 查找顺序：providers.<provider>.models.<model> -> providers.<provider>.default -> default；
+# - model 名以供应商返回/配置的字符串精确匹配（如 deepseek-chat）。
+currency: CNY
+unit: per_million_tokens
+
+default:
+  input: 2.0
+  output: 8.0
+
+providers:
+  deepseek:
+    # 参考 DeepSeek 开放平台 2025 年价目（估算，仅供参考）
+    default:
+      input: 2.0
+      output: 8.0
+    models:
+      deepseek-chat:
+        input: 2.0
+        output: 8.0
+      deepseek-reasoner:
+        input: 4.0
+        output: 16.0
+  qwen:
+    # 阿里云百炼 DashScope 兼容模式（估算，仅供参考）
+    default:
+      input: 0.8
+      output: 2.0
+    models:
+      qwen-plus:
+        input: 0.8
+        output: 2.0
+      qwen-max:
+        input: 2.4
+        output: 9.6
+      qwen-turbo:
+        input: 0.3
+        output: 0.6
+  glm:
+    # 智谱开放平台（估算，仅供参考）
+    default:
+      input: 4.0
+      output: 16.0
+    models:
+      glm-4-plus:
+        input: 4.0
+        output: 16.0
+      glm-4-flash:
+        input: 0.0
+        output: 0.0
+      glm-4-air:
+        input: 0.5
+        output: 0.5
+  openai:
+    default:
+      input: 15.0
+      output: 60.0
+    models:
+      gpt-4o-mini:
+        input: 1.1
+        output: 4.4

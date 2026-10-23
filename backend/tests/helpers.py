@@ -1,20 +1,21 @@
-"""测试辅助：SSE 帧解析 + DOCX 校验。"""
+"""测试辅助：SSE 解析、DOCX 校验、运行发起。"""
 
 from __future__ import annotations
 
 import io
 import json
-from typing import Iterable
+from collections.abc import Iterable
+
+import httpx
 
 
-def read_events(lines: Iterable[str], stop_at: str | None = None) -> list[tuple[str, dict]]:
-    """解析 SSE 行流；stop_at 命中时返回（此时流仍保持打开，可继续读）。"""
+def read_sse(lines: Iterable[str], stop_at: str | None = None) -> list[tuple[str, dict]]:
     events: list[tuple[str, dict]] = []
     event: str | None = None
     data: str | None = None
     for line in lines:
         if line.startswith(":"):
-            continue  # 注释心跳
+            continue
         if line.startswith("event:"):
             event = line[len("event:") :].strip()
         elif line.startswith("data:"):
@@ -30,43 +31,66 @@ def read_events(lines: Iterable[str], stop_at: str | None = None) -> list[tuple[
     return events
 
 
-def names(events: list[tuple[str, dict]]) -> list[str]:
-    return [name for name, _ in events]
-
-
-def first_index(events: list[tuple[str, dict]], event_name: str, tool: str | None = None) -> int:
-    for i, (name, data) in enumerate(events):
-        if name != event_name:
-            continue
-        if tool is None or data.get("tool") == tool:
-            return i
-    return -1
-
-
-def tool_events(events: list[tuple[str, dict]]) -> list[dict]:
-    return [data for name, data in events if name == "tool.finished"]
-
-
-def docx_text(content: bytes) -> tuple[list[str], list[str]]:
-    """返回 (段落列表, 标题样式段落列表)。"""
+def make_docx(lines: list[str]) -> bytes:
     from docx import Document
 
-    doc = Document(io.BytesIO(content))
-    paragraphs = [(p.text or "").strip() for p in doc.paragraphs if (p.text or "").strip()]
+    document = Document()
+    for line in lines:
+        document.add_paragraph(line)
+    buffer = io.BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def docx_parts(content: bytes) -> tuple[list[str], list[str]]:
+    """返回 (全部段落文本, 标题样式段落)。"""
+    from docx import Document
+
+    document = Document(io.BytesIO(content))
+    paragraphs = [
+        (paragraph.text or "").strip()
+        for paragraph in document.paragraphs
+        if (paragraph.text or "").strip()
+    ]
     headings = [
-        (p.text or "").strip()
-        for p in doc.paragraphs
-        if (p.style.name or "").lower().startswith(("heading", "title"))
+        (paragraph.text or "").strip()
+        for paragraph in document.paragraphs
+        if (paragraph.style.name or "").lower().startswith(("heading", "title"))
     ]
     return paragraphs, headings
 
 
-def make_docx(text_lines: list[str]) -> bytes:
-    from docx import Document
+def start_run(
+    client: httpx.Client,
+    thread_id: str,
+    message: str = "把这份材料整理成 600 字周报，发我邮箱草稿",
+    *,
+    prefix: str = "/api/v1",
+):
+    return client.stream(
+        "POST",
+        f"{prefix}/threads/{thread_id}/runs/stream",
+        json={"message": message, "mode": "mock"},
+    )
 
-    doc = Document()
-    for line in text_lines:
-        doc.add_paragraph(line)
-    buf = io.BytesIO()
-    doc.save(buf)
-    return buf.getvalue()
+
+def approved_flow(
+    client: httpx.Client,
+    thread_id: str,
+    *,
+    prefix: str = "/api/v1",
+    message: str = "把这份材料整理成 600 字周报，发我邮箱草稿",
+) -> list[tuple[str, dict]]:
+    """走完整批准链路，返回全部事件。"""
+    with start_run(client, thread_id, message, prefix=prefix) as response:
+        assert response.status_code == 200, response.text
+        lines = response.iter_lines()
+        events = read_sse(lines, stop_at="approval.required")
+        approval_id = events[-1][1]["approval_id"]
+        decision = client.post(
+            f"{prefix}/threads/{thread_id}/approvals/{approval_id}",
+            json={"decision": "approved", "comment": "可以"},
+        )
+        assert decision.status_code == 200, decision.text
+        events += read_sse(lines)
+    return events

@@ -1,0 +1,142 @@
+import js from '@eslint/js';
+import tseslint from 'typescript-eslint';
+import reactHooks from 'eslint-plugin-react-hooks';
+import reactRefresh from 'eslint-plugin-react-refresh';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
+import importPlugin from 'eslint-plugin-import';
+import boundaries from 'eslint-plugin-boundaries';
+import prettier from 'eslint-config-prettier';
+import globals from 'globals';
+
+const jsxA11yRules = jsxA11y.flatConfigs?.recommended?.rules ?? jsxA11y.configs.recommended.rules;
+const reactHooksRules = reactHooks.configs.recommended.rules;
+
+export default tseslint.config(
+  {
+    ignores: [
+      'dist/**',
+      'coverage/**',
+      'playwright-report/**',
+      'test-results/**',
+      'node_modules/**',
+      'src/shared/api/generated/**',
+    ],
+  },
+  js.configs.recommended,
+  ...tseslint.configs.strict,
+  {
+    files: ['**/*.{ts,tsx}'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: { ...globals.browser, ...globals.es2022 },
+    },
+    plugins: {
+      'react-hooks': reactHooks,
+      'react-refresh': reactRefresh,
+      'jsx-a11y': jsxA11y,
+      import: importPlugin,
+      boundaries,
+    },
+    settings: {
+      'import/resolver': {
+        typescript: { project: ['./tsconfig.app.json'] },
+      },
+      'boundaries/include': ['src/**/*'],
+      'boundaries/elements': [
+        { type: 'app', pattern: 'src/app/**' },
+        { type: 'feature', pattern: 'src/features/*', capture: ['feature'] },
+        { type: 'shared', pattern: 'src/shared/**' },
+        { type: 'styles', pattern: 'src/styles/**' },
+        { type: 'test', pattern: 'src/test/**' },
+      ],
+    },
+    rules: {
+      ...reactHooksRules,
+      // 页面级数据加载在 effect 内同步 setLoading 是既定模式；v7 该规则过严，这里关闭
+      'react-hooks/set-state-in-effect': 'off',
+      ...jsxA11yRules,
+      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      'import/order': [
+        'error',
+        {
+          groups: [
+            'builtin',
+            'external',
+            'internal',
+            'parent',
+            'sibling',
+            'index',
+            'object',
+            'type',
+          ],
+          'newlines-between': 'never',
+          alphabetize: { order: 'asc', caseInsensitive: true },
+        },
+      ],
+      'boundaries/dependencies': [
+        'error',
+        {
+          default: 'disallow',
+          policies: [
+            // app 可以用 feature 与 shared
+            {
+              from: { element: { type: 'app' } },
+              allow: { to: { element: { types: { anyOf: ['feature', 'shared'] } } } },
+            },
+            // feature 之间只允许经 index.ts（由 entry-point 约束），可以自由用 shared
+            {
+              from: { element: { type: 'feature' } },
+              allow: { to: { element: { types: { anyOf: ['shared', 'feature'] } } } },
+            },
+            {
+              from: { element: { type: 'shared' } },
+              allow: { to: { element: { type: 'shared' } } },
+            },
+            {
+              from: { element: { type: 'test' } },
+              allow: { to: { element: { types: { anyOf: ['shared', 'feature', 'app'] } } } },
+            },
+            {
+              from: { element: { type: 'styles' } },
+              allow: { to: { element: { type: 'shared' } } },
+            },
+          ],
+        },
+      ],
+      'boundaries/entry-point': [
+        'error',
+        {
+          default: 'disallow',
+          policies: [
+            // feature 只能被 index.ts 引用（跨 feature 边界）
+            { target: { element: { type: 'feature' } }, allow: ['index.ts'] },
+            { target: { element: { type: 'shared' } }, allow: ['**'] },
+            { target: { element: { type: 'app' } }, allow: ['**'] },
+            { target: { element: { type: 'styles' } }, allow: ['**'] },
+          ],
+        },
+      ],
+      '@typescript-eslint/no-explicit-any': 'error',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+        },
+      ],
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
+      ],
+      'no-console': ['warn', { allow: ['warn', 'error'] }],
+    },
+  },
+  {
+    files: ['*.config.{ts,js}', 'scripts/**/*.mjs', 'e2e/**/*.ts'],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+  },
+  prettier,
+);

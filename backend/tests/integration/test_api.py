@@ -1,0 +1,239 @@
+"""集成测试：健康检查、会话、上传、错误体、双前缀兼容。"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import httpx
+from tests.helpers import make_docx, read_sse
+
+
+def test_health_v1_fields(client: httpx.Client):
+    response = client.get("/api/v1/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["version"] == "0.2.0"
+    assert body["git_sha"]
+    assert body["mode"] == "mock"
+    assert body["provider"] == "mock"
+    assert body["model"] == "mock-scripted"
+    assert body["degraded"] is False
+    assert body["tools"] >= 6
+    assert body["subagents"] == 3
+    assert body["skills"] == ["weekly-report"]
+    assert body["trace_id"]
+    assert response.headers["X-Trace-ID"] == body["trace_id"]
+
+
+def test_legacy_alias_and_deprecation_header(client: httpx.Client):
+    legacy = client.get("/api/health")
+    assert legacy.status_code == 200
+    assert legacy.headers["Deprecation"] == "true"
+    assert legacy.headers["Link"].startswith("</api/v1>")
+    assert legacy.json()["status"] == "ok"
+
+    modern = client.get("/api/v1/health")
+    assert "Deprecation" not in modern.headers
+
+
+def test_thread_crud(client: httpx.Client):
+    created = client.post("/api/v1/threads", json={"title": "整理周报"})
+    assert created.status_code == 201
+    thread = created.json()
+    thread_id = thread["thread_id"]
+    assert thread_id.startswith("th_")
+    assert thread["title"] == "整理周报"
+    assert thread["message_count"] == 0
+
+    listed = client.get("/api/v1/threads").json()["threads"]
+    assert any(item["thread_id"] == thread_id for item in listed)
+
+    patched = client.patch(
+        f"/api/v1/threads/{thread_id}", json={"title": "重命名后的会话", "pinned": True}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["title"] == "重命名后的会话"
+    assert patched.json()["pinned"] is True
+
+    detail = client.get(f"/api/v1/threads/{thread_id}").json()
+    assert detail["messages"] == []
+    assert detail["artifacts"] == []
+
+    deleted = client.delete(f"/api/v1/threads/{thread_id}")
+    assert deleted.status_code == 204
+    assert client.get(f"/api/v1/threads/{thread_id}").status_code == 404
+    assert all(
+        item["thread_id"] != thread_id for item in client.get("/api/v1/threads").json()["threads"]
+    )
+
+
+def test_not_found_error_body(client: httpx.Client):
+    response = client.get("/api/v1/threads/th_not_exist")
+    assert response.status_code == 404
+    body = response.json()
+    assert body["trace_id"]
+    assert body["error"]["code"] == "NOT_FOUND"
+    assert "th_not_exist" in body["error"]["message"]
+
+
+def test_default_thread_title_backfill(client: httpx.Client):
+    thread_id = client.post("/api/v1/threads", json={}).json()["thread_id"]
+    long_message = "  把这份材料整理成 600 字周报，\n发我邮箱草稿，并标注来源文件  "
+    with client.stream(
+        "POST",
+        f"/api/v1/threads/{thread_id}/runs/stream",
+        json={"message": long_message, "mode": "mock"},
+    ) as response:
+        assert response.status_code == 200
+        lines = response.iter_lines()
+        assert read_sse(lines, stop_at="run.started")[0][0] == "run.started"
+
+    title = client.get(f"/api/v1/threads/{thread_id}").json()["title"]
+    assert title.startswith("把这份材料整理成")
+    assert title.endswith("…")
+    assert len(title) == 25
+    assert "\n" not in title
+
+    with client.stream(
+        "POST",
+        f"/api/v1/threads/{thread_id}/runs/stream",
+        json={"message": "换成会议纪要模板重做", "mode": "mock"},
+    ) as response:
+        read_sse(response.iter_lines(), stop_at="run.started")
+    assert client.get(f"/api/v1/threads/{thread_id}").json()["title"] == title
+
+    custom = client.post("/api/v1/threads", json={"title": "自定义标题"}).json()
+    with client.stream(
+        "POST",
+        f"/api/v1/threads/{custom['thread_id']}/runs/stream",
+        json={"message": "另一个任务", "mode": "mock"},
+    ) as response:
+        read_sse(response.iter_lines(), stop_at="run.started")
+    assert client.get(f"/api/v1/threads/{custom['thread_id']}").json()["title"] == "自定义标题"
+
+
+def test_upload_txt_and_files_list(client: httpx.Client, thread: dict):
+    thread_id = thread["thread_id"]
+    response = client.post(
+        f"/api/v1/threads/{thread_id}/files",
+        files={
+            "file": ("进展材料.txt", "本周完成登录联调。\n风险：接口延期。".encode(), "text/plain")
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["file_id"].startswith("art_")
+    assert body["filename"] == "进展材料.txt"
+    assert body["type"] == "txt"
+    assert body["chars"] > 0
+    assert body["parsed"] is True
+
+    files = client.get(f"/api/v1/threads/{thread_id}/files").json()["files"]
+    assert files and files[0]["file_id"] == body["file_id"]
+
+    meta = client.get(f"/api/v1/artifacts/{body['file_id']}").json()
+    assert meta["download_url"].endswith("/download")
+    preview = client.get(f"/api/v1/artifacts/{body['file_id']}/preview")
+    assert preview.status_code == 200
+    assert "text/html" in preview.headers["content-type"]
+    assert "本周完成" in preview.text
+    download = client.get(f"/api/v1/artifacts/{body['file_id']}/download")
+    assert download.content.decode("utf-8") == "本周完成登录联调。\n风险：接口延期。"
+
+
+def test_upload_docx(client: httpx.Client, thread: dict):
+    thread_id = thread["thread_id"]
+    content = make_docx(["本周完成登录模块联调，覆盖 12 个接口。", "风险：支付联调延期。"])
+    response = client.post(
+        f"/api/v1/threads/{thread_id}/files",
+        files={
+            "file": (
+                "会议记录.docx",
+                content,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["type"] == "docx"
+    assert response.json()["chars"] > 10
+
+
+def test_upload_rejections(client: httpx.Client, thread: dict):
+    thread_id = thread["thread_id"]
+    unsupported = client.post(
+        f"/api/v1/threads/{thread_id}/files",
+        files={"file": ("x.exe", b"MZ", "application/octet-stream")},
+    )
+    assert unsupported.status_code == 415
+    assert unsupported.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+
+    # magic bytes 校验失败（伪造扩展名）→ 415
+    broken = client.post(
+        f"/api/v1/threads/{thread_id}/files",
+        files={"file": ("坏文件.docx", b"not a docx", "application/octet-stream")},
+    )
+    assert broken.status_code == 415
+    assert broken.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+
+    # 空文件 → 422 解析失败
+    empty = client.post(
+        f"/api/v1/threads/{thread_id}/files",
+        files={"file": ("空.txt", b"", "text/plain")},
+    )
+    assert empty.status_code == 422
+    assert empty.json()["error"]["code"] == "FILE_PARSE_ERROR"
+    # 解析失败不崩，会话仍可用
+    assert client.get(f"/api/v1/threads/{thread_id}").status_code == 200
+
+
+def test_settings_models_and_extensions(client: httpx.Client):
+    settings = client.get("/api/v1/settings").json()
+    assert "approval_rules" in settings
+    assert all(key not in str(settings["secrets"]) for key in ("sk-",))
+    updated = client.put("/api/v1/settings", json={"mail_to": "qa@example.com"})
+    assert updated.status_code == 200
+    assert updated.json()["mail_to"] == "qa@example.com"
+
+    models = client.get("/api/v1/models").json()["models"]
+    assert isinstance(models, list)
+    assert all("api_key" not in item for item in models), "不得返回明文 Key 字段"
+
+    tools = client.get("/api/v1/tools").json()["tools"]
+    assert {tool["name"] for tool in tools} >= {"file.read", "doc.generate_report", "mail.send"}
+    subagents = client.get("/api/v1/subagents").json()["subagents"]
+    assert {item["name"] for item in subagents} == {"doc_agent", "sheet_agent", "research_agent"}
+    skills = client.get("/api/v1/skills").json()["skills"]
+    assert skills[0]["name"] == "weekly-report"
+
+    usage = client.get("/api/v1/usage/summary").json()
+    for key in ("runs", "tokens", "cost_cny", "avg_elapsed_ms", "by_day"):
+        assert key in usage
+
+
+def test_sqlite_has_eight_tables(client: httpx.Client, data_dir: Path):
+    client.post("/api/v1/threads", json={"title": "建表检查"})
+    database = data_dir / "app.db"
+    assert database.exists()
+    connection = sqlite3.connect(str(database))
+    try:
+        tables = {
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+    finally:
+        connection.close()
+    assert {
+        "threads",
+        "messages",
+        "runs",
+        "run_events",
+        "approvals",
+        "artifacts",
+        "settings",
+        "model_configs",
+    } <= tables

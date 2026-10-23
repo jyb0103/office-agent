@@ -1,12 +1,13 @@
 # office-agent-mvp
 
-> 两周交付的「办公 Agent 毛胚」：骨架完整、关节齐全、器官简化。
-> 从上传材料 → 生成计划 → 工具调用 → 高风险审批 → DOCX 产物下载，是一条真实链路。
-> 默认 **mock 模式**：无 API Key、断网也能完整演示。
+> **V2.1 标准骨架**：从 V2.0 毛胚升级为「可日常自用、可持续演进」的办公 Agent 工作台。
+> 分层架构 + 契约快照 + 真实模型（DeepSeek 默认，千问/GLM 可切换 + fallback）+ 30 条 smoke + CI 六门禁。
+> 默认 mock 模式：无 Key、断网也能完整演示。
 
-[![mock-first](https://img.shields.io/badge/mock--first-true-blue)](#mock-模式)
-[![tests](https://img.shields.io/badge/smoke-10%20cases-green)](tests/README.md)
-[![contract](https://img.shields.io/badge/events-v1-informational)](docs/events.md)
+[![version](https://img.shields.io/badge/version-v0.2.0-blue)](CHANGELOG.md)
+[![tests](https://img.shields.io/badge/smoke-30%20passed-green)](tests/README.md)
+[![backend cov](https://img.shields.io/badge/backend%20cov-84.70%25-green)](docs/acceptance.md)
+[![contract](https://img.shields.io/badge/contract-v1.1-informational)](contracts/README.md)
 
 ## 目录
 
@@ -14,261 +15,291 @@
 - [架构](#架构)
 - [目录结构](#目录结构)
 - [快速开始（10 分钟）](#快速开始10-分钟)
+- [模型配置（DeepSeek / 千问 / GLM）](#模型配置deepseek--千问--glm)
+- [开发命令](#开发命令)
+- [测试与质量门禁](#测试与质量门禁)
 - [Docker Compose 启动](#docker-compose-启动)
 - [mock 模式](#mock-模式)
-- [5 分钟 Demo](#5-分钟-demo)
-- [测试](#测试)
-- [辅助脚本](#辅助脚本)
+- [8 分钟 Demo](#8-分钟-demo)
+- [扩展点清单（12 项）](#扩展点清单12-项)
 - [环境变量](#环境变量)
-- [扩展点清单](#扩展点清单)
 - [已知问题](#已知问题)
+- [贡献与发布](#贡献与发布)
 - [文档索引](#文档索引)
 
 ## 这个项目是什么
 
-一个**单用户、桌面优先**的办公 Agent 工作台毛胚，用来验证产品形态而不是交付产品：
+一个**单用户、桌面优先**的办公 Agent 工作台：从上传素材 → 计划 → 工具调用 → 高风险审批 →
+DOCX 产物 → 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
-- **端到端可跑**：输入任务到产物下载是一条真实链路（FastAPI + SSE + DOCX 生成）。
-- **过程可见**：计划卡、工具卡、审批卡、产物卡都能在界面看到。
-- **可替换**：工具 / 连接器 / 子智能体 / 存储都有接口与注册表，目录即未来服务边界。
-- **可降级**：模型与邮箱都有 mock 实现；真实模型失败自动降级并标注。
-- **可交接**：一条命令启动、README + 已知问题 + ADR + 验收记录齐全。
-
-本版**明确不做**：多用户与权限、知识库/向量检索、表格图表、真实邮件发送与 OAuth、
-移动端适配、高可用/监控（见计划书表 2-2）。已知妥协见 [KNOWN_ISSUES.md](KNOWN_ISSUES.md)。
+- **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
+- **契约可校验**：`contracts/openapi.v1.json`（32 paths / 40 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
+- **真实模型**：DeepSeek 默认（OpenAI 兼容），千问/GLM 可切换，fallback 链 + 降级；无 Key 自动 mock。
+- **可验证的质量**：后端 117 passed / 覆盖率 84.70%（core 88%）；30 条 smoke；Playwright 6 条；CI 六门禁。
+- **可交接**：README + CONTRIBUTING + ADR 0001–0005 + `docs/acceptance.md`（DoD 30 条）+ `KNOWN_ISSUES.md`。
 
 ## 架构
 
 ```mermaid
 flowchart LR
     subgraph Browser["浏览器（桌面）"]
-        UI["React + Vite 工作台<br/>ChatStream / PlanCard<br/>ApprovalCard / ArtifactCard"]
+        UI["React + Vite 工作台<br/>工作台 / 设置 / 运行 / 产物 / 审计"]
     end
-
     subgraph Web["web 容器 :8080"]
         NG["Nginx<br/>静态资源 + /api 反代<br/>SSE: buffering off"]
     end
-
-    subgraph API["api 容器 :8000"]
-        BFF["FastAPI BFF<br/>/api/* + OpenAPI"]
-        AG["Agent 装配层<br/>(内置确定性引擎 / deepagents 适配位)"]
-        ST["repo 仓储接口<br/>SQLite 默认 / PostgreSQL 可切"]
-        TOOLS["tools registry<br/>file.read / doc.generate_report<br/>mail.send(mock)"]
+    subgraph API["api 容器 :8000（backend.app.main）"]
+        BFF["FastAPI /api/v1 + 旧 /api 别名"]
+        SVC["services 层<br/>thread / run / approval / artifact / settings / usage"]
+        AG["agents 运行时<br/>engine_protocol → mock_engine / real_engine"]
+        ROUTER["model_router<br/>DeepSeek / 千问 / GLM<br/>fallback + 重试 + 成本"]
+        INFRA["infra<br/>SQLAlchemy 2.0 + Alembic<br/>storage / mail / http"]
     end
+    LLM["供应商 API<br/>DeepSeek / 千问 / GLM"]
+    DISK[("data/<br/>app.db · uploads · artifacts<br/>outbox · trash")]
 
-    LLM["模型<br/>mock 默认 / 真实 API 可选"]
-    MAIL["邮件<br/>mock 发件箱<br/>（绝不真实外发）"]
-    DISK[("data/<br/>uploads · artifacts<br/>outbox · app.db")]
-
-    UI -- "HTTP / SSE" --> NG
-    NG -- "proxy /api" --> BFF
-    BFF --> AG
-    AG --> TOOLS
-    AG -. "可选" .-> LLM
-    TOOLS --> ST
-    TOOLS -. "审批后写入" .-> MAIL
-    ST --> DISK
+    UI -- "HTTP / SSE" --> NG --> BFF --> SVC --> AG
+    AG --> ROUTER -.-> LLM
+    AG --> INFRA --> DISK
+    SVC --> INFRA
 ```
 
-关键设计（详见 [ADR 0001](docs/adr/0001-minimal-architecture.md)）：
+关键设计（详见 `docs/adr/`）：
 
-1. **单容器启动**：只需 web + api 两个服务，无消息队列、无对象存储。
-2. **进程内跑 Agent**：与 BFF 同进程，`backend/agent.py` 是唯一装配入口，未来可整体拆出。
-3. **接口先行**：工具/连接器/子智能体/存储全部接口化，mock 是一等公民（[ADR 0002](docs/adr/0002-mock-first.md)）。
-4. **第一版引擎**：内置确定性脚本引擎，保留 deepagents 适配位（[ADR 0003](docs/adr/0003-builtin-engine-vs-deepagents.md)）。
-5. **契约冻结**：[docs/events.md](docs/events.md) 与 [docs/api.md](docs/api.md) 是前后端合同，只允许追加。
+1. **分层 + 依赖方向**：`api → services → domain ← infra`；`api` 禁止直接 import `infra`（ADR 0004）。
+2. **契约先行**：事件 v1.1 只追加；OpenAPI/事件 Schema 快照入库，CI `contract` 门禁 diff 为空。
+3. **模型路由**：`MODEL_FALLBACK_CHAIN=deepseek,qwen,glm,mock`；错误分类 → 重试 1 次 → 切下一家 →
+   全失败降级 mock 并标 `degraded`（ADR 0005）。
+4. **事件持久化 + 断线重放**：`run_events` 表；`id=seq`；`Last-Event-ID` / `?after=` 回放。
+5. **配置分层热更新**：`core/config.py` 唯一来源（env > DB settings > 默认）；设置中心保存即生效。
 
 ## 目录结构
 
 ```text
 office-agent-mvp/
-├── backend/                  # FastAPI + Agent（后端负责人维护）
-│   ├── main.py               # HTTP 入口：/api/*（含 SSE）
-│   ├── agent.py              # 唯一装配入口（引擎选择、事件产出）
-│   ├── tools/                # 工具注册表与实现（file/doc/mail/todo）
-│   ├── connectors/           # 连接器接口 + mock 实现
-│   ├── subagents/            # 子智能体注册表（1 个实现 + 占位）
-│   ├── skills/               # 技能目录（周报写作 SKILL.md）
-│   └── store/                # 仓储接口 + SQLite 实现
-├── frontend/                 # React + Vite + TS + Tailwind 工作台
-│   └── src/                  # 页面 / 组件 / SSE 客户端 / 事件类型
-├── deploy/
-│   ├── nginx.conf            # 生产反代（静态 + /api + SSE 不缓冲）
-│   ├── migrations/0001_init.sql  # PostgreSQL DDL（四张表，含 SQLite 兼容说明）
-│   └── requirements.api.txt  # api 镜像运行时依赖
-├── docs/
-│   ├── api.md                # 接口契约 v1（已冻结）
-│   ├── events.md             # SSE 事件协议 v1（已冻结）
-│   ├── demo.md               # 5 分钟 Demo 脚本
-│   ├── acceptance.md         # DoD 12 条逐条勾选 + 证据
-│   └── adr/                  # 架构决策记录 0001-0003
-├── scripts/
-│   ├── make_sample.py        # 生成演示用会议记录 DOCX
-│   └── export.py             # 四张表导出/回灌 JSON
-├── tests/                    # 10 条黑盒 smoke（pytest + httpx）
-├── data/                     # 运行时数据（gitignore）：uploads/artifacts/outbox/app.db
-├── docker-compose.yml        # web:8080 + api:8000
-├── Dockerfile.api / Dockerfile.web
-├── .dockerignore             # 构建上下文裁剪（排除 .venv / node_modules / data）
-├── .env.example              # 环境变量模板（复制为 .env）
-├── .github/workflows/ci.yml  # 3 个门禁：pytest / 前端 build / 密钥扫描
-├── Makefile                  # 便捷命令（Windows 无 make 时用原始命令）
-├── KNOWN_ISSUES.md           # 已知问题（含影响与绕过方式）
-└── README.md
+├── backend/
+│   ├── pyproject.toml            # 工程根：ruff/mypy/pytest/coverage
+│   ├── alembic.ini
+│   ├── config/model_prices.yaml  # 供应商价格表（成本估算）
+│   ├── app/
+│   │   ├── main.py               # create_app() 组合根
+│   │   ├── api/{deps.py,v1/}     # 路由（health/threads/files/runs/approvals/artifacts/settings/...）
+│   │   ├── core/                 # config/logging/errors/events/security/utils
+│   │   ├── domain/               # entities/enums/ports
+│   │   ├── services/             # thread/run/approval/artifact/settings/model/template/skill/usage
+│   │   ├── agents/               # runtime/engine_protocol/mock_engine/real_engine/model_router
+│   │   ├── tools/                # spec/registry/builtin/{file,doc,mail,todo}
+│   │   ├── connectors/           # base/mail_mock/mail_imap/registry
+│   │   ├── subagents/            # spec/registry + 1 实现 + 2 占位
+│   │   ├── skills/weekly-report/ # SKILL.md（可启停）
+│   │   └── infra/                # db（SQLAlchemy+Alembic）/ storage / mail / http / parsing
+│   └── tests/{unit,integration,contract,e2e,evidence}/
+├── frontend/
+│   ├── src/app/                  # App/router/providers/error-boundary
+│   ├── src/features/             # workbench sessions artifacts settings runs audit（含 api/state/components）
+│   ├── src/shared/               # ui / lib（sse, api, format）/ types / config / api/generated
+│   ├── e2e/smoke.spec.ts         # Playwright 6 条
+│   └── src/test/                 # Vitest setup / msw
+├── contracts/                    # openapi.v1.json + events.v1.schema.json（入库，CI diff）
+├── deploy/                       # nginx.conf / requirements.api.txt / migrations（V2.0 基线）
+├── docs/                         # api.md / events.md / demo.md / acceptance.md / adr/0001-0005
+├── scripts/                      # export_openapi.py / export.py / make_sample.py / check_commit_msg.py
+├── tests/                        # 30 条黑盒 smoke（pytest + httpx）
+├── data/                         # 运行时数据（gitignore）
+├── .github/workflows/ci.yml      # 六道门禁 + nightly Playwright
+├── .editorconfig / .pre-commit-config.yaml
+├── CONTRIBUTING.md / CODEOWNERS / CHANGELOG.md / LICENSE
+├── Dockerfile.api / Dockerfile.web / docker-compose.yml / .dockerignore
+├── .env.example / Makefile / KNOWN_ISSUES.md / README.md
 ```
 
 ## 快速开始（10 分钟）
 
-前置：**Python 3.13**、**Node.js 20+**。Docker 方式见下一节。
+前置：**Python 3.13**、**Node.js 20+**。Windows 用 PowerShell/Git Bash 均可。
 
-### 1. 准备 Python 虚拟环境（约 2 分钟）
-
-Windows PowerShell / CMD：
+### 1. 安装依赖
 
 ```bat
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -i https://mirrors.aliyun.com/pypi/simple -r deploy/requirements.api.txt pytest httpx python-docx pypdf
+.venv\Scripts\python.exe -m pip install -i https://mirrors.aliyun.com/pypi/simple -e backend
+.venv\Scripts\python.exe -m pip install -i https://mirrors.aliyun.com/pypi/simple pytest pytest-cov httpx python-docx pypdf openpyxl jsonschema
+cd frontend && npm ci && cd ..
 ```
 
-macOS / Linux：
+macOS / Linux 用 `.venv/bin/python` 与相同命令；亦可 `make setup`（需 GNU make）。
 
-```bash
-python3 -m venv .venv
-.venv/bin/python -m pip install -i https://mirrors.aliyun.com/pypi/simple -r deploy/requirements.api.txt pytest httpx python-docx pypdf
-```
-
-> **镜像源**：本机实测官方 PyPI 与清华镜像不可达（curl 超时），**阿里云镜像可用**：
-> `-i https://mirrors.aliyun.com/pypi/simple`。若你的网络环境不同，可换回官方源。
-> 运行依赖以 [`deploy/requirements.api.txt`](deploy/requirements.api.txt) 为准（后端目录未提供独立 requirements.txt）。
+> **镜像源**：本机实测官方 PyPI 与清华镜像不可达，**阿里云镜像可用**
+> （`-i https://mirrors.aliyun.com/pypi/simple`）；npm 使用默认 registry。
+> **依赖事实来源**：`backend/pyproject.toml`；`deploy/requirements.api.txt` 仅用于 CI 依赖审计（需与 pyproject 同步）。
 
 ### 2. 配置环境变量
-
-Windows：
 
 ```bat
 copy .env.example .env
 ```
 
-macOS / Linux：
+默认 `MOCK_MODE=true`：无需任何 Key。**不要把真实 Key 写进仓库**（`.env` 已 gitignore）。
 
-```bash
-cp .env.example .env
-```
-
-默认值即 mock 模式，无需修改；**不要**把真实 Key 写进仓库。
-
-### 3. 启动后端（终端 A）
-
-Windows：
+### 3. 启动后端（终端 A，在仓库根）
 
 ```bat
-.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-macOS / Linux：
+验证：
 
 ```bash
-.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-验证（另开终端）：
-
-```bash
-curl -s http://127.0.0.1:8000/api/health
+curl -s http://127.0.0.1:8000/api/v1/health
 # {"trace_id":"...","status":"ok","mode":"mock",...}
 ```
 
-接口文档：<http://127.0.0.1:8000/docs>（OpenAPI 自动生成）。
+接口文档：<http://127.0.0.1:8000/docs>；契约快照：`contracts/`。
 
 ### 4. 启动前端（终端 B）
 
 ```bash
 cd frontend
-npm install
 npm run dev
 ```
 
-打开 <http://127.0.0.1:5173>，上传素材、下达任务、走审批、下载产物。
+打开 <http://127.0.0.1:5173>：上传素材 → 下达任务 → 计划/工具/审批 → 产物 → 审计用量。
 
 ### 5. 生成演示素材（可选但推荐）
 
 ```bash
 .venv/Scripts/python.exe scripts/make_sample.py
-# 已生成样例：data/samples/meeting_notes.docx（...）
+# data/samples/meeting_notes.docx
 ```
+
+## 模型配置（DeepSeek / 千问 / GLM）
+
+| 供应商 | 变量 | 默认模型 | 说明 |
+|---|---|---|---|
+| **DeepSeek（默认）** | `DEEPSEEK_API_KEY` | `deepseek-chat` | Base URL `https://api.deepseek.com/v1` |
+| 通义千问 DashScope | `DASHSCOPE_API_KEY`（兼容 `QWEN_API_KEY`） | 由 `MODEL_NAME` 决定（如 `qwen-plus`） | OpenAI 兼容模式 |
+| 智谱 GLM | `GLM_API_KEY` | 由 `MODEL_NAME` 决定（如 `glm-4`） | `https://open.bigmodel.cn/api/paas/v4` |
+
+- `ENGINE=mock|real|deepagents`（默认 `real`）；`MOCK_MODE=true` 或无 Key 时实际生效 mock，
+  并在 `/health` 的 `engine_effective`、事件 `run.started.mode`、前端顶部提示中明示。
+- `MODEL_PROVIDER=deepseek` + `MODEL_NAME=deepseek-chat`；`MODEL_FALLBACK_CHAIN=deepseek,qwen,glm,mock`。
+- **Key 只存引用**：设置中心/DB 只保存 `env:DEEPSEEK_API_KEY`；`GET /settings`、`GET /models` 不回显明文。
+- 切换供应商：改 `.env` 的 `MODEL_PROVIDER`/`MODEL_NAME`/`MODEL_FALLBACK_CHAIN`，或直接在设置中心保存（热生效）。
+- 真实模型失败会自动 fallback → 降级 mock，事件带 `degraded=true`，运行不中断。
+
+## 开发命令
+
+优先用 Makefile；**Windows 默认没有 `make`**，用右侧原始命令（或 `choco install make`）。
+
+| 目标 | Make | 原始命令（仓库根） |
+|---|---|---|
+| 一次装齐 | `make setup` | 见「快速开始」1–4 步 |
+| 启动后端 | `make api` | `.venv/Scripts/python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload` |
+| 启动前端 | `make web` | `cd frontend && npm ci && npm run dev` |
+| 后端+前端测试 | `make test` | `cd backend && ../.venv/Scripts/python.exe -m pytest -q`；`cd frontend && npm run test` |
+| 覆盖率 | `make coverage` | `cd backend && ../.venv/Scripts/python.exe -m pytest --cov=app --cov-fail-under=70`；`cd frontend && npm run test:coverage` |
+| 静态检查 | `make lint` | `cd backend && ruff check . && ruff format --check . && mypy app`；前端 `npm run lint && npm run format:check && npm run typecheck` |
+| 契约快照 | `make contract` | `.venv/Scripts/python.exe scripts/export_openapi.py --check`；重新生成用 `scripts/export_openapi.py` |
+| **30 条 smoke** | `make smoke` | 自动起 mock 服务(8004) → `.venv/Scripts/python.exe -m pytest tests -q --base-url=http://127.0.0.1:8004` → 停服务 |
+| Playwright 6 条 | `make e2e` | `cd frontend && npx playwright test`（需 5173 + 8000 已启动） |
+| 本地六门禁 | `make verify` | `lint + test + contract + smoke + build + security` 汇总 |
+| Docker | `make docker` | `docker compose up --build -d` |
+
+**Windows 代理变量**：若 `NO_PROXY` 含 `[::1]`，httpx 会报 `InvalidURL: Invalid port: ':1]'`。
+测试进程与 Makefile/CI 已统一设为 `NO_PROXY=localhost,127.0.0.1`；手动执行时：
+
+```bat
+set NO_PROXY=localhost,127.0.0.1
+```
+```bash
+export NO_PROXY=localhost,127.0.0.1
+```
+
+## 测试与质量门禁
+
+**后端**（`backend/tests`：unit / integration / contract / e2e）：
+
+```bash
+cd backend
+../.venv/Scripts/python.exe -m pytest -q                          # 117 passed, 1 skipped
+../.venv/Scripts/python.exe -m pytest --cov=app --cov-fail-under=70   # 84.70%（core 88%）
+```
+
+**30 条黑盒 smoke**（`tests/`，mock 服务 8004）：
+
+```bash
+# 方式 1：make smoke（自动起停 mock 服务）
+make smoke
+# 方式 2：先起 mock 服务再直接跑
+MOCK_MODE=true ENGINE=mock DATABASE_URL=sqlite:///data/b5_mock.db \
+  UPLOAD_DIR=./data/b5/uploads ARTIFACT_DIR=./data/b5/artifacts OUTBOX_DIR=./data/b5/outbox \
+  .venv/Scripts/python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8004
+.venv/Scripts/python.exe -m pytest tests -q --base-url=http://127.0.0.1:8004
+# → 30 passed, 1 skipped（真实模型用例默认跳过）
+```
+
+**真实模型 smoke**（1 条，消耗真实 token，默认跳过）：
+
+```bash
+RUN_REAL_MODEL_TEST=1 BASE_URL=http://127.0.0.1:8000 \
+  .venv/Scripts/python.exe -m pytest tests/test_real_smoke.py -q
+```
+
+**前端**：`cd frontend && npm run test`（24 passed）；覆盖率 `npm run test:coverage`（当前 8.54%，未达 60% 目标，见 DoD）。
+
+**Playwright 6 条**（页面可达 / 设置热更新 / 运行中心重试与回放 / 产物筛选预览 / 审计导出；需 8000 + 5173）：
+
+```bash
+cd frontend && npx playwright test     # 6 passed
+```
+
+**CI 六门禁**（`.github/workflows/ci.yml`）：backend-lint / backend-test（覆盖率 + smoke + 工作区洁净断言）/
+frontend-quality / contract（快照 diff + 生成类型一致性）/ build（vite + Docker 条件执行）/ security
+（secret/PII + pip-audit + npm audit + bandit）；Playwright 另跑 nightly。
 
 ## Docker Compose 启动
 
-前置：Docker Desktop / Docker Engine（含 compose v2）。
+前置：Docker Desktop / Engine（compose v2）。
 
 ```bash
-cp .env.example .env          # 可选：不建 .env 也会用默认的 mock 配置
+cp .env.example .env      # 可选
 docker compose up --build -d
-docker compose ps             # 两个服务都应为 healthy
+docker compose ps         # api healthy 后 web 启动
+curl -s http://127.0.0.1:8080/api/v1/health
 ```
 
-- 工作台：<http://127.0.0.1:8080>
-- 健康检查：`curl -s http://127.0.0.1:8000/api/health`
-- 数据卷：`app-data`（`/app/data`：uploads / artifacts / outbox / app.db）
-- 日志：`docker compose logs -f api`
-- 停止并清理：`docker compose down -v`
-
-> 校验配置：`docker compose config`。当前开发机未安装 Docker，容器链路未在本机实测，
-> 见 [KNOWN_ISSUES.md](KNOWN_ISSUES.md) #1。
+- 工作台 <http://127.0.0.1:8080>；api 直连 8000；数据卷 `app-data`（/app/data）。
+- `ENGINE=mock`（默认）无需 Key；真实模式在 `.env` 填 Key 并 `ENGINE=real`。
+- 当前开发机**未安装 Docker**，镜像未实测（KNOWN_ISSUES #1）；配置已按 `backend.app.main:app` 适配并静态校验。
 
 ## mock 模式
 
-`MOCK_MODE=true`（默认）时：
+`MOCK_MODE=true` 或 `ENGINE=mock` 时：
 
-- **不调用任何外部模型**，由内置确定性脚本引擎按固定剧本产出计划、工具调用、审批与 DOCX；
-  SSE 时序与真实模式一致（含 `message.delta` 流式增量）。
-- **邮件只写本地 mock 发件箱**（`data/outbox/`），绝不真实外发；审批拒绝时零写入。
-- CI 与本地测试无需网络；断网可完整演示。
+- 不调用外部模型，由内置确定性引擎产出计划/工具调用/审批/DOCX；SSE 时序与真实模式一致。
+- 邮件只写 `data/outbox/`（`.eml`），**绝不真实外发**；审批拒绝时零写入。
+- 断网可完整演示；CI 与 30 条 smoke 全部基于 mock。
 
-切真实模型：在 `.env` 设置 `MOCK_MODE=false`、`MODEL_PROVIDER=openai`、`MODEL_NAME`、`OPENAI_API_KEY`、
-`OPENAI_BASE_URL` 后重启 api。模型超时/限流会自动降级回 mock，事件带 `degraded:true`，
-前端顶部提示「当前使用演示模式」。详见 [ADR 0002](docs/adr/0002-mock-first.md)。
+## 8 分钟 Demo
 
-## 5 分钟 Demo
+完整时间轴与备用台词见 **[docs/demo.md](docs/demo.md)**（设置热更新 → 上传 → 计划/工具 → 审批拒绝/批准 →
+产物中心 → 运行中心取消/重试/回放 → 审计导出 → 可选真实模型）。
 
-完整时间轴、讲解词与演示前检查清单见 **[docs/demo.md](docs/demo.md)**。摘要：
+## 扩展点清单（12 项）
 
-1. 0:00 打开页面，展示三栏布局与空状态；
-2. 0:30 上传 `data/samples/meeting_notes.docx`；
-3. 1:00 输入「把这份材料整理成 600 字周报，发我邮箱草稿」；
-4. 1:30 计划卡 4 条 todos 逐条打勾；
-5. 2:30 工具卡展示 `file.read` / `doc.generate_report` 入参与结果；
-6. 3:30 **先点「拒绝」** 演示拦截，再重新发起并「批准」；
-7. 4:30 产物预览 + 下载 DOCX（Word 可打开）；
-8. 4:45 审计记录（runs / approvals / artifacts）。
-
-## 测试
-
-```bash
-# 先启动后端（见上文），再执行
-.venv/Scripts/python.exe -m pytest tests -v
-# 指定后端地址
-.venv/Scripts/python.exe -m pytest tests -v --base-url=http://127.0.0.1:8000
-```
-
-10 条黑盒 smoke：health、建会话、上传、SSE 全链路（事件顺序/审批挂起/批准收尾/DOCX 校验）、
-审批拒绝、404/409/415 错误路径、审计、预览。详见 [tests/README.md](tests/README.md)。
-验收要求 ≥ 8 条通过（DoD 第 10 条）。
-
-## 辅助脚本
-
-```bash
-# 生成演示用会议记录 DOCX（无个人信息，邮箱为 example 域名）
-.venv/Scripts/python.exe scripts/make_sample.py --out data/samples/meeting_notes.docx
-
-# 导出四张表为 JSON（默认 data/export/export.json）
-.venv/Scripts/python.exe scripts/export.py --out data/export/export.json
-
-# 回灌（upsert；--replace 先清空目标表）
-.venv/Scripts/python.exe scripts/export.py --import data/export/export.json
-```
-
-`export.py` 读取 `DATABASE_URL`（或 `--db` 指定 SQLite 文件）；PostgreSQL 导出需自行扩展（脚本内注明）。
+| # | 扩展点 | 位置 | 验收方式 |
+|---|--------|------|----------|
+| E1 | 工具 | `backend/app/tools/{spec,registry}.py` + `builtin/` | 现场加 echo 工具，模型可调用 |
+| E2 | 连接器 | `backend/app/connectors/{base,registry,mail_mock,mail_imap}.py` | MOCK_MODE 切换前后主链路可用 |
+| E3 | 子智能体 | `backend/app/subagents/{spec,registry}.py` | 1 实现 + 2 占位、调度可见 |
+| E4 | 技能 | `backend/app/skills/*/SKILL.md` + `skill_service` | 启停影响提示词（`/api/v1/skills`） |
+| E5 | Agent 引擎 | `backend/app/agents/{engine_protocol,mock_engine,real_engine}.py` | 切 mock↔real，事件协议不变 |
+| E6 | 模型供应商 | `backend/app/providers/` + `model_router.py` | 新增 Provider 类 + 配置参与 fallback |
+| E7 | 事件 | `docs/events.md` + `core/events.py` + `run_events` | v1.1 只追加；Last-Event-ID 回放 |
+| E8 | 配置 | `core/config.py` + `services/settings_service.py` | 设置热更新；密钥引用 |
+| E9 | 存储 | `infra/db/`（SQLAlchemy+Alembic）+ `domain/ports.py` | SQLite/PG 同迁移链 |
+| E10 | 插件 | `backend/app/plugins.py`（entry points） | 示例插件工具自动被发现 |
+| E11 | 特性开关 | `FEATURE_FLAGS` + 前端 `shared/config` | 关闭入口消失 |
+| E12 | 模板 | `services/template_service.py` + `/templates` | 自定义模板可生成产物 |
 
 ## 环境变量
 
@@ -276,62 +307,46 @@ docker compose ps             # 两个服务都应为 healthy
 
 | 变量 | 作用 | 默认值 |
 |------|------|--------|
-| `MOCK_MODE` | 是否使用 mock 模型与连接器 | `true` |
-| `MODEL_PROVIDER` / `MODEL_NAME` | 模型供应商与型号 | `mock` / `mock-scripted` |
-| `OPENAI_API_KEY` / `OPENAI_BASE_URL` | 真实模式凭据与兼容接口地址（**不入库**；`MODEL_API_KEY` 仅作计划书命名占位） | 空 / `https://api.openai.com/v1` |
-| `MOCK_MODEL_SPEED` | mock 流式输出速度 | `0.05` |
-| `MODEL_TIMEOUT_SECONDS` | 真实模型调用超时 | `20` |
-| `DATABASE_URL` | SQLite 或 PostgreSQL 连接串 | `sqlite:///data/app.db` |
-| `UPLOAD_DIR` / `ARTIFACT_DIR` / `OUTBOX_DIR` | 上传、产物、mock 发件箱目录 | `./data/uploads` / `./data/artifacts` / `./data/outbox` |
-| `APPROVAL_RULES` | 需审批的工具（逗号分隔） | `mail.send,file.delete` |
-| `APPROVAL_TIMEOUT_SECONDS` | 审批等待上限 | `180` |
-| `MAIL_TO` | mock 收件人（示例邮箱） | `me@example.com` |
-| `ALLOWED_ORIGINS` | 允许的前端来源（CORS） | `http://127.0.0.1:5173,...` |
-| `MAX_UPLOAD_MB` | 上传大小上限 | `20` |
+| `ENGINE` | 引擎：`mock / real / deepagents` | `real`（无 Key/mock 时实际 mock） |
+| `MOCK_MODE` | 强制 mock（CI/断网演示） | `true` |
+| `MODEL_PROVIDER` / `MODEL_NAME` | 供应商与模型 | `deepseek` / `deepseek-chat` |
+| `MODEL_FALLBACK_CHAIN` | fallback 顺序 | `deepseek,qwen,glm,mock` |
+| `DEEPSEEK_API_KEY` / `DASHSCOPE_API_KEY` / `GLM_API_KEY` | 供应商 Key（只放 .env） | 空 |
+| `MODEL_TIMEOUT_SECONDS` / `MODEL_MAX_STEPS` | 超时 / ReAct 步数上限 | `60` / `8` |
+| `DATABASE_URL` | SQLite/PostgreSQL 连接串 | `sqlite:///data/app.db` |
+| `APPROVAL_RULES` / `APPROVAL_TIMEOUT_SECONDS` | 审批工具 / 超时 | `mail.send` / `180` |
+| `UPLOAD_DIR` / `ARTIFACT_DIR` / `OUTBOX_DIR` | 目录 | `./data/{uploads,artifacts,outbox}` |
+| `LOG_FORMAT` | `json / text` | `json` |
+| `FEATURE_FLAGS` | 特性开关（JSON） | `{}` |
 
-## 扩展点清单
-
-对应计划书附录 A 的 E1–E10，验收时逐条演示或展示代码位置：
-
-| # | 扩展点 | 位置 | 验收方式 |
-|---|--------|------|----------|
-| E1 | 工具注册表 | `backend/tools/registry.py` | 现场新增 echo 工具，重启后可调用 |
-| E2 | 连接器接口 + mock | `backend/connectors/base.py` | `MOCK_MODE` 切换前后主链路均可用 |
-| E3 | 子智能体注册表 | `backend/subagents/registry.py` | 1 个实现 + 2 个占位声明 |
-| E4 | 技能目录 | `backend/skills/` | 展示 `weekly-report/SKILL.md` 被加载的日志 |
-| E5 | 存储抽象 | `backend/store/repo.py` + `deploy/migrations/` | repo 接口 + SQLite 实现 + PG 迁移脚本 |
-| E6 | 事件协议 v1 | `docs/events.md` + `frontend/src/types/events.ts` | 两边一一对应 |
-| E7 | 审批策略配置 | `APPROVAL_RULES` | 改配置后新增审批工具生效 |
-| E8 | 特性开关 | 前端占位页开关 | 关闭后占位页入口消失 |
-| E9 | mock 模型 | `MOCK_MODE` | 断网启动完整演示 |
-| E10 | 导出脚本 | `scripts/export.py` | 导出四张表 JSON 并可回灌 |
-
-> 目录与接口占位以 `backend/` 实际实现为准；若某项尚未落地，按 [docs/acceptance.md](docs/acceptance.md)
-> 的 E7 证据项记录差异，不在此处虚报。
+> `.env` 已 gitignore；CI secret scan 只扫 git 跟踪文件并显式排除 `.env*`。
 
 ## 已知问题
 
-先读 **[KNOWN_ISSUES.md](KNOWN_ISSUES.md)**。演示前重点确认：
+先读 **[KNOWN_ISSUES.md](KNOWN_ISSUES.md)**（每条含影响+绕过方式）。演示/验收前重点确认：
 
-- 本机无 Docker / make 时的替代验证方式；
-- 干净环境先跑 `scripts/make_sample.py` 生成演示素材；
-- 测试前必须先启动后端；
-- SQLite 单机限制与 PostgreSQL 迁移路径。
+- 本机无 Docker：镜像未实测；无 GNU make；
+- 后端 `uv.lock` 缺失（pyyaml 已由 Lead 补入依赖；clean-install 可启动已验证）；
+- 前端覆盖率 8.61% 未达 60%；生成类型已与契约快照同步；
+- Playwright 依赖本机 Chrome（`channel: 'chrome'`）；
+- Windows `NO_PROXY=[::1]` 问题（测试/Makefile/CI 已处理）。
+
+## 贡献与发布
+
+- 流程与规范见 [CONTRIBUTING.md](CONTRIBUTING.md)：分支 `feat/xxx`、PR ≤400 行、一人 review、当日合并；
+  Conventional Commits（`pre-commit install` 后含 commit-msg 校验，见 `scripts/check_commit_msg.py`）。
+- 契约规则：`docs/events.md`/`docs/api.md` **只追加**；改接口必须同 PR 更新 `contracts/` 快照。
+- 版本：`v0.2.0`（V2.1），见 [CHANGELOG.md](CHANGELOG.md)；许可证 [LICENSE](LICENSE)（MIT）。
 
 ## 文档索引
 
 | 文档 | 内容 |
 |------|------|
-| [docs/api.md](docs/api.md) | 接口契约 v1（已冻结，只允许追加） |
-| [docs/events.md](docs/events.md) | SSE 事件协议 v1（已冻结） |
-| [docs/demo.md](docs/demo.md) | 5 分钟 Demo 脚本 + 演示前检查清单 |
-| [docs/acceptance.md](docs/acceptance.md) | DoD 12 条勾选 + 证据模板 |
-| [docs/adr/0001](docs/adr/0001-minimal-architecture.md) | 单容器 + 进程内 Agent |
-| [docs/adr/0002](docs/adr/0002-mock-first.md) | mock 先行与降级 |
-| [docs/adr/0003](docs/adr/0003-builtin-engine-vs-deepagents.md) | 内置引擎 vs deepagents |
-| [tests/README.md](tests/README.md) | smoke 用例与运行方式 |
-| [deploy/migrations/0001_init.sql](deploy/migrations/0001_init.sql) | PostgreSQL 四表 DDL |
-
-## 许可
-
-内部演示项目，未开源。
+| [docs/api.md](docs/api.md) | API v1 契约（32 paths / 40 ops；旧 /api 兼容） |
+| [docs/events.md](docs/events.md) | SSE 事件 v1.1（12 类；重放/心跳/扩展字段） |
+| [docs/demo.md](docs/demo.md) | 8 分钟 Demo 脚本 + 演示前检查清单 |
+| [docs/acceptance.md](docs/acceptance.md) | DoD 30 条逐条勾选 + 证据 |
+| [docs/adr/](docs/adr/) | 架构决策记录 0001–0005 |
+| [contracts/README.md](contracts/README.md) | 契约快照生成/校验与变更规则 |
+| [tests/README.md](tests/README.md) | 30 条 smoke 与 evals 用例映射 |
+| [deploy/migrations/0001_init.sql](deploy/migrations/0001_init.sql) | V2.0 四表 DDL 基线（V2.1 用 Alembic） |

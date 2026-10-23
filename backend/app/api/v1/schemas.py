@@ -1,0 +1,520 @@
+"""API 请求/响应模型（Pydantic）。
+
+约定：所有 JSON 响应顶层带 trace_id；字段尽量给 description，便于前端 gen:api 生成类型与文档。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class ErrorDetail(BaseModel):
+    code: str = Field(description="错误码，见 core/errors.py ErrorCode 枚举")
+    message: str = Field(description="人类可读错误信息")
+    details: Any | None = Field(default=None, description="结构化补充信息（可选）")
+
+
+class ErrorResponse(BaseModel):
+    trace_id: str = Field(description="请求追踪 ID")
+    error: ErrorDetail
+
+
+# ---------- health ----------
+class HealthOut(BaseModel):
+    trace_id: str
+    status: str = Field(description="服务状态，固定 ok")
+    version: str = Field(description="后端版本")
+    git_sha: str = Field(description="当前提交 SHA")
+    mode: str = Field(description="mock | real")
+    provider: str = Field(description="当前模型供应商")
+    model: str = Field(description="当前模型名")
+    degraded: bool = Field(description="真实模型探测失败后是否已降级")
+    mock: bool
+    tools: int = Field(description="已注册工具数量")
+    subagents: int = Field(description="子智能体数量")
+    skills: list[str] = Field(description="已加载技能名")
+    prompt_version: str
+    engine: str = Field(default="real", description="配置的引擎：mock | real | deepagents")
+    engine_effective: str = Field(
+        default="mock", description="实际生效引擎（无 Key/引擎未实现时自动降级）"
+    )
+    engine_supported: bool = Field(
+        default=True, description="配置的引擎是否已有实现（deepagents 为 planned）"
+    )
+    engines: list[str] = Field(default_factory=list)
+    approval_tools: list[str] = Field(default_factory=list)
+
+
+# ---------- threads ----------
+class ThreadCreateIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    title: str | None = Field(default=None, description="会话标题，缺省为『新会话』")
+
+
+class ThreadUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    title: str | None = Field(default=None, description="重命名（非空）")
+    pinned: bool | None = Field(default=None, description="是否置顶")
+
+
+class ThreadOut(BaseModel):
+    thread_id: str
+    title: str
+    created_at: str
+    updated_at: str
+    pinned: bool = False
+    message_count: int = 0
+    artifact_count: int = 0
+
+
+class ThreadListOut(BaseModel):
+    trace_id: str
+    threads: list[ThreadOut]
+    total: int = Field(default=0, description="过滤后总数")
+    page: int = Field(default=1)
+    page_size: int = Field(default=20)
+
+
+class MessageOut(BaseModel):
+    message_id: str
+    thread_id: str
+    role: str
+    content: str
+    run_id: str | None = None
+    created_at: str
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class ArtifactOut(BaseModel):
+    artifact_id: str
+    type: str = Field(description="docx | pdf | txt | xlsx | upload")
+    filename: str
+    size: int
+    sha256: str = ""
+    content_type: str = ""
+    created_at: str
+    thread_id: str
+    run_id: str | None = None
+    download_url: str
+    preview_url: str
+    extra: dict[str, Any] = Field(default_factory=dict)
+    has_preview_file: bool = False
+    has_text: bool = False
+
+
+class ThreadDetailOut(ThreadOut):
+    messages: list[MessageOut] = Field(default_factory=list)
+    artifacts: list[ArtifactOut] = Field(default_factory=list)
+
+
+class ThreadDetailEnvelope(ThreadDetailOut):
+    trace_id: str
+
+
+class ThreadCreateOut(ThreadOut):
+    trace_id: str
+
+
+# ---------- files ----------
+class UploadItemOut(BaseModel):
+    file_id: str
+    artifact_id: str
+    filename: str
+    size: int
+    type: str = Field(description="扩展名（不含点）")
+    ext: str
+    chars: int = Field(description="解析后字数")
+    parsed: bool
+    text_preview: str = Field(default="", description="解析文本前 200 字预览")
+
+
+class UploadResultOut(UploadItemOut):
+    """兼容 v0.1 单文件响应（顶层为第一个文件字段），并追加 files 列表。"""
+
+    trace_id: str
+    files: list[UploadItemOut] = Field(description="本次上传的全部文件")
+
+
+class FileOut(BaseModel):
+    file_id: str
+    artifact_id: str
+    filename: str
+    size: int
+    type: str
+    ext: str
+    chars: int
+    parsed: bool
+    text_preview: str = ""
+    created_at: str
+
+
+class FileListOut(BaseModel):
+    trace_id: str
+    thread_id: str
+    files: list[FileOut]
+
+
+class DeleteOut(BaseModel):
+    trace_id: str
+    deleted: bool = True
+    artifact_id: str
+    trashed: list[str] = Field(default_factory=list, description="移入回收站的文件路径")
+
+
+# ---------- runs ----------
+class RunRequestIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    message: str = ""
+    mode: str | None = Field(default=None, description="mock | real；缺省按配置")
+    run_id: str | None = Field(
+        default=None, description="断线续传：配合 Last-Event-ID / after 回放该运行事件"
+    )
+
+
+class RunOut(BaseModel):
+    run_id: str
+    thread_id: str
+    status: str = Field(description="running | completed | rejected | failed | cancelled")
+    mode: str
+    engine: str
+    provider: str
+    model: str
+    tokens: int
+    cost_cny: float
+    started_at: str
+    finished_at: str | None = None
+    error_code: str | None = None
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class RunListOut(BaseModel):
+    trace_id: str
+    runs: list[RunOut]
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+
+
+class RunEnvelope(RunOut):
+    trace_id: str
+
+
+class RunCancelOut(BaseModel):
+    trace_id: str
+    run_id: str
+    cancelled: bool = Field(description="本次是否真正中断了运行")
+    status: str = Field(description="取消后（或原本）的运行状态")
+    idempotent: bool = Field(description="重复取消时为 true")
+
+
+class RunEventOut(BaseModel):
+    seq: int
+    event: str
+    data: dict[str, Any]
+    created_at: str
+
+
+class RunEventsOut(BaseModel):
+    trace_id: str
+    run_id: str
+    events: list[RunEventOut]
+
+
+# ---------- approvals ----------
+class ApprovalRequestIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    decision: str = Field(description="approved | rejected")
+    comment: str | None = None
+
+
+class ApprovalDecisionOut(BaseModel):
+    trace_id: str
+    approval_id: str
+    decision: str
+    decided_at: str
+    resumed: bool
+
+
+class ApprovalOut(BaseModel):
+    approval_id: str
+    thread_id: str
+    run_id: str | None
+    tool: str
+    risk: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    decision: str | None = None
+    comment: str | None = None
+    created_at: str
+    decided_at: str | None = None
+    policy_version: str = "v1"
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------- audit / usage ----------
+class AuditRunOut(BaseModel):
+    run_id: str
+    started_at: str
+    finished_at: str | None = None
+    status: str
+    mode: str
+    engine: str
+    provider: str
+    model: str
+    tokens: int
+    cost_cny: float
+    elapsed_ms: int
+    error_code: str | None = None
+    degraded: bool = False
+    approvals: list[dict[str, Any]] = Field(default_factory=list)
+    artifacts: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class AuditOut(BaseModel):
+    trace_id: str
+    thread_id: str
+    thread_title: str = ""
+    runs: list[AuditRunOut]
+    approvals: list[ApprovalOut]
+    artifacts: list[ArtifactOut]
+
+
+class UsageDayOut(BaseModel):
+    date: str
+    runs: int
+    tokens: int
+    cost_cny: float
+    elapsed_ms: int
+
+
+class UsageProviderOut(BaseModel):
+    provider: str
+    runs: int
+    tokens: int
+    cost_cny: float
+
+
+class UsageModelOut(BaseModel):
+    model: str
+    runs: int
+    tokens: int
+    cost_cny: float
+
+
+class UsageOut(BaseModel):
+    trace_id: str
+    thread_id: str | None = None
+    range: str = Field(default="7d", description="7d | 30d | today | all")
+    since: str | None = None
+    runs: int
+    tokens: int
+    cost_cny: float
+    elapsed_ms: int
+    avg_elapsed_ms: int
+    by_status: dict[str, int]
+    by_provider: list[UsageProviderOut] = Field(default_factory=list)
+    by_model: list[UsageModelOut] = Field(default_factory=list)
+    by_day: list[UsageDayOut]
+
+
+# ---------- settings / models ----------
+class SettingSecretOut(BaseModel):
+    configured: bool
+    ref: str = Field(description="密钥环境变量引用，如 env:DASHSCOPE_API_KEY")
+    via: str | None = Field(default=None, description="兼容回退来源，如 env:OPENAI_API_KEY")
+
+
+class SettingsOut(BaseModel):
+    trace_id: str
+    engine: str = Field(description="引擎：mock | real | deepagents")
+    approval_rules: list[str] = Field(description="需审批工具列表")
+    mock_mode: bool
+    model_provider: str
+    model_name: str
+    fallback_chain: list[str]
+    mail_to: str
+    max_upload_mb: int
+    model_timeout_seconds: float
+    approval_timeout_seconds: int
+    feature_flags: dict[str, Any] = Field(default_factory=dict)
+    sources: dict[str, str] = Field(
+        description="每个可配置项的来源：db | env | default",
+        examples=[{"model_provider": "env", "approval_rules": "db"}],
+    )
+    env_hints: dict[str, str] = Field(
+        description="对应环境变量名", examples=[{"model_provider": "MODEL_PROVIDER"}]
+    )
+    secrets: dict[str, SettingSecretOut] = Field(description="模型 Key 只返回引用，不返回明文")
+    database_url: str
+    upload_dir: str
+    artifact_dir: str
+    log_level: str
+    environment: str
+
+
+class SettingsUpdateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    engine: str | None = Field(default=None, description="mock | real | deepagents")
+    approval_rules: str | list[str] | None = None
+    mock_mode: bool | None = None
+    model_provider: str | None = None
+    model_name: str | None = None
+    fallback_chain: str | list[str] | None = None
+    mail_to: str | None = None
+    max_upload_mb: int | None = Field(default=None, ge=1, le=200)
+    model_timeout_seconds: float | None = None
+    approval_timeout_seconds: int | None = None
+    feature_flags: dict[str, Any] | None = None
+
+
+class ModelOut(BaseModel):
+    id: str
+    provider: str
+    base_url: str
+    model: str
+    api_key_ref: str = Field(description="Key 引用，如 env:DEEPSEEK_API_KEY（不返回明文）")
+    configured: bool = Field(description="对应环境变量中的 Key 是否存在")
+    enabled: bool
+    priority: int
+    builtin: bool = Field(default=False, description="是否来自环境变量内置配置")
+    last_probe: dict[str, Any] | None = Field(default=None, description="最近一次探测结果")
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class ModelListOut(BaseModel):
+    trace_id: str
+    models: list[ModelOut]
+
+
+class ModelEnvelope(ModelOut):
+    trace_id: str
+
+
+class ModelCreateIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str | None = Field(default=None, description="更新已有登记时传入")
+    provider: str = Field(description="deepseek | qwen | glm | openai | 自定义")
+    base_url: str | None = None
+    model: str | None = None
+    api_key_ref: str | None = Field(default=None, description="只允许 env:NAME 形式；禁止明文 Key")
+    priority: int = 100
+    enabled: bool = True
+
+
+class ModelTestOut(BaseModel):
+    trace_id: str
+    ok: bool
+    provider: str
+    model: str
+    api_key_ref: str
+    latency_ms: int
+    returned_model: str | None = None
+    reason: str | None = Field(default=None, description="失败原因（脱敏，不含 Key）")
+
+
+# ---------- templates / skills ----------
+class TemplateSectionOut(BaseModel):
+    heading: str
+    source: str = Field(description="summary | progress | data | risk | plan")
+
+
+class TemplateOut(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    builtin: bool = False
+    enabled: bool = True
+    sections: list[TemplateSectionOut] = Field(default_factory=list)
+
+
+class TemplateListOut(BaseModel):
+    trace_id: str
+    templates: list[TemplateOut]
+
+
+class TemplateEnvelope(TemplateOut):
+    trace_id: str
+
+
+class TemplateCreateIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str | None = None
+    name: str
+    description: str = ""
+    sections: list[TemplateSectionOut] = Field(
+        description="小节顺序与数据来源映射",
+        examples=[[{"heading": "本周进展", "source": "progress"}]],
+    )
+
+
+class TemplateRenderOut(BaseModel):
+    trace_id: str
+    run_id: str
+    template: str
+    artifact: ArtifactOut
+
+
+class SkillOut(BaseModel):
+    name: str
+    description: str
+    triggers: list[str] = Field(default_factory=list)
+    enabled: bool
+    content_chars: int = 0
+
+
+class SkillListOut(BaseModel):
+    trace_id: str
+    skills: list[SkillOut]
+    prompt_chars: int = Field(description="当前运行时提示词长度，启停技能后立即变化")
+
+
+class SkillPatchIn(BaseModel):
+    enabled: bool
+
+
+class SkillPatchOut(BaseModel):
+    trace_id: str
+    name: str
+    enabled: bool
+    prompt_chars: int
+
+
+# ---------- extensions / artifacts lists ----------
+class ToolOut(BaseModel):
+    name: str
+    description: str
+    risk: str
+    schema_: dict[str, Any] = Field(alias="schema")
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ToolListOut(BaseModel):
+    trace_id: str
+    tools: list[ToolOut]
+
+
+class SubagentOut(BaseModel):
+    name: str
+    description: str
+    tools: list[str] = Field(default_factory=list)
+    status: str
+    step_limit: int
+
+
+class SubagentListOut(BaseModel):
+    trace_id: str
+    subagents: list[SubagentOut]
+
+
+class ArtifactListOut(BaseModel):
+    trace_id: str
+    artifacts: list[ArtifactOut]
+    total: int = 0
+    page: int = 1
+    page_size: int = 20
+
+
+class ArtifactEnvelope(ArtifactOut):
+    trace_id: str

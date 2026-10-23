@@ -1,0 +1,264 @@
+import { describe, expect, it } from 'vitest';
+import { EVENT_VERSION } from '../../../shared/types/events';
+import { parseRunEvent } from '../../../shared/types/events';
+import {
+  createInitialState,
+  selectBlockingApproval,
+  selectInputDisabled,
+  workbenchReducer,
+} from './workbench';
+import type { WorkbenchAction, WorkbenchState } from './workbench';
+import type { ParsedRunEvent, RunEventMap, RunEventName } from '../../../shared/types/events';
+
+const AT = '2026-10-23T10:00:00+08:00';
+const RUN_ID = 'r_test_01';
+
+function event<T extends RunEventName>(name: T, data: RunEventMap[T]): ParsedRunEvent {
+  const parsed = parseRunEvent(name, {
+    ...(data as unknown as Record<string, unknown>),
+    version: EVENT_VERSION,
+    run_id: RUN_ID,
+  });
+  if (!parsed) throw new Error(`invalid event ${name}`);
+  return parsed;
+}
+
+function dispatch(state: WorkbenchState, action: WorkbenchAction): WorkbenchState {
+  return workbenchReducer(state, action);
+}
+
+function startStreaming(): WorkbenchState {
+  let state = createInitialState();
+  state = dispatch(state, { type: 'run/begin', threadId: 'th_1', message: '生成周报', at: AT });
+  state = dispatch(state, {
+    type: 'run/event',
+    parsed: event('run.started', {
+      version: EVENT_VERSION,
+      run_id: RUN_ID,
+      thread_id: 'th_1',
+      mode: 'mock',
+      model: 'mock-scripted',
+    }),
+    frameId: '1',
+    at: AT,
+  });
+  return state;
+}
+
+describe('workbench reducer 状态机', () => {
+  it('初始为 idle：输入可用、没有待审批', () => {
+    const state = createInitialState();
+    expect(state.status).toBe('idle');
+    expect(selectInputDisabled(state)).toBe(false);
+    expect(selectBlockingApproval(state)).toBeNull();
+    expect(state.timeline).toHaveLength(0);
+  });
+
+  it('run.started 进入 streaming，message.delta 增量追加并在 completed 固化', () => {
+    let state = startStreaming();
+    expect(state.status).toBe('streaming');
+    expect(selectInputDisabled(state)).toBe(true);
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('message.delta', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        message_id: 'm_1',
+        delta: '我先读取',
+        index: 0,
+      }),
+      frameId: '2',
+      at: AT,
+    });
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('message.delta', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        message_id: 'm_1',
+        delta: '素材。',
+        index: 1,
+      }),
+      frameId: '3',
+      at: AT,
+    });
+
+    const streamingMessage = state.timeline.find((item) => item.id === 'm_1');
+    expect(streamingMessage?.kind).toBe('message');
+    if (streamingMessage?.kind !== 'message') throw new Error('message missing');
+    expect(streamingMessage.message.content).toBe('我先读取素材。');
+    expect(streamingMessage.message.streaming).toBe(true);
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('message.completed', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        message_id: 'm_1',
+        content: '我先读取素材。',
+      }),
+      frameId: '4',
+      at: AT,
+    });
+    const completed = state.timeline.find((item) => item.id === 'm_1');
+    if (completed?.kind !== 'message') throw new Error('message missing');
+    expect(completed.message.streaming).toBe(false);
+  });
+
+  it('plan.updated 整体替换 todos，tool.finished 追加工具卡与子智能体', () => {
+    let state = startStreaming();
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('plan.updated', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        todos: [
+          { id: 't1', content: '读取材料', status: 'in_progress' },
+          { id: 't2', content: '生成文档', status: 'pending' },
+        ],
+      }),
+      frameId: '2',
+      at: AT,
+    });
+    expect(state.plan?.todos).toHaveLength(2);
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('tool.finished', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        tool: 'file.read',
+        ok: true,
+        risk: 'low',
+        summary: '已读取 2 个文件',
+        duration_ms: 120,
+        input: { files: ['a.txt'] },
+        output: { chars: 1240 },
+        artifact_id: null,
+        subagent: { id: 'doc_agent', name: '文档智能体', role: '成文', status: 'running' },
+      }),
+      frameId: '3',
+      at: AT,
+    });
+    expect(state.timeline.filter((item) => item.kind === 'tool')).toHaveLength(1);
+    expect(state.timeline.filter((item) => item.kind === 'subagent')).toHaveLength(1);
+  });
+
+  it('approval.required 阻塞输入，审批通过后回到 streaming', () => {
+    let state = startStreaming();
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('approval.required', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        approval_id: 'a_1',
+        tool: 'mail.send',
+        risk: 'high',
+        message: '即将发送邮件，请确认',
+        preview: { to: 'me@example.com', impact: '写入 mock 发件箱' },
+      }),
+      frameId: '7',
+      at: AT,
+    });
+
+    expect(state.status).toBe('waiting_approval');
+    expect(selectBlockingApproval(state)?.approval_id).toBe('a_1');
+    expect(selectInputDisabled(state)).toBe(true);
+
+    state = dispatch(state, {
+      type: 'approval/decided',
+      approvalId: 'a_1',
+      decision: 'approved',
+      at: AT,
+    });
+    expect(state.status).toBe('streaming');
+    expect(selectBlockingApproval(state)).toBeNull();
+  });
+
+  it('run.completed 进入 done 并记录用量，消息结束打字态', () => {
+    let state = startStreaming();
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('run.completed', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        status: 'completed',
+        tokens: 8123,
+        cost_cny: 0.06,
+        elapsed_ms: 41700,
+        artifact_ids: ['art_1'],
+        approvals: [{ approval_id: 'a_1', tool: 'mail.send', decision: 'approved' }],
+        degraded: false,
+      }),
+      frameId: '9',
+      at: AT,
+    });
+
+    expect(state.status).toBe('done');
+    expect(state.usage?.tokens).toBe(8123);
+    expect(state.usage?.status).toBe('completed');
+    expect(selectInputDisabled(state)).toBe(false);
+  });
+
+  it('run.failed 进入 error，并把进行中的 todo 与待审批标记失效', () => {
+    let state = startStreaming();
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('plan.updated', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        todos: [{ id: 't1', content: '读取材料', status: 'in_progress' }],
+      }),
+      frameId: '2',
+      at: AT,
+    });
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('approval.required', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        approval_id: 'a_1',
+        tool: 'mail.send',
+        risk: 'high',
+        message: '请确认',
+        preview: {},
+      }),
+      frameId: '3',
+      at: AT,
+    });
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('run.failed', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        error: { code: 'APPROVAL_TIMEOUT', message: '审批超时', retryable: true },
+        degraded: true,
+      }),
+      frameId: '4',
+      at: AT,
+    });
+
+    expect(state.status).toBe('error');
+    expect(state.runError?.code).toBe('APPROVAL_TIMEOUT');
+    expect(state.degraded).toBe(true);
+    expect(state.plan?.todos[0]?.status).toBe('cancelled');
+    expect(selectBlockingApproval(state)).toBeNull();
+  });
+
+  it('停止运行回到 idle 并保留已生成内容', () => {
+    let state = startStreaming();
+    state = dispatch(state, { type: 'run/stopped', at: AT });
+    expect(state.status).toBe('idle');
+    expect(state.connection).toBe('closed');
+    const systemNote = state.timeline.find(
+      (item) => item.kind === 'message' && item.message.role === 'system',
+    );
+    expect(systemNote).toBeDefined();
+  });
+
+  it('未知事件在解析层被忽略', () => {
+    expect(parseRunEvent('subagent.magic', { version: 1, run_id: RUN_ID })).toBeNull();
+    expect(parseRunEvent('run.started', { version: 2, run_id: RUN_ID })).toBeNull();
+  });
+});

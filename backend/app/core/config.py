@@ -1,0 +1,219 @@
+"""配置唯一来源（pydantic-settings）。禁止在业务代码里散落 os.getenv。
+
+环境变量来源优先级：进程环境 > 仓库根 .env > 字段默认值。
+密钥字段只从环境读取，不做日志/回显。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# backend/app/core/config.py -> 仓库根
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+# 各供应商的 OpenAI 兼容默认 Base URL（可用环境变量覆盖）
+PROVIDER_DEFAULTS: dict[str, str] = {
+    "deepseek": "https://api.deepseek.com/v1",
+    "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    "glm": "https://open.bigmodel.cn/api/paas/v4",
+    "openai": "https://api.openai.com/v1",
+}
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # ---- 应用 ----
+    app_name: str = "office-agent-backend"
+    version: str = "0.2.0"
+    environment: str = "dev"
+    log_level: str = "INFO"
+    log_format: str = "json"  # json | text
+    git_sha: str = ""  # 未显式提供时由 core.utils.detect_git_sha() 填充
+
+    # ---- 模型 ----
+    engine: str = "real"  # mock | real | deepagents
+    model_provider: str = "mock"
+    model_name: str = "mock-scripted"
+    model_fallback_chain: str = "mock"
+    mock_mode: bool = True
+    mock_model_speed: float = 0.05
+    model_timeout_seconds: float = 30.0
+    model_max_steps: int = 8
+    model_max_tokens: int = 2000
+    # 各家 Key（只从环境读取）
+    deepseek_api_key: str = ""
+    # 通义千问：qwen_api_key（QWEN_API_KEY）兼顾 DASHSCOPE_API_KEY（旧名）
+    qwen_api_key: str = ""
+    dashscope_api_key: str = ""
+    glm_api_key: str = ""
+    openai_api_key: str = ""
+    # OpenAI 兼容 Base URL 覆盖（.env 里已有 OPENAI_BASE_URL）
+    openai_base_url: str = ""
+    # 各供应商 Base URL 覆盖（设置中心/模型管理可热更新）
+    deepseek_base_url: str = ""
+    qwen_base_url: str = ""
+    glm_base_url: str = ""
+
+    # ---- 代理（统一 HTTP 客户端使用；解决 Windows NO_PROXY=[::1] 问题） ----
+    https_proxy: str = ""
+    http_proxy: str = ""
+
+    # ---- 存储 ----
+    database_url: str = "sqlite:///data/app.db"
+    auto_migrate: bool = True
+    upload_dir: str = "./data/uploads"
+    artifact_dir: str = "./data/artifacts"
+    outbox_dir: str = "./data/outbox"
+    trash_dir: str = "./data/trash"
+    templates_file: str = "./data/templates.json"
+
+    # ---- 审批 / 业务 ----
+    approval_rules: str = "mail.send"
+    approval_timeout_seconds: int = 180
+    mail_to: str = "me@example.com"
+
+    # ---- HTTP ----
+    allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    max_upload_mb: int = 20
+
+    def model_post_init(self, _context: Any) -> None:
+        # DASHSCOPE_API_KEY 旧名兼容：合并到 qwen_api_key（providers/base 只读该字段）
+        if not self.qwen_api_key and self.dashscope_api_key:
+            self.qwen_api_key = self.dashscope_api_key
+
+    # ---------- 派生属性 ----------
+    @property
+    def approval_tools(self) -> set[str]:
+        return {t.strip() for t in self.approval_rules.split(",") if t.strip()}
+
+    @property
+    def cors_origins(self) -> list[str]:
+        origins = [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
+        return origins or ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    @property
+    def fallback_chain(self) -> list[str]:
+        chain = [p.strip().lower() for p in self.model_fallback_chain.split(",") if p.strip()]
+        return chain or ["mock"]
+
+    def resolve_path(self, value: str) -> Path:
+        path = Path(value)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    @property
+    def uploads_path(self) -> Path:
+        return self.resolve_path(self.upload_dir)
+
+    @property
+    def artifacts_path(self) -> Path:
+        return self.resolve_path(self.artifact_dir)
+
+    @property
+    def outbox_path(self) -> Path:
+        return self.resolve_path(self.outbox_dir)
+
+    @property
+    def trash_path(self) -> Path:
+        return self.resolve_path(self.trash_dir)
+
+    @property
+    def templates_path(self) -> Path:
+        """自定义模板注册表：DB 为准，同时镜像成 JSON 供 doc 工具读取。"""
+        return self.resolve_path(self.templates_file)
+
+    @property
+    def sqlite_path(self) -> Path | None:
+        url = self.database_url
+        if not url.startswith("sqlite"):
+            return None
+        if url in ("sqlite://", "sqlite:///:memory:"):
+            return Path(":memory:")
+        raw = url.split("sqlite:///", 1)[-1]
+        path = Path(raw)
+        return path if path.is_absolute() else PROJECT_ROOT / path
+
+    def provider_base_url(self, provider: str) -> str:
+        overrides = {
+            "deepseek": self.deepseek_base_url,
+            "qwen": self.qwen_base_url,
+            "glm": self.glm_base_url,
+            "openai": self.openai_base_url,
+        }
+        if overrides.get(provider):
+            return overrides[provider].rstrip("/")
+        if self.openai_base_url and provider not in PROVIDER_DEFAULTS:
+            return self.openai_base_url.rstrip("/")
+        return PROVIDER_DEFAULTS.get(provider, self.openai_base_url or "").rstrip("/")
+
+    def provider_api_key(self, provider: str) -> str:
+        """与 app/providers/base.py resolve_api_key 保持一致（唯一真源在该模块）。"""
+        if provider == "deepseek":
+            return self.deepseek_api_key or self.openai_api_key
+        if provider == "qwen":
+            return self.qwen_api_key
+        if provider == "glm":
+            return self.glm_api_key
+        if provider == "openai":
+            return self.openai_api_key
+        return ""
+
+    def model_for_provider(self, provider: str) -> str:
+        return self.model_name
+
+    @property
+    def engine_kind(self) -> str:
+        """引擎配置归一化：mock | real | deepagents（非法值按 real 处理）。"""
+        value = self.engine.strip().lower()
+        return value if value in ("mock", "real", "deepagents") else "real"
+
+    @property
+    def configured_provider(self) -> str:
+        provider = self.model_provider.strip().lower() or "mock"
+        return provider
+
+    @property
+    def real_model_configured(self) -> bool:
+        provider = self.configured_provider
+        return not self.mock_mode and provider != "mock" and bool(self.provider_api_key(provider))
+
+    @property
+    def mode(self) -> str:
+        return "real" if self.real_model_configured else "mock"
+
+    def ensure_dirs(self) -> None:
+        for path in (
+            self.uploads_path,
+            self.artifacts_path,
+            self.outbox_path,
+            self.trash_path,
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+        db = self.sqlite_path
+        if db and db.name != ":memory:":
+            db.parent.mkdir(parents=True, exist_ok=True)
+
+    def redacted(self) -> dict[str, Any]:
+        """用于日志/健康检查的脱敏配置快照（不含任何 Key）。"""
+        return {
+            "environment": self.environment,
+            "model_provider": self.configured_provider,
+            "model_name": self.model_name,
+            "mock_mode": self.mock_mode,
+            "database_url": self.database_url.split("@")[-1],
+            "approval_rules": sorted(self.approval_tools),
+        }
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

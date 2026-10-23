@@ -1,7 +1,9 @@
 # office-agent-mvp 单机编排：web(8080) + api(8000)
 # 启动：docker compose up --build -d
-# 访问：http://127.0.0.1:8080 （api 直连 http://127.0.0.1:8000/api/health）
-# 默认 mock 模式，无 Key、断网可演示。所有变量都可用 .env 覆盖（可选）。
+# 访问：http://127.0.0.1:8080 （api 直连 http://127.0.0.1:8000/api/v1/health）
+# 默认 mock 模式（ENGINE=mock），无 Key、断网可演示；
+# 真实模式：ENGINE=real + DEEPSEEK_API_KEY（或 QWEN_API_KEY / GLM_API_KEY）写入 .env 后
+#           docker compose up -d --build，见 README「模型配置」。
 
 services:
   api:
@@ -15,13 +17,23 @@ services:
       HOST: "0.0.0.0"
       PORT: "8000"
       LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      LOG_FORMAT: "${LOG_FORMAT:-json}"
+      ENGINE: "${ENGINE:-mock}"
       MOCK_MODE: "${MOCK_MODE:-true}"
-      MODEL_PROVIDER: "${MODEL_PROVIDER:-mock}"
-      MODEL_NAME: "${MODEL_NAME:-mock-scripted}"
+      MODEL_PROVIDER: "${MODEL_PROVIDER:-deepseek}"
+      MODEL_NAME: "${MODEL_NAME:-deepseek-chat}"
+      MODEL_FALLBACK_CHAIN: "${MODEL_FALLBACK_CHAIN:-deepseek,qwen,glm,mock}"
+      MODEL_TIMEOUT_SECONDS: "${MODEL_TIMEOUT_SECONDS:-60}"
+      MODEL_MAX_STEPS: "${MODEL_MAX_STEPS:-8}"
+      MOCK_MODEL_SPEED: "${MOCK_MODEL_SPEED:-0.05}"
+      FEATURE_FLAGS: "${FEATURE_FLAGS:-}"
+      # 供应商 Key 只从环境注入，不落镜像/仓库
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      QWEN_API_KEY: "${QWEN_API_KEY:-}"
+      DASHSCOPE_API_KEY: "${DASHSCOPE_API_KEY:-}"
+      GLM_API_KEY: "${GLM_API_KEY:-}"
       OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
       OPENAI_BASE_URL: "${OPENAI_BASE_URL:-https://api.openai.com/v1}"
-      MODEL_TIMEOUT_SECONDS: "${MODEL_TIMEOUT_SECONDS:-20}"
-      MOCK_MODEL_SPEED: "${MOCK_MODEL_SPEED:-0.05}"
       DATABASE_URL: "sqlite:////app/data/app.db"
       UPLOAD_DIR: "/app/data/uploads"
       ARTIFACT_DIR: "/app/data/artifacts"

@@ -8,8 +8,11 @@ venv/
 .mypy_cache/
 .ruff_cache/
 .coverage
+.coverage.*
 coverage.xml
+coverage.json
 htmlcov/
+frontend/coverage/
 
 # ---- 运行时数据（不提交）----
 # 用 data/* 而不是 data/，否则 !data/.gitkeep 无法生效（git 不重新包含被忽略父目录内的文件）
@@ -26,8 +29,13 @@ artifacts/
 
 # ---- Node / 前端 ----
 node_modules/
+dist/
+build/
 frontend/dist/
 frontend/.vite/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
 *.tsbuildinfo
 
 # ---- 环境变量与密钥（只提交 .env.example）----
@@ -37,6 +45,26 @@ frontend/.vite/
 *.pem
 *.key
 secrets/
+
+# ---- 契约：快照入库；只忽略生成过程的临时文件 ----
+# contracts/openapi.v1.json、contracts/events.v1.schema.json 必须提交（CI diff 校验）
+contracts/.tmp/
+contracts/*.tmp.json
+contracts/*.tmp/
+frontend/src/shared/api/generated/*.tmp
+frontend/src/shared/api/generated/.tmp/
+
+# ---- 测试残留（Batch 0 加固）----
+# 历史事故：根目录曾堆积 44 个 oam_* / pip-* / pytest-of-* 临时目录
+oam_*/
+oam_*
+pip-*/
+pip-*
+pytest-of-*/
+pytest-of-*
+.pytest_tmp/
+tests/.tmp/
+tests/tmp/
 
 # ---- 编辑器 / 系统 ----
 .idea/
@@ -49,6 +77,3 @@ Thumbs.db
 tmp/
 .tmp/
 scratch/
-# pip 安装临时目录（中断的安装会留在项目根）
-pip-*/
-pytest-of-*/

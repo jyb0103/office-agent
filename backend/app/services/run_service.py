@@ -1,0 +1,662 @@
+"""运行服务：SSE 事件持久化、审批挂起、取消/重试、断线重放、审计导出。
+
+架构：生产者任务（engine.run → 持久化 → 队列/广播）+ SSE 消费者生成器。
+取消 = 取消生产者任务 → 生产者落库 run.cancelled 帧 → 队列收到该帧后结束流。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import csv
+import io
+import json
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..agents.engine_protocol import EngineEvent, RunContext
+from ..agents.runtime import AgentRuntime
+from ..core.config import Settings
+from ..core.errors import AppError, ErrorCode
+from ..core.events import (
+    RUN_CANCELLED,
+    RUN_COMPLETED,
+    RUN_FAILED,
+    TERMINAL_EVENTS,
+    build_event,
+)
+from ..core.logging import bind_log_context, get_logger, reset_log_context
+from ..core.utils import new_id, now_iso
+from ..domain.entities import Artifact, Message, Run, RunEventEntity, UploadInfo
+from ..domain.enums import MessageRole, RunStatus
+from ..domain.ports import (
+    ApprovalRepository,
+    ArtifactRepository,
+    MessageRepository,
+    RunEventRepository,
+    RunRepository,
+)
+from .approval_service import ApprovalService
+from .artifact_service import ArtifactService
+from .settings_service import SettingsService
+from .thread_service import ThreadService
+
+logger = get_logger("app.services.run")
+
+
+@dataclass
+class RunChunk:
+    seq: int | None
+    event: str | None
+    data: dict[str, Any] = field(default_factory=dict)
+    comment: str | None = None
+
+
+class RunService:
+    def __init__(
+        self,
+        settings: Settings,
+        runtime: AgentRuntime,
+        threads: ThreadService,
+        messages: MessageRepository,
+        runs: RunRepository,
+        events: RunEventRepository,
+        artifacts: ArtifactRepository,
+        approvals: ApprovalRepository,
+        approval_service: ApprovalService,
+        artifact_service: ArtifactService,
+        settings_service: SettingsService,
+    ):
+        self.settings = settings
+        self.runtime = runtime
+        self.threads = threads
+        self.messages = messages
+        self.runs = runs
+        self.events = events
+        self.artifacts = artifacts
+        self.approvals = approvals
+        self.approval_service = approval_service
+        self.artifact_service = artifact_service
+        self.settings_service = settings_service
+        self._broker: dict[str, set[asyncio.Queue[RunChunk | None]]] = {}
+        self._active: dict[str, asyncio.Task[None]] = {}
+
+    # ---------- 发起运行（SSE） ----------
+    async def start(
+        self,
+        thread_id: str,
+        message: str,
+        *,
+        trace_id: str = "",
+        mode_override: str | None = None,
+    ) -> AsyncIterator[RunChunk]:
+        thread = self.threads.get(thread_id)
+        self.threads.ensure_title(thread_id, message)
+        approval_rules = self.settings_service.approval_rules()
+        engine_pref = self.settings.engine_kind
+        selection = await self.runtime.prepare_engine(
+            force_mock=(mode_override == "mock") or engine_pref == "mock",
+            approval_tools=self.runtime.tools.approval_tools(approval_rules),
+        )
+        run_id = new_id("r")
+        ctx_tokens = bind_log_context(trace_id=trace_id, run_id=run_id)
+        run = Run(
+            id=run_id,
+            thread_id=thread_id,
+            status=RunStatus.RUNNING.value,
+            mode=selection.mode,
+            engine=selection.engine.name,
+            provider=selection.provider,
+            model=selection.model,
+            started_at=now_iso(),
+        )
+        self.runs.add(run)
+        self.messages.add(
+            Message(
+                id=new_id("m"),
+                thread_id=thread_id,
+                role=MessageRole.USER.value,
+                content=message,
+                run_id=run_id,
+                created_at=now_iso(),
+            )
+        )
+        self.threads.touch(thread_id)
+        queue: asyncio.Queue[RunChunk | None] = asyncio.Queue()
+        self._broker[run_id] = set()
+        ctx = RunContext(
+            thread_id=thread_id,
+            run_id=run_id,
+            trace_id=trace_id,
+            message=message,
+            mode=selection.mode,
+            model=selection.model,
+            degraded=selection.degraded,
+            settings=self.settings,
+            messages=self.messages,
+            artifacts=self.artifacts,
+            approvals=self.approvals,
+            storage=self.runtime.storage,
+            mail=self.runtime.mail,
+            approval_gate=self.approval_service,
+            tools=self.runtime.tools,
+            approval_tools=selection_approval_tools(selection, self.runtime),
+            uploads=self._uploads(thread_id),
+        )
+        logger.info(
+            "运行开始 mode=%s engine=%s thread=%s",
+            selection.mode,
+            selection.engine.name,
+            thread_id,
+            extra={"event": "run_started", "thread_id": thread_id, "run_id": run_id},
+        )
+        producer = asyncio.create_task(
+            self._produce(run, ctx, selection, queue), name=f"run:{run_id}"
+        )
+        self._active[run_id] = producer
+        _ = thread  # 仅用于存在性校验
+        try:
+            while True:
+                item = await queue.get()
+                if item is None:
+                    break
+                yield item
+        finally:
+            if not producer.done():
+                producer.cancel()
+            self._active.pop(run_id, None)
+            self._close_broker(run_id)
+            reset_log_context(ctx_tokens)
+
+    async def _produce(
+        self,
+        run: Run,
+        ctx: RunContext,
+        selection: Any,
+        queue: asyncio.Queue[RunChunk | None],
+    ) -> None:
+        seq = 0
+        terminal = False
+        try:
+            async for engine_event in selection.engine.run(ctx):
+                if engine_event.comment:
+                    chunk = RunChunk(None, None, comment=engine_event.comment)
+                    queue.put_nowait(chunk)
+                    continue
+                seq += 1
+                entity = RunEventEntity(
+                    run_id=run.id,
+                    seq=seq,
+                    event=engine_event.event,
+                    data=engine_event.data,
+                    created_at=now_iso(),
+                )
+                self.events.append(entity)
+                chunk = RunChunk(seq=seq, event=engine_event.event, data=engine_event.data)
+                self._publish(run.id, chunk)
+                queue.put_nowait(chunk)
+                if engine_event.event in TERMINAL_EVENTS:
+                    terminal = True
+                    self._finish_run(run, engine_event, selection.mode)
+            if not terminal:
+                failed = self._internal_failure(run, "运行意外结束")
+                seq += 1
+                self._persist_event(run.id, seq, failed)
+                chunk = RunChunk(seq, failed.event, failed.data)
+                self._publish(run.id, chunk)
+                queue.put_nowait(chunk)
+        except asyncio.CancelledError:
+            task = asyncio.current_task()
+            if task is not None:
+                task.uncancel()
+            logger.info("运行被取消 run_id=%s", run.id, extra={"event": "run_cancelled"})
+            seq = max(seq, self.events.max_seq(run.id)) + 1
+            cancelled = EngineEvent(
+                RUN_CANCELLED,
+                build_event(
+                    run.id,
+                    RUN_CANCELLED,
+                    reason="cancelled_by_user",
+                    degraded=ctx.degraded,
+                ),
+            )
+            self._persist_event(run.id, seq, cancelled)
+            chunk = RunChunk(seq, cancelled.event, cancelled.data)
+            self._publish(run.id, chunk)
+            queue.put_nowait(chunk)
+            self._finish_cancelled(run)
+            self._cancel_pending_approvals(run)
+        except Exception as exc:
+            logger.exception("运行异常 run_id=%s", run.id)
+            failed = self._internal_failure(run, str(exc)[:300] or "服务内部错误")
+            seq = max(seq, self.events.max_seq(run.id)) + 1
+            self._persist_event(run.id, seq, failed)
+            chunk = RunChunk(seq, failed.event, failed.data)
+            self._publish(run.id, chunk)
+            queue.put_nowait(chunk)
+        finally:
+            queue.put_nowait(None)
+            self._close_broker(run.id)
+            self._active.pop(run.id, None)
+
+    # ---------- 取消 / 重试 ----------
+    async def cancel(self, run_id: str, *, reason: str = "cancelled_by_user") -> dict[str, Any]:
+        run = self.get_run(run_id)
+        if run.status != RunStatus.RUNNING.value:
+            return {
+                "run_id": run_id,
+                "cancelled": False,
+                "status": run.status,
+                "idempotent": True,
+            }
+        producer = self._active.get(run_id)
+        if producer is not None:
+            producer.cancel()
+            await asyncio.wait({producer}, timeout=5.0)
+        else:
+            # 进程内没有活跃生产者（例如服务重启后）：补一条 run.cancelled 事件
+            seq = self.events.max_seq(run_id) + 1
+            cancelled = EngineEvent(
+                RUN_CANCELLED,
+                build_event(run_id, RUN_CANCELLED, reason=reason, degraded=False),
+            )
+            self._persist_event(run_id, seq, cancelled)
+            self._finish_cancelled(run)
+            self._cancel_pending_approvals(run)
+        refreshed = self.runs.get(run_id)
+        if refreshed is not None and refreshed.status == RunStatus.CANCELLED.value:
+            self._cancel_pending_approvals(refreshed)
+        return {
+            "run_id": run_id,
+            "cancelled": True,
+            "status": refreshed.status if refreshed else RunStatus.CANCELLED.value,
+            "idempotent": False,
+        }
+
+    def retry_message(self, run_id: str) -> tuple[str, str]:
+        """取原 run 的用户任务消息，返回 (thread_id, message)，供 retry/regenerate 复用。"""
+        run = self.get_run(run_id)
+        messages = [
+            message
+            for message in self.messages.list_by_thread(run.thread_id)
+            if message.run_id == run.id and message.role == MessageRole.USER.value
+        ]
+        if not messages:
+            raise AppError(ErrorCode.BAD_REQUEST, "原始任务消息缺失，无法重试（请重新发起任务）")
+        return run.thread_id, messages[-1].content
+
+    def regenerate_source(self, artifact: Artifact) -> tuple[str, str]:
+        if artifact.type == "upload":
+            raise AppError(ErrorCode.BAD_REQUEST, "上传素材不支持重新生成")
+        if not artifact.run_id:
+            raise AppError(ErrorCode.BAD_REQUEST, "该产物没有关联运行，无法重新生成")
+        return self.retry_message(artifact.run_id)
+
+    # ---------- 查询 / 重放 ----------
+    def get_run(self, run_id: str) -> Run:
+        run = self.runs.get(run_id)
+        if run is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"运行不存在：{run_id}")
+        return run
+
+    def list_runs(
+        self,
+        thread_id: str | None = None,
+        status: str | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> dict[str, Any]:
+        page = max(1, page)
+        page_size = max(1, min(page_size, 100))
+        runs = (
+            self.runs.list_by_thread(thread_id, limit=500)
+            if thread_id
+            else self.runs.list_recent(limit=2000)
+        )
+        if status:
+            runs = [run for run in runs if run.status == status]
+        total = len(runs)
+        start = (page - 1) * page_size
+        return {
+            "runs": [self.usage_public(run) for run in runs[start : start + page_size]],
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+        }
+
+    def list_by_thread(self, thread_id: str) -> list[Run]:
+        return self.runs.list_by_thread(thread_id)
+
+    def events_json(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
+        self.get_run(run_id)
+        return [
+            {
+                "seq": event.seq,
+                "event": event.event,
+                "data": event.data,
+                "created_at": event.created_at,
+            }
+            for event in self.events.list_after(run_id, after_seq=max(0, after))
+        ]
+
+    async def resume(self, run_id: str, after: int = 0) -> AsyncIterator[RunChunk]:
+        run = self.get_run(run_id)
+        queue = self._subscribe(run_id) if run.status == RunStatus.RUNNING.value else None
+        last_seq = max(0, after)
+        try:
+            for event in self.events.list_after(run_id, after_seq=last_seq):
+                last_seq = event.seq
+                yield RunChunk(event.seq, event.event, event.data)
+            if queue is None:
+                return
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                except TimeoutError:
+                    yield RunChunk(None, None, comment="ping")
+                    continue
+                if item is None:
+                    return
+                if item.seq is not None and item.seq <= last_seq:
+                    continue
+                if item.seq is not None:
+                    last_seq = item.seq
+                yield item
+        finally:
+            self._unsubscribe(run_id, queue)
+
+    # ---------- 审计 / 导出 ----------
+    def audit(self, thread_id: str) -> dict[str, Any]:
+        thread = self.threads.get(thread_id)
+        runs = self.runs.list_by_thread(thread_id)
+        approvals = self.approval_service.list_by_thread(thread_id)
+        artifacts = self.artifacts.list(thread_id=thread_id)
+        runs_payload = [self._audit_run(run, approvals, artifacts) for run in runs]
+        return {
+            "thread_id": thread.id,
+            "thread_title": thread.title,
+            "runs": runs_payload,
+            "approvals": [self.approval_service.public(item) for item in approvals],
+            "artifacts": [self.artifact_service.metadata(item) for item in artifacts],
+        }
+
+    def _audit_run(
+        self,
+        run: Run,
+        approvals: list[Any],
+        artifacts: list[Artifact],
+    ) -> dict[str, Any]:
+        extra = run.extra or {}
+        return {
+            "run_id": run.id,
+            "started_at": run.started_at,
+            "finished_at": run.finished_at,
+            "status": run.status,
+            "mode": run.mode,
+            "engine": run.engine,
+            "provider": run.provider,
+            "model": run.model,
+            "tokens": run.tokens,
+            "cost_cny": run.cost_cny,
+            "elapsed_ms": int(extra.get("elapsed_ms", 0)),
+            "error_code": run.error_code,
+            "degraded": bool(extra.get("degraded", False)),
+            "approvals": [
+                {
+                    "approval_id": approval.id,
+                    "tool": approval.tool,
+                    "decision": approval.decision,
+                    "decided_at": approval.decided_at,
+                }
+                for approval in approvals
+                if approval.run_id == run.id
+            ],
+            "artifacts": [
+                {
+                    "artifact_id": artifact.id,
+                    "type": artifact.type,
+                    "filename": artifact.filename,
+                }
+                for artifact in artifacts
+                if artifact.run_id == run.id
+            ],
+        }
+
+    def export_audit(
+        self, fmt: str = "json", thread_id: str | None = None
+    ) -> tuple[bytes, str, str]:
+        fmt = fmt.lower()
+        if fmt not in ("json", "csv"):
+            raise AppError(ErrorCode.BAD_REQUEST, "format 只能是 json 或 csv")
+        if thread_id:
+            threads = [self.threads.get(thread_id)]
+        else:
+            threads = self.threads.threads.list(limit=1000)
+        records: list[dict[str, Any]] = []
+        for thread in threads:
+            approvals = self.approval_service.list_by_thread(thread.id)
+            artifacts = self.artifacts.list(thread_id=thread.id)
+            for run in self.runs.list_by_thread(thread.id, limit=500):
+                record = self._audit_run(run, approvals, artifacts)
+                record["thread_id"] = thread.id
+                record["thread_title"] = thread.title
+                records.append(record)
+        stamp = now_iso()[:19].replace(":", "").replace("-", "")
+        if fmt == "json":
+            payload = {
+                "exported_at": now_iso(),
+                "thread_id": thread_id,
+                "runs": records,
+            }
+            content = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
+            return content, f"audit_{stamp}.json", "application/json"
+        buffer = io.StringIO()
+        fields = [
+            "run_id",
+            "thread_id",
+            "thread_title",
+            "started_at",
+            "finished_at",
+            "status",
+            "mode",
+            "engine",
+            "provider",
+            "model",
+            "tokens",
+            "cost_cny",
+            "elapsed_ms",
+            "error_code",
+            "approvals",
+            "artifacts",
+        ]
+        writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for record in records:
+            row = dict(record)
+            row["approvals"] = "; ".join(
+                f"{item['tool']}:{item['decision']}" for item in record["approvals"]
+            )
+            row["artifacts"] = "; ".join(item["filename"] for item in record["artifacts"])
+            writer.writerow(row)
+        return (
+            buffer.getvalue().encode("utf-8-sig"),
+            f"audit_{stamp}.csv",
+            "text/csv",
+        )
+
+    def usage_public(self, run: Run) -> dict[str, Any]:
+        return {
+            "run_id": run.id,
+            "thread_id": run.thread_id,
+            "status": run.status,
+            "mode": run.mode,
+            "engine": run.engine,
+            "provider": run.provider,
+            "model": run.model,
+            "tokens": run.tokens,
+            "cost_cny": run.cost_cny,
+            "started_at": run.started_at,
+            "finished_at": run.finished_at,
+            "error_code": run.error_code,
+            "extra": run.extra,
+        }
+
+    # ---------- 内部 ----------
+    def _persist_event(self, run_id: str, seq: int, event: EngineEvent) -> None:
+        self.events.append(
+            RunEventEntity(
+                run_id=run_id,
+                seq=seq,
+                event=event.event,
+                data=event.data,
+                created_at=now_iso(),
+            )
+        )
+
+    def _uploads(self, thread_id: str) -> list[UploadInfo]:
+        uploads: list[UploadInfo] = []
+        for artifact in self.artifacts.list(thread_id=thread_id, type="upload"):
+            extra = artifact.extra or {}
+            uploads.append(
+                UploadInfo(
+                    artifact_id=artifact.id,
+                    filename=artifact.filename,
+                    path=artifact.path,
+                    ext=str(extra.get("ext", "")),
+                    chars=int(extra.get("chars", 0)),
+                    text_path=str(extra.get("text_path", "")),
+                    parsed=bool(extra.get("parsed", False)),
+                )
+            )
+        return uploads
+
+    def _finish_run(self, run: Run, engine_event: EngineEvent, mode: str = "") -> None:
+        data = engine_event.data
+        tokens, cost = self._usage_metrics(data)
+        if engine_event.event == RUN_COMPLETED:
+            run.status = str(data.get("status") or RunStatus.COMPLETED.value)
+            run.tokens = tokens
+            run.cost_cny = cost
+            # fallback 后记录"实际主要供应商"（run.started 语义不变，仍用启动探测值）
+            run.provider = self._actual_provider(data, run.provider, mode)
+        elif engine_event.event == RUN_FAILED:
+            run.status = RunStatus.FAILED.value
+            run.tokens = tokens
+            run.cost_cny = cost
+            run.error_code = str((data.get("error") or {}).get("code") or "INTERNAL")
+        else:  # run.cancelled（v1.1）
+            run.status = RunStatus.CANCELLED.value
+        run.finished_at = now_iso()
+        run.extra = {
+            **run.extra,
+            "elapsed_ms": int(data.get("elapsed_ms", 0)),
+            "degraded": bool(data.get("degraded", False)),
+            "artifact_ids": list(data.get("artifact_ids", [])),
+            "approvals": list(data.get("approvals", [])),
+            "usage": data.get("usage", {}),
+        }
+        self.runs.update(run)
+        logger.info(
+            "运行结束 status=%s tokens=%s elapsed_ms=%s",
+            run.status,
+            run.tokens,
+            run.extra.get("elapsed_ms"),
+            extra={"event": "run_finished", "run_id": run.id, "thread_id": run.thread_id},
+        )
+
+    def _finish_cancelled(self, run: Run) -> None:
+        run.status = RunStatus.CANCELLED.value
+        run.finished_at = now_iso()
+        run.extra = {
+            **run.extra,
+            "elapsed_ms": 0,
+            "degraded": False,
+            "reason": "cancelled_by_user",
+        }
+        self.runs.update(run)
+        logger.info("运行取消 run_id=%s", run.id, extra={"event": "run_cancelled"})
+
+    def _cancel_pending_approvals(self, run: Run) -> None:
+        for approval in self.approvals.list_by_thread(run.thread_id, run.id):
+            if approval.decision is None:
+                self.approvals.update_extra(approval.id, {"cancelled": True})
+
+    @staticmethod
+    def _usage_metrics(data: dict[str, Any]) -> tuple[int, float]:
+        """tokens/cost 以 run 上下文 usage 为准，缺失时回退事件顶层字段。"""
+        raw_usage = data.get("usage")
+        usage: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
+        tokens = int(usage.get("total_tokens") or data.get("tokens") or 0)
+        raw_cost = usage.get("cost_cny", data.get("cost_cny"))
+        cost = float(raw_cost or 0.0)
+        return tokens, cost
+
+    @staticmethod
+    def _actual_provider(data: dict[str, Any], fallback: str, mode: str) -> str:
+        """实际主要供应商：事件 provider > usage.by_provider token 最多者 > fallback。"""
+        explicit = str(data.get("provider") or "")
+        raw_usage = data.get("usage")
+        usage: dict[str, Any] = raw_usage if isinstance(raw_usage, dict) else {}
+        groups = usage.get("by_provider") or []
+        best_provider = ""
+        best_tokens = -1
+        for group in groups:
+            if not isinstance(group, dict):
+                continue
+            total = int(group.get("input_tokens") or 0) + int(group.get("output_tokens") or 0)
+            if total > best_tokens:
+                best_tokens = total
+                best_provider = str(group.get("provider") or "")
+        if best_provider:
+            return best_provider
+        if explicit:
+            return explicit
+        if mode == "mock":
+            return "mock"
+        return fallback
+
+    def _internal_failure(self, run: Run, message: str) -> EngineEvent:
+        data = build_event(
+            run.id,
+            RUN_FAILED,
+            error={"code": "INTERNAL", "message": message, "retryable": True},
+            degraded=False,
+        )
+        self._finish_run(run, EngineEvent(RUN_FAILED, data))
+        return EngineEvent(RUN_FAILED, data)
+
+    def _publish(self, run_id: str, chunk: RunChunk) -> None:
+        for queue in self._broker.get(run_id, set()):
+            with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover
+                queue.put_nowait(chunk)
+
+    def _subscribe(self, run_id: str) -> asyncio.Queue[RunChunk | None] | None:
+        subscribers = self._broker.get(run_id)
+        if subscribers is None:
+            return None
+        queue: asyncio.Queue[RunChunk | None] = asyncio.Queue()
+        subscribers.add(queue)
+        return queue
+
+    def _unsubscribe(self, run_id: str, queue: asyncio.Queue[RunChunk | None] | None) -> None:
+        if queue is None:
+            return
+        subscribers = self._broker.get(run_id)
+        if subscribers is not None:
+            subscribers.discard(queue)
+
+    def _close_broker(self, run_id: str) -> None:
+        subscribers = self._broker.pop(run_id, set())
+        for queue in subscribers:
+            with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover
+                queue.put_nowait(None)
+
+
+def selection_approval_tools(selection: Any, runtime: AgentRuntime) -> list[str]:
+    """当前选择的引擎使用的审批工具集合（与引擎构造时保持一致）。"""
+    engine = selection.engine
+    configured = getattr(engine, "approval_tools", None)
+    if isinstance(configured, list):
+        return list(configured)
+    return list(runtime.approval_tools)
