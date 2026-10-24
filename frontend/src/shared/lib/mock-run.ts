@@ -83,13 +83,13 @@ const MOCK_REPORT_HTML = `<!doctype html>
     <tr><td>审批阻塞链路</td><td>前后端</td><td>已完成</td></tr>
   </table>
   <h2>三、风险与求助</h2>
-  <p>真实模型额度有限，演示阶段统一使用 mock 连接器；邮件仅写入 mock 发件箱，不对外发送。</p>
+  <p>真实模型额度有限，演示阶段统一使用 mock 引擎；产物只写入本地产物目录，不外发。</p>
   <h2>四、下周计划</h2>
   <ul>
     <li>补齐 DOCX 模板变量与下载审计。</li>
     <li>把子智能体占位替换为真实检索实现。</li>
   </ul>
-  <div class="sign">本文件由 Office Agent 自动生成，请审核后发出。</div>
+  <div class="sign">本文件由 Office Agent 自动生成，请审核后使用。</div>
 </body></html>`;
 
 function mockPreviewUrl(): string {
@@ -334,14 +334,14 @@ export async function runMockStream(
 
   handlers.onOpen?.();
 
-  const message1 = '我先读取你上传的材料，然后按周报模板生成文档；发送邮件前会请你确认。';
+  const message1 = '我先读取你上传的材料，然后按周报模板生成文档；写入产物目录前会请你确认。';
   const message2 = '已读取 2 份素材（会议记录.docx、素材.txt），共 1,240 字。正在提炼周报要点。';
-  const message3 = `要点已提炼完成，正在按周报模板生成 ${mockFormatLabel}……`;
-  const message4 = `周报已生成：${mockFilename}。接下来要发送邮件草稿，发送前需要你确认。`;
+  const message3 = `要点已提炼完成，准备按周报模板生成 ${mockFormatLabel}；写入前需要你确认。`;
+  const message4 = `周报已生成：${mockFilename}，可直接下载。`;
   const thinking1 =
     '我先理解任务目标与约束；检测到上传素材，先读取并提炼关键信息；' +
     '再按周报结构（摘要/进展/数据/风险/计划）组织内容；' +
-    `最后生成 ${mockFormatLabel} 文件，邮件草稿会停下来等你确认。`;
+    `最后生成 ${mockFormatLabel} 文件，写入产物目录前会停下来等你确认。`;
 
   emit('run.started', {
     thread_id: threadId,
@@ -368,13 +368,12 @@ export async function runMockStream(
     return;
   }
 
-  const todos = (s1: TodoStatus, s2: TodoStatus, s3: TodoStatus, s4: TodoStatus) => [
+  const todos = (s1: TodoStatus, s2: TodoStatus, s3: TodoStatus) => [
     todo('读取上传材料', s1, 't1'),
     todo('提炼周报要点', s2, 't2'),
-    todo(`生成 ${mockFormatLabel} 周报`, s3, 't3'),
-    todo('发送邮件草稿（需审批）', s4, 't4'),
+    todo(`生成 ${mockFormatLabel} 周报（需审批）`, s3, 't3'),
   ];
-  emit('plan.updated', { todos: todos('in_progress', 'pending', 'pending', 'pending') });
+  emit('plan.updated', { todos: todos('in_progress', 'pending', 'pending') });
 
   if (!(await sleep(420)) || stopIfAborted()) {
     handlers.onAbort?.();
@@ -400,7 +399,7 @@ export async function runMockStream(
     handlers.onAbort?.();
     return;
   }
-  emit('plan.updated', { todos: todos('completed', 'in_progress', 'pending', 'pending') });
+  emit('plan.updated', { todos: todos('completed', 'in_progress', 'pending') });
 
   if (!(await sleep(240)) || stopIfAborted()) {
     handlers.onAbort?.();
@@ -444,7 +443,7 @@ export async function runMockStream(
     handlers.onAbort?.();
     return;
   }
-  emit('plan.updated', { todos: todos('completed', 'completed', 'in_progress', 'pending') });
+  emit('plan.updated', { todos: todos('completed', 'completed', 'in_progress') });
 
   if (!(await sleep(220)) || stopIfAborted()) {
     handlers.onAbort?.();
@@ -460,81 +459,17 @@ export async function runMockStream(
   }
 
   const previewUrl = mockPreviewUrl();
-  emit('tool.finished', {
-    tool: 'doc.generate_report',
-    ok: true,
-    risk: 'medium',
-    summary: `按周报模板生成 ${mockFormatLabel}（18.2 KB）`,
-    duration_ms: 1240,
-    input: {
-      template: 'weekly_report_v1',
-      title: '本周工作周报（2026-W43）',
-      format: mockFormat,
-      sections: ['本周完成', '关键进展', '风险与求助', '下周计划'],
-    },
-    output: { filename: mockFilename, size: 18234, artifact_id: 'art_01' },
-    artifact_id: 'art_01',
-    subagent: { id: 'sa_doc', name: '文档撰写子智能体', role: '按模板成文并排版', status: 'done' },
-  } satisfies Partial<ToolFinishedEvent>);
-
-  if (!(await sleep(220)) || stopIfAborted()) {
-    handlers.onAbort?.();
-    return;
-  }
-
-  const artifact: ArtifactMeta = {
-    artifact_id: 'art_01',
-    type: mockArtifactType,
-    filename: mockFilename,
-    size: 18234,
-    sha256: 'mock-9f2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e',
-    created_at: nowIso(),
-    download_url: previewUrl,
-    preview_url: previewUrl,
-    thread_id: threadId,
-    run_id: runId,
-    trace_id: traceId(),
-  };
-  mockArtifacts.set(artifact.artifact_id, artifact);
-
-  emit('artifact.ready', {
-    artifact_id: artifact.artifact_id,
-    type: mockArtifactType,
-    filename: artifact.filename,
-    size: artifact.size,
-    download_url: artifact.download_url,
-    preview_url: artifact.preview_url,
-  });
-
-  if (!(await sleep(280)) || stopIfAborted()) {
-    handlers.onAbort?.();
-    return;
-  }
-  emit('plan.updated', { todos: todos('completed', 'completed', 'completed', 'in_progress') });
-
-  if (!(await sleep(260)) || stopIfAborted()) {
-    handlers.onAbort?.();
-    return;
-  }
-  if (!(await streamText(`m_${runId}_04`, message4))) {
-    handlers.onAbort?.();
-    return;
-  }
-  if (!(await sleep(320)) || stopIfAborted()) {
-    handlers.onAbort?.();
-    return;
-  }
 
   emit('approval.required', {
     approval_id: 'a_01',
-    tool: 'mail.send',
+    tool: 'doc.generate_report',
     risk: 'high',
-    message: '即将发送邮件，请确认',
+    message: '即将生成报告文件并写入产物目录，请确认',
     preview: {
-      to: 'me@example.com',
-      subject: '本周周报（2026-W43）',
-      body_preview: '领导好，本周完成前后端主链路联调，周报已生成，详见附件。',
-      impact: '将写入 mock 发件箱，不会真实外发；可在审计中查看记录。',
+      title: '本周工作周报（2026-W43）',
+      template: 'weekly',
+      format: mockFormatLabel,
+      impact: `将生成 ${mockFormatLabel} 文件并写入产物目录，可在产物中心下载。`,
     },
   });
 
@@ -551,74 +486,102 @@ export async function runMockStream(
 
   if (decision === 'approved') {
     emit('tool.finished', {
-      tool: 'mail.send',
+      tool: 'doc.generate_report',
       ok: true,
       risk: 'high',
-      summary: '已写入 mock 发件箱（未真实外发）',
-      duration_ms: 212,
+      summary: `按周报模板生成 ${mockFormatLabel}（18.2 KB）`,
+      duration_ms: 1240,
       input: {
-        to: 'me@example.com',
-        subject: '本周周报（2026-W43）',
-        attachment: '周报_2026-W43.docx',
+        template: 'weekly_report_v1',
+        title: '本周工作周报（2026-W43）',
+        format: mockFormat,
+        sections: ['本周完成', '关键进展', '风险与求助', '下周计划'],
       },
-      output: { status: 'queued', mock_outbox_id: 'outbox_01' },
-      artifact_id: null,
-    });
-    if (!(await sleep(240)) || stopIfAborted()) {
-      handlers.onAbort?.();
-      return;
-    }
-    emit('plan.updated', { todos: todos('completed', 'completed', 'completed', 'completed') });
+      output: { filename: mockFilename, size: 18234, artifact_id: 'art_01' },
+      artifact_id: 'art_01',
+      subagent: {
+        id: 'sa_doc',
+        name: '文档撰写子智能体',
+        role: '按模板成文并排版',
+        status: 'done',
+      },
+    } satisfies Partial<ToolFinishedEvent>);
+
     if (!(await sleep(220)) || stopIfAborted()) {
       handlers.onAbort?.();
       return;
     }
-    // 二次思考：审批通过后先核对执行结果，再给出收尾结论（更像真实智能体）
+
+    const artifact: ArtifactMeta = {
+      artifact_id: 'art_01',
+      type: mockArtifactType,
+      filename: mockFilename,
+      size: 18234,
+      sha256: 'mock-9f2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e',
+      created_at: nowIso(),
+      download_url: previewUrl,
+      preview_url: previewUrl,
+      thread_id: threadId,
+      run_id: runId,
+      trace_id: traceId(),
+    };
+    mockArtifacts.set(artifact.artifact_id, artifact);
+
+    emit('artifact.ready', {
+      artifact_id: artifact.artifact_id,
+      type: mockArtifactType,
+      filename: artifact.filename,
+      size: artifact.size,
+      download_url: artifact.download_url,
+      preview_url: artifact.preview_url,
+    });
+
+    if (!(await sleep(280)) || stopIfAborted()) {
+      handlers.onAbort?.();
+      return;
+    }
+    emit('plan.updated', { todos: todos('completed', 'completed', 'completed') });
+
+    if (!(await sleep(260)) || stopIfAborted()) {
+      handlers.onAbort?.();
+      return;
+    }
+    // 二次思考：审批通过后先核对写盘结果，再给出收尾结论（更像真实智能体）
     if (
       !(await streamThinking(
         `m_${runId}_think2`,
-        '邮件已获批准：先确认发件箱写入结果，再核对产物链接可用，最后汇报收尾。',
+        '审批已通过：先确认产物写入结果与下载链接可用，再整理收尾结论。',
       ))
     ) {
       handlers.onAbort?.();
       return;
     }
-    if (
-      !(await streamText(
-        `m_${runId}_05`,
-        '审批通过，邮件已写入 mock 发件箱。本轮任务完成，周报可直接下载。',
-      ))
-    ) {
+    if (!(await streamText(`m_${runId}_04`, message4))) {
       handlers.onAbort?.();
       return;
     }
   } else {
     emit('tool.finished', {
-      tool: 'mail.send',
+      tool: 'doc.generate_report',
       ok: false,
       risk: 'high',
-      summary: '审批被拒绝，未执行发送',
+      summary: '审批被拒绝，未生成文件',
       duration_ms: 12,
-      input: { to: 'me@example.com', subject: '本周周报（2026-W43）' },
-      output: null,
+      input: { template: 'weekly_report_v1', title: '本周工作周报（2026-W43）' },
+      output: { skipped: true, reason: 'approval_rejected' },
       artifact_id: null,
-      error: { code: 'TOOL_ERROR', message: '审批被拒绝，未执行发送' },
+      error: { code: 'TOOL_ERROR', message: '用户拒绝生成，已取消' },
     });
     if (!(await sleep(240)) || stopIfAborted()) {
       handlers.onAbort?.();
       return;
     }
-    emit('plan.updated', { todos: todos('completed', 'completed', 'completed', 'cancelled') });
+    emit('plan.updated', { todos: todos('completed', 'completed', 'cancelled') });
     if (!(await sleep(220)) || stopIfAborted()) {
       handlers.onAbort?.();
       return;
     }
-    if (
-      !(await streamText(
-        `m_${runId}_05`,
-        '审批被拒绝：已拦截发送动作，周报产物保留，可继续修改后重试。',
-      ))
-    ) {
+    if (!(await streamText(`m_${runId}_04`, '审批被拒绝：已拦截写盘动作，本次没有生成新文件。'))) {
       handlers.onAbort?.();
       return;
     }
@@ -634,8 +597,13 @@ export async function runMockStream(
     tokens: 8123,
     cost_cny: 0.06,
     elapsed_ms: 41_700,
-    approvals: [{ approval_id: 'a_01', tool: 'mail.send', decision, decided_at: finishedAt }],
-    artifacts: [{ artifact_id: 'art_01', type: 'docx', filename: '周报_2026-W43.docx' }],
+    approvals: [
+      { approval_id: 'a_01', tool: 'doc.generate_report', decision, decided_at: finishedAt },
+    ],
+    artifacts:
+      decision === 'approved'
+        ? [{ artifact_id: 'art_01', type: 'docx', filename: '周报_2026-W43.docx' }]
+        : [],
   };
   lastAuditRun = runSummary;
   lastAuditThreadId = threadId;
@@ -645,8 +613,8 @@ export async function runMockStream(
     tokens: runSummary.tokens,
     cost_cny: runSummary.cost_cny,
     elapsed_ms: runSummary.elapsed_ms,
-    artifact_ids: ['art_01'],
-    approvals: [{ approval_id: 'a_01', tool: 'mail.send', decision }],
+    artifact_ids: decision === 'approved' ? ['art_01'] : [],
+    approvals: [{ approval_id: 'a_01', tool: 'doc.generate_report', decision }],
     degraded: false,
   });
 

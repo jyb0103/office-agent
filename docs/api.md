@@ -107,7 +107,7 @@
 | PUT | `/settings` | 保存即热生效（无需重启）；未知字段/非法值 → 400 |
 
 可写白名单：`approval_rules`、`mock_mode`、`model_provider`、`model_name`、`fallback_chain`、
-`mail_to`、`max_upload_mb`、`model_timeout_seconds`、`approval_timeout_seconds`、`feature_flags`。
+`max_upload_mb`、`model_timeout_seconds`、`approval_timeout_seconds`、`feature_flags`。
 
 ### 1.8 模型供应商
 
@@ -151,9 +151,9 @@
 ```json
 {"trace_id":"tr_x","status":"ok","version":"0.2.0","git_sha":"b230706",
  "mode":"real","provider":"deepseek","model":"deepseek-chat","degraded":false,"mock":false,
- "tools":6,"subagents":3,"skills":["weekly-report"],"prompt_version":"1.2.0",
+ "tools":6,"subagents":3,"skills":["weekly-report"],"prompt_version":"1.3.0",
  "engines":["mock","real","deepagents"],"engine":"real","engine_effective":"real",
- "engine_supported":true,"approval_tools":["mail.send"]}
+ "engine_supported":true,"approval_tools":["doc.generate_report","file.delete"]}
 ```
 
 ### 2.2 会话
@@ -209,7 +209,7 @@
 ### 2.7 设置（来源 + 密钥引用）
 
 ```json
-{"trace_id":"tr_x","approval_rules":["mail.send"],"mock_mode":false,
+{"trace_id":"tr_x","approval_rules":["doc.generate_report","file.delete"],"mock_mode":false,
  "model_provider":"deepseek","model_name":"deepseek-chat",
  "fallback_chain":["deepseek","qwen","glm","mock"],
  "sources":{"model_provider":"env","approval_rules":"db"},
@@ -224,7 +224,7 @@
   {"run_id":"r_001","status":"completed","mode":"real","engine":"real",
    "provider":"deepseek","model":"deepseek-chat","tokens":14800,"cost_cny":0.036,
    "started_at":"...","finished_at":"...","elapsed_ms":41700,
-   "approvals":[{"approval_id":"a_01","tool":"mail.send","decision":"approved"}],
+   "approvals":[{"approval_id":"a_01","tool":"doc.generate_report","decision":"approved"}],
    "artifacts":[{"artifact_id":"art_01","type":"docx","filename":"周报_2026-W43.docx"}]}]}
 ```
 

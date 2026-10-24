@@ -198,44 +198,47 @@ describe('runMockStream', () => {
     expect(completed).toMatchObject({
       status: 'completed',
       artifact_ids: ['art_01'],
-      approvals: [{ approval_id: 'a_01', tool: 'mail.send', decision: 'approved' }],
+      approvals: [{ approval_id: 'a_01', tool: 'doc.generate_report', decision: 'approved' }],
     });
 
-    // 计划推了 5 次，最后一次全部完成
+    // 计划推了 4 次，最后一次全部完成
     const plans = framesNamed(spy.frames, 'plan.updated').map(payload);
-    expect(plans).toHaveLength(5);
+    expect(plans).toHaveLength(4);
     expect(
       (plans.at(-1)?.todos as Array<{ status: string }>).every(
         (todo) => todo.status === 'completed',
       ),
     ).toBe(true);
 
-    // 审批通过后有一封邮件工具卡 + 二次思考
+    // 审批通过后才写盘：最后一张工具卡是生成文档 + 二次思考
     const tools = framesNamed(spy.frames, 'tool.finished').map(payload);
     expect(tools.map((tool) => tool.tool)).toEqual([
       'file.list',
       'file.read',
       'doc.generate_report',
-      'mail.send',
     ]);
     expect(tools.at(-1)).toMatchObject({ ok: true, risk: 'high' });
     expect(framesNamed(spy.frames, 'thinking.completed')).toHaveLength(2);
   });
 
-  it('审批拒绝：终态 rejected，邮件工具卡标失败，计划最后一项 cancelled', async () => {
+  it('审批拒绝：终态 rejected，不产生文件，计划最后一项 cancelled', async () => {
     const spy = await runScript('docx', 'rejected');
 
     const completed = payload(framesNamed(spy.frames, 'run.completed')[0] as SseFrame);
     expect(completed).toMatchObject({ status: 'rejected' });
 
-    const mail = framesNamed(spy.frames, 'tool.finished')
+    const doc = framesNamed(spy.frames, 'tool.finished')
       .map(payload)
-      .find((tool) => tool.tool === 'mail.send');
-    expect(mail).toMatchObject({ ok: false, error: { code: 'TOOL_ERROR' } });
+      .find((tool) => tool.tool === 'doc.generate_report');
+    expect(doc).toMatchObject({ ok: false, error: { code: 'TOOL_ERROR' } });
+
+    // 拒绝写盘后不应对外发出产物事件
+    expect(framesNamed(spy.frames, 'artifact.ready')).toHaveLength(0);
+    expect(completed).toMatchObject({ artifact_ids: [] });
 
     const plans = framesNamed(spy.frames, 'plan.updated').map(payload);
     const lastTodos = plans.at(-1)?.todos as Array<{ id: string; status: string }>;
-    expect(lastTodos.find((todo) => todo.id === 't4')?.status).toBe('cancelled');
+    expect(lastTodos.find((todo) => todo.id === 't3')?.status).toBe('cancelled');
 
     // 拒绝路径没有二次思考
     expect(framesNamed(spy.frames, 'thinking.completed')).toHaveLength(1);
@@ -250,7 +253,7 @@ describe('runMockStream', () => {
       ['html', 'txt'],
     ];
     for (const [format, expectedType] of cases) {
-      const spy = await runScript(format, 'rejected');
+      const spy = await runScript(format, 'approved');
       const artifact = payload(framesNamed(spy.frames, 'artifact.ready')[0] as SseFrame);
       expect(artifact.type).toBe(expectedType);
       expect(artifact.filename).toBe(`周报_2026-W43.${format}`);
@@ -259,7 +262,7 @@ describe('runMockStream', () => {
 
   it('非法 / 缺省格式回落 docx', async () => {
     for (const format of [undefined, 'zip']) {
-      const spy = await runScript(format, 'rejected');
+      const spy = await runScript(format, 'approved');
       const artifact = payload(framesNamed(spy.frames, 'artifact.ready')[0] as SseFrame);
       expect(artifact.type).toBe('docx');
       expect(artifact.filename).toBe('周报_2026-W43.docx');

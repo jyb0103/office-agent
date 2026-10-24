@@ -20,17 +20,16 @@ import type { ApiResponse } from '../../shared/types/api';
 const MOCK_SETTINGS: SettingsOut = {
   trace_id: 'mock-trace',
   engine: 'real',
-  approval_rules: ['mail.send', 'file.delete'],
+  approval_rules: ['doc.generate_report', 'file.delete'],
   mock_mode: true,
   model_provider: 'mock',
   model_name: 'mock-scripted',
   fallback_chain: ['deepseek', 'qwen', 'glm', 'mock'],
-  mail_to: 'me@example.com',
   max_upload_mb: 20,
   model_timeout_seconds: 20,
   approval_timeout_seconds: 180,
   feature_flags: { artifacts_center: true, audit_export: true },
-  sources: { mock_mode: 'db', model_provider: 'db', model_name: 'db', mail_to: 'db' },
+  sources: { mock_mode: 'db', model_provider: 'db', model_name: 'db' },
   env_hints: { MOCK_MODE: 'true' },
   secrets: {
     deepseek: { configured: false, ref: 'env:DEEPSEEK_API_KEY' },
@@ -90,7 +89,7 @@ export const settingsApi = {
           engine_effective: 'mock',
           engine_supported: true,
           engines: ['mock', 'real', 'deepagents'],
-          approval_tools: ['mail.send'],
+          approval_tools: ['doc.generate_report', 'file.delete'],
         },
         traceId: 'mock-trace',
       };

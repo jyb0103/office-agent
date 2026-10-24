@@ -82,11 +82,7 @@ export function RightPanel({
 
       {pending.length > 0 ? (
         pending.map((approval) => (
-          <ApprovalCard
-            key={approval.approval_id}
-            approval={approval}
-            onDecision={onDecision}
-          />
+          <ApprovalCard key={approval.approval_id} approval={approval} onDecision={onDecision} />
         ))
       ) : (
         <div className="rounded-control border border-dashed border-line px-3 py-3 text-center">

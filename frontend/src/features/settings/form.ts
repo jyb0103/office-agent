@@ -5,7 +5,6 @@ export interface FormState {
   engine: 'mock' | 'real' | 'deepagents';
   provider: string;
   modelName: string;
-  mailTo: string;
   mockMode: boolean;
   modelTimeout: string;
   approvalTimeout: string;
@@ -22,7 +21,6 @@ export function toSettingsForm(settings: SettingsOut): FormState {
         : 'real',
     provider: settings.model_provider,
     modelName: settings.model_name,
-    mailTo: settings.mail_to,
     mockMode: settings.mock_mode,
     modelTimeout: String(settings.model_timeout_seconds),
     approvalTimeout: String(settings.approval_timeout_seconds),
@@ -37,7 +35,6 @@ export function validateSettings(form: FormState): Record<string, string> {
   if (!['mock', 'real', 'deepagents'].includes(form.engine)) errors.engine = '请选择有效引擎';
   if (!form.provider.trim()) errors.provider = '请选择模型供应商';
   if (!form.modelName.trim()) errors.modelName = '模型名不能为空';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.mailTo.trim())) errors.mailTo = '邮箱格式不正确';
   const modelTimeout = Number(form.modelTimeout);
   if (!Number.isFinite(modelTimeout) || modelTimeout <= 0 || modelTimeout > 300) {
     errors.modelTimeout = '超时需在 1–300 秒之间';
@@ -66,7 +63,6 @@ export function isSettingsDirty(settings: SettingsOut, form: FormState): boolean
     base.engine !== form.engine ||
     base.provider !== form.provider ||
     base.modelName !== form.modelName ||
-    base.mailTo !== form.mailTo ||
     base.mockMode !== form.mockMode ||
     base.modelTimeout !== form.modelTimeout ||
     base.approvalTimeout !== form.approvalTimeout ||

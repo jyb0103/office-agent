@@ -14,17 +14,16 @@ BASE_TOOLS = {
     "doc.generate_report",
     "todo.write",
     "todo.list",
-    "mail.send",
 }
 
 # 高风险工具：执行前需人工审批
-HIGH_RISK_TOOLS = {"mail.send", "file.delete"}
+HIGH_RISK_TOOLS = {"doc.generate_report", "file.delete"}
 
 
 def test_base_tools_registered_with_risk():
     assert set(REGISTRY.names()) >= BASE_TOOLS
-    assert REGISTRY.get("mail.send") is not None
-    assert REGISTRY.get("mail.send").risk.value == "high"
+    assert REGISTRY.get("doc.generate_report") is not None
+    assert REGISTRY.get("doc.generate_report").risk.value == "high"
     assert REGISTRY.get("file.read").risk.value == "low"
     assert REGISTRY.get("file.delete").risk.value == "high"
 
@@ -66,7 +65,7 @@ def test_schema_infers_types_from_future_annotations():
 
 
 def test_approval_rules_intersect_high_risk():
-    assert REGISTRY.approval_tools({"mail.send"}) == ["mail.send"]
+    assert REGISTRY.approval_tools({"doc.generate_report"}) == ["doc.generate_report"]
     assert REGISTRY.approval_tools({"file.read"}) == []
     assert REGISTRY.approval_tools(set()) == []
 

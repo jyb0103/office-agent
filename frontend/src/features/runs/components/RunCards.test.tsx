@@ -40,8 +40,8 @@ describe('ToolCard', () => {
   });
 
   it('高风险工具展示风险徽标文案', () => {
-    render(<ToolCard tool={makeTool({ tool: 'mail.send', risk: 'high' })} />);
-    expect(screen.getByText('发送邮件')).toBeTruthy();
+    render(<ToolCard tool={makeTool({ tool: 'file.delete', risk: 'high' })} />);
+    expect(screen.getByText('删除产物')).toBeTruthy();
   });
 
   it('点击展开后显示入参/出参 JSON', async () => {

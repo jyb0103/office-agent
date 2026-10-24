@@ -117,7 +117,12 @@ export function ArtifactPreviewModal({
           <div className="px-1 py-8 text-center text-caption text-danger">
             {message}
             <div className="mt-2">
-              <Button variant="secondary" size="sm" onClick={download} leading={<IconExternal size={12} />}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={download}
+                leading={<IconExternal size={12} />}
+              >
                 改为下载
               </Button>
             </div>

@@ -11,7 +11,7 @@ const plan: PlanSnapshot = {
     { id: 't1', content: '读取上传材料', status: 'completed' },
     { id: 't2', content: '提炼周报要点', status: 'in_progress' },
     { id: 't3', content: '生成 DOCX 周报', status: 'pending' },
-    { id: 't4', content: '发送邮件草稿（需审批）', status: 'pending' },
+    { id: 't3', content: '生成报告产物（需审批）', status: 'pending' },
   ],
 };
 

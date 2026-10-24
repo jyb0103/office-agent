@@ -174,21 +174,6 @@ class FileParser(Protocol):
 
 
 @runtime_checkable
-class MailConnector(Protocol):
-    mode: str
-
-    def health(self) -> dict[str, Any]: ...
-
-    def send(
-        self,
-        to: str,
-        subject: str,
-        body: str,
-        attachment: str | None = None,
-    ) -> dict[str, Any]: ...
-
-
-@runtime_checkable
 class ApprovalGate(Protocol):
     """引擎与审批服务之间的端口：创建审批记录并等待决议。"""
 

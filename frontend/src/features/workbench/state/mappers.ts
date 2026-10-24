@@ -93,7 +93,10 @@ export function toApprovalItems(approvals: ApprovalOut[]): ApprovalItem[] {
       approval_id: raw.approval_id,
       run_id: raw.run_id ?? '',
       tool: raw.tool,
-      risk: raw.tool.startsWith('mail.') ? ('high' as const) : ('medium' as const),
+      risk:
+        raw.tool === 'doc.generate_report' || raw.tool === 'file.delete'
+          ? ('high' as const)
+          : ('medium' as const),
       message: '历史审批记录',
       preview: (raw.payload ?? {}) as ApprovalPreview,
       created_at: raw.created_at ?? now,

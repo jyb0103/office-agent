@@ -5,6 +5,58 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-24 第二轮：下线发邮件能力，审批前移到写盘）
+
+邮件在本产品里始终只是「演示高风险动作」的载体：既没有真实投递价值，又拖着一整套
+连接器抽象（`MailConnector` / mock / imap）与配置项（`MAIL_TO` / `OUTBOX_DIR`）。
+本轮整体删除，并把审批演示换到语义更自然的位置。
+
+**删除**
+
+- 工具层：`tools/builtin/mail.py`（`mail.draft` / `mail.send`）。
+- 连接器层：`connectors/`（`base.py` / `registry.py` / `mail_mock.py` / `mail_imap.py`）
+  与 `infra/mail/` 整目录下线；`domain/ports.py` 的 `MailConnector` 协议、
+  `ToolContext.mail`、`RunContext.mail` 一并移除。
+- 配置层：`MAIL_TO` / `OUTBOX_DIR` 环境变量与 `Settings.outbox_path`、设置页「邮件草稿收件人」
+  字段、`SettingsOut/UpdateIn.mail_to`、`settings_service` 白名单与 env 提示。
+- 文档与脚本：README 架构图/目录树/扩展点（12→11）、`docs/api.md`、`docs/events.md`、
+  `docs/demo.md`、`docs/acceptance.md`（#22 标记为已随能力下线移除）、
+  `docs/adr/0002-mock-first.md`、`docker-compose.yml`、`Makefile`、`.env.example`。
+
+**审批演示改到「写入产物目录」**
+
+- `doc.generate_report` 的 `risk` 由 `low` 提到 `high`，默认 `APPROVAL_RULES` 改为
+  `doc.generate_report,file.delete`：调用顺序由「先生成 → 再审批发信」改为
+  **「先审批 → 批准后才写盘」**，拒绝时零写入、零产物。
+- mock / real 引擎同步改流程：`approval.required(doc.generate_report)` 前置，
+  计划模板 4 步减为 3 步；拒绝分支只发 `tool.finished(skipped=true)`，不再产出 `artifact.ready`。
+- 前端时间线、审批卡预览（新增「标题 / 格式」两行）、工具中文名映射
+  （`mail.*` → `doc.generate_report` / `file.delete`）与全部文案同步。
+- smoke 用例 smoke-06/07、后端 `test_pipeline` / `test_tools` / `test_real_engine*`
+  按新事件顺序重写。
+
+**验证**
+
+- 后端 190 passed / 1 skipped，ruff 干净；前端 30 文件 / 792 用例通过，
+  `tsc -b`、eslint、prettier 干净；Playwright 13/13。
+
+### 修复（2026-10-24）
+
+- **产物批量删除返回 405**：不是代码缺陷，而是 8000 端口上跑的后端进程来自主检出
+  `E:/opencode/office-agent-mvp`，该仓库停在旧提交、没有 `POST /artifacts/batch-delete`，
+  请求被 `GET /artifacts/{artifact_id}` 部分匹配成 405。已把 `master` 快进合并到本分支
+  （`git merge --ff-only`），重启后端即生效。
+
+### 优化（2026-10-24）
+
+- **产物格式选择器改为自绘下拉**：原生 `<select>` 的展开弹层由 Windows/Chromium 系统绘制，
+  选项高亮是直角深灰块、CSS 无法圆角化。改为 `button` + `createPortal` 的 listbox
+  （`OutputFormatSelect.tsx`）：面板 `rounded-2xl`、选项 `rounded-xl` 圆角浅底 + 品牌色勾选，
+  带 `aria-haspopup/expanded`、方向键/Esc/Enter 键盘导航、空间不足自动上翻、滚动/缩放收起；
+  原本挂在触发器上的 hover 说明改为弹层底部一行提示，避免与展开的列表互相遮挡。
+- **左栏底部导航提示改用统一气泡**：4 个导航项原先用原生 `title`（系统绘制的方角提示），
+  改为复用 `Tooltip`（深色圆角小卡片、`side="top"`、未上线项追加「（即将上线）」）。
+
 ### 评审整改（code-review-suggestions-2026-10-24）
 
 本轮按评审文档逐条整改，本节记录已完成项；未完成项见 `KNOWN_ISSUES.md`。
@@ -69,7 +121,6 @@
 - 顶栏 hover 提示被视口裁切 / 贴边只露一半 → Tooltip 改为 portal + `fixed` 定位，
   按实测宽度二次夹取，空间不足自动翻面，滚动/缩放时收起。
 - 右栏无用的「素材」区块移除，只保留审批与产物。
-- mock 邮件在同一秒内互相覆盖 → 文件名冲突时追加 `-2` / `-3` 后缀。
 - 切换会话时详情加载失败的提示看不见 → `thread/selected` 会用初始状态重建（notice 归 null），
   原先「先 notify 再 dispatch」导致错误提示刚发出就被抹掉；改为先 dispatch 再 notify。
 - **`.gitignore` 误吞源码目录**（本轮排查发现的历史遗留问题）：`artifacts/` 规则没有前导 `/`，

@@ -22,7 +22,6 @@ from tests.unit.test_real_engine import (
     FakeApprovals,
     FakeArtifacts,
     FakeGate,
-    FakeMail,
     FakeRouter,
     FakeStorage,
     chat_result,
@@ -43,12 +42,11 @@ def _db_settings(tmp_path: Path) -> Settings:
         model_max_steps=4,
         model_max_tokens=500,
         approval_timeout_seconds=2,
-        approval_rules="mail.send",
+        approval_rules="file.delete",
         mock_model_speed=0,
         database_url=f"sqlite:///{root / 'app.db'}",
         upload_dir=str(root / "uploads"),
         artifact_dir=str(root / "artifacts"),
-        outbox_dir=str(root / "outbox"),
     )
 
 
@@ -83,7 +81,7 @@ def _run_once(
         ],
         available=True,
     )
-    engine = RealEngine(tools, ["mail.send"], router)  # type: ignore[arg-type]
+    engine = RealEngine(tools, ["file.delete"], router)  # type: ignore[arg-type]
     ctx = RunContext(
         thread_id=thread_id,
         run_id=run_id,
@@ -97,10 +95,9 @@ def _run_once(
         artifacts=artifacts,
         approvals=FakeApprovals(),
         storage=FakeStorage(),
-        mail=FakeMail(),
         approval_gate=gate,
         tools=tools,
-        approval_tools=["mail.send"],
+        approval_tools=["file.delete"],
         uploads=[],
     )
 

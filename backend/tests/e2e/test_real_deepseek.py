@@ -45,7 +45,7 @@ def _real_settings(tmp_path: Path) -> Settings:
             "model_provider": "deepseek",
             "model_name": "deepseek-chat",
             "model_fallback_chain": "deepseek,qwen,glm,mock",
-            "approval_rules": "mail.send,file.delete",
+            "approval_rules": "doc.generate_report,file.delete",
             "approval_timeout_seconds": 120,
             "model_timeout_seconds": 60,
             "model_max_steps": 12,
@@ -53,7 +53,6 @@ def _real_settings(tmp_path: Path) -> Settings:
             "database_url": f"sqlite:///{tmp_path / 'real.db'}",
             "upload_dir": str(tmp_path / "uploads"),
             "artifact_dir": str(tmp_path / "artifacts"),
-            "outbox_dir": str(tmp_path / "outbox"),
             "log_level": "WARNING",
             "log_format": "text",
         }

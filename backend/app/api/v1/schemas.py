@@ -364,7 +364,6 @@ class SettingsOut(BaseModel):
     model_provider: str
     model_name: str
     fallback_chain: list[str]
-    mail_to: str
     max_upload_mb: int
     model_timeout_seconds: float
     approval_timeout_seconds: int
@@ -392,7 +391,6 @@ class SettingsUpdateIn(BaseModel):
     model_provider: str | None = None
     model_name: str | None = None
     fallback_chain: str | list[str] | None = None
-    mail_to: str | None = None
     max_upload_mb: int | None = Field(default=None, ge=1, le=200)
     model_timeout_seconds: float | None = None
     approval_timeout_seconds: int | None = None

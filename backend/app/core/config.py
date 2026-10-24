@@ -83,14 +83,12 @@ class Settings(BaseSettings):
     auto_migrate: bool = True
     upload_dir: str = "./data/uploads"
     artifact_dir: str = "./data/artifacts"
-    outbox_dir: str = "./data/outbox"
     trash_dir: str = "./data/trash"
     templates_file: str = "./data/templates.json"
 
     # ---- 审批 / 业务 ----
-    approval_rules: str = "mail.send"
+    approval_rules: str = "doc.generate_report,file.delete"
     approval_timeout_seconds: int = 180
-    mail_to: str = "me@example.com"
 
     # ---- HTTP ----
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
@@ -137,10 +135,6 @@ class Settings(BaseSettings):
     @property
     def artifacts_path(self) -> Path:
         return self.resolve_path(self.artifact_dir)
-
-    @property
-    def outbox_path(self) -> Path:
-        return self.resolve_path(self.outbox_dir)
 
     @property
     def trash_path(self) -> Path:
@@ -230,7 +224,6 @@ class Settings(BaseSettings):
         for path in (
             self.uploads_path,
             self.artifacts_path,
-            self.outbox_path,
             self.trash_path,
         ):
             path.mkdir(parents=True, exist_ok=True)

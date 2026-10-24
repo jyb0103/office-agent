@@ -26,10 +26,9 @@ backend/
     services/           # thread/run/approval/artifact/settings/template/skill/usage
     agents/             # runtime + engine_protocol + mock_engine + real_engine + model_router
     tools/              # spec/registry/builtin/*
-    connectors/         # base（Protocol）+ mail_mock/mail_imap + registry
     subagents/          # spec/registry + 1 实现 + 2 占位
     skills/             # SKILL.md 目录
-    infra/              # db（SQLAlchemy+Alembic）/ storage / mail / http / parsing
+    infra/              # db（SQLAlchemy+Alembic）/ storage / http / parsing
     plugins.py          # entry points 插件加载
   tests/{unit,integration,contract,e2e}/
 frontend/src/

@@ -26,7 +26,6 @@ def test_local_storage_paths(tmp_path: Path):
         database_url=f"sqlite:///{tmp_path / 'db.sqlite'}",
         upload_dir=str(tmp_path / "uploads"),
         artifact_dir=str(tmp_path / "artifacts"),
-        outbox_dir=str(tmp_path / "outbox"),
     )
     settings.ensure_dirs()
     storage = LocalFileStorage(settings)
@@ -54,7 +53,6 @@ def test_model_router_providers_without_network(tmp_path: Path):
         database_url=f"sqlite:///{tmp_path / 'db.sqlite'}",
         upload_dir=str(tmp_path / "u"),
         artifact_dir=str(tmp_path / "a"),
-        outbox_dir=str(tmp_path / "o"),
     )
     from app.agents.model_router import ModelRouter
 

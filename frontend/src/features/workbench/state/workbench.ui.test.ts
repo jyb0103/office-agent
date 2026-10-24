@@ -74,10 +74,10 @@ function approval(id: string, overrides: Partial<ApprovalItem> = {}): ApprovalIt
   return {
     approval_id: id,
     run_id: RUN_ID,
-    tool: 'mail.send',
+    tool: 'doc.generate_report',
     risk: 'high',
-    message: '发送邮件草稿',
-    preview: { kind: 'mail', to: 'a@example.com', subject: '周报' },
+    message: '生成报告产物（需审批）',
+    preview: { kind: 'report', to: 'a@example.com', subject: '周报' },
     created_at: AT,
     decision: null,
     submitting: false,

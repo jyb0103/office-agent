@@ -46,8 +46,7 @@ logger = get_logger("app.agents.mock_engine")
 PLAN_TEMPLATE = [
     ("t1", "读取上传材料"),
     ("t2", "提炼周报要点"),
-    ("t3", "生成报告产物"),
-    ("t4", "发送邮件草稿（需审批）"),
+    ("t3", "生成报告产物（需审批）"),
 ]
 
 SUBAGENT_DOC = {
@@ -61,7 +60,7 @@ THINKING_TEMPLATE = (
     "我先理解任务目标与约束；"
     "检测到 {uploads} 份上传素材，先读取并提炼关键信息；"
     "再按周报结构（摘要/进展/数据/风险/计划）组织内容；"
-    "最后生成 {fmt} 文件，邮件草稿会停下来等你确认。"
+    "最后生成 {fmt} 文件，写入产物目录前会停下来等你确认。"
 )
 
 
@@ -95,7 +94,6 @@ class MockEngine:
             settings=ctx.settings,
             artifacts=ctx.artifacts,
             storage=ctx.storage,
-            mail=ctx.mail,
             mode=ctx.mode,
             degraded=ctx.degraded,
             uploads=list(ctx.uploads),
@@ -127,7 +125,7 @@ class MockEngine:
 
         opening = (
             "我先读取你上传的素材，然后按周报模板成文；"
-            f"生成 {format_label(ctx.output_format)} 后会停下来，等你确认邮件发送。"
+            f"生成 {format_label(ctx.output_format)} 前会停下来，等你确认写入产物目录。"
         )
         if ctx.degraded:
             opening += "（模型不可用，已切换演示模式）"
@@ -181,70 +179,16 @@ class MockEngine:
             ),
         )
 
-        doc_data, doc_result = await self._call_tool(
-            ctx,
-            event,
-            tool_ctx,
-            "doc.generate_report",
-            {"title": title, "template": "weekly", "format": ctx.output_format},
-            subagent_status="done",
-        )
-        yield EngineEvent(TOOL_FINISHED, doc_data)
-
-        artifact = None
-        if doc_result.get("artifact_id"):
-            artifact = ctx.artifacts.get(str(doc_result["artifact_id"]))
-        if artifact is None:
-            elapsed = int((time.perf_counter() - started) * 1000)
-            yield EngineEvent(
-                RUN_FAILED,
-                event(
-                    RUN_FAILED,
-                    error={
-                        "code": "TOOL_ERROR",
-                        "message": "文档生成失败，无法继续",
-                        "retryable": True,
-                    },
-                    degraded=ctx.degraded,
-                    elapsed_ms=elapsed,
-                ),
-            )
-            return
-
-        yield EngineEvent(
-            ARTIFACT_READY,
-            event(
-                ARTIFACT_READY,
-                artifact_id=artifact.id,
-                type=artifact.type,
-                filename=artifact.filename,
-                size=artifact.size,
-                download_url=f"/api/v1/artifacts/{artifact.id}/download",
-                preview_url=f"/api/v1/artifacts/{artifact.id}/preview",
-            ),
-        )
-        await self._pause(speed, 2)
-
-        yield EngineEvent(
-            PLAN_UPDATED,
-            event(
-                PLAN_UPDATED,
-                todos=self._plan(
-                    tool_ctx,
-                    {"t1": "completed", "t2": "completed", "t3": "completed", "t4": "in_progress"},
-                ),
-            ),
-        )
-
-        draft = self._draft_mail(tool_ctx, artifact.filename)
+        # ---- 生成前审批：写盘是有副作用的动作，命中审批规则时先暂停等人工确认 ----
         preview = {
-            "to": draft["to"],
-            "subject": draft["subject"],
-            "body_preview": draft["body"][:120],
-            "impact": "将写入 mock 发件箱，不会真实外发",
+            "title": title,
+            "template": "weekly",
+            "format": format_label(ctx.output_format),
+            "impact": f"将生成 {format_label(ctx.output_format)} 文件并写入产物目录",
         }
+        doc_args = {"title": title, "template": "weekly", "format": ctx.output_format}
         approval = await ctx.approval_gate.create(
-            ctx.thread_id, ctx.run_id, "mail.send", preview, {"args": draft}
+            ctx.thread_id, ctx.run_id, "doc.generate_report", preview, {"args": doc_args}
         )
         logger.info(
             "审批挂起 approval_id=%s run_id=%s",
@@ -257,9 +201,9 @@ class MockEngine:
             event(
                 APPROVAL_REQUIRED,
                 approval_id=approval.id,
-                tool="mail.send",
+                tool="doc.generate_report",
                 risk=Risk.HIGH.value,
-                message="即将发送邮件，请确认（mock 模式不会真实外发）",
+                message="即将生成报告文件并写入产物目录，请确认",
                 preview=preview,
             ),
         )
@@ -292,49 +236,79 @@ class MockEngine:
             return
 
         approvals_record = [
-            {"approval_id": approval.id, "tool": "mail.send", "decision": decision.value}
+            {
+                "approval_id": approval.id,
+                "tool": "doc.generate_report",
+                "decision": decision.value,
+            }
         ]
+        plan_statuses = {"t3": "completed"}
 
         if decision is Decision.APPROVED:
-            mail_args = {
-                "to": draft["to"],
-                "subject": draft["subject"],
-                "body": draft["body"],
-                "attachment": artifact.path,
-            }
-            mail_data, _ = await self._call_tool(ctx, event, tool_ctx, "mail.send", mail_args)
-            yield EngineEvent(TOOL_FINISHED, mail_data)
-            conclusion = (
-                "周报已生成并完成审批，邮件已写入 mock 发件箱（未真实外发）。"
-                f"产物：{artifact.filename}"
+            doc_data, doc_result = await self._call_tool(
+                ctx,
+                event,
+                tool_ctx,
+                "doc.generate_report",
+                doc_args,
+                subagent_status="done",
             )
+            yield EngineEvent(TOOL_FINISHED, doc_data)
+
+            artifact = None
+            if doc_result.get("artifact_id"):
+                artifact = ctx.artifacts.get(str(doc_result["artifact_id"]))
+            if artifact is None:
+                elapsed = int((time.perf_counter() - started) * 1000)
+                yield EngineEvent(
+                    RUN_FAILED,
+                    event(
+                        RUN_FAILED,
+                        error={
+                            "code": "TOOL_ERROR",
+                            "message": "文档生成失败，无法继续",
+                            "retryable": True,
+                        },
+                        degraded=ctx.degraded,
+                        elapsed_ms=elapsed,
+                    ),
+                )
+                return
+
+            yield EngineEvent(
+                ARTIFACT_READY,
+                event(
+                    ARTIFACT_READY,
+                    artifact_id=artifact.id,
+                    type=artifact.type,
+                    filename=artifact.filename,
+                    size=artifact.size,
+                    download_url=f"/api/v1/artifacts/{artifact.id}/download",
+                    preview_url=f"/api/v1/artifacts/{artifact.id}/preview",
+                ),
+            )
+            conclusion = f"周报已生成，可在产物中心下载。产物：{artifact.filename}"
             status = RunStatus.COMPLETED
-            plan_statuses = {"t4": "completed"}
         else:
             yield EngineEvent(
                 TOOL_FINISHED,
                 event(
                     TOOL_FINISHED,
-                    tool="mail.send",
+                    tool="doc.generate_report",
                     ok=False,
                     risk=Risk.HIGH.value,
-                    summary="已跳过邮件发送（用户拒绝），运行正常结束",
+                    summary="已取消生成（用户拒绝），未写入任何文件",
                     duration_ms=0,
-                    input=sanitize(
-                        {
-                            "to": draft["to"],
-                            "subject": draft["subject"],
-                            "attachment": artifact.filename,
-                        }
-                    ),
-                    output={"skipped": True, "reason": "approval_rejected", "external_send": False},
+                    input=sanitize(doc_args),
+                    output={"skipped": True, "reason": "approval_rejected"},
                     artifact_id=None,
-                    error={"code": "TOOL_ERROR", "message": "用户拒绝发送，已跳过"},
+                    error={"code": "TOOL_ERROR", "message": "用户拒绝生成，已取消"},
                 ),
             )
-            conclusion = f"已按你的选择取消发送，周报草稿已保存。产物：{artifact.filename}"
+            conclusion = "已按你的选择取消生成，没有产生新文件。"
             status = RunStatus.REJECTED
-            plan_statuses = {"t4": "cancelled"}
+            plan_statuses = {"t3": "cancelled"}
+
         if ctx.degraded:
             conclusion += "（本次运行使用演示模式）"
 
@@ -344,12 +318,7 @@ class MockEngine:
                 PLAN_UPDATED,
                 todos=self._plan(
                     tool_ctx,
-                    {
-                        "t1": "completed",
-                        "t2": "completed",
-                        "t3": "completed",
-                        **plan_statuses,
-                    },
+                    {"t1": "completed", "t2": "completed", **plan_statuses},
                 ),
             ),
         )
@@ -524,16 +493,6 @@ class MockEngine:
         if subagent_status:
             data["subagent"] = {**SUBAGENT_DOC, "status": subagent_status}
         return data, result
-
-    def _draft_mail(self, tool_ctx: ToolContext, artifact_name: str) -> dict[str, str]:
-        title = f"本周周报（{week_label()}）"
-        body = (
-            "你好：\n\n"
-            f"本周进展与关键数据见附件《{artifact_name}》。摘要如下：\n"
-            f"{(tool_ctx.llm_text or tool_ctx.material_text or '材料未提供具体进展。')[:120]}\n\n"
-            "如需调整请回复。\n"
-        )
-        return {"to": tool_ctx.settings.mail_to, "subject": title, "body": body}
 
     async def _wait_for_approval(
         self, ctx: RunContext, approval_id: str

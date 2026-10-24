@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
+import { NavLink } from 'react-router-dom';
+import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
 import {
@@ -33,6 +34,7 @@ import {
   IconButton,
   SectionLabel,
   Skeleton,
+  Tooltip,
 } from '../../../shared/ui/primitives';
 import type { TaskTemplate } from '../../../shared/config/templates';
 import type { UserTemplate } from '../../../shared/lib/user-templates';
@@ -198,12 +200,7 @@ function AddTemplateForm({
         <Button variant="ghost" size="sm" onClick={onCancel}>
           取消
         </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={!valid}
-          onClick={() => onSave(label, prompt)}
-        >
+        <Button variant="primary" size="sm" disabled={!valid} onClick={() => onSave(label, prompt)}>
           保存
         </Button>
       </div>
@@ -294,8 +291,12 @@ export function SessionList({
         <SectionLabel className="mb-1">模板</SectionLabel>
         <div className="space-y-0.5">
           {TASK_TEMPLATES.map((template) =>
-            renderTemplateRow(template.id, TEMPLATE_ICON[template.icon], template.label, template.hint, () =>
-              onTemplate(template),
+            renderTemplateRow(
+              template.id,
+              TEMPLATE_ICON[template.icon],
+              template.label,
+              template.hint,
+              () => onTemplate(template),
             ),
           )}
 
@@ -517,30 +518,34 @@ export function SessionList({
         {navItems.map((item) => {
           const Icon = NAV_ICON[item.key];
           return (
-            <NavLink
+            <Tooltip
               key={item.key}
-              to={item.path}
-              title={item.real ? item.description : `${item.description}（即将上线）`}
-              className={({ isActive }) =>
-                `flex flex-col items-center gap-0.5 rounded-control py-1 transition-colors ${
-                  isActive
-                    ? 'bg-surface-sunken font-medium text-ink'
-                    : item.real
-                      ? 'text-muted hover:bg-surface-sunken hover:text-ink'
-                      : 'text-faint hover:bg-surface-sunken'
-                }`
-              }
+              side="top"
+              label={item.real ? item.description : `${item.description}（即将上线）`}
             >
-              <Icon size={14} />
-              <span className="w-full truncate text-center text-[10px] leading-tight">
-                {item.label}
-              </span>
-              {!item.real ? (
-                <span className="w-full truncate text-center text-[9px] leading-tight text-faint">
-                  即将上线
+              <NavLink
+                to={item.path}
+                className={({ isActive }) =>
+                  `flex w-full flex-col items-center gap-0.5 rounded-control py-1 transition-colors ${
+                    isActive
+                      ? 'bg-surface-sunken font-medium text-ink'
+                      : item.real
+                        ? 'text-muted hover:bg-surface-sunken hover:text-ink'
+                        : 'text-faint hover:bg-surface-sunken'
+                  }`
+                }
+              >
+                <Icon size={14} />
+                <span className="w-full truncate text-center text-[10px] leading-tight">
+                  {item.label}
                 </span>
-              ) : null}
-            </NavLink>
+                {!item.real ? (
+                  <span className="w-full truncate text-center text-[9px] leading-tight text-faint">
+                    即将上线
+                  </span>
+                ) : null}
+              </NavLink>
+            </Tooltip>
           );
         })}
       </nav>

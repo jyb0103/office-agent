@@ -7,15 +7,7 @@
  * - 无上传素材时默认 docx。
  */
 
-export const OUTPUT_FORMATS = [
-  'docx',
-  'pdf',
-  'xlsx',
-  'md',
-  'txt',
-  'csv',
-  'html',
-] as const;
+export const OUTPUT_FORMATS = ['docx', 'pdf', 'xlsx', 'md', 'txt', 'csv', 'html'] as const;
 
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 

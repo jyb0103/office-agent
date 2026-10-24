@@ -11,11 +11,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..connectors.registry import build_mail_connector
 from ..core.config import Settings
 from ..core.logging import get_logger
 from ..core.utils import detect_git_sha
-from ..domain.ports import FileStorage, MailConnector
+from ..domain.ports import FileStorage
 from ..subagents.registry import REGISTRY as SUBAGENT_REGISTRY
 from ..tools.registry import REGISTRY as TOOL_REGISTRY
 from ..tools.registry import ToolRegistry
@@ -67,7 +66,6 @@ class AgentRuntime:
     prompt_version: str
     skills: dict[str, SkillInfo]
     router: ModelRouter
-    mail: MailConnector
     storage: FileStorage
     approval_tools: list[str]
     degraded: bool = False
@@ -215,7 +213,6 @@ def build_runtime(settings: Settings, storage: FileStorage) -> AgentRuntime:
     tools: ToolRegistry = TOOL_REGISTRY
     approval_tools = tools.approval_tools(settings.approval_tools)
     router = ModelRouter(settings)
-    mail = build_mail_connector(settings)
 
     runtime = AgentRuntime(
         settings=settings,
@@ -225,7 +222,6 @@ def build_runtime(settings: Settings, storage: FileStorage) -> AgentRuntime:
         prompt_version=prompt_version,
         skills=skills,
         router=router,
-        mail=mail,
         storage=storage,
         approval_tools=approval_tools,
         git_sha=settings.git_sha or detect_git_sha(),

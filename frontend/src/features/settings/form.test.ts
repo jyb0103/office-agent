@@ -6,11 +6,10 @@ const base: FormState = {
   engine: 'real',
   provider: 'deepseek',
   modelName: 'deepseek-chat',
-  mailTo: 'me@example.com',
   mockMode: true,
   modelTimeout: '20',
   approvalTimeout: '180',
-  approvalRules: ['mail.send'],
+  approvalRules: ['doc.generate_report', 'file.delete'],
   maxUploadMb: '20',
   fallbackChain: 'deepseek,qwen,glm,mock',
 };
@@ -25,16 +24,14 @@ describe('settings form', () => {
     expect(errors.engine).toBeTruthy();
   });
 
-  it('邮箱/超时/审批工具非法时给出字段错误', () => {
+  it('超时/审批工具/上传上限非法时给出字段错误', () => {
     const errors = validateSettings({
       ...base,
-      mailTo: 'not-an-email',
       modelTimeout: '0',
       approvalTimeout: '5',
       approvalRules: [],
       maxUploadMb: '0',
     });
-    expect(errors.mailTo).toBeTruthy();
     expect(errors.modelTimeout).toBeTruthy();
     expect(errors.approvalTimeout).toBeTruthy();
     expect(errors.approvalRules).toBeTruthy();
@@ -45,11 +42,10 @@ describe('settings form', () => {
     const form = toSettingsForm({
       trace_id: 't',
       engine: 'real',
-      approval_rules: ['mail.send', 'file.delete'],
+      approval_rules: ['doc.generate_report', 'file.delete'],
       mock_mode: false,
       model_provider: 'glm',
       model_name: 'glm-4',
-      mail_to: 'a@b.com',
       model_timeout_seconds: 30,
       approval_timeout_seconds: 120,
       fallback_chain: [],
@@ -68,11 +64,10 @@ describe('settings form', () => {
       engine: 'real',
       provider: 'glm',
       modelName: 'glm-4',
-      mailTo: 'a@b.com',
       mockMode: false,
       modelTimeout: '30',
       approvalTimeout: '120',
     });
-    expect(form.approvalRules).toEqual(['mail.send', 'file.delete']);
+    expect(form.approvalRules).toEqual(['doc.generate_report', 'file.delete']);
   });
 });

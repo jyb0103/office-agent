@@ -7,14 +7,14 @@ import type { ApprovalItem } from '../../../shared/types/view';
 const approval: ApprovalItem = {
   approval_id: 'a_1',
   run_id: 'r_1',
-  tool: 'mail.send',
+  tool: 'doc.generate_report',
   risk: 'high',
-  message: '即将发送邮件，请确认',
+  message: '即将生成报告文件，请确认',
   preview: {
     to: 'me@example.com',
     subject: '本周周报（2026-W43）',
     body_preview: '领导好，本周完成主链路联调。',
-    impact: '将写入 mock 发件箱，不会真实外发',
+    impact: '将生成文件并写入产物目录',
   },
   created_at: '2026-10-23T10:00:00+08:00',
   decision: null,
@@ -27,9 +27,9 @@ describe('ApprovalCard', () => {
     render(<ApprovalCard approval={approval} onDecision={vi.fn()} />);
 
     expect(screen.getByText('需要你确认')).toBeInTheDocument();
-    expect(screen.getAllByText('发送邮件').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('生成文档').length).toBeGreaterThan(0);
     expect(screen.getByText('me@example.com')).toBeInTheDocument();
-    expect(screen.getByText('将写入 mock 发件箱，不会真实外发')).toBeInTheDocument();
+    expect(screen.getByText('将生成文件并写入产物目录')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /批准并继续/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /拒绝/ })).toBeInTheDocument();
     // 完整预览参数 JSON 与「查看详情」已移除（对用户无用）

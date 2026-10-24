@@ -99,6 +99,8 @@ export function ApprovalCard({
           <PreviewRow label="动作">{toolLabel(approval.tool)}</PreviewRow>
           {preview.to ? <PreviewRow label="收件人">{String(preview.to)}</PreviewRow> : null}
           {preview.subject ? <PreviewRow label="主题">{String(preview.subject)}</PreviewRow> : null}
+          {preview.title ? <PreviewRow label="标题">{String(preview.title)}</PreviewRow> : null}
+          {preview.format ? <PreviewRow label="格式">{String(preview.format)}</PreviewRow> : null}
           {preview.body_preview ? (
             <PreviewRow label="正文预览">
               <span className="line-clamp-3 text-muted">{String(preview.body_preview)}</span>

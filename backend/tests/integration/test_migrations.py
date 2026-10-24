@@ -41,7 +41,7 @@ CREATE TABLE artifacts (
 );
 INSERT INTO threads (id, title, created_at, updated_at) VALUES ('th_legacy', '旧会话', '2026-10-01T10:00:00+08:00', '2026-10-01T10:00:00+08:00');
 INSERT INTO messages (id, thread_id, role, content, created_at) VALUES ('m_legacy', 'th_legacy', 'user', '旧消息', '2026-10-01T10:00:01+08:00');
-INSERT INTO approvals (id, thread_id, tool, payload, created_at) VALUES ('a_legacy', 'th_legacy', 'mail.send', '{}', '2026-10-01T10:00:02+08:00');
+INSERT INTO approvals (id, thread_id, tool, payload, created_at) VALUES ('a_legacy', 'th_legacy', 'file.delete', '{}', '2026-10-01T10:00:02+08:00');
 INSERT INTO artifacts (id, thread_id, type, filename, path, size, created_at) VALUES ('art_legacy', 'th_legacy', 'upload', 'old.txt', '/tmp/old.txt', 3, '2026-10-01T10:00:03+08:00');
 """
 
@@ -53,7 +53,6 @@ def _settings(db_path: Path, tmp_path: Path) -> Settings:
         database_url=f"sqlite:///{db_path}",
         upload_dir=str(tmp_path / "uploads"),
         artifact_dir=str(tmp_path / "artifacts"),
-        outbox_dir=str(tmp_path / "outbox"),
     )
 
 

@@ -110,7 +110,7 @@ describe('timeAgo', () => {
 
 describe('toolLabel', () => {
   it('已知工具映射为中文', () => {
-    expect(toolLabel('mail.send')).toBe('发送邮件');
+    expect(toolLabel('file.delete')).toBe('删除产物');
     expect(toolLabel('doc.generate_report')).toBe('生成文档');
   });
 

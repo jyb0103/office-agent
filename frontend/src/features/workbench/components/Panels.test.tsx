@@ -85,7 +85,7 @@ describe('RunSummaryCard', () => {
       <RunSummaryCard
         usage={summary({
           approvals: [
-            { approval_id: 'ap1', tool: 'mail.send', decision: 'approved' },
+            { approval_id: 'ap1', tool: 'doc.generate_report', decision: 'approved' },
             { approval_id: 'ap2', tool: 'file.delete', decision: 'rejected' },
           ],
         })}
@@ -95,7 +95,7 @@ describe('RunSummaryCard', () => {
       />,
     );
 
-    expect(screen.getByText('mail.send 已批准')).toBeInTheDocument();
+    expect(screen.getByText('doc.generate_report 已批准')).toBeInTheDocument();
     expect(screen.getByText('file.delete 已拒绝')).toBeInTheDocument();
     expect(screen.getByText(/产物 1 个/)).toBeInTheDocument();
   });

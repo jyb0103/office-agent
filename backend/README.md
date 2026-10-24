@@ -30,10 +30,10 @@ backend/
 │   ├── domain/               # entities/enums/ports（Protocol，不依赖框架）
 │   ├── services/             # thread/run/approval/artifact/settings/usage 编排
 │   ├── agents/               # runtime + engine_protocol + mock/real engine + model_router
-│   ├── tools/                # spec.py 扩展点 + builtin/{file,doc,mail,todo,xlsx}
+│   ├── tools/                # spec.py 扩展点 + builtin/{file,doc,todo,xlsx}
 │   ├── connectors/           # 连接器抽象 + mock 邮件 + IMAP 只读骨架 + registry
 │   ├── subagents/            # 1 实现（doc_agent）+ 2 占位（sheet/research）
-│   ├── infra/                # db（SQLAlchemy/Alembic/仓储）、storage、parsing、http、mail
+│   ├── infra/                # db（SQLAlchemy/Alembic/仓储）、storage、parsing、http
 │   ├── prompts/system.md     # 版本化系统提示词
 │   ├── skills/               # SKILL.md（frontmatter 声明触发词/开关）
 │   └── evals/smoke_cases.json

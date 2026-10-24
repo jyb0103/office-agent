@@ -11,13 +11,7 @@ import type { UsageOut } from '../../../shared/api/types';
  * - 用量：近 7 天运行/tokens/成本速览，跳转审计用量页
  * - 模型：展示当前模型与引擎，跳转设置页管理
  */
-export function ComposerQuickAccess({
-  model,
-  isMock,
-}: {
-  model: string | null;
-  isMock: boolean;
-}) {
+export function ComposerQuickAccess({ model, isMock }: { model: string | null; isMock: boolean }) {
   const [openPanel, setOpenPanel] = useState<'usage' | 'model' | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -62,7 +56,10 @@ export function ComposerQuickAccess({
         <div className={panelClass}>
           <div className="text-caption font-semibold text-ink">当前模型</div>
           <div className="mt-1 flex items-center gap-1.5">
-            <span className="min-w-0 flex-1 truncate text-caption text-ink-soft" title={model ?? ''}>
+            <span
+              className="min-w-0 flex-1 truncate text-caption text-ink-soft"
+              title={model ?? ''}
+            >
               {model ?? 'mock-scripted'}
             </span>
             <Badge tone={isMock ? 'brand' : 'ok'}>{isMock ? '本地 mock' : 'real'}</Badge>

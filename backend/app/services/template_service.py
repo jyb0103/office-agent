@@ -233,7 +233,6 @@ class TemplateService:
             settings=self.settings,
             artifacts=self.artifacts,
             storage=self.storage,
-            mail=None,
             mode="mock",
             uploads=[
                 UploadInfo(

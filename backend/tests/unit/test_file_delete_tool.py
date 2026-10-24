@@ -112,7 +112,7 @@ def test_file_delete_registered_as_high_risk() -> None:
 
 def test_default_approval_rules_reference_real_tools() -> None:
     """默认审批规则引用的工具必须真实存在（防配置漂移回归）。"""
-    settings = Settings(approval_rules="mail.send,file.delete")
+    settings = Settings(approval_rules="doc.generate_report,file.delete")
     registered = set(REGISTRY.names())
     for name in settings.approval_tools:
         assert name in registered, f"审批规则引用了未实现的工具：{name}"

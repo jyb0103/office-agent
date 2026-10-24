@@ -125,7 +125,7 @@ test.describe('Mock 模式：新交互', () => {
   test('会话条目 ⋮ 菜单：置顶 / 重命名 / 删除', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    // 跑一次 mock 运行，产生会话（mock 流末尾必经邮件审批）
+    // 跑一次 mock 运行，产生会话（mock 流末尾必经写盘审批）
     await page.getByLabel('任务输入框').fill('把这份材料整理成周报');
     await page.getByRole('button', { name: '发送' }).click();
     const approve = page.getByRole('button', { name: /批准并继续/ });
@@ -220,16 +220,16 @@ test.describe('B3 页面与真实后端联调', () => {
     test.skip(!(await backendReady(request)), '后端未启动');
 
     await page.goto('/settings');
-    const mailInput = page.getByLabel('邮件草稿收件人');
-    await expect(mailInput).toBeVisible({ timeout: 15_000 });
-    const original = await mailInput.inputValue();
+    const uploadInput = page.getByLabel('上传上限');
+    await expect(uploadInput).toBeVisible({ timeout: 15_000 });
+    const original = await uploadInput.inputValue();
 
-    await mailInput.fill('qa-b3@example.com');
+    await uploadInput.fill('25');
     await page.getByRole('button', { name: '保存设置' }).click();
     await expect(page.getByText('设置已保存并生效')).toBeVisible({ timeout: 15_000 });
 
     // 还原配置，避免污染演示环境
-    await mailInput.fill(original);
+    await uploadInput.fill(original);
     await page.getByRole('button', { name: '保存设置' }).click();
     await expect(page.getByText('设置已保存并生效')).toBeVisible({ timeout: 15_000 });
   });

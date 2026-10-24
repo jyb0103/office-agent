@@ -17,7 +17,7 @@ from typing import Any
 from ..core.config import Settings
 from ..domain.entities import Artifact, UploadInfo
 from ..domain.enums import Risk
-from ..domain.ports import ArtifactRepository, FileStorage, MailConnector
+from ..domain.ports import ArtifactRepository, FileStorage
 
 _PY_TO_JSON: dict[Any, str] = {str: "string", int: "integer", float: "number", bool: "boolean"}
 
@@ -32,7 +32,6 @@ class ToolContext:
     settings: Settings
     artifacts: ArtifactRepository
     storage: FileStorage
-    mail: MailConnector | None = None
     mode: str = "mock"
     degraded: bool = False
     uploads: list[UploadInfo] = field(default_factory=list)

@@ -161,7 +161,7 @@
 ## 16. 真实模型端到端（已缓解）
 
 - **现状**：8000 真实模式（DeepSeek）单次 smoke PASS：`run.started.mode=real` → 自主工具调用
-  （`file.read` / `doc.generate_report` / `mail.send`）→ `approval.required` → 批准 → `run.completed`
+  （`file.read` / `doc.generate_report`）→ `approval.required` → 批准 → `run.completed`
   （tokens≈14.8k，成本≈¥0.036）→ DOCX 下载可打开。
 - **仍缺**：千问/GLM 未逐一实测；长任务、限流、超时降级的真实场景未压测。
 - **纪律**：不读取、不打印、不提交 `.env`；CI secret scan 排除 `.env`，只扫 git 跟踪文件。

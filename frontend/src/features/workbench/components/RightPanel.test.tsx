@@ -31,9 +31,9 @@ function makeApproval(overrides: Partial<ApprovalItem> = {}): ApprovalItem {
   return {
     approval_id: 'ap_1',
     run_id: 'run_1',
-    tool: 'mail.send',
+    tool: 'doc.generate_report',
     risk: 'high',
-    message: '是否发送邮件？',
+    message: '是否生成报告文件？',
     preview: { to: 'me@example.com', subject: '周报', body: '正文' },
     created_at: '2026-10-24T10:00:00Z',
     decision: null,

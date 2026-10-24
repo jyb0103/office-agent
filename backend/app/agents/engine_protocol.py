@@ -13,7 +13,6 @@ from ..domain.ports import (
     ApprovalRepository,
     ArtifactRepository,
     FileStorage,
-    MailConnector,
     MessageRepository,
 )
 from ..tools.registry import ToolRegistry
@@ -35,7 +34,6 @@ class RunContext:
     artifacts: ArtifactRepository
     approvals: ApprovalRepository
     storage: FileStorage
-    mail: MailConnector
     approval_gate: ApprovalGate
     tools: ToolRegistry
     approval_tools: list[str]

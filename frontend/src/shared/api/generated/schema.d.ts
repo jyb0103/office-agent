@@ -1408,8 +1408,6 @@ export interface components {
             model_name: string;
             /** Fallback Chain */
             fallback_chain: string[];
-            /** Mail To */
-            mail_to: string;
             /** Max Upload Mb */
             max_upload_mb: number;
             /** Model Timeout Seconds */
@@ -1476,8 +1474,6 @@ export interface components {
             model_name?: string | null;
             /** Fallback Chain */
             fallback_chain?: string | string[] | null;
-            /** Mail To */
-            mail_to?: string | null;
             /** Max Upload Mb */
             max_upload_mb?: number | null;
             /** Model Timeout Seconds */

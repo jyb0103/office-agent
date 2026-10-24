@@ -46,10 +46,10 @@
         "继续读流直到 run.completed"
       ],
       "expect": [
-        "run.started -> message.delta* -> message.completed -> plan.updated(4 条) -> tool.finished(file.list) -> tool.finished(file.read) -> tool.finished(doc.generate_report) -> artifact.ready -> approval.required",
-        "批准后 tool.finished(mail.send ok=true) -> plan.updated -> message.delta -> run.completed(status=completed)",
+        "run.started -> message.delta* -> message.completed -> plan.updated(3 条) -> tool.finished(file.list) -> tool.finished(file.read) -> approval.required(doc.generate_report)",
+        "批准后 tool.finished(doc.generate_report ok=true) -> artifact.ready -> plan.updated -> message.delta -> run.completed(status=completed)",
         "run.completed 含 tokens/cost_cny/elapsed_ms/artifact_ids/approvals",
-        "outbox 新增 1 个 .eml"
+        "产物可下载且 preview 可用"
       ],
       "offline": true
     },
@@ -58,11 +58,10 @@
       "name": "主链路拒绝：不产生外部写操作",
       "steps": ["POST /runs/stream", "在 approval.required 后 POST 审批 rejected"],
       "expect": [
-        "tool.finished(mail.send ok=false, output.skipped=true)",
+        "tool.finished(doc.generate_report ok=false, output.skipped=true)",
         "run.completed status=rejected",
-        "plan.updated 中 t4=cancelled",
-        "outbox 文件数不增加",
-        "DOCX 产物保留可下载"
+        "plan.updated 中 t3=cancelled",
+        "不产生新的产物文件"
       ],
       "offline": true
     },

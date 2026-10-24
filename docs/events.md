@@ -121,15 +121,15 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 
 - 工具失败时 `ok=false` 并带 `error:{"code":"TOOL_ERROR","message":"..."}`；**运行不中断**。
 - 敏感字段（密钥、密码等）由后端 `sanitize()` 脱敏后才写入 `input/output`；邮箱允许展示。
-- 邮件 mock 成功时 `output.outbox_file` 为写入 `data/outbox/` 的文件名（`external_send=false`）。
+- `doc.generate_report` 成功时 `output.artifact_id` 为登记到产物表中的 ID；拒绝审批时 `output.skipped=true` 且不产生新文件。
 
 ### 3.7 approval.required
 
 ```json
-{"version":1,"run_id":"r_x","approval_id":"a_01","tool":"mail.send","risk":"high",
+{"version":1,"run_id":"r_x","approval_id":"a_01","tool":"doc.generate_report","risk":"high",
  "message":"即将发送邮件，请确认（mock 模式不会真实外发）",
  "preview":{"to":"me@example.com","subject":"本周周报（2026-W43）",
-  "body_preview":"领导好，本周……","impact":"将写入 mock 发件箱，不会真实外发"}}
+  "title":"本周工作周报（2026-W43）","format":"DOCX","impact":"将生成文件并写入产物目录"}}
 ```
 
 - 此事件之后运行**暂停**，直到审批决议提交或超时（`APPROVAL_TIMEOUT_SECONDS`，默认 180s）。
@@ -156,7 +156,7 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 {"version":1,"run_id":"r_x","status":"completed",
  "tokens":8123,"cost_cny":0.06,"elapsed_ms":41700,
  "artifact_ids":["art_01"],
- "approvals":[{"approval_id":"a_01","tool":"mail.send","decision":"approved"}],
+ "approvals":[{"approval_id":"a_01","tool":"doc.generate_report","decision":"approved"}],
  "degraded":false}
 ```
 
@@ -230,8 +230,8 @@ run.started
   -> artifact.ready
   -> plan.updated
   -> approval.required                              # 挂起；15s 注释心跳
-      批准 -> tool.finished(mail.send, ok=true)
-      拒绝 -> tool.finished(mail.send, ok=false, output.skipped=true)
+      批准 -> tool.finished(doc.generate_report, ok=true)
+      拒绝 -> tool.finished(doc.generate_report, ok=false, output.skipped=true)
       超时 -> run.failed(APPROVAL_TIMEOUT)
   -> plan.updated
   -> thinking.delta* -> thinking.completed          # v1.2 收尾前二次思考
@@ -251,7 +251,7 @@ frontend                                  backend
    | <---- approval.required (运行挂起)      |
    | <---- : ping (每 15s 心跳，保持连接)     |
    |  POST /v1/threads/{tid}/approvals/{aid} -> |  (解除挂起)
-   | <---- tool.finished(mail.send)          |
+   | <---- tool.finished(doc.generate_report) |
    | <---- run.completed                     |
 ```
 

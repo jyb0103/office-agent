@@ -193,16 +193,16 @@ def test_settings_models_and_extensions(client: httpx.Client):
     settings = client.get("/api/v1/settings").json()
     assert "approval_rules" in settings
     assert all(key not in str(settings["secrets"]) for key in ("sk-",))
-    updated = client.put("/api/v1/settings", json={"mail_to": "qa@example.com"})
+    updated = client.put("/api/v1/settings", json={"max_upload_mb": 30})
     assert updated.status_code == 200
-    assert updated.json()["mail_to"] == "qa@example.com"
+    assert updated.json()["max_upload_mb"] == 30
 
     models = client.get("/api/v1/models").json()["models"]
     assert isinstance(models, list)
     assert all("api_key" not in item for item in models), "不得返回明文 Key 字段"
 
     tools = client.get("/api/v1/tools").json()["tools"]
-    assert {tool["name"] for tool in tools} >= {"file.read", "doc.generate_report", "mail.send"}
+    assert {tool["name"] for tool in tools} >= {"file.read", "doc.generate_report", "file.delete"}
     subagents = client.get("/api/v1/subagents").json()["subagents"]
     assert {item["name"] for item in subagents} == {"doc_agent", "sheet_agent", "research_agent"}
     skills = client.get("/api/v1/skills").json()["skills"]

@@ -19,7 +19,7 @@ export function EmptyState({
       </h1>
       <p className="mt-2 max-w-[440px] text-center text-mini text-muted">
         上传素材或选择模板。Agent 会先给出计划，逐步执行工具调用，
-        并在发送邮件等高风险动作前请你确认。
+        并在生成文件、删除产物等高风险动作前请你确认。
       </p>
 
       <div className="mt-6 w-full max-w-[460px]">
@@ -61,7 +61,7 @@ export function EmptyState({
 
       <div className="mt-8 flex items-center gap-1.5 text-caption text-faint">
         <span className="h-1 w-1 rounded-full bg-faint" />
-        演示使用 mock 连接器：邮件只写入 mock 发件箱，不会真实外发
+        演示使用 mock 引擎：产物只写入本地产物目录，不外发
       </div>
     </div>
   );

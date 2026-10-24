@@ -37,10 +37,8 @@ services:
       DATABASE_URL: "sqlite:////app/data/app.db"
       UPLOAD_DIR: "/app/data/uploads"
       ARTIFACT_DIR: "/app/data/artifacts"
-      OUTBOX_DIR: "/app/data/outbox"
-      APPROVAL_RULES: "${APPROVAL_RULES:-mail.send,file.delete}"
+      APPROVAL_RULES: "${APPROVAL_RULES:-doc.generate_report,file.delete}"
       APPROVAL_TIMEOUT_SECONDS: "${APPROVAL_TIMEOUT_SECONDS:-180}"
-      MAIL_TO: "${MAIL_TO:-me@example.com}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}"
       MAX_UPLOAD_MB: "${MAX_UPLOAD_MB:-20}"
       # 单用户兜底鉴权（可选）：配置后业务接口需带 X-API-Token 请求头。

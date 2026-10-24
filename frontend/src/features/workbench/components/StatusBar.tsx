@@ -97,12 +97,7 @@ export function StatusBar({
         <div className="ml-auto flex items-center gap-1.5">
           {auditEnabled ? (
             <Tooltip label={canAudit ? '查看运行审计' : '需要先选择会话'} side="top">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={onOpenAudit}
-                disabled={!canAudit}
-              >
+              <Button variant="secondary" size="sm" onClick={onOpenAudit} disabled={!canAudit}>
                 审计
               </Button>
             </Tooltip>
@@ -180,7 +175,9 @@ export function StatusBar({
       {isMockMode ? (
         <div className="flex min-h-7 items-center gap-2 border-b border-brand-line bg-brand-soft px-4 py-1 text-caption text-brand-strong">
           <IconInfo size={12} />
-          <span>当前为本地 mock 事件流（fixture）：事件格式与后端契约一致，不会真实外发邮件。</span>
+          <span>
+            当前为本地 mock 事件流（fixture）：事件格式与后端契约一致，不会产生真实外部副作用。
+          </span>
           <a
             href={window.location.pathname}
             className="ml-auto shrink-0 font-medium underline underline-offset-2"

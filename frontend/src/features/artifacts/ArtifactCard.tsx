@@ -44,7 +44,9 @@ export function ArtifactCard({
               </Tooltip>
             </div>
           ) : artifact.meta_status === 'error' ? (
-            <div className="mt-1 text-mini text-danger">{artifact.meta_error ?? '元数据加载失败'}</div>
+            <div className="mt-1 text-mini text-danger">
+              {artifact.meta_error ?? '元数据加载失败'}
+            </div>
           ) : (
             <button
               type="button"

@@ -64,11 +64,6 @@ class FakeStorage:
         return "本周完成登录联调，接口覆盖 12 个。"
 
 
-class FakeMail:
-    def send(self, **kwargs: Any) -> dict[str, Any]:
-        return {"ok": True, "outbox_file": "outbox/test.eml"}
-
-
 class FakeGate:
     def __init__(self) -> None:
         self.created: list[Any] = []
@@ -168,7 +163,7 @@ def make_settings(**overrides: Any) -> Settings:
         "model_max_steps": 8,
         "model_max_tokens": 1000,
         "approval_timeout_seconds": 2,
-        "approval_rules": "mail.send",
+        "approval_rules": "file.delete",
         "mock_model_speed": 0,
     }
     base.update(overrides)
@@ -242,11 +237,10 @@ def make_tools(
             "_summary": "已生成《周报_2026-W43.docx》",
         }
 
-    @registry.register("mail.send", "发送邮件（需审批）", risk="high")
-    def send_mail(
-        ctx: Any, to: str, subject: str, body: str, attachment: str = ""
-    ) -> dict[str, Any]:
-        return {"ok": True, "outbox_file": "outbox/test.eml", "_summary": "邮件已写入 mock 发件箱"}
+    @registry.register("file.delete", "删除产物（需审批）", risk="high")
+    def delete_files(ctx: Any, files: list[str] | None = None) -> dict[str, Any]:
+        targets = list(files or [])
+        return {"deleted": targets, "count": len(targets), "_summary": "已删除指定产物"}
 
     return registry
 
@@ -274,10 +268,9 @@ def make_ctx(
         artifacts=artifacts,
         approvals=FakeApprovals(),
         storage=FakeStorage(),
-        mail=FakeMail(),
         approval_gate=gate or FakeGate(),
         tools=make_tools(artifacts, material),
-        approval_tools=["mail.send"],
+        approval_tools=["file.delete"],
         uploads=[
             UploadInfo(
                 artifact_id="art_upload",
@@ -330,7 +323,7 @@ def build_engine_and_ctx(
         router.settings = settings
     gate = FakeGate()
     ctx = make_ctx(router, gate, settings=settings, message=message, material=material)
-    engine = RealEngine(ctx.tools, ["mail.send"], router)  # type: ignore[arg-type]
+    engine = RealEngine(ctx.tools, ["file.delete"], router)  # type: ignore[arg-type]
     return engine, router, gate, ctx
 
 
@@ -393,17 +386,12 @@ def test_high_risk_tool_requires_approval_and_continues() -> None:
             [
                 ToolCall(
                     id="c3",
-                    name="mail_send",
-                    arguments={
-                        "to": "me@example.com",
-                        "subject": "本周周报",
-                        "body": "见附件",
-                        "attachment": "artifacts/周报_2026-W43.docx",
-                    },
+                    name="file_delete",
+                    arguments={"files": ["周报_2026-W43.docx"]},
                 )
             ],
         ),
-        chat_result("已完成：周报生成并写入发件箱。"),
+        chat_result("已完成：周报生成，临时产物已清理。"),
     ]
     engine, _router, gate, ctx = build_engine_and_ctx(script)
     events = collect_events(engine, ctx, gate)
@@ -411,19 +399,19 @@ def test_high_risk_tool_requires_approval_and_continues() -> None:
     names = [event.event for event in events]
     assert "approval.required" in names
     approval_event = next(event for event in events if event.event == "approval.required")
-    assert approval_event.data["tool"] == "mail.send"
+    assert approval_event.data["tool"] == "file.delete"
     assert approval_event.data["risk"] == "high"
     assert len(gate.created) == 1
-    mail_finished = [
+    delete_finished = [
         event
         for event in events
-        if event.event == "tool.finished" and event.data["tool"] == "mail.send"
+        if event.event == "tool.finished" and event.data["tool"] == "file.delete"
     ]
-    assert len(mail_finished) == 1 and mail_finished[0].data["ok"] is True
+    assert len(delete_finished) == 1 and delete_finished[0].data["ok"] is True
     completed = events[-1]
     assert completed.data["status"] == "completed"
     assert completed.data["approvals"] == [
-        {"approval_id": "a_1", "tool": "mail.send", "decision": "approved"}
+        {"approval_id": "a_1", "tool": "file.delete", "decision": "approved"}
     ]
 
 
@@ -432,15 +420,9 @@ def test_rejected_approval_skips_tool_and_marks_rejected() -> None:
         chat_result("", [ToolCall(id="c1", name="file_read", arguments={})]),
         chat_result(
             "",
-            [
-                ToolCall(
-                    id="c2",
-                    name="mail_send",
-                    arguments={"to": "me@example.com", "subject": "周报", "body": "见附件"},
-                )
-            ],
+            [ToolCall(id="c2", name="file_delete", arguments={"files": ["周报.docx"]})],
         ),
-        chat_result("已按你的选择取消发送，周报草稿已保存。"),
+        chat_result("已按你的选择取消删除，产物保留。"),
     ]
     engine, _router, gate, ctx = build_engine_and_ctx(script)
 
@@ -453,12 +435,12 @@ def test_rejected_approval_skips_tool_and_marks_rejected() -> None:
         return events
 
     events = asyncio.run(runner())
-    mail_finished = [
+    delete_finished = [
         event
         for event in events
-        if event.event == "tool.finished" and event.data["tool"] == "mail.send"
+        if event.event == "tool.finished" and event.data["tool"] == "file.delete"
     ]
-    assert len(mail_finished) == 1 and mail_finished[0].data["ok"] is False
+    assert len(delete_finished) == 1 and delete_finished[0].data["ok"] is False
     completed = events[-1]
     assert completed.data["status"] == "rejected"
     assert completed.data["approvals"][0]["decision"] == "rejected"
@@ -600,55 +582,6 @@ def test_kernel_fallback_generates_artifact_when_model_forgot() -> None:
     assert completed.data["fallback_actions"] == ["doc.generate_report"]
     assert completed.data["status"] == "completed"
     assert completed.data["usage"]["calls"] == 2  # 兜底不再调用模型
-
-
-def test_kernel_fallback_sends_mail_with_approval() -> None:
-    script = [
-        chat_result("", [ToolCall(id="c1", name="file_read", arguments={})]),
-        chat_result("", [ToolCall(id="c2", name="doc_generate_report", arguments={})]),
-        chat_result("周报已生成：周报_2026-W43.docx。"),  # 未调用 mail_send
-    ]
-    engine, _router, gate, ctx = build_engine_and_ctx(
-        script, message="把这份材料整理成周报，发我邮箱草稿"
-    )
-    events = collect_events(engine, ctx, gate)
-
-    approval = [event for event in events if event.event == "approval.required"]
-    assert len(approval) == 1 and approval[0].data["tool"] == "mail.send"
-    mail_finished = [
-        event
-        for event in events
-        if event.event == "tool.finished" and event.data["tool"] == "mail.send"
-    ]
-    assert len(mail_finished) == 1 and mail_finished[0].data["ok"] is True
-    completed = events[-1]
-    assert completed.data["status"] == "completed"
-    assert completed.data["approvals"][0]["decision"] == "approved"
-    assert completed.data["fallback_actions"] == ["mail.send"]
-    assert completed.data["stop_reason"] == "fallback"
-
-
-def test_kernel_fallback_mail_rejected_marks_rejected() -> None:
-    script = [
-        chat_result("", [ToolCall(id="c1", name="file_read", arguments={})]),
-        chat_result("", [ToolCall(id="c2", name="doc_generate_report", arguments={})]),
-        chat_result("周报已生成。"),
-    ]
-    engine, _router, gate, ctx = build_engine_and_ctx(script, message="整理成周报并发我邮箱草稿")
-
-    async def runner() -> list[EngineEvent]:
-        events: list[EngineEvent] = []
-        async for engine_event in engine.run(ctx):
-            events.append(engine_event)
-            if engine_event.event == "approval.required":
-                gate.decide(engine_event.data["approval_id"], Decision.REJECTED)
-        return events
-
-    events = asyncio.run(runner())
-    completed = events[-1]
-    assert completed.data["status"] == "rejected"
-    assert completed.data["approvals"][0]["decision"] == "rejected"
-    assert completed.data["fallback_actions"] == ["mail.send"]
 
 
 def test_no_fallback_for_non_document_task() -> None:

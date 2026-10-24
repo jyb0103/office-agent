@@ -91,7 +91,6 @@ def test_settings_paths_and_redaction(tmp_path: Path):
         database_url=f"sqlite:///{tmp_path / 'x.db'}",
         upload_dir=str(tmp_path / "u"),
         artifact_dir=str(tmp_path / "a"),
-        outbox_dir=str(tmp_path / "o"),
         mock_mode=True,
         model_provider="mock",
     )

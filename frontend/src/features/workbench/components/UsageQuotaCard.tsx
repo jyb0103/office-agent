@@ -50,7 +50,9 @@ export function UsageQuotaCard() {
     <section className="min-w-0 space-y-2">
       <div className="flex items-center justify-between gap-2 px-1">
         <SectionLabel>用量与额度</SectionLabel>
-        <span className="min-w-0 truncate text-caption text-faint">{console_.label} · 近 30 天</span>
+        <span className="min-w-0 truncate text-caption text-faint">
+          {console_.label} · 近 30 天
+        </span>
       </div>
 
       <div className="space-y-2.5 rounded-control border border-line bg-surface-soft px-3 py-2.5">

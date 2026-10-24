@@ -130,13 +130,13 @@ describe('toThreadAssets', () => {
 });
 
 describe('toApprovalItems', () => {
-  it('只保留已决议记录，mail.* 标为高风险', () => {
+  it('只保留已决议记录，写盘/删除标为高风险', () => {
     const items = toApprovalItems([
       {
         approval_id: 'ap1',
         thread_id: 'th_1',
         run_id: 'r1',
-        tool: 'mail.send',
+        tool: 'doc.generate_report',
         risk: 'high',
         policy_version: 'v1',
         payload: { to: 'a@b.c' },
@@ -148,7 +148,7 @@ describe('toApprovalItems', () => {
         approval_id: 'ap2',
         thread_id: 'th_1',
         run_id: null,
-        tool: 'file.write',
+        tool: 'file.read',
         risk: 'medium',
         policy_version: 'v1',
         decision: 'rejected',
@@ -158,7 +158,7 @@ describe('toApprovalItems', () => {
         approval_id: 'ap3',
         thread_id: 'th_1',
         run_id: null,
-        tool: 'mail.send',
+        tool: 'doc.generate_report',
         risk: 'high',
         policy_version: 'v1',
         decision: null,

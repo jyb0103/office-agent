@@ -107,7 +107,6 @@ export function SettingsPage() {
       engine: form.engine,
       model_provider: form.provider,
       model_name: form.modelName,
-      mail_to: form.mailTo,
       mock_mode: form.mockMode,
       model_timeout_seconds: Number(form.modelTimeout),
       approval_timeout_seconds: Number(form.approvalTimeout),
@@ -162,7 +161,7 @@ export function SettingsPage() {
   const approvalToolOptions =
     tools.length > 0
       ? tools.filter((tool) => tool.risk !== 'low').map((tool) => tool.name)
-      : ['mail.send', 'file.delete'];
+      : ['doc.generate_report', 'file.delete'];
 
   return (
     <PageShell
@@ -304,20 +303,6 @@ export function SettingsPage() {
                     ) : null}
                   </label>
                   <label className="block text-mini">
-                    <span className="mb-1 block font-medium text-ink-soft">邮件草稿收件人</span>
-                    <input
-                      value={form.mailTo}
-                      onChange={(event) => update('mailTo', event.target.value)}
-                      aria-label="邮件草稿收件人"
-                      className="h-8 w-full rounded-control border border-line bg-surface px-2 text-mini text-ink focus:border-brand focus:outline-none"
-                    />
-                    {fieldErrors.mailTo ? (
-                      <span className="mt-1 block text-caption text-danger">
-                        {fieldErrors.mailTo}
-                      </span>
-                    ) : null}
-                  </label>
-                  <label className="block text-mini">
                     <span className="mb-1 block font-medium text-ink-soft">上传上限（MB）</span>
                     <input
                       value={form.maxUploadMb}
@@ -356,7 +341,7 @@ export function SettingsPage() {
                       aria-label="mock 模式"
                       className="h-4 w-4 rounded border-line"
                     />
-                    <span className="text-ink-soft">mock 模式（不调用真实模型，不发真实邮件）</span>
+                    <span className="text-ink-soft">mock 模式（不调用真实模型，全程本地演示）</span>
                   </label>
                 </div>
 

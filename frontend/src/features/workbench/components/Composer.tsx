@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import {
   OUTPUT_FORMAT_LABELS,
   extOfFilename,
-  isOutputFormat,
   orderedFormats,
 } from '../../../shared/config/output-formats';
 import { formatBytes } from '../../../shared/lib/format';
 import {
   IconAlertTriangle,
   IconCheckCircle,
-  IconFile,
   IconPaperclip,
   IconSend,
   IconShield,
@@ -20,6 +18,7 @@ import {
 import { Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { uploadTypeLabel } from '../../artifacts';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
+import { OutputFormatSelect } from './OutputFormatSelect';
 import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { UploadItem } from '../state/workbench';
 import type { ChangeEvent, DragEvent, KeyboardEvent, RefObject } from 'react';
@@ -39,42 +38,42 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
             : 'border-line bg-surface-soft text-ink-soft'
         }`}
       >
-      {isError ? (
-        <IconAlertTriangle size={12} />
-      ) : isUploading ? (
-        <IconSpinner size={12} className="text-brand" />
-      ) : (
-        <IconCheckCircle size={12} className="text-ok" />
-      )}
-      <span className="shrink-0 rounded-chip bg-surface-sunken px-1 text-[10px] font-medium text-muted">
-        {uploadTypeLabel(upload.filename, upload.ext)}
-      </span>
-      <span className="max-w-[180px] truncate">{upload.filename}</span>
-      <span className="text-faint">
-        {isUploading
-          ? `上传中 ${upload.progress ?? 0}%`
-          : isError
-            ? '失败'
-            : upload.chars != null
-              ? `${upload.chars} 字`
-              : formatBytes(upload.size)}
-      </span>
-      {isUploading ? (
-        <span className="h-1 w-10 overflow-hidden rounded-full bg-surface-sunken">
-          <span
-            className="block h-full rounded-full bg-brand transition-all"
-            style={{ width: `${upload.progress ?? 0}%` }}
-          />
+        {isError ? (
+          <IconAlertTriangle size={12} />
+        ) : isUploading ? (
+          <IconSpinner size={12} className="text-brand" />
+        ) : (
+          <IconCheckCircle size={12} className="text-ok" />
+        )}
+        <span className="shrink-0 rounded-chip bg-surface-sunken px-1 text-[10px] font-medium text-muted">
+          {uploadTypeLabel(upload.filename, upload.ext)}
         </span>
-      ) : null}
-      <IconButton
-        label="移除"
-        className="h-5 w-5 hover:bg-black/5"
-        onClick={onRemove}
-        disabled={isUploading}
-      >
-        <IconX size={11} />
-      </IconButton>
+        <span className="max-w-[180px] truncate">{upload.filename}</span>
+        <span className="text-faint">
+          {isUploading
+            ? `上传中 ${upload.progress ?? 0}%`
+            : isError
+              ? '失败'
+              : upload.chars != null
+                ? `${upload.chars} 字`
+                : formatBytes(upload.size)}
+        </span>
+        {isUploading ? (
+          <span className="h-1 w-10 overflow-hidden rounded-full bg-surface-sunken">
+            <span
+              className="block h-full rounded-full bg-brand transition-all"
+              style={{ width: `${upload.progress ?? 0}%` }}
+            />
+          </span>
+        ) : null}
+        <IconButton
+          label="移除"
+          className="h-5 w-5 hover:bg-black/5"
+          onClick={onRemove}
+          disabled={isUploading}
+        >
+          <IconX size={11} />
+        </IconButton>
       </div>
     </Tooltip>
   );
@@ -263,34 +262,20 @@ export function Composer({
           >
             <IconPaperclip size={15} />
           </IconButton>
-          <Tooltip label="生成文件的格式：默认与上传素材相同，也可改选其他格式" side="top">
-            <label className="flex items-center gap-1 text-caption text-faint">
-              <IconFile size={11} />
-              <span className="hidden sm:inline">产物格式</span>
-              <select
-                value={outputFormat}
-                onChange={(event: ChangeEvent<HTMLSelectElement>) => {
-                  if (isOutputFormat(event.target.value)) {
-                    onOutputFormatChange(event.target.value);
-                  }
-                }}
-                aria-label="产物格式"
-                disabled={disabled}
-                className="h-7 max-w-[170px] rounded-control border border-line bg-surface px-1.5 text-caption text-ink disabled:opacity-60"
-              >
-                {orderedFormats(outputFormat).map((format) => {
-                  const sameAsMaterial =
-                    uploads.length > 0 && extOfFilename(uploads[0]?.filename ?? '') === format;
-                  return (
-                    <option key={format} value={format}>
-                      {OUTPUT_FORMAT_LABELS[format]}
-                      {sameAsMaterial ? '（默认·同素材）' : ''}
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-          </Tooltip>
+          <OutputFormatSelect
+            value={outputFormat}
+            items={orderedFormats(outputFormat).map((format) => ({
+              format,
+              label: OUTPUT_FORMAT_LABELS[format],
+              note:
+                uploads.length > 0 && extOfFilename(uploads[0]?.filename ?? '') === format
+                  ? '（默认·同素材）'
+                  : undefined,
+            }))}
+            disabled={disabled}
+            onChange={onOutputFormatChange}
+            hint="默认与素材同格式，可改选"
+          />
           <ComposerQuickAccess model={model ?? null} isMock={Boolean(isMock)} />
           <span className="ml-auto hidden text-caption text-faint md:inline">
             Enter 发送 · Shift + Enter 换行
@@ -320,7 +305,7 @@ export function Composer({
         </div>
       </div>
       <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-faint">
-        <span>演示环境：邮件只写入 mock 发件箱，不真实外发</span>
+        <span>演示环境：产物只写入本地目录，不外发</span>
         <span>Office Agent MVP</span>
       </div>
     </div>

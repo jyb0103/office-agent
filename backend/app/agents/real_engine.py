@@ -62,23 +62,20 @@ TOKEN_BUDGET_PER_RUN = 200_000
 
 # 任务意图识别（仅用于"模型漏做时内核兜底"，不改变模型自主决策）
 DOC_INTENT_KEYWORDS = ("周报", "纪要", "报告", "文档", "整理", "撰写", "生成", "摘要")
-SEND_INTENT_KEYWORDS = ("发送", "发我", "发到", "发至", "发给", "邮件", "邮箱", "草稿")
 
 KERNEL_PLAN: tuple[tuple[str, str], ...] = (
     ("t1", "读取并理解会话素材"),
     ("t2", "整理要点、拟定文档结构"),
-    ("t3", "生成报告产物"),
-    ("t4", "交付确认（发送/审批）"),
+    ("t3", "生成报告产物（需审批）"),
 )
 
 TOOL_RULES = """# 工具调用约定
-- 工具函数名中的点已改为下划线：file_list、file_read、doc_generate_report、todo_write、todo_list、mail_send。
+- 工具函数名中的点已改为下划线：file_list、file_read、doc_generate_report、todo_write、todo_list、file_delete。
 - file_read 的返回 observation 中 `material` 字段就是素材正文（超长时会截断并带 material_notice）；必须基于该正文写作，不得编造。
 - 任务超过 2 步时，先调用 todo_write 写 3–6 条计划；完成一项后用 todo_write 更新状态。
 - 任务要求"生成/整理/撰写/周报/纪要/报告/文档"时，**必须调用 doc_generate_report 产出文件**（template=weekly/meeting/summary），不能只在回复里给文本。
 - doc_generate_report 的 `format` 必须使用【产物格式】中指定的格式（用户已在界面选择，默认与素材同格式），用户明确要求其他格式时才改用用户格式。
-- 任务包含"发送/发我/发到邮箱"时，**必须调用 mail_send**（高风险，内核会暂停等待用户审批），不得只输出文本或跳过。
-- mail_send 的 `to` 使用任务上下文【用户邮箱】中的地址，不要编造；attachment 传产物 path。
+- doc_generate_report 属高风险动作：内核会先暂停等待用户审批，批准后才真正写盘，被拒绝时本轮不产生文件。
 - 每次先看上一次工具返回结果再决定下一步，不要假设工具成功；工具失败时按错误信息调整，不要编造。
 - 回复使用中文，简洁，先结论后依据；引用素材时标注文件名。"""
 
@@ -304,8 +301,6 @@ class RealEngine:
         else:
             material_block = "【会话素材】当前会话没有上传素材；可按模板生成，但需在结论中说明。"
         user = f"{ctx.message.strip()}\n\n{material_block}"
-        if ctx.settings.mail_to:
-            user += f"\n\n【用户邮箱】{ctx.settings.mail_to}（mail_send 的 to 直接使用该地址，不要编造）"
         return [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -363,11 +358,8 @@ class RealEngine:
         elif tool == "doc.generate_report" and ok:
             self._kernel_status["t2"] = "completed"
             self._kernel_status["t3"] = "completed"
-            self._kernel_status["t4"] = "in_progress"
         elif tool == "todo.write":
             self._use_model_plan = True
-        elif tool == "mail.send":
-            self._kernel_status["t4"] = "completed" if ok else "cancelled"
 
     # ================= 工具调用 =================
     async def _execute_tool_calls(
@@ -517,7 +509,7 @@ class RealEngine:
             "file.read",
             "file.list",
             "doc.generate_report",
-            "mail.send",
+            "file.delete",
             "todo.write",
         ):
             yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=self._current_plan(tool_ctx)))
@@ -531,8 +523,7 @@ class RealEngine:
     ) -> AsyncIterator[EngineEvent]:
         """可靠性兜底：模型"说完就停"时，内核按任务意图补做交付动作。
 
-        - 任务含文档意图 + 无 artifact + 已读到素材 -> 补 doc.generate_report；
-        - 任务含发送意图 + 未调用 mail.send -> 补 mail.send（走审批）。
+        - 任务含文档意图 + 无 artifact + 已读到素材 -> 补 doc.generate_report（走审批）。
         兜底事件与普通工具调用完全一致（tool.started/tool.finished/artifact.ready/approval.required），
         run.completed 追加 fallback_actions 且 stop_reason=fallback。
         """
@@ -575,39 +566,6 @@ class RealEngine:
                     extra={"event": "kernel_fallback_skipped"},
                 )
 
-        if self._has_intent(ctx.message, SEND_INTENT_KEYWORDS) and (
-            "mail.send" not in self._called_tools
-        ):
-            artifact = (
-                ctx.artifacts.get(tool_ctx.artifact_ids[-1]) if tool_ctx.artifact_ids else None
-            )
-            if artifact is None:
-                logger.warning(
-                    "任务含发送意图但无产物可附，跳过兜底 run_id=%s",
-                    ctx.run_id,
-                    extra={"event": "kernel_fallback_skipped"},
-                )
-            else:
-                note = "模型未发送邮件，内核按任务要求自动补发送（高风险，需审批）。"
-                async for engine_event in self._stream_text(
-                    ctx, event, note, self._message_id(ctx, "fallback_mail")
-                ):
-                    yield engine_event
-                async for engine_event in self._run_single_tool(
-                    ctx,
-                    tool_ctx,
-                    "mail.send",
-                    self._fallback_mail_args(ctx, tool_ctx, artifact, template),
-                    messages,
-                    f"{ctx.run_id}_fb_mail",
-                    self._steps + 1,
-                    event,
-                ):
-                    yield engine_event
-                if self._abort:
-                    return
-                actions.append("mail.send")
-
         if actions:
             self._fallback_actions = actions
             self._stop_reason = "fallback"
@@ -632,12 +590,12 @@ class RealEngine:
             "args": sanitize(args),
             "impact": "高风险动作，执行前需要用户确认",
         }
-        if spec.name == "mail.send":
+        if spec.name == "doc.generate_report":
             preview = {
-                "to": str(args.get("to", "")),
-                "subject": str(args.get("subject", "")),
-                "body_preview": str(args.get("body", ""))[:120],
-                "impact": "将写入 mock 发件箱，不会真实外发",
+                "title": str(args.get("title", "")),
+                "template": str(args.get("template", "weekly")),
+                "format": str(args.get("format", "")),
+                "impact": "将生成文件并写入产物目录（可在产物中心下载）",
             }
         approval = await ctx.approval_gate.create(
             ctx.thread_id, ctx.run_id, spec.name, preview, {"args": sanitize(args)}
@@ -881,7 +839,6 @@ class RealEngine:
             settings=ctx.settings,
             artifacts=ctx.artifacts,
             storage=ctx.storage,
-            mail=ctx.mail,
             mode=ctx.mode,
             degraded=ctx.degraded,
             uploads=list(ctx.uploads),
@@ -940,23 +897,6 @@ class RealEngine:
         if template == "summary":
             return f"文件摘要（{today}）"
         return f"工作周报（{week_label()}）"
-
-    def _fallback_mail_args(
-        self,
-        ctx: RunContext,
-        tool_ctx: ToolContext,
-        artifact: Any,
-        template: str,
-    ) -> dict[str, Any]:
-        subject = self._fallback_title(template)
-        excerpt = (tool_ctx.llm_text or tool_ctx.material_text or "").strip()[:200]
-        body = f"你好：\n\n请查收附件《{artifact.filename}》。\n\n{excerpt}\n\n如需调整请回复。\n"
-        return {
-            "to": ctx.settings.mail_to,
-            "subject": subject,
-            "body": body,
-            "attachment": artifact.path,
-        }
 
     def _material_observation(self, base: dict[str, Any], material: str) -> dict[str, Any]:
         """把 file.read 的正文（`_material`）注入模型观察；超长截断并标注。"""

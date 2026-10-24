@@ -26,7 +26,7 @@
 |---|---|---|---|
 | 1 | 单人日常闭环：建会话→传素材→任务→计划→工具→审批→产物→下载，无手工改库 | ✅ | smoke #16 全链路（30 passed）；真实模型 smoke 1 passed；`run.completed` 含 artifact/approval |
 | 2 | 设置中心：模型/审批/mock 开关保存即生效，无需重启 | ✅ | smoke #8 热更新（`sources.approval_rules=db`）；Playwright「设置中心：保存即生效（并还原）」通过 |
-| 3 | 真实模型：配 Key 后自主选工具完成同一任务；无 Key/超时自动降级且明示 | ✅ | 8000 真实 DeepSeek smoke：`run.started.mode=real`、tool.started(file.read/doc.generate_report/mail.send)、审批→ completed、DOCX 下载（26.04s）；mock/降级路径由 mock smoke 覆盖 |
+| 3 | 真实模型：配 Key 后自主选工具完成同一任务；无 Key/超时自动降级且明示 | ✅ | 8000 真实 DeepSeek smoke：`run.started.mode=real`、tool.started(file.read/doc.generate_report)、审批→ completed、DOCX 下载（26.04s）；mock/降级路径由 mock smoke 覆盖 |
 | 4 | 会话：重命名/搜索/置顶/软删/分页 | ✅ | smoke #3–#6（搜索 total、分页 page_size、pinned、软删 404） |
 | 5 | 运行：取消/重试/断线重连（30s 不丢事件） | ✅ | smoke #20 取消（run.cancelled + 幂等）、#21 重试、#22 JSON 回放、#23 Last-Event-ID SSE（运行中心页面已按用户要求下线，能力保留在事件流与工作台） |
 | 6 | 产物中心：跨会话列表/筛选/预览/下载/删除/重新生成 | ✅ | smoke #24 列表筛选、#25 软删 404、#26 regenerate；Playwright「产物中心：按类型筛选与预览」 |
@@ -55,7 +55,7 @@
 | # | 验收项 | 状态 | 证据 |
 |---|---|---|---|
 | 21 | 现场新增 echo 工具，只加文件 + 注册，模型可调用 | ⚠️ | `tools/spec.py + registry.py` 支持 `@tool` 注册（117 backend tests 覆盖注册表）；**未现场演示 echo**（需后端 owner 在验收时加文件演示，QA 不改 backend 源码） |
-| 22 | 现场新增连接器实现：MOCK_MODE 切换前后主链路可用 | ✅ | `connectors/base.py` Protocol + registry；mail mock 全程使用（审批写入 outbox）；mock↔真实模式 smoke 均通过 |
+| 22 | 现场新增连接器实现：MOCK_MODE 切换前后主链路可用 | ➖ | **已随邮件能力下线移除**（`app/connectors/` 整包删除）；如需重新具备外部系统接入能力，按 ADR 0002 的「只换装配」思路重建 |
 | 23 | 现场切换 Agent 引擎（mock↔real），事件协议与前端不变 | ✅ | mock smoke（8004/`ENGINE=mock`）与 real smoke（8000/`ENGINE=real`）均通过同一套 smoke/事件断言；`/health.engine_effective` 正确切换 |
 | 24 | 新增模型供应商只加 Provider 类 + 配置，可参与 fallback | ✅ | `providers/registry.py + model_router.py`，内置 deepseek/qwen/glm/openai；`test_provider_adapters/test_model_router` 覆盖；真实 DeepSeek 已验证 |
 | 25 | 装示例插件包（entry points），工具/连接器自动发现 | ⚠️ | `backend/app/plugins.py` 实现 `office_agent.plugins` entry points 加载；**无示例插件包实测**（后续补） |

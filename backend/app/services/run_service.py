@@ -141,7 +141,6 @@ class RunService:
             artifacts=self.artifacts,
             approvals=self.approvals,
             storage=self.runtime.storage,
-            mail=self.runtime.mail,
             approval_gate=self.approval_service,
             tools=self.runtime.tools,
             approval_tools=selection_approval_tools(selection, self.runtime),

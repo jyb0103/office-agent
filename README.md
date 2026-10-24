@@ -21,7 +21,7 @@
 - [Docker Compose 启动](#docker-compose-启动)
 - [mock 模式](#mock-模式)
 - [8 分钟 Demo](#8-分钟-demo)
-- [扩展点清单（12 项）](#扩展点清单12-项)
+- [扩展点清单（11 项）](#扩展点清单11-项)
 - [环境变量](#环境变量)
 - [已知问题](#已知问题)
 - [贡献与发布](#贡献与发布)
@@ -53,10 +53,10 @@ flowchart LR
         SVC["services 层<br/>thread / run / approval / artifact / settings / usage"]
         AG["agents 运行时<br/>engine_protocol → mock_engine / real_engine"]
         ROUTER["model_router<br/>DeepSeek / 千问 / GLM<br/>fallback + 重试 + 成本"]
-        INFRA["infra<br/>SQLAlchemy 2.0 + Alembic<br/>storage / mail / http"]
+        INFRA["infra<br/>SQLAlchemy 2.0 + Alembic<br/>storage / http / parsing"]
     end
     LLM["供应商 API<br/>DeepSeek / 千问 / GLM"]
-    DISK[("data/<br/>app.db · uploads · artifacts<br/>outbox · trash")]
+    DISK[("data/<br/>app.db · uploads · artifacts<br/>trash")]
 
     UI -- "HTTP / SSE" --> NG --> BFF --> SVC --> AG
     AG --> ROUTER -.-> LLM
@@ -88,11 +88,10 @@ office-agent-mvp/
 │   │   ├── domain/               # entities/enums/ports
 │   │   ├── services/             # thread/run/approval/artifact/settings/model/template/skill/usage
 │   │   ├── agents/               # runtime/engine_protocol/mock_engine/real_engine/model_router
-│   │   ├── tools/                # spec/registry/builtin/{file,doc,mail,todo}
-│   │   ├── connectors/           # base/mail_mock/mail_imap/registry
+│   │   ├── tools/                # spec/registry/builtin/{file,doc,todo,xlsx}
 │   │   ├── subagents/            # spec/registry + 1 实现 + 2 占位
 │   │   ├── skills/weekly-report/ # SKILL.md（可启停）
-│   │   └── infra/                # db（SQLAlchemy+Alembic）/ storage / mail / http / parsing
+│   │   └── infra/                # db（SQLAlchemy+Alembic）/ storage / http / parsing
 │   └── tests/{unit,integration,contract,e2e,evidence}/
 ├── frontend/
 │   ├── src/app/                  # App/router/providers/error-boundary
@@ -249,7 +248,7 @@ cd backend
 make smoke
 # 方式 2：先起 mock 服务再直接跑
 MOCK_MODE=true ENGINE=mock DATABASE_URL=sqlite:///data/b5_mock.db \
-  UPLOAD_DIR=./data/b5/uploads ARTIFACT_DIR=./data/b5/artifacts OUTBOX_DIR=./data/b5/outbox \
+  UPLOAD_DIR=./data/b5/uploads ARTIFACT_DIR=./data/b5/artifacts \
   .venv/Scripts/python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8004
 .venv/Scripts/python.exe -m pytest tests -q --base-url=http://127.0.0.1:8004
 # → 30 passed, 1 skipped（真实模型用例默认跳过）
@@ -294,7 +293,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 `MOCK_MODE=true` 或 `ENGINE=mock` 时：
 
 - 不调用外部模型，由内置确定性引擎产出计划/工具调用/审批/产物文件；SSE 时序与真实模式一致。
-- 邮件只写 `data/outbox/`（`.eml`），**绝不真实外发**；审批拒绝时零写入。
+- 产物只写本地产物目录，**不对外发送**；审批拒绝时零写入（不产生新文件）。
 - 断网可完整演示；CI 与 30 条 smoke 全部基于 mock。
 
 ## 8 分钟 Demo
@@ -302,12 +301,11 @@ curl -s http://127.0.0.1:8080/api/v1/health
 完整时间轴与备用台词见 **[docs/demo.md](docs/demo.md)**（设置热更新 → 上传 → 计划/工具 → 审批拒绝/批准 →
 产物中心 → 审计导出 → 可选真实模型）。
 
-## 扩展点清单（12 项）
+## 扩展点清单（11 项）
 
 | # | 扩展点 | 位置 | 验收方式 |
 |---|--------|------|----------|
 | E1 | 工具 | `backend/app/tools/{spec,registry}.py` + `builtin/` | 现场加 echo 工具，模型可调用 |
-| E2 | 连接器 | `backend/app/connectors/{base,registry,mail_mock,mail_imap}.py` | MOCK_MODE 切换前后主链路可用 |
 | E3 | 子智能体 | `backend/app/subagents/{spec,registry}.py` | 1 实现 + 2 占位、调度可见 |
 | E4 | 技能 | `backend/app/skills/*/SKILL.md` + `skill_service` | 启停影响提示词（`/api/v1/skills`） |
 | E5 | Agent 引擎 | `backend/app/agents/{engine_protocol,mock_engine,real_engine}.py` | 切 mock↔real，事件协议不变 |
@@ -332,8 +330,8 @@ curl -s http://127.0.0.1:8080/api/v1/health
 | `DEEPSEEK_API_KEY` / `DASHSCOPE_API_KEY` / `GLM_API_KEY` | 供应商 Key（只放 .env） | 空 |
 | `MODEL_TIMEOUT_SECONDS` / `MODEL_MAX_STEPS` | 超时 / ReAct 步数上限 | `60` / `8` |
 | `DATABASE_URL` | SQLite/PostgreSQL 连接串 | `sqlite:///data/app.db` |
-| `APPROVAL_RULES` / `APPROVAL_TIMEOUT_SECONDS` | 审批工具 / 超时 | `mail.send` / `180` |
-| `UPLOAD_DIR` / `ARTIFACT_DIR` / `OUTBOX_DIR` | 目录 | `./data/{uploads,artifacts,outbox}` |
+| `APPROVAL_RULES` / `APPROVAL_TIMEOUT_SECONDS` | 审批工具 / 超时 | `doc.generate_report,file.delete` / `180` |
+| `UPLOAD_DIR` / `ARTIFACT_DIR` | 目录 | `./data/{uploads,artifacts}` |
 | `LOG_FORMAT` | `json / text` | `json` |
 | `FEATURE_FLAGS` | 特性开关（JSON） | `{}` |
 

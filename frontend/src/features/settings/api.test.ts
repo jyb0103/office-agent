@@ -81,7 +81,7 @@ describe('settingsApi（mock 模式）', () => {
   it('getSettings 返回本地 fixture，含审批规则与密钥引用', async () => {
     const api = await freshSettingsApi();
     const result = await api.getSettings();
-    expect(result.data.approval_rules).toContain('mail.send');
+    expect(result.data.approval_rules).toContain('file.delete');
     expect(result.data.secrets.deepseek?.ref).toBe('env:DEEPSEEK_API_KEY');
     // 关键：mock 数据里不应出现任何明文密钥
     expect(JSON.stringify(result.data)).not.toMatch(/sk-[A-Za-z0-9]{8,}/);
@@ -92,10 +92,10 @@ describe('settingsApi（mock 模式）', () => {
     const result = await api.updateSettings({
       mock_mode: false,
       model_provider: 'deepseek',
-      mail_to: 'someone@example.com',
+      max_upload_mb: 64,
     });
     expect(result.data.model_provider).toBe('deepseek');
-    expect(result.data.mail_to).toBe('someone@example.com');
+    expect(result.data.max_upload_mb).toBe(64);
     expect(result.data.trace_id).toBe('mock-trace');
   });
 

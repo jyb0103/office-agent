@@ -66,8 +66,7 @@ const TOOL_LABELS: Record<string, string> = {
   'file.read': '读取文件',
   'doc.generate_report': '生成文档',
   'doc.generate': '生成文档',
-  'mail.send': '发送邮件',
-  'mail.draft': '起草邮件',
+  'file.delete': '删除产物',
   'web.search': '检索资料',
   'knowledge.search': '检索知识库',
 };

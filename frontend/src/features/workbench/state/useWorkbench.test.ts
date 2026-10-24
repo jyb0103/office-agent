@@ -635,9 +635,9 @@ describe('审批', () => {
             version: 1,
             run_id: 'r1',
             approval_id: 'ap1',
-            tool: 'mail.send',
+            tool: 'doc.generate_report',
             risk: 'high',
-            message: '要发邮件了',
+            message: '要生成文件了',
             preview: { to: 'a@example.com', subject: '周报' },
           }),
         );
@@ -1010,7 +1010,7 @@ describe('会话操作', () => {
           {
             approval_id: 'ap1',
             run_id: 'r1',
-            tool: 'mail.send',
+            tool: 'doc.generate_report',
             decision: 'approved',
             created_at: AT,
             payload: { to: 'a@example.com' },
@@ -1032,7 +1032,7 @@ describe('会话操作', () => {
       preview_url: '/pv/a1',
       meta_status: 'idle',
     });
-    // 只有已决策的进右栏；mail.* 判为 high
+    // 只有已决策的进右栏；写盘/删除类工具判为 high
     expect(result.current.state.approvals).toHaveLength(1);
     expect(first(result.current.state.approvals)).toMatchObject({
       risk: 'high',

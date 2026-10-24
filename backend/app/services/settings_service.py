@@ -28,7 +28,6 @@ _EDITABLE: dict[str, tuple[str | None, type]] = {
     "max_upload_mb": ("max_upload_mb", int),
     "model_timeout_seconds": ("model_timeout_seconds", float),
     "approval_timeout_seconds": ("approval_timeout_seconds", int),
-    "mail_to": ("mail_to", str),
     "feature_flags": (None, dict),
 }
 
@@ -42,7 +41,6 @@ _ENV_HINTS = {
     "max_upload_mb": "MAX_UPLOAD_MB",
     "model_timeout_seconds": "MODEL_TIMEOUT_SECONDS",
     "approval_timeout_seconds": "APPROVAL_TIMEOUT_SECONDS",
-    "mail_to": "MAIL_TO",
     "feature_flags": "FEATURE_FLAGS",
 }
 
@@ -126,7 +124,6 @@ class SettingsService:
             ),
             "model_name": str(overrides.get("model_name", self.settings.model_name)),
             "fallback_chain": self.effective_fallback_chain(overrides),
-            "mail_to": str(overrides.get("mail_to", self.settings.mail_to)),
             "max_upload_mb": int(overrides.get("max_upload_mb", self.settings.max_upload_mb)),
             "model_timeout_seconds": float(
                 overrides.get("model_timeout_seconds", self.settings.model_timeout_seconds)
@@ -245,8 +242,6 @@ class SettingsService:
             settings.mock_mode = bool(overrides["mock_mode"])
         if "max_upload_mb" in overrides:
             settings.max_upload_mb = int(overrides["max_upload_mb"])
-        if "mail_to" in overrides:
-            settings.mail_to = str(overrides["mail_to"])
         if "model_timeout_seconds" in overrides:
             settings.model_timeout_seconds = float(overrides["model_timeout_seconds"])
         if "approval_timeout_seconds" in overrides:

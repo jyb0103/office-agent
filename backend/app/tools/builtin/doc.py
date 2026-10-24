@@ -548,7 +548,7 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
     "doc.generate_report",
     "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
     "format 支持 docx/pdf/xlsx/md/txt/csv/html，缺省 docx；用户指定过格式时按用户格式输出",
-    risk="low",
+    risk="high",
 )
 def generate_report(
     ctx: ToolContext,

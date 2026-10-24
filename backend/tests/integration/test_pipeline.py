@@ -1,8 +1,6 @@
-"""主链路集成测试：批准 / 拒绝 / 超时 / 审计 / DOCX / outbox。"""
+"""主链路集成测试：批准 / 拒绝 / 超时 / 审计 / DOCX。"""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 import httpx
 from tests.helpers import approved_flow, docx_parts, make_docx, read_sse, start_run
@@ -49,11 +47,9 @@ def tool_events(events: list[tuple[str, dict]]) -> list[dict]:
     return [data for name, data in events if name == "tool.finished"]
 
 
-def test_full_run_approved(client: httpx.Client, data_dir: Path):
+def test_full_run_approved(client: httpx.Client):
     thread = prepared_thread(client)
     thread_id = thread["thread_id"]
-    outbox = data_dir / "outbox"
-    before = set(outbox.glob("*.eml")) if outbox.exists() else set()
 
     events = approved_flow(client, thread_id)
     names = [name for name, _ in events]
@@ -79,10 +75,9 @@ def test_full_run_approved(client: httpx.Client, data_dir: Path):
         first_index(events, "plan.updated"),
         first_index(events, "tool.finished", "file.list"),
         first_index(events, "tool.finished", "file.read"),
+        first_index(events, "approval.required"),
         first_index(events, "tool.finished", "doc.generate_report"),
         first_index(events, "artifact.ready"),
-        first_index(events, "approval.required"),
-        first_index(events, "tool.finished", "mail.send"),
         first_index(events, "run.completed"),
     ]
     assert all(index >= 0 for index in order), order
@@ -96,13 +91,12 @@ def test_full_run_approved(client: httpx.Client, data_dir: Path):
         "t1": "completed",
         "t2": "completed",
         "t3": "completed",
-        "t4": "completed",
     }
     read_data = next(data for data in tool_events(events) if data["tool"] == "file.read")
     assert "字" in read_data["summary"] and read_data["output"]["chars"] > 0
     assert read_data["subagent"]["id"] == "doc_agent"
-    mail_data = next(data for data in tool_events(events) if data["tool"] == "mail.send")
-    assert mail_data["ok"] is True and "outbox" in mail_data["output"]["outbox_path"]
+    doc_data = next(data for data in tool_events(events) if data["tool"] == "doc.generate_report")
+    assert doc_data["ok"] is True and doc_data["output"]["artifact_id"]
 
     final = events[-1][1]
     assert final["status"] == "completed"
@@ -122,9 +116,6 @@ def test_full_run_approved(client: httpx.Client, data_dir: Path):
     preview = client.get(meta["preview_url"])
     assert preview.status_code == 200 and "text/html" in preview.headers["content-type"]
 
-    after = set(outbox.glob("*.eml"))
-    assert len(after - before) == 1
-
     run = client.get(f"/api/v1/runs/{run_id}").json()
     assert run["status"] == "completed" and run["tokens"] == final["tokens"]
 
@@ -139,13 +130,11 @@ def test_full_run_approved(client: httpx.Client, data_dir: Path):
     assert len(replay["events"]) == len(events)
 
 
-def test_full_run_rejected(client: httpx.Client, data_dir: Path):
+def test_full_run_rejected(client: httpx.Client):
     thread = prepared_thread(client)
     thread_id = thread["thread_id"]
-    outbox = data_dir / "outbox"
-    before = sorted(outbox.glob("*.eml")) if outbox.exists() else []
 
-    with start_run(client, thread_id, "整理周报并发邮件") as response:
+    with start_run(client, thread_id, "整理周报") as response:
         assert response.status_code == 200
         lines = response.iter_lines()
         events = read_sse(lines, stop_at="approval.required")
@@ -160,18 +149,15 @@ def test_full_run_rejected(client: httpx.Client, data_dir: Path):
     final_event, final = events[-1]
     assert final_event == "run.completed"
     assert final["status"] == "rejected"
-    mail_data = next(data for data in tool_events(events) if data["tool"] == "mail.send")
-    assert mail_data["ok"] is False
-    assert mail_data["output"]["skipped"] is True
-    assert mail_data["error"]["code"] == "TOOL_ERROR"
+    doc_data = next(data for data in tool_events(events) if data["tool"] == "doc.generate_report")
+    assert doc_data["ok"] is False
+    assert doc_data["output"]["skipped"] is True
+    assert doc_data["error"]["code"] == "TOOL_ERROR"
 
     plan = [data for name, data in events if name == "plan.updated"][-1]
-    assert {item["id"]: item["status"] for item in plan["todos"]}["t4"] == "cancelled"
-    after = sorted(outbox.glob("*.eml")) if outbox.exists() else []
-    assert after == before
-
-    artifact_id = final["artifact_ids"][0]
-    assert client.get(f"/api/v1/artifacts/{artifact_id}/download").status_code == 200
+    assert {item["id"]: item["status"] for item in plan["todos"]}["t3"] == "cancelled"
+    # 拒绝写盘后不应产生任何产物
+    assert final["artifact_ids"] == []
 
     audit = client.get(f"/api/v1/threads/{thread_id}/audit").json()
     audit_run = next(item for item in audit["runs"] if item["run_id"] == final["run_id"])
