@@ -37,15 +37,16 @@ export default defineConfig({
         'src/shared/types/api.ts',
       ],
       /**
-       * 覆盖率门槛（评审 P1-7）：先卡 40%，随组件测试补齐逐步提到 60%。
-       * 补测顺序：workbench reducer → shared/lib（sse/api/markdown）→ 设置表单 → 卡片组件。
-       * 提高门槛时四项一起提，避免只挑容易的指标刷数值。
+       * 覆盖率门槛（评审 P1-7）：已达到 DoD 第 13 条的 60% 目标。
+       * 当前实测 72.05 / 63.37 / 63.07 / 73.15（语句 / 分支 / 函数 / 行）。
+       * 门槛按 60 卡，四项一起提，避免只挑容易的指标刷数值；
+       * 分支与函数天然低于语句（可选参数、错误分支），所以不按最高项一刀切。
        */
       thresholds: {
-        statements: 40,
-        branches: 40,
-        functions: 40,
-        lines: 40,
+        statements: 60,
+        branches: 60,
+        functions: 60,
+        lines: 60,
       },
     },
   },

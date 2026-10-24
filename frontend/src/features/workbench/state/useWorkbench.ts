@@ -231,41 +231,44 @@ export function useWorkbench() {
   /* 会话                                                              */
   /* ---------------------------------------------------------------- */
 
-  const ensureThread = useCallback(async (title?: string): Promise<string | null> => {
-    if (threadIdRef.current) return threadIdRef.current;
+  const ensureThread = useCallback(
+    async (title?: string): Promise<string | null> => {
+      if (threadIdRef.current) return threadIdRef.current;
 
-    // mock 模式下用本地 fixture 创建，保证无后端也能演示；标题取任务摘要
-    if (isMockMode()) {
-      const created = mockCreateThread(title);
-      threadIdRef.current = created.data.thread_id;
-      dispatch({ type: 'thread/created', thread: created.data });
-      dispatch({
-        type: 'sessions/loaded',
-        sessions: mockListThreads().data.map((thread) => ({ ...thread, pinned: false })),
-        meta: { page: 1, pageSize: 8, total: mockListThreads().data.length },
-      });
-      return created.data.thread_id;
-    }
-
-    if (!threadPromiseRef.current) {
-      threadPromiseRef.current = sessionsApi
-        .createThread()
-        .then((response) => {
-          threadIdRef.current = response.data.thread_id;
-          dispatch({ type: 'thread/created', thread: response.data });
-          return response.data.thread_id;
-        })
-        .finally(() => {
-          threadPromiseRef.current = null;
+      // mock 模式下用本地 fixture 创建，保证无后端也能演示；标题取任务摘要
+      if (isMockMode()) {
+        const created = mockCreateThread(title);
+        threadIdRef.current = created.data.thread_id;
+        dispatch({ type: 'thread/created', thread: created.data });
+        dispatch({
+          type: 'sessions/loaded',
+          sessions: mockListThreads().data.map((thread) => ({ ...thread, pinned: false })),
+          meta: { page: 1, pageSize: 8, total: mockListThreads().data.length },
         });
-    }
-    try {
-      return await threadPromiseRef.current;
-    } catch (error) {
-      notify('error', `新建会话失败：${errorMessage(error)}`);
-      return null;
-    }
-  }, [notify]);
+        return created.data.thread_id;
+      }
+
+      if (!threadPromiseRef.current) {
+        threadPromiseRef.current = sessionsApi
+          .createThread()
+          .then((response) => {
+            threadIdRef.current = response.data.thread_id;
+            dispatch({ type: 'thread/created', thread: response.data });
+            return response.data.thread_id;
+          })
+          .finally(() => {
+            threadPromiseRef.current = null;
+          });
+      }
+      try {
+        return await threadPromiseRef.current;
+      } catch (error) {
+        notify('error', `新建会话失败：${errorMessage(error)}`);
+        return null;
+      }
+    },
+    [notify],
+  );
 
   const newThread = useCallback(() => {
     abortRef.current?.abort();
@@ -328,13 +331,15 @@ export function useWorkbench() {
       ]);
 
       if (detailResult.status === 'rejected') {
-        notify('error', `加载会话失败：${errorMessage(detailResult.reason)}`);
+        // 顺序要紧：thread/selected 会用 createInitialState() 重建状态（notice 回到 null），
+        // 先 notify 再 dispatch 会让错误提示立刻被抹掉、用户什么都看不到。
         dispatch({
           type: 'thread/selected',
           threadId,
           title: session?.title ?? '会话',
           history: [],
         });
+        notify('error', `加载会话失败：${errorMessage(detailResult.reason)}`);
         return;
       }
 

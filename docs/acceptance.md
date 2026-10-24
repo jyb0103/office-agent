@@ -12,13 +12,13 @@
 | 组 | ✅ 已验 | ⚠️ 部分 | ❌ 未验证/未达标 |
 |---|---|---|---|
 | 功能（1–10） | 10 | 0 | 0 |
- | 工程（11–20） | 6（#11 #12 #14 #16 #17 #18） | 2（#15 CI 未在 GitHub 实跑、#20 uv.lock 缺失） | 2（#13 前端覆盖率 46%<60%、#19 Docker 未实测） |
+ | 工程（11–20） | 7（#11 #12 #13 #14 #16 #17 #18） | 2（#15 CI 未在 GitHub 实跑、#20 uv.lock 缺失） | 1（#19 Docker 未实测） |
 | 扩展（21–26） | 4（#22 #23 #24 #26） | 2（#21 echo 现场演示、#25 示例插件包） | 0 |
 | 交接（27–30） | 3（#27 #28 #29） | 1（#30 未录屏） | 0 |
 | **合计 30** | **23** | **5** | **2** |
 
 > 结论：**23/30 已验，5/30 部分（环境或需 owner 现场操作），2/30 未达标/未验证**。
- > 未达标项不粉饰：前端覆盖率（#13，已由 8.61% 提到 46%，门槛 40% 入 CI，距 60% 仍有缺口）、Docker 实跑（#19）；部分项已在 KNOWN_ISSUES 与附录 C 列出责任与补法。
+ > 未达标项不粉饰：仅剩 Docker 实跑（#19，本机无 Docker）。前端覆盖率（#13）已由 8.61% 提到 72.05%，60% 门槛入 CI 强制校验；部分项已在 KNOWN_ISSUES 与附录 C 列出责任与补法。
 
 ## 功能（10 条）
 
@@ -41,7 +41,7 @@
 |---|---|---|---|
 | 11 | `ruff check` / `ruff format --check` / `mypy` 0 error | ✅ | `cd backend && ruff check .` → All checks passed；`ruff format --check` → 121 files formatted；`mypy app` → no issues in 91 files |
 | 12 | `eslint` / `prettier --check` / `tsc -b` 0 error；无 `any` | ✅ | 前端 `npm run lint`（仅 boundaries 弃用 warning）/ `format:check`（All matched）/ `typecheck` 均通过；eslint 规则含 no-explicit-any |
- | 13 | 后端覆盖率 ≥70%（core ≥85%）；前端 ≥60% | ❌（部分） | 后端 **84.70%**（门槛 70% ✅）；`app/core` 汇总 **88%**（门槛 85% ✅）；前端 **46.02%**（目标 60% ❌；起步门槛 40% 已在 CI 强制校验，633 tests passed，如实记录） |
+ | 13 | 后端覆盖率 ≥70%（core ≥85%）；前端 ≥60% | ✅ | 后端 **84.70%**（门槛 70%）；`app/core` 汇总 **88%**（门槛 85%）；前端 **72.05%**（语句）/ 63.37%（分支）/ 63.07%（函数）/ 73.15%（行），774 tests passed，60% 门槛已在 CI 强制校验 |
 | 14 | 30 条 smoke ≥28 通过；Playwright 6 条全绿 | ✅ | `pytest tests -q` → **30 passed, 1 skipped**（27.79s）；`npx playwright test` → **6 passed**（9.0s） |
 | 15 | CI 六道门禁全绿；PR 模板/CODEOWNERS/commitlint 生效 | ⚠️ | 六门禁配置就绪且本地等价命令全部通过（lint/test/contract/smoke/build/security）；**未在 GitHub Actions 实跑**；PR 模板/CODEOWNERS 已提交；commitlint 用 `scripts/check_commit_msg.py` + pre-commit commit-msg 钩子（good exit0 / bad exit1 已测） |
 | 16 | OpenAPI 与事件 JSON Schema 快照与代码一致（diff 为空） | ✅ | `scripts/export_openapi.py --check` → OK；快照与 8000 `/openapi.json` **逐字节一致**；32 paths / 40 ops / 12 事件；前端生成类型归一化 banner 后与快照生成结果 **完全一致** |
@@ -91,10 +91,10 @@ $ RUN_REAL_MODEL_TEST=1 BASE_URL=http://127.0.0.1:8000 .venv/Scripts/python.exe 
 $ cd frontend && npx playwright test
 6 passed (9.0s)
 
-# 前端单测 + 覆盖率（门槛 40%，由 vitest.config.ts 的 coverage.thresholds 强制）
+# 前端单测 + 覆盖率（门槛 60%，由 vitest.config.ts 的 coverage.thresholds 强制）
 $ cd frontend && npm run test:coverage
-Test Files 22 passed | Tests 633 passed
-All files | 46.02% Stmts | 41.87% Branch | 41.5% Funcs | 46.12% Lines
+Test Files 28 passed | Tests 774 passed
+All files | 72.05% Stmts | 63.37% Branch | 63.07% Funcs | 73.15% Lines
 
 # 后端 lint
 $ cd backend && ruff check . && ruff format --check . && mypy app
@@ -136,7 +136,7 @@ Low: 4  Medium: 0  High: 0  → 无阻塞项
 | 事项 | 原因 | 责任 |
 |---|---|---|
 | Docker 双镜像与 compose 实测 | 本机无 Docker | Lead/有 Docker 机器 |
- | 前端覆盖率 ≥60% | 当前 46.02%（起步门槛 40% 已入 CI），页面组件与 hook 仍缺测 | 前端 owner |
+ | ~~前端覆盖率 ≥60%~~ | 已达标 72.05%，60% 门槛入 CI；页面组件（设置/会话/审计页）仍可继续补 | — |
 | backend/uv.lock | 未生成 | 后端 owner |
 | echo 工具现场演示 / 示例插件包 | 需后端 owner 现场操作 | 后端 owner |
 | Playwright 录屏 / 8 分钟 Demo 录制 | 需要录制环境 | Lead/全员 |

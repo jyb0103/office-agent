@@ -26,7 +26,7 @@
 | 16 | 真实模型 Key 未联调 | 之前多供应商/ReAct 未验证 | 已缓解（DeepSeek 真实 smoke PASS；千问/GLM 未逐一实测） | 后续联调 |
 | 17 | **缺 uv.lock**（pyyaml 已补） | 依赖版本不可完全复现（干净安装可启动已验证） | 见下文 #17 | 补锁文件 |
 | 18 | 前端生成类型一致性（已解决） | task-14 已重生成；CI 比对时去除 CLI banner 后一致 | 已解决 | — |
- | 19 | 前端覆盖率 46% < 60%（门槛已设 40%） | DoD 工程第 13 条未达标 | 无（如实记录，不虚报） | 继续补页面组件与 hook 用例 |
+ | 19 | ~~前端覆盖率 < 60%~~ **已闭环（72.05%）** | DoD 工程第 13 条已达标 | — | 保留条目记录历史与门槛口径 |
 | 20 | pip-audit 本机无法运行 | 本机缓存目录权限错误，依赖漏洞未本地验证 | 有（CI security job 执行；本机可设 PIP_AUDIT_CACHE_DIR） | CI 验证 |
 | 21 | Playwright 依赖本机 Chrome | 无 Chrome 环境无法跑 E2E | 有（`channel: 'chrome'`；CI nightly 安装 chromium） | CI nightly |
 
@@ -182,17 +182,20 @@
 - **CI 校准**：`contract` job 已按同样规则归一化 banner 后 diff；快照与代码 diff 为空。
 - **规则**：generated 目录禁止手改；改接口后必须 `npm run gen:api` 并提交。
 
-## 19. 前端覆盖率 46% < 60%（门槛已提到 40%，仍未达 60% 目标）
+## 19. 前端覆盖率从 8.61% 提到 72.05%（已达标，保留记录）
 
-- **现象**：`cd frontend && npm run test:coverage` → `All files 46.02% Stmts / 41.87% Branch /
-  41.5% Funcs / 46.12% Lines`（633 tests passed，22 个测试文件）。
-- **影响**：DoD 工程第 13 条「前端覆盖率 ≥60%」仍未达标（如实记录，不虚报）。
-- **进展**：本轮从 8.61% 提到 46%，并已在 `frontend/vitest.config.ts` 的 `coverage.thresholds`
-  写入 **40% 起步门槛**（statements / branches / functions / lines 四项同时卡），CI 会强制校验。
-- **绕过**：无；演示不依赖覆盖率。下一步按「页面组件 → `useWorkbench` hook → `mock-run` 流脚本」补齐。
+- **结论**：DoD 工程第 13 条「前端覆盖率 ≥60%」**已达标**。
+  `cd frontend && npm run test:coverage` →
+  `All files 72.05% Stmts / 63.37% Branch / 63.07% Funcs / 73.15% Lines`
+  （774 tests passed，28 个测试文件）。
+- **门槛**：`frontend/vitest.config.ts` 的 `coverage.thresholds` 四项同时卡 **60**，
+  低于门槛命令以非 0 退出，CI 已接入（`npm run test:coverage`）。
+- **补测路径**（按评审建议的顺序）：`workbench` reducer → `shared/lib`（sse/api/markdown/format）
+  → 五个 feature 的 `api.ts` → UI 基础组件 → `useWorkbench` hook → `mock-run` 流脚本 → 页面组件。
+- **仍未覆盖的大块**（继续提升的着力点，已不影响阈值）：
+  `SettingsPage.tsx`（710 行）、`SessionList.tsx`（525 行）、`AuditPage.tsx`（439 行）、
+  `ArtifactsPage.tsx`（288 行）、`Composer.tsx`（284 行）、`WorkbenchPage.tsx`（227 行）。
 - **备注**：后端覆盖率 84.70%（≥70% 达标），core 88%（≥85% 达标）。
-  尚未覆盖的大块：`useWorkbench.ts`（747 行，0%）、`SettingsPage.tsx`（710 行，0%）、
-  `SessionList.tsx`（525 行，0%）、`mock-run.ts` 的 `runMockStream`。
 
 ## 20. pip-audit 本机无法运行（环境权限）
 

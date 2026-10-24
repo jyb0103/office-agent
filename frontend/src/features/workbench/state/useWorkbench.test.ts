@@ -1,0 +1,1236 @@
+/**
+ * useWorkbench 控制器测试。
+ *
+ * 这一层只做「组件事件 → API 调用 → reducer action」的翻译，所以把五个 feature 的
+ * api 层、SSE 与 mock 流全部换成可编程假件，不碰网络、不碰真实事件流。
+ * reducer 自身的迁移规则在 workbench.test.ts / workbench.ui.test.ts 里单独测。
+ */
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../shared/lib/api';
+import { useWorkbench } from './useWorkbench';
+import type { SseFrame } from '../../runs';
+
+/* ------------------------------------------------------------------ */
+/* 外部依赖假件                                                        */
+/* ------------------------------------------------------------------ */
+
+const mocks = vi.hoisted(() => ({
+  isMockMode: vi.fn(() => false),
+  health: vi.fn(),
+  listThreads: vi.fn(),
+  createThread: vi.fn(),
+  getThread: vi.fn(),
+  updateThread: vi.fn(),
+  deleteThread: vi.fn(),
+  getAudit: vi.fn(),
+  uploadFile: vi.fn(),
+  fetchPreviewText: vi.fn(),
+  getArtifact: vi.fn(),
+  artifactDownloadUrl: vi.fn(),
+  artifactPreviewUrl: vi.fn(),
+  submitApproval: vi.fn(),
+  cancelRun: vi.fn(),
+  streamRun: vi.fn(),
+  resumeRunEvents: vi.fn(),
+  mockCreateThread: vi.fn(),
+  mockListThreads: vi.fn(),
+  runMockStream: vi.fn(),
+}));
+
+vi.mock('../../../shared/config/runtime', () => ({
+  isMockMode: () => mocks.isMockMode(),
+  RUN_MODE_OVERRIDE: null,
+  SSE_MAX_RECONNECTS: 2,
+  SSE_RECONNECT_BASE_DELAY_MS: 1,
+  API_BASE: '/api',
+  API_V1_BASE: '/api/v1',
+  REQUEST_TIMEOUT_MS: 15_000,
+  UPLOAD_TIMEOUT_MS: 120_000,
+}));
+
+vi.mock('../../settings', () => ({
+  settingsApi: { health: mocks.health },
+}));
+
+vi.mock('../../sessions', () => ({
+  sessionsApi: {
+    listThreads: mocks.listThreads,
+    createThread: mocks.createThread,
+    getThread: mocks.getThread,
+    updateThread: mocks.updateThread,
+    deleteThread: mocks.deleteThread,
+  },
+}));
+
+vi.mock('../../audit', () => ({
+  auditApi: { getAudit: mocks.getAudit },
+}));
+
+vi.mock('../../artifacts', () => ({
+  artifactsApi: {
+    uploadFile: mocks.uploadFile,
+    fetchPreviewText: mocks.fetchPreviewText,
+    getArtifact: mocks.getArtifact,
+    artifactDownloadUrl: mocks.artifactDownloadUrl,
+    artifactPreviewUrl: mocks.artifactPreviewUrl,
+  },
+  ACCEPTED_UPLOAD_EXTENSIONS: ['.docx', '.txt', '.md', '.csv', '.pdf', '.xlsx'],
+  MAX_UPLOAD_BYTES: 20 * 1024 * 1024,
+}));
+
+vi.mock('../../runs', () => ({
+  runsApi: {
+    submitApproval: mocks.submitApproval,
+    cancelRun: mocks.cancelRun,
+  },
+  streamRun: mocks.streamRun,
+  resumeRunEvents: mocks.resumeRunEvents,
+}));
+
+vi.mock('../../../shared/lib/mock-run', () => ({
+  mockCreateThread: mocks.mockCreateThread,
+  mockListThreads: mocks.mockListThreads,
+  runMockStream: mocks.runMockStream,
+}));
+
+/* ------------------------------------------------------------------ */
+/* 构造函数                                                            */
+/* ------------------------------------------------------------------ */
+
+const AT = '2026-10-24T12:00:00.000Z';
+
+/** 取列表首个元素并断言非空（项目开启了 noUncheckedIndexedAccess）。 */
+function first<T>(items: readonly T[]): T {
+  const item = items[0];
+  if (item === undefined) throw new Error('列表为空，无法取首个元素');
+  return item;
+}
+
+const startedPayload = (runId = 'r1', threadId = 't-new') => ({
+  version: 1,
+  run_id: runId,
+  thread_id: threadId,
+  mode: 'real',
+});
+
+const completedPayload = (runId = 'r1') => ({
+  version: 1,
+  run_id: runId,
+  status: 'completed',
+  tokens: 120,
+  cost_cny: 0.02,
+  elapsed_ms: 3200,
+  artifact_ids: [],
+  approvals: [],
+  degraded: false,
+});
+
+function frame(id: string, event: string, data: unknown): SseFrame {
+  return { id, event, data: JSON.stringify(data) };
+}
+
+function threadSummary(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    thread_id: id,
+    title: `会话 ${id}`,
+    created_at: AT,
+    updated_at: AT,
+    message_count: 0,
+    pinned: false,
+    ...extra,
+  };
+}
+
+/** 让 streamRun 按给定帧序列「回放」一次流。 */
+function replayStream(frames: SseFrame[], open = true): void {
+  mocks.streamRun.mockImplementation(
+    async (_input: unknown, handlers: { onOpen?: () => void; onFrame: (f: SseFrame) => void }) => {
+      if (open) handlers.onOpen?.();
+      for (const item of frames) handlers.onFrame(item);
+    },
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.isMockMode.mockReturnValue(false);
+  mocks.health.mockResolvedValue({
+    data: { mode: 'real', version: '0.2.0' },
+    traceId: 'tr-health',
+  });
+  mocks.listThreads.mockResolvedValue({
+    data: { threads: [], page: 1, page_size: 8, total: 0 },
+    traceId: null,
+  });
+  mocks.createThread.mockResolvedValue({ data: threadSummary('t-new'), traceId: null });
+  mocks.getThread.mockResolvedValue({
+    data: { thread_id: 't1', title: '旧会话', messages: [], artifacts: [] },
+    traceId: null,
+  });
+  mocks.getAudit.mockResolvedValue({ data: { approvals: [] }, traceId: null });
+  mocks.updateThread.mockResolvedValue({ data: threadSummary('t1'), traceId: null });
+  mocks.deleteThread.mockResolvedValue({ data: {}, traceId: null });
+  mocks.submitApproval.mockResolvedValue({ data: {}, traceId: null });
+  mocks.cancelRun.mockResolvedValue({ data: {}, traceId: null });
+  mocks.streamRun.mockResolvedValue(undefined);
+  mocks.resumeRunEvents.mockResolvedValue(undefined);
+  mocks.runMockStream.mockResolvedValue(undefined);
+  mocks.mockCreateThread.mockReturnValue({
+    data: { thread_id: 't-mock', title: '新会话' },
+    traceId: 'mock',
+  });
+  mocks.mockListThreads.mockReturnValue({ data: [], traceId: 'mock' });
+  mocks.uploadFile.mockResolvedValue({
+    data: {
+      file_id: 'f1',
+      artifact_id: 'a1',
+      filename: '素材.docx',
+      size: 2048,
+      chars: 12,
+      parsed: true,
+      text_preview: '解析出来的正文',
+    },
+    traceId: 'tr-upload',
+  });
+  mocks.fetchPreviewText.mockResolvedValue('兜底预览');
+  mocks.getArtifact.mockResolvedValue({ data: { sha256: 'sha-1', created_at: AT }, traceId: null });
+  mocks.artifactDownloadUrl.mockImplementation((id: string) => `/dl/${id}`);
+  mocks.artifactPreviewUrl.mockImplementation((id: string) => `/pv/${id}`);
+});
+
+/* ------------------------------------------------------------------ */
+/* 初始化：健康检查 + 会话列表                                          */
+/* ------------------------------------------------------------------ */
+
+describe('初始化', () => {
+  it('挂载即拉健康检查与会话列表，并把 mode / 版本写进 state', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: { threads: [threadSummary('t1')], page: 1, page_size: 8, total: 1 },
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+
+    await waitFor(() => expect(result.current.state.health.status).toBe('ok'));
+    expect(result.current.state.health.mode).toBe('real');
+    expect(result.current.state.health.version).toBe('0.2.0');
+    expect(result.current.state.sessions).toHaveLength(1);
+    expect(result.current.state.sessionsMeta).toEqual({ page: 1, pageSize: 8, total: 1 });
+    expect(result.current.state.sessionsStatus).toBe('ready');
+  });
+
+  it('健康检查失败 → unreachable，不影响会话列表加载', async () => {
+    mocks.health.mockRejectedValue(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => useWorkbench());
+
+    await waitFor(() => expect(result.current.state.health.status).toBe('unreachable'));
+    expect(result.current.state.health.mode).toBeNull();
+    expect(result.current.state.sessionsStatus).toBe('ready');
+  });
+
+  it('后端未告知 mode 时回落到本地 mock 判定', async () => {
+    mocks.health.mockResolvedValue({ data: { version: '0.2.0' }, traceId: null });
+    mocks.isMockMode.mockReturnValue(true);
+    const { result } = renderHook(() => useWorkbench());
+
+    await waitFor(() => expect(result.current.state.health.status).toBe('ok'));
+    expect(result.current.state.health.mode).toBe('mock');
+  });
+
+  it('会话列表失败 → sessionsStatus=error 并带错误文案', async () => {
+    mocks.listThreads.mockRejectedValue(new ApiError('后端挂了', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('error'));
+    expect(result.current.state.sessionsError).toBe('后端挂了');
+  });
+
+  it('分页：goToSessionsPage 带上目标页码重新请求', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.goToSessionsPage(3));
+    const lastCall = mocks.listThreads.mock.calls.at(-1)?.[0] as { page: number };
+    expect(lastCall.page).toBe(3);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 发送任务                                                            */
+/* ------------------------------------------------------------------ */
+
+describe('发送任务', () => {
+  it('建会话 → 起流 → 事件落到 timeline，结束后刷新会话列表', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'message.delta', {
+        version: 1,
+        run_id: 'r1',
+        message_id: 'm1',
+        delta: '好的',
+        index: 0,
+      }),
+      frame('3', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报', 'docx'));
+
+    expect(mocks.createThread).toHaveBeenCalledTimes(1);
+    expect(result.current.state.threadId).toBe('t-new');
+    expect(result.current.state.status).toBe('done');
+    expect(result.current.state.runId).toBe('r1');
+    expect(result.current.state.lastUserMessage).toBe('写周报');
+    const timeline = result.current.state.timeline;
+    expect(timeline.some((item) => item.kind === 'message')).toBe(true);
+
+    const [input] = mocks.streamRun.mock.calls[0] as [{ outputFormat?: string; message: string }];
+    expect(input.message).toBe('写周报');
+    expect(input.outputFormat).toBe('docx');
+    // 初始一次 + 跑完 finally 里刷新一次
+    expect(mocks.listThreads).toHaveBeenCalledTimes(2);
+  });
+
+  it('空白消息直接丢弃，不建会话不起流', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('   \n  '));
+
+    expect(mocks.createThread).not.toHaveBeenCalled();
+    expect(mocks.streamRun).not.toHaveBeenCalled();
+  });
+
+  it('已有 threadId 时复用，不再重复建会话', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('第一个'));
+    await act(async () => result.current.sendMessage('第二个'));
+
+    expect(mocks.createThread).toHaveBeenCalledTimes(1);
+    expect(mocks.streamRun).toHaveBeenCalledTimes(2);
+  });
+
+  it('运行中不允许再发任务，只提示不请求', async () => {
+    let release: (() => void) | undefined;
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = result.current.sendMessage('长任务');
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+
+    await act(async () => result.current.sendMessage('插队'));
+    expect(result.current.state.notice?.text).toBe('运行中或等待审批时不能发送新任务');
+    expect(mocks.streamRun).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      release?.();
+      await running;
+    });
+  });
+
+  it('建会话失败 → 提示错误且不起流', async () => {
+    mocks.createThread.mockRejectedValue(new ApiError('库打不开', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(mocks.streamRun).not.toHaveBeenCalled();
+    expect(result.current.state.notice).toMatchObject({
+      kind: 'error',
+      text: '新建会话失败：库打不开',
+    });
+  });
+
+  it('流结束但没收到终态事件 → STREAM_CLOSED，避免静默卡在 streaming', async () => {
+    mocks.streamRun.mockImplementation(async () => undefined);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(result.current.state.runError).toMatchObject({ code: 'STREAM_CLOSED', retryable: true });
+  });
+
+  it('断流后自动续传成功 → 状态收敛为 done，不报错', async () => {
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        // 没有终态事件就断流了
+      },
+    );
+    mocks.resumeRunEvents.mockImplementation(
+      async (
+        _input: unknown,
+        handlers: { onOpen?: () => void; onFrame: (f: SseFrame) => void },
+      ) => {
+        handlers.onOpen?.();
+        handlers.onFrame(frame('2', 'run.completed', completedPayload()));
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(mocks.resumeRunEvents).toHaveBeenCalledTimes(1);
+    expect(result.current.state.runError).toBeNull();
+    expect(result.current.state.status).toBe('done');
+  });
+
+  it('续传一直失败 → RECONNECT_FAILED，提示可重试', async () => {
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+      },
+    );
+    mocks.resumeRunEvents.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(mocks.resumeRunEvents).toHaveBeenCalledTimes(2); // SSE_MAX_RECONNECTS
+    expect(result.current.state.runError).toMatchObject({
+      code: 'RECONNECT_FAILED',
+      retryable: true,
+    });
+  });
+
+  it('非法 JSON / 未知事件 / 版本不符的帧被忽略，不影响后续帧', async () => {
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame({ id: '1', event: 'run.started', data: '不是 JSON' });
+        handlers.onFrame(frame('2', 'run.never.heard', startedPayload()));
+        handlers.onFrame(frame('3', 'run.started', { ...startedPayload(), version: 99 }));
+        handlers.onFrame(frame('4', 'run.completed', completedPayload()));
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(result.current.state.runId).toBeNull();
+    expect(result.current.state.status).toBe('done');
+  });
+
+  it('重复送达的旧事件（id 回退）被去重', async () => {
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(
+          frame('5', 'message.delta', {
+            version: 1,
+            run_id: 'r1',
+            message_id: 'm1',
+            delta: '甲',
+            index: 0,
+          }),
+        );
+        handlers.onFrame(
+          frame('3', 'message.delta', {
+            version: 1,
+            run_id: 'r1',
+            message_id: 'm1',
+            delta: '乙',
+            index: 0,
+          }),
+        );
+        handlers.onFrame(frame('6', 'run.completed', completedPayload()));
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    const reply = result.current.state.timeline.find(
+      (item) => item.kind === 'message' && item.message.role === 'assistant',
+    );
+    const content = reply?.kind === 'message' ? reply.message.content : '';
+    expect(content).toContain('甲');
+    expect(content).not.toContain('乙');
+  });
+
+  it('停止运行：中止事件流并调用后端取消接口', async () => {
+    let release: (() => void) | undefined;
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = result.current.sendMessage('长任务');
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+
+    await act(async () => {
+      result.current.stopRun();
+      release?.();
+      await running;
+    });
+
+    expect(mocks.cancelRun).toHaveBeenCalledWith('r1');
+    expect(result.current.state.status).toBe('idle');
+  });
+
+  it('后端不支持取消接口 → 只做本地停止并给出说明', async () => {
+    mocks.cancelRun.mockRejectedValue(
+      new ApiError('not found', { code: 'ENDPOINT_UNAVAILABLE', status: 404 }),
+    );
+    let release: (() => void) | undefined;
+    mocks.streamRun.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = result.current.sendMessage('长任务');
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+
+    await act(async () => {
+      result.current.stopRun();
+      release?.();
+      await running;
+    });
+    await waitFor(() => expect(result.current.state.notice?.kind).toBe('info'));
+    expect(result.current.state.notice?.text).toContain('已本地停止事件流');
+  });
+
+  it('mock 模式下不调用取消接口（本地流无后端可取消）', async () => {
+    mocks.isMockMode.mockReturnValue(true);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.stopRun());
+    expect(mocks.cancelRun).not.toHaveBeenCalled();
+  });
+
+  it('重试：没有历史任务时只提示', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.retryRun());
+    expect(result.current.state.notice?.text).toBe('没有可重试的任务');
+  });
+
+  it('重试：复用上一条用户消息重新起流', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+    await act(async () => result.current.retryRun('pdf'));
+
+    expect(mocks.streamRun).toHaveBeenCalledTimes(2);
+    const lastInput = mocks.streamRun.mock.calls.at(-1)?.[0] as {
+      message: string;
+      outputFormat?: string;
+    };
+    expect(lastInput.message).toBe('写周报');
+    expect(lastInput.outputFormat).toBe('pdf');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* mock 模式                                                           */
+/* ------------------------------------------------------------------ */
+
+describe('mock 模式（?mock=1）', () => {
+  it('本地建会话并跑本地流，不触碰真实 api', async () => {
+    mocks.isMockMode.mockReturnValue(true);
+    mocks.mockCreateThread.mockReturnValue({
+      data: { thread_id: 't-mock', title: '写周报' },
+      traceId: 'mock',
+    });
+    mocks.runMockStream.mockImplementation(
+      async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.completed', completedPayload()));
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(mocks.createThread).not.toHaveBeenCalled();
+    expect(mocks.runMockStream).toHaveBeenCalledTimes(1);
+    expect(result.current.state.threadId).toBe('t-mock');
+    expect(result.current.state.status).toBe('done');
+  });
+
+  it('mock 流的失败回调写进 runError，关闭回调收敛连接态', async () => {
+    mocks.isMockMode.mockReturnValue(true);
+    mocks.runMockStream.mockImplementation(
+      async (
+        _input: unknown,
+        handlers: {
+          onFailure: (f: { code: string; message: string; retryable: boolean }) => void;
+          onClose: () => void;
+        },
+      ) => {
+        handlers.onFailure({ code: 'MODEL_TIMEOUT', message: '模型超时', retryable: true });
+        handlers.onClose();
+      },
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(result.current.state.runError).toMatchObject({ code: 'MODEL_TIMEOUT' });
+    expect(result.current.state.connection).toBe('closed');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 审批                                                                */
+/* ------------------------------------------------------------------ */
+
+describe('审批', () => {
+  async function hookWithApproval() {
+    // 关键：审批后流要保持打开（等 abort）——若在这里直接结束，会走「断流 → 续传失败」
+    // 分支触发 run/failed，pendingApprovals 被标记失效，就测不出等待审批的中间态了。
+    mocks.streamRun.mockImplementation(
+      async (input: { signal: AbortSignal }, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        handlers.onFrame(
+          frame('2', 'approval.required', {
+            version: 1,
+            run_id: 'r1',
+            approval_id: 'ap1',
+            tool: 'mail.send',
+            risk: 'high',
+            message: '要发邮件了',
+            preview: { to: 'a@example.com', subject: '周报' },
+          }),
+        );
+        await new Promise<void>((resolve) => {
+          input.signal.addEventListener('abort', () => resolve());
+        });
+      },
+    );
+    const rendered = renderHook(() => useWorkbench());
+    await waitFor(() => expect(rendered.result.current.state.sessionsStatus).toBe('ready'));
+    // 不能 await：流会一直开到 unmount 触发 abort，await 会把用例挂死到超时
+    act(() => {
+      void rendered.result.current.sendMessage('发周报');
+    });
+    await waitFor(() => expect(rendered.result.current.state.status).toBe('waiting_approval'));
+    return rendered;
+  }
+
+  it('阻塞审批被选出，输入框禁用', async () => {
+    const { result } = await hookWithApproval();
+    expect(result.current.pendingApproval?.approval_id).toBe('ap1');
+    expect(result.current.inputDisabled).toBe(true);
+    expect(result.current.state.status).toBe('waiting_approval');
+  });
+
+  it('同意 → 调用后端并落审批结果', async () => {
+    const { result } = await hookWithApproval();
+
+    await act(async () => result.current.submitApproval('ap1', 'approved'));
+
+    expect(mocks.submitApproval).toHaveBeenCalledWith('t-new', 'ap1', 'approved');
+    expect(first(result.current.state.approvals)).toMatchObject({
+      approval_id: 'ap1',
+      decision: 'approved',
+      submitting: false,
+    });
+  });
+
+  it('重复提交（后端已处理）按幂等处理，标成功并提示', async () => {
+    mocks.submitApproval.mockRejectedValue(
+      new ApiError('已处理', { code: 'APPROVAL_ALREADY_DECIDED', status: 409 }),
+    );
+    const { result } = await hookWithApproval();
+
+    await act(async () => result.current.submitApproval('ap1', 'rejected'));
+
+    expect(first(result.current.state.approvals).decision).toBe('rejected');
+    expect(result.current.state.notice?.text).toBe('该审批已处理过（幂等）');
+  });
+
+  it('其他错误 → 审批项带 error 并提示（含 trace）', async () => {
+    mocks.submitApproval.mockRejectedValue(
+      new ApiError('写库失败', { code: 'INTERNAL', traceId: 'tr-9' }),
+    );
+    const { result } = await hookWithApproval();
+
+    await act(async () => result.current.submitApproval('ap1', 'approved'));
+
+    expect(first(result.current.state.approvals).error).toBe('写库失败（trace: tr-9）');
+    expect(result.current.state.notice).toMatchObject({ kind: 'error', traceId: 'tr-9' });
+  });
+
+  it('没有会话时提交审批 → 直接拒绝', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.submitApproval('ap1', 'approved'));
+
+    expect(mocks.submitApproval).not.toHaveBeenCalled();
+    expect(result.current.state.notice?.text).toBe('缺少会话，无法提交审批');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 上传                                                                */
+/* ------------------------------------------------------------------ */
+
+describe('上传', () => {
+  function docx(name = '素材.docx'): File {
+    return new File(['hello'], name, {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+  }
+
+  it('不支持的扩展名 → 直接落 error 项并提示', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx('病毒.exe')));
+
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(first(result.current.state.uploads)).toMatchObject({ status: 'error' });
+    expect(first(result.current.state.uploads).error).toContain('不支持的格式');
+  });
+
+  it('超过 20MB → 拦截并提示', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    const big = docx('大文件.docx');
+    Object.defineProperty(big, 'size', { value: 21 * 1024 * 1024 });
+    await act(async () => result.current.uploadFile(big));
+
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(first(result.current.state.uploads).error).toBe('文件超过 20MB 上限');
+  });
+
+  it('上传成功：带 text_preview 时直接用，不额外请求预览端点', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+
+    expect(first(result.current.state.uploads)).toMatchObject({
+      status: 'parsed',
+      preview: '解析出来的正文',
+    });
+    expect(mocks.fetchPreviewText).not.toHaveBeenCalled();
+    expect(result.current.state.notice?.text).toContain('解析 12 字');
+  });
+
+  it('上传成功但没带 preview → 回落到预览端点', async () => {
+    mocks.uploadFile.mockResolvedValue({
+      data: { file_id: 'f1', artifact_id: 'a1', filename: '素材.docx', size: 10, parsed: true },
+      traceId: null,
+    });
+    mocks.fetchPreviewText.mockResolvedValue('端点拿到的预览');
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+    await waitFor(() => expect(first(result.current.state.uploads).preview).toBe('端点拿到的预览'));
+    expect(mocks.fetchPreviewText).toHaveBeenCalledWith('a1', 200);
+  });
+
+  it('预览端点也失败时不崩，只是没有预览', async () => {
+    mocks.uploadFile.mockResolvedValue({
+      data: { file_id: 'f1', artifact_id: 'a1', filename: '素材.docx', size: 10 },
+      traceId: null,
+    });
+    mocks.fetchPreviewText.mockRejectedValue(new Error('预览挂了'));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+    expect(first(result.current.state.uploads).status).toBe('parsed');
+    expect(first(result.current.state.uploads).preview).toBeUndefined();
+  });
+
+  it('解析失败（parsed=false）→ 提示可在任务中重试', async () => {
+    mocks.uploadFile.mockResolvedValue({
+      data: { file_id: 'f1', artifact_id: 'a1', filename: '素材.docx', size: 10, parsed: false },
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+    expect(result.current.state.notice?.text).toContain('解析失败');
+  });
+
+  it('上传接口失败 → 落 error 项并提示', async () => {
+    mocks.uploadFile.mockRejectedValue(new ApiError('磁盘满了', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+
+    expect(first(result.current.state.uploads).status).toBe('error');
+    expect(result.current.state.notice?.text).toBe('上传失败：磁盘满了');
+  });
+
+  it('会话创建失败 → 上传项直接标错，不调上传接口', async () => {
+    mocks.createThread.mockRejectedValue(new ApiError('建不了会', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(first(result.current.state.uploads).error).toBe('会话创建失败');
+  });
+
+  it('多文件上传按顺序逐个执行', async () => {
+    const order: string[] = [];
+    mocks.uploadFile.mockImplementation(async (_threadId: string, file: File) => {
+      order.push(file.name);
+      return {
+        data: { file_id: file.name, artifact_id: file.name, filename: file.name, size: 10 },
+        traceId: null,
+      };
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFiles([docx('一.docx'), docx('二.docx')]));
+
+    expect(order).toEqual(['一.docx', '二.docx']);
+    expect(result.current.state.uploads).toHaveLength(2);
+  });
+
+  it('可以移除单个上传项', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+    const localId = first(result.current.state.uploads).local_id;
+
+    act(() => result.current.removeUpload(localId));
+    expect(result.current.state.uploads).toHaveLength(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 会话操作                                                            */
+/* ------------------------------------------------------------------ */
+
+describe('会话操作', () => {
+  it('重命名：空标题不发请求', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.renameThread('t1', '   '));
+    expect(mocks.updateThread).not.toHaveBeenCalled();
+  });
+
+  it('重命名成功 → 列表 upsert 并提示', async () => {
+    mocks.updateThread.mockResolvedValue({
+      data: threadSummary('t1', { title: '新名字' }),
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.renameThread('t1', ' 新名字 '));
+
+    expect(mocks.updateThread).toHaveBeenCalledWith('t1', { title: '新名字' });
+    expect(first(result.current.state.sessions)).toMatchObject({ title: '新名字' });
+    expect(result.current.state.notice?.text).toBe('会话已重命名');
+  });
+
+  it('重命名失败 → 提示错误', async () => {
+    mocks.updateThread.mockRejectedValue(new ApiError('没权限', { code: 'FORBIDDEN' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.renameThread('t1', '新名字'));
+    expect(result.current.state.notice?.text).toBe('重命名失败：没权限');
+  });
+
+  it('置顶 / 取消置顶的提示文案不同', async () => {
+    mocks.updateThread
+      .mockResolvedValueOnce({ data: threadSummary('t1', { pinned: true }), traceId: null })
+      .mockResolvedValueOnce({ data: threadSummary('t1', { pinned: false }), traceId: null });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.toggleThreadPin('t1', true));
+    expect(result.current.state.notice?.text).toBe('会话已置顶');
+
+    await act(async () => result.current.toggleThreadPin('t1', false));
+    expect(result.current.state.notice?.text).toBe('已取消置顶');
+  });
+
+  it('置顶失败 → 提示错误', async () => {
+    mocks.updateThread.mockRejectedValue(new ApiError('崩了', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.toggleThreadPin('t1', true));
+    expect(result.current.state.notice?.text).toBe('置顶失败：崩了');
+  });
+
+  it('删除会话（软删）→ 从列表移除并提示', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: {
+        threads: [threadSummary('t1'), threadSummary('t2')],
+        page: 1,
+        page_size: 8,
+        total: 2,
+      },
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessions).toHaveLength(2));
+
+    await act(async () => result.current.deleteThread('t1'));
+
+    expect(mocks.deleteThread).toHaveBeenCalledWith('t1');
+    expect(result.current.state.sessions.map((item) => item.thread_id)).toEqual(['t2']);
+    expect(result.current.state.notice?.text).toBe('会话已删除（软删）');
+  });
+
+  it('删除失败 → 提示错误且不动列表', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: { threads: [threadSummary('t1')], page: 1, page_size: 8, total: 1 },
+      traceId: null,
+    });
+    mocks.deleteThread.mockRejectedValue(new ApiError('删不掉', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessions).toHaveLength(1));
+
+    await act(async () => result.current.deleteThread('t1'));
+
+    expect(result.current.state.sessions).toHaveLength(1);
+    expect(result.current.state.notice?.text).toBe('删除会话失败：删不掉');
+  });
+
+  it('切换会话：历史消息过滤 run_summary 与非文本内容', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: { threads: [threadSummary('t1')], page: 1, page_size: 8, total: 1 },
+      traceId: null,
+    });
+    mocks.getThread.mockResolvedValue({
+      data: {
+        thread_id: 't1',
+        title: '旧会话',
+        messages: [
+          { message_id: 'm1', role: 'user', content: '你好', created_at: AT },
+          { message_id: 'm2', role: 'run_summary', content: '汇总' },
+          { message_id: 'm3', role: 'assistant', content: { bad: true } },
+        ],
+        artifacts: [],
+      },
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessions).toHaveLength(1));
+
+    await act(async () => result.current.selectThread('t1'));
+
+    expect(result.current.state.threadId).toBe('t1');
+    expect(result.current.state.threadTitle).toBe('旧会话');
+    expect(result.current.state.timeline).toHaveLength(1);
+  });
+
+  it('切换会话：产物与素材拆到各自列表，已决策审批进右栏', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: { threads: [threadSummary('t1')], page: 1, page_size: 8, total: 1 },
+      traceId: null,
+    });
+    mocks.getThread.mockResolvedValue({
+      data: {
+        thread_id: 't1',
+        title: '旧会话',
+        messages: [],
+        artifacts: [
+          {
+            artifact_id: 'up1',
+            type: 'upload',
+            filename: '素材.docx',
+            size: 100,
+            extra: { chars: 50, ext: '.docx' },
+          },
+          {
+            artifact_id: 'a1',
+            type: 'docx',
+            filename: '周报.docx',
+            size: 200,
+            sha256: 'sha-x',
+            created_at: AT,
+          },
+        ],
+      },
+      traceId: null,
+    });
+    mocks.getAudit.mockResolvedValue({
+      data: {
+        approvals: [
+          {
+            approval_id: 'ap1',
+            run_id: 'r1',
+            tool: 'mail.send',
+            decision: 'approved',
+            created_at: AT,
+            payload: { to: 'a@example.com' },
+          },
+          { approval_id: 'ap2', run_id: 'r1', tool: 'file.delete', decision: 'pending' },
+        ],
+      },
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessions).toHaveLength(1));
+
+    await act(async () => result.current.selectThread('t1'));
+
+    expect(first(result.current.state.uploads)).toMatchObject({ filename: '素材.docx', chars: 50 });
+    expect(first(result.current.state.artifacts)).toMatchObject({
+      artifact_id: 'a1',
+      download_url: '/dl/a1',
+      preview_url: '/pv/a1',
+      meta_status: 'idle',
+    });
+    // 只有已决策的进右栏；mail.* 判为 high
+    expect(result.current.state.approvals).toHaveLength(1);
+    expect(first(result.current.state.approvals)).toMatchObject({
+      risk: 'high',
+      decision: 'approved',
+    });
+  });
+
+  it('切换会话：详情失败仍切过去（空历史）并提示', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: { threads: [threadSummary('t1')], page: 1, page_size: 8, total: 1 },
+      traceId: null,
+    });
+    mocks.getThread.mockRejectedValue(new ApiError('查不到', { code: 'NOT_FOUND' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessions).toHaveLength(1));
+
+    await act(async () => result.current.selectThread('t1'));
+
+    expect(result.current.state.threadId).toBe('t1');
+    expect(result.current.state.threadTitle).toBe('会话 t1');
+    expect(result.current.state.timeline).toHaveLength(0);
+    expect(result.current.state.notice?.text).toBe('加载会话失败：查不到');
+  });
+
+  it('审计接口失败不影响会话切换，审批列表留空', async () => {
+    mocks.listThreads.mockResolvedValue({
+      data: { threads: [threadSummary('t1')], page: 1, page_size: 8, total: 1 },
+      traceId: null,
+    });
+    mocks.getAudit.mockRejectedValue(new ApiError('审计挂了', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessions).toHaveLength(1));
+
+    await act(async () => result.current.selectThread('t1'));
+
+    expect(result.current.state.approvals).toEqual([]);
+  });
+
+  it('点当前会话不做任何请求', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.sendMessage('写周报'));
+    expect(result.current.state.threadId).toBe('t-new');
+
+    await act(async () => result.current.selectThread('t-new'));
+    expect(mocks.getThread).not.toHaveBeenCalled();
+  });
+
+  it('新建会话会清空当前会话', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('写周报'));
+    expect(result.current.state.threadId).toBe('t-new');
+
+    act(() => result.current.newThread());
+    expect(result.current.state.threadId).toBeNull();
+    expect(result.current.state.timeline).toHaveLength(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 产物元数据 / 审计抽屉 / 通知                                        */
+/* ------------------------------------------------------------------ */
+
+describe('产物元数据与审计', () => {
+  it('加载产物元数据成功 → 写 sha256 与时间', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.loadArtifactMeta('a1'));
+    // 该会话还没有这条产物，只有 action 被派发；用 state 断言不到就没意义，
+    // 所以这里直接断言 api 被调用（异常分支见下一条）
+    expect(mocks.getArtifact).toHaveBeenCalledWith('a1');
+  });
+
+  it('加载产物元数据失败 → 不抛异常', async () => {
+    mocks.getArtifact.mockRejectedValue(new ApiError('没有这个产物', { code: 'NOT_FOUND' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await expect(act(async () => result.current.loadArtifactMeta('a1'))).resolves.toBeUndefined();
+  });
+
+  it('打开审计抽屉：没有会话时只开不请求', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.openAudit());
+
+    expect(result.current.state.audit.open).toBe(true);
+    expect(mocks.getAudit).not.toHaveBeenCalled();
+  });
+
+  it('打开审计抽屉：有会话时加载数据', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    mocks.getAudit.mockResolvedValue({ data: { approvals: [], runs: [] }, traceId: null });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.sendMessage('写周报'));
+
+    await act(async () => result.current.openAudit());
+
+    expect(result.current.state.audit.open).toBe(true);
+    expect(result.current.state.audit.status).toBe('ready');
+  });
+
+  it('审计加载失败 → 抽屉里显示错误', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    mocks.getAudit.mockRejectedValue(new ApiError('审计服务挂了', { code: 'INTERNAL' }));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.sendMessage('写周报'));
+
+    await act(async () => result.current.openAudit());
+
+    expect(result.current.state.audit.status).toBe('error');
+    expect(result.current.state.audit.error).toBe('审计服务挂了');
+  });
+
+  it('关闭审计抽屉', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.openAudit());
+    act(() => result.current.closeAudit());
+    expect(result.current.state.audit.open).toBe(false);
+  });
+
+  it('手动关闭通知', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.retryRun());
+    expect(result.current.state.notice).not.toBeNull();
+
+    act(() => result.current.dismissNotice());
+    expect(result.current.state.notice).toBeNull();
+  });
+
+  it('通知 5 秒后自动消失', async () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useWorkbench());
+      await act(async () => undefined);
+
+      await act(async () => result.current.retryRun());
+      expect(result.current.state.notice).not.toBeNull();
+
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(result.current.state.notice).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('卸载时中断进行中的流', async () => {
+    let aborted = false;
+    let release: (() => void) | undefined;
+    mocks.streamRun.mockImplementation(
+      async (input: { signal: AbortSignal }, handlers: { onFrame: (f: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        input.signal.addEventListener('abort', () => {
+          aborted = true;
+        });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+    const { result, unmount } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = result.current.sendMessage('长任务');
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+
+    unmount();
+    expect(aborted).toBe(true);
+    release?.();
+    await running;
+  });
+});

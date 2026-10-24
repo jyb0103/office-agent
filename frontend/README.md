@@ -110,23 +110,26 @@ scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
 ### 覆盖率现状与门槛
 
 ```bash
-npm run test:coverage   # 覆盖率报告 + 40% 门槛校验
+npm run test:coverage   # 覆盖率报告 + 60% 门槛校验
 ```
 
-当前 `All files | 46.02% Stmts | 41.87% Branch | 41.5% Funcs | 46.12% Lines`
-（22 个测试文件 / 633 条用例）。门槛写在 `vitest.config.ts` 的 `coverage.thresholds`，
-四项指标同时卡 40%，低于门槛时命令以非 0 退出（CI 已接入）。
+当前 `All files | 72.05% Stmts | 63.37% Branch | 63.07% Funcs | 73.15% Lines`
+（28 个测试文件 / 774 条用例）。门槛写在 `vitest.config.ts` 的 `coverage.thresholds`，
+四项指标同时卡 60%，低于门槛时命令以非 0 退出（CI 已接入）。
 
 覆盖重点（按评审建议的优先级补齐）：
 
-- `features/workbench/state/workbench.ts` reducer 86%（运行事件 + UI 状态两条链路）
-- `shared/lib/`：`sse.ts` 96%（含 `streamRun` / `resumeRunEvents` 的成功、HTTP 错误、
-  断流、abort）、`api.ts` 98%、`format.ts` / `redact.ts` / `markdown.ts` 接近全覆盖
+- `features/workbench/state/`：`workbench.ts` reducer 90%、`useWorkbench.ts` 97%
+  （健康检查、会话 CRUD、断流续传、审批幂等、上传四条失败路径、mock 模式）
+- `shared/lib/`：`sse.ts` 98%（含 `streamRun` / `resumeRunEvents` 的成功、HTTP 错误、
+  断流、abort）、`api.ts` 100%、`mock-run.ts` 78%（含完整事件脚本与三种中断点）、
+  `format.ts` / `redact.ts` / `markdown.ts` 接近全覆盖
 - 五个 feature 的 `api.ts`（settings/runs/sessions/artifacts/audit）真实请求与 mock 两条路径
-- `shared/ui/`：`primitives.tsx` 95%、`Icons.tsx` 100%
+- `shared/ui/`：`primitives.tsx` 95%、`Icons.tsx` 100%、`AreaChart.tsx` 覆盖 hover 与边界
+- 工作台组件：气泡 / 思考块 / 流容器 / 状态栏 / 空态 / 运行摘要 / 用量卡 / 快捷入口 / 产物卡与预览弹窗
 
-仍未覆盖的大块（下一步目标）：`useWorkbench.ts`、`SettingsPage.tsx`、
-`SessionList.tsx`、`mock-run.ts` 的 `runMockStream`。
+仍未覆盖的大块（继续提升的着力点）：`SettingsPage.tsx`、`SessionList.tsx`、
+`AuditPage.tsx`、`ArtifactsPage.tsx`、`Composer.tsx`、`WorkbenchPage.tsx`。
 
 > 注意：测试在 `vitest.config.ts` 里关闭了文件级并行（`fileParallelism: false`）。
 > 并行时每个 worker 各加载一份 jsdom，实测会触发 V8 OOM，

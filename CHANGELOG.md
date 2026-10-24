@@ -21,10 +21,12 @@
 - **P1-5 file.delete**：补齐此前配置里声明但未实现的高风险工具（软删到回收站 + 审批门禁）。
 - **P1-6 依赖锁**：pip-tools 生成 `deploy/requirements.lock.txt`（36 个包全 `==` 锁定），
   新增 `scripts/check_requirements_sync.py` 校验三处依赖清单一致（已发现并修掉 `pyyaml` 漏声明）。
-- **P1-7 前端覆盖率**：**8.61% → 46.02%**（22 个测试文件 / 633 条用例），
-  并在 `vitest.config.ts` 写入 40% 起步门槛（四项指标同时卡），CI 已接入。
-  补测重点：workbench reducer（86%）、`sse.ts`（96%）、五个 feature 的 `api.ts`、
-  `primitives.tsx`（95%，含本轮重写的 Tooltip）、`markdown.ts` / `redact.ts` 纯函数。
+- **P1-7 前端覆盖率**：**8.61% → 72.05%**（28 个测试文件 / 774 条用例），
+  超过 DoD 第 13 条的 60% 目标；`vitest.config.ts` 门槛已从 40% 提到 **60%**（四项同时卡），CI 强制校验。
+  补测重点：workbench reducer（90%）、`useWorkbench` 控制器（97%）、`sse.ts`（98%）、
+  `mock-run` 事件脚本（78%）、五个 feature 的 `api.ts`、`primitives.tsx` / `Icons.tsx` /
+  `AreaChart.tsx`、工作台全部展示组件（气泡/思考块/流容器/状态栏/空态/运行摘要/用量卡/快捷入口）、
+  产物卡与 docx 预览弹窗（含 mammoth 失败、pdf/xlsx 引导下载、HTML 清洗）。
 
 **P2**
 
@@ -41,6 +43,8 @@
   按实测宽度二次夹取，空间不足自动翻面，滚动/缩放时收起。
 - 右栏无用的「素材」区块移除，只保留审批与产物。
 - mock 邮件在同一秒内互相覆盖 → 文件名冲突时追加 `-2` / `-3` 后缀。
+- 切换会话时详情加载失败的提示看不见 → `thread/selected` 会用初始状态重建（notice 归 null），
+  原先「先 notify 再 dispatch」导致错误提示刚发出就被抹掉；改为先 dispatch 再 notify。
 - **`.gitignore` 误吞源码目录**（本轮排查发现的历史遗留问题）：`artifacts/` 规则没有前导 `/`，
   git 会匹配任意层级的同名目录，导致 `frontend/src/features/artifacts/`（整个产物中心 feature，
   含页面、卡片、api 层）**从未入库**。已将 `outbox/` `uploads/` `artifacts/` 三条运行时目录规则
