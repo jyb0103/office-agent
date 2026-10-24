@@ -18,126 +18,24 @@ import { resumeRunEvents, runsApi, streamRun } from '../../runs';
 import { sessionsApi } from '../../sessions';
 import { settingsApi } from '../../settings';
 import {
+  failureToError,
+  normalizeRunMode,
+  summarizeTitle,
+  toApprovalItems,
+  toHistoryMessages,
+  toThreadAssets,
+} from './mappers';
+import {
   createInitialState,
   selectBlockingApproval,
   selectInputDisabled,
   selectIsStreaming,
   workbenchReducer,
 } from './workbench';
-import type { ApprovalItem, ArtifactItem, ChatMessage, UploadItem } from './workbench';
-import type { ApprovalOut, ArtifactOut, ThreadDetailEnvelope } from '../../../shared/api/types';
-import type {
-  ApprovalDecision,
-  ApprovalPreview,
-  RunErrorInfo,
-  RunMode,
-} from '../../../shared/types/events';
+import type { ApprovalDecision } from '../../../shared/types/events';
 import type { SseFrame } from '../../runs';
 
 const NOTICE_TTL_MS = 5000;
-
-/** 会话标题摘要：取任务首行前 20 字，超出省略。 */
-function summarizeTitle(message: string): string {
-  const firstLine = message.trim().split('\n')[0] ?? '';
-  return firstLine.length > 20 ? `${firstLine.slice(0, 20)}…` : firstLine;
-}
-
-function normalizeRunMode(value: string | null | undefined): RunMode | null {
-  return value === 'mock' || value === 'real' ? value : null;
-}
-
-function toHistoryMessages(detail: ThreadDetailEnvelope): ChatMessage[] {
-  const messages = Array.isArray(detail.messages) ? detail.messages : [];
-  return messages
-    .filter(
-      (message) =>
-        (message.role as string) !== 'run_summary' && typeof message.content === 'string',
-    )
-    .map((message, index) => ({
-      id: message.message_id ?? `hist_${index}`,
-      role:
-        message.role === 'user'
-          ? ('user' as const)
-          : message.role === 'assistant'
-            ? ('assistant' as const)
-            : ('system' as const),
-      content: message.content,
-      streaming: false,
-      created_at: message.created_at ?? new Date().toISOString(),
-    }));
-}
-
-/** 会话详情里的产物/素材 → 右栏数据。 */
-function toThreadAssets(detail: ThreadDetailEnvelope): {
-  artifacts: ArtifactItem[];
-  uploads: UploadItem[];
-} {
-  const now = new Date().toISOString();
-  const artifacts: ArtifactItem[] = [];
-  const uploads: UploadItem[] = [];
-
-  for (const raw of (detail.artifacts ?? []) as ArtifactOut[]) {
-    if (!raw?.artifact_id) continue;
-    const type = String(raw.type ?? 'file');
-    if (type === 'upload') {
-      const extra = raw.extra ?? {};
-      uploads.push({
-        local_id: raw.artifact_id,
-        filename: raw.filename ?? '素材',
-        size: raw.size ?? 0,
-        status: 'parsed',
-        chars: typeof extra.chars === 'number' ? extra.chars : undefined,
-        file_id: raw.artifact_id,
-        ext: typeof extra.ext === 'string' ? extra.ext : undefined,
-        error: null,
-      });
-      continue;
-    }
-    artifacts.push({
-      artifact_id: raw.artifact_id,
-      type,
-      filename: raw.filename ?? '产物',
-      size: raw.size ?? 0,
-      download_url: raw.download_url ?? artifactsApi.artifactDownloadUrl(raw.artifact_id),
-      preview_url: raw.preview_url ?? artifactsApi.artifactPreviewUrl(raw.artifact_id),
-      run_id: raw.run_id ?? undefined,
-      created_at: raw.created_at ?? now,
-      meta_status: 'idle',
-      meta_error: null,
-      meta: raw.sha256 ? { sha256: raw.sha256, created_at: raw.created_at } : null,
-    });
-  }
-
-  return { artifacts, uploads };
-}
-
-/** 审计接口里的审批记录 → 右栏历史审批。 */
-function toApprovalItems(approvals: ApprovalOut[]): ApprovalItem[] {
-  const now = new Date().toISOString();
-  return approvals
-    .filter((raw) => raw.decision === 'approved' || raw.decision === 'rejected')
-    .map((raw) => ({
-      approval_id: raw.approval_id,
-      run_id: raw.run_id ?? '',
-      tool: raw.tool,
-      risk: raw.tool.startsWith('mail.') ? ('high' as const) : ('medium' as const),
-      message: '历史审批记录',
-      preview: (raw.payload ?? {}) as ApprovalPreview,
-      created_at: raw.created_at ?? now,
-      decision: raw.decision === 'approved' ? ('approved' as const) : ('rejected' as const),
-      submitting: false,
-      error: null,
-      decided_at: raw.decided_at ?? undefined,
-    }));
-}
-
-function failureToError(failure: {
-  code: string;
-  message: string;
-  retryable: boolean;
-}): RunErrorInfo {
-  return { code: failure.code, message: failure.message, retryable: failure.retryable };
-}
 
 export function useWorkbench() {
   const [state, dispatch] = useReducer(workbenchReducer, undefined, createInitialState);

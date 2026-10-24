@@ -48,9 +48,12 @@
   - `state/workbench.ts` 1005 → 392 行，按职责拆成 `types.ts`（状态/action/初始态）、
     `helpers.ts`（timeline 与收尾纯函数）、`run-events.ts`（SSE 事件分支）、
     `selectors.ts`（派生查询）；入口用 `export *` 保持原有导入路径与 API 不变。
+  - `useWorkbench.ts` 780 → 680 行，把 6 个「后端 DTO → 视图模型」纯映射
+    （标题摘要 / 运行模式归一 / 历史消息 / 产物素材 / 审批记录 / 错误信息）抽到 `state/mappers.ts`，
+    并补 8 条直测（此前这些分支埋在 hook 里只能间接覆盖）。
   - `SettingsPage.tsx` 733 → 498 行，抽出 `components/KeyRefModal.tsx`（添加 Key 弹窗）、
     `components/ModelListCard.tsx`（模型与 Key 状态列表）、`keys.ts`（默认环境变量名 + 掩码）。
-  - 验证：`tsc -b` / eslint 干净，784 条前端用例全过，Playwright 13/13（含设置页保存、添加 Key 两条）。
+  - 验证：`tsc -b` / eslint 干净，Playwright 13/13（含设置页保存、添加 Key 两条）。
 
 ### 新增
 

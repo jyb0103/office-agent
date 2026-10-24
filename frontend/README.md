@@ -113,8 +113,8 @@ scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
 npm run test:coverage   # 覆盖率报告 + 60% 门槛校验
 ```
 
-当前 `All files | 74.44% Stmts | 64.68% Branch | 66.42% Funcs | 75.62% Lines`
-（29 个测试文件 / 784 条用例）。门槛写在 `vitest.config.ts` 的 `coverage.thresholds`，
+当前 `All files | 74.50% Stmts | 65.40% Branch | 66.23% Funcs | 75.64% Lines`
+（30 个测试文件 / 792 条用例）。门槛写在 `vitest.config.ts` 的 `coverage.thresholds`，
 四项指标同时卡 60%，低于门槛时命令以非 0 退出（CI 已接入）。
 
 覆盖重点（按评审建议的优先级补齐）：
