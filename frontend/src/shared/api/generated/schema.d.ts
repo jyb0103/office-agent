@@ -363,6 +363,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/models/{model_id}/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 保存供应商 Key（明文只落本地 .env，响应仅回显掩码） */
+        put: operations["save_model_key_api_v1_models__model_id__key_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/models/{model_id}/test": {
         parameters: {
             query?: never;
@@ -1030,6 +1047,40 @@ export interface components {
             /** Trace Id */
             trace_id: string;
         };
+        /** ModelKeyIn */
+        ModelKeyIn: {
+            /**
+             * Api Key
+             * @description 供应商开放平台获取的 Key 明文；只落本地 .env，不回显
+             */
+            api_key: string;
+            /**
+             * Env Name
+             * @description 可选：环境变量名（缺省按供应商约定，如 DEEPSEEK_API_KEY）
+             */
+            env_name?: string | null;
+        };
+        /** ModelKeyOut */
+        ModelKeyOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Provider */
+            provider: string;
+            /** Api Key Ref */
+            api_key_ref: string;
+            /** Configured */
+            configured: boolean;
+            /**
+             * Masked
+             * @description 掩码展示，如 sk-****abcd
+             */
+            masked: string;
+            /**
+             * Persisted
+             * @description 是否已写入本地 .env（只读文件系统时为 false）
+             */
+            persisted: boolean;
+        };
         /** ModelListOut */
         ModelListOut: {
             /** Trace Id */
@@ -1249,6 +1300,11 @@ export interface components {
              * @description mock | real；缺省按配置
              */
             mode?: string | null;
+            /**
+             * Output Format
+             * @description 产物格式：docx | pdf | xlsx | md | txt | csv | html；缺省时与首个上传素材同格式，无素材时 docx
+             */
+            output_format?: string | null;
             /**
              * Run Id
              * @description 断线续传：配合 Last-Event-ID / after 回放该运行事件
@@ -2758,6 +2814,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelEnvelope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_model_key_api_v1_models__model_id__key_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelKeyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelKeyOut"];
                 };
             };
             /** @description Validation Error */

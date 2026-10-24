@@ -26,7 +26,7 @@
 | 16 | 真实模型 Key 未联调 | 之前多供应商/ReAct 未验证 | 已缓解（DeepSeek 真实 smoke PASS；千问/GLM 未逐一实测） | 后续联调 |
 | 17 | **缺 uv.lock**（pyyaml 已补） | 依赖版本不可完全复现（干净安装可启动已验证） | 见下文 #17 | 补锁文件 |
 | 18 | 前端生成类型一致性（已解决） | task-14 已重生成；CI 比对时去除 CLI banner 后一致 | 已解决 | — |
-| 19 | 前端覆盖率 8.61% < 60% | DoD 工程第 13 条未达标 | 无（如实记录，不虚报） | 后续补 Vitest 用例 |
+ | 19 | 前端覆盖率 46% < 60%（门槛已设 40%） | DoD 工程第 13 条未达标 | 无（如实记录，不虚报） | 继续补页面组件与 hook 用例 |
 | 20 | pip-audit 本机无法运行 | 本机缓存目录权限错误，依赖漏洞未本地验证 | 有（CI security job 执行；本机可设 PIP_AUDIT_CACHE_DIR） | CI 验证 |
 | 21 | Playwright 依赖本机 Chrome | 无 Chrome 环境无法跑 E2E | 有（`channel: 'chrome'`；CI nightly 安装 chromium） | CI nightly |
 
@@ -39,7 +39,9 @@
 - **绕过**：
   1. 用本地方式验证等价链路：`.venv` 起 uvicorn 8000 + `npm run dev` 5173；
   2. 用 `python -c "import yaml; yaml.safe_load(open('docker-compose.yml'))"` 做 YAML 语法校验；
-  3. `nginx -t` 不可用时按语法逐项人工核对（`deploy/nginx.conf`）；
+  3. `nginx -t` 不可用时按语法逐项人工核对（`deploy/nginx.conf.template` + 三个
+     `deploy/nginx-*.conf` 片段；片段必须放 `snippets/`，放 `conf.d/` 会被顶层自动
+     include 而导致 nginx 启动失败，已有单测 `test_snippets_are_not_placed_in_conf_d` 兜底）；
   4. 在安装 Docker 的机器/CI 上执行 `docker compose up --build -d` 补验证。
 - **根因**：环境无 Docker Desktop/engine，非仓库问题。
 
@@ -180,12 +182,17 @@
 - **CI 校准**：`contract` job 已按同样规则归一化 banner 后 diff；快照与代码 diff 为空。
 - **规则**：generated 目录禁止手改；改接口后必须 `npm run gen:api` 并提交。
 
-## 19. 前端覆盖率 8.61% < 60%（未达标，如实记录）
+## 19. 前端覆盖率 46% < 60%（门槛已提到 40%，仍未达 60% 目标）
 
-- **现象**：`cd frontend && npm run test:coverage` → `All files 8.61%`（25 tests passed）。
-- **影响**：DoD 工程第 13 条「前端覆盖率 ≥60%」未达标（如实记录，不虚报）。
-- **绕过**：无；演示不依赖覆盖率。后续补 reducer/SSE/卡片/表单单测提升。
+- **现象**：`cd frontend && npm run test:coverage` → `All files 46.02% Stmts / 41.87% Branch /
+  41.5% Funcs / 46.12% Lines`（633 tests passed，22 个测试文件）。
+- **影响**：DoD 工程第 13 条「前端覆盖率 ≥60%」仍未达标（如实记录，不虚报）。
+- **进展**：本轮从 8.61% 提到 46%，并已在 `frontend/vitest.config.ts` 的 `coverage.thresholds`
+  写入 **40% 起步门槛**（statements / branches / functions / lines 四项同时卡），CI 会强制校验。
+- **绕过**：无；演示不依赖覆盖率。下一步按「页面组件 → `useWorkbench` hook → `mock-run` 流脚本」补齐。
 - **备注**：后端覆盖率 84.70%（≥70% 达标），core 88%（≥85% 达标）。
+  尚未覆盖的大块：`useWorkbench.ts`（747 行，0%）、`SettingsPage.tsx`（710 行，0%）、
+  `SessionList.tsx`（525 行，0%）、`mock-run.ts` 的 `runMockStream`。
 
 ## 20. pip-audit 本机无法运行（环境权限）
 

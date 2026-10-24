@@ -1,6 +1,7 @@
 import { NavLink, Link } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../config/feature-flags';
 import { IconLogo } from './Icons';
+import { Tooltip } from './primitives';
 import type { ReactNode } from 'react';
 
 /** 二级页面统一外壳：顶部导航 + 内容容器（运行/产物/审计/设置共用）。 */
@@ -20,12 +21,14 @@ export function PageShell({
   return (
     <div className="flex h-dvh flex-col bg-canvas">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-        <Link to="/" className="flex items-center gap-2" title="返回工作台">
-          <IconLogo size={20} />
-          <span className="text-regular font-semibold text-ink">Office Agent</span>
-        </Link>
+        <Tooltip label="返回工作台" side="bottom">
+          <Link to="/" className="flex items-center gap-2">
+            <IconLogo size={20} />
+            <span className="text-regular font-semibold text-ink">Office Agent</span>
+          </Link>
+        </Tooltip>
         <span className="h-4 w-px bg-line" />
-        <span className="text-mini font-semibold text-ink">{title}</span>
+        <h1 className="text-mini font-semibold text-ink">{title}</h1>
         <nav className="ml-4 hidden items-center gap-0.5 md:flex" aria-label="页面导航">
           {navItems.map((item) => (
             <NavLink

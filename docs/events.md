@@ -1,4 +1,4 @@
-# 事件协议 v1.1（SSE 流式事件契约）
+# 事件协议 v1.2（SSE 流式事件契约）
 
 > 本文件是前后端的**合同**。后端按此发送，前端按此渲染。
 > 变更规则：**只允许追加**新事件类型或新字段；已有字段的名称、语义、类型不得修改。
@@ -35,7 +35,7 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 - JSON 回放：`GET /api/v1/runs/{run_id}/events?after=<seq>`。
 - 30 秒内重连不丢事件（事件先落库再推送）。
 
-## 2. 事件清单（v1.1 = v1 的 6 类 + 2 类文本流 + 3 类 v1.1 追加）
+## 2. 事件清单（v1.2 = v1 的 6 类 + 2 类文本流 + 3 类 v1.1 追加 + 2 类 v1.2 追加）
 
 | # | 事件 | 触发时机 | 前端用途 | 版本 |
 |---|------|----------|----------|------|
@@ -51,9 +51,12 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 | 10 | `run.failed` | 运行异常结束 | 错误条 + 重试 | v1 |
 | 11 | `run.cancelled` | 用户取消 / 服务端终止 | 显示已取消 | **v1.1 追加** |
 | 12 | `heartbeat` | 预留（当前用 SSE 注释帧） | 保活 | **v1.1 预留** |
+| 13 | `thinking.delta` | 智能体思考过程增量 | 渲染「正在思考」打字机区块 | **v1.2 追加** |
+| 14 | `thinking.completed` | 单段思考结束 | 折叠为「已思考」摘要 | **v1.2 追加** |
 
 `tool.started` / `run.cancelled` / `heartbeat` 是 v1.1 追加，不修改上述 6 类事件的任何语义；
-v1 前端遇到未知事件类型必须忽略。
+`thinking.delta` / `thinking.completed` 是 v1.2 追加，语义独立于 `message.*`（思考不等于回答），
+旧前端忽略即可照常工作。v1 前端遇到未知事件类型必须忽略。
 
 ## 3. 各事件 data 结构
 
@@ -199,10 +202,24 @@ v1 前端遇到未知事件类型必须忽略。
 - 未来如需要应用层心跳事件，将发送 `event: heartbeat` + `data: {"version":1,"run_id":...}`；
   前端 `switch` 的 `default` 分支已能忽略未知事件，兼容无成本。
 
+### 3.13 thinking.delta / thinking.completed（v1.2 追加）
+
+```json
+{"version":1,"run_id":"r_x","message_id":"m_think","delta":"我先理解任务目标与约束；","index":0}
+{"version":1,"run_id":"r_x","message_id":"m_think","content":"我先理解任务目标与约束；…"}
+```
+
+- 语义：智能体的**思考过程**，与 `message.*`（对外回答）分开，前端渲染为独立的「正在思考」区块，
+  完成后自动折叠成「已思考」一行摘要，可点击展开。
+- 顺序：`run.started` 之后、首条 `message.delta` 之前；审批结束、结论消息之前会再发一段（`m_think_done`）。
+- `message_id` 按段唯一，前端按 id 聚合增量；同一 run 可出现多段思考。
+- 兼容：未知该事件的旧前端忽略即可，不阻塞主链路。
+
 ## 4. 事件顺序（主链路）
 
 ```
 run.started
+  -> thinking.delta* -> thinking.completed          # v1.2 思考过程（先想后答）
   -> message.delta* -> message.completed            # 开场说明
   -> plan.updated
   -> tool.started* / tool.finished(file.list)
@@ -217,6 +234,7 @@ run.started
       拒绝 -> tool.finished(mail.send, ok=false, output.skipped=true)
       超时 -> run.failed(APPROVAL_TIMEOUT)
   -> plan.updated
+  -> thinking.delta* -> thinking.completed          # v1.2 收尾前二次思考
   -> message.delta* -> message.completed            # 结论
   -> run.completed(status=completed|rejected)
 ```

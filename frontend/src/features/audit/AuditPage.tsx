@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { providerConsole } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
 import { formatCost, formatDateTime, formatDuration, formatNumber } from '../../shared/lib/format';
-import { IconDownload, IconExport, IconRefresh } from '../../shared/ui/Icons';
+import { AreaChart } from '../../shared/ui/AreaChart';
+import { IconExternal, IconRefresh } from '../../shared/ui/Icons';
 import { PageShell } from '../../shared/ui/PageShell';
 import {
   Badge,
@@ -11,32 +13,27 @@ import {
   CardError,
   CardLoading,
   SectionLabel,
+  Tooltip,
 } from '../../shared/ui/primitives';
 import { sessionsApi } from '../sessions';
 import { auditApi } from './api';
 import type { AuditOut, ThreadOut, UsageOut } from '../../shared/api/types';
 
-function downloadFile(filename: string, content: string, mime: string): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
+type RangeKey = 'today' | '7d' | '30d' | 'all';
 
-function toCsv(rows: Array<Record<string, string | number>>): string {
-  if (rows.length === 0) return '';
-  const headers = Object.keys(rows[0] ?? {});
-  const escape = (value: string | number): string => `"${String(value).replaceAll('"', '""')}"`;
-  return [
-    headers.join(','),
-    ...rows.map((row) => headers.map((header) => escape(row[header] ?? '')).join(',')),
-  ].join('\n');
-}
+const RANGE_OPTIONS: { value: RangeKey; label: string }[] = [
+  { value: 'today', label: '今天' },
+  { value: '7d', label: '近 7 天' },
+  { value: '30d', label: '近 30 天' },
+  { value: 'all', label: '全部' },
+];
+
+const RANGE_LABEL: Record<RangeKey, string> = {
+  today: '今天',
+  '7d': '近 7 天',
+  '30d': '近 30 天',
+  all: '全部',
+};
 
 function statusTone(status: string): 'ok' | 'warn' | 'danger' | 'neutral' {
   if (status === 'completed') return 'ok';
@@ -55,23 +52,45 @@ function statusLabel(status: string): string {
   return map[status] ?? status;
 }
 
-/** 审计与用量（B3）：按日/会话聚合、JSON/CSV 导出。 */
+/** 统计卡（数值 + 说明）。 */
+function StatCard({
+  label,
+  value,
+  hint,
+  action,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  action?: React.ReactNode;
+}) {
+  return (
+    <Card className="px-4 py-3">
+      <div className="flex items-center gap-2">
+        <span className="text-caption text-faint">{label}</span>
+        {action ? <span className="ml-auto">{action}</span> : null}
+      </div>
+      <div className="mt-1 text-display font-semibold text-ink">{value}</div>
+      {hint ? <div className="mt-0.5 text-caption text-faint">{hint}</div> : null}
+    </Card>
+  );
+}
+
+/**
+ * 审计用量（dsh 风格信息架构）：
+ * 余额/消耗总览 → 筛选 → 区间统计 → 按日趋势图 → 按模型分组 → 运行明细。
+ * 全部为后端真实聚合数据；充值跳转模型供应商开放平台。
+ */
 export function AuditPage() {
   const [threads, setThreads] = useState<ThreadOut[]>([]);
   const [threadId, setThreadId] = useState('');
-  const [limit, setLimit] = useState(50);
-  const [range, setRange] = useState('7d');
+  const [range, setRange] = useState<RangeKey>('30d');
   const [usage, setUsage] = useState<UsageOut | null>(null);
+  const [usage30d, setUsage30d] = useState<UsageOut | null>(null);
+  const [usageAll, setUsageAll] = useState<UsageOut | null>(null);
   const [audit, setAudit] = useState<AuditOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [notice]);
 
   useEffect(() => {
     void sessionsApi
@@ -84,12 +103,14 @@ export function AuditPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const usageResponse = await auditApi.getUsageSummary({
-        threadId: threadId || undefined,
-        limit,
-        range,
-      });
-      setUsage(usageResponse.data);
+      const [rangeRes, d30Res, allRes] = await Promise.all([
+        auditApi.getUsageSummary({ threadId: threadId || undefined, range, limit: 500 }),
+        auditApi.getUsageSummary({ threadId: threadId || undefined, range: '30d', limit: 500 }),
+        auditApi.getUsageSummary({ threadId: threadId || undefined, range: 'all', limit: 500 }),
+      ]);
+      setUsage(rangeRes.data);
+      setUsage30d(d30Res.data);
+      setUsageAll(allRes.data);
       if (threadId) {
         const auditResponse = await auditApi.getAudit(threadId);
         setAudit(auditResponse.data);
@@ -101,7 +122,7 @@ export function AuditPage() {
     } finally {
       setLoading(false);
     }
-  }, [limit, range, threadId]);
+  }, [range, threadId]);
 
   useEffect(() => {
     void load();
@@ -112,298 +133,258 @@ export function AuditPage() {
     return threads.find((thread) => thread.thread_id === threadId)?.title ?? threadId;
   }, [threadId, threads]);
 
-  /** 导出走后端 /audit/export（CSV 带 BOM，JSON 结构化），失败再回退到前端生成。 */
-  const downloadExport = async (format: 'json' | 'csv') => {
-    const url = auditApi.exportUrl(format, threadId || undefined);
-    try {
-      const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) {
-        throw new Error(`导出接口 HTTP ${response.status}`);
-      }
-      const contentType = response.headers.get('content-type') ?? '';
-      if (contentType.includes('application/json')) {
-        const payload = (await response.json()) as {
-          error?: { message?: string };
-        };
-        throw new Error(payload.error?.message ?? '导出失败');
-      }
-      const blob = await response.blob();
-      const anchor = document.createElement('a');
-      anchor.href = URL.createObjectURL(blob);
-      anchor.download = `audit-${threadId || 'all'}-${Date.now()}.${format}`;
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-      URL.revokeObjectURL(anchor.href);
-      setNotice(`已由后端导出 ${format.toUpperCase()}`);
-    } catch {
-      // 回退：前端生成
-      if (format === 'json') {
-        const payload = {
-          generated_at: new Date().toISOString(),
-          scope: threadId || 'all',
-          thread_title: threadLabel,
-          usage,
-          audit,
-        };
-        downloadFile(
-          `audit-${threadId || 'all'}-${Date.now()}.json`,
-          JSON.stringify(payload, null, 2),
-          'application/json',
-        );
-      } else {
-        const runs = audit?.runs ?? [];
-        const rows = runs.map((run) => ({
-          run_id: run.run_id,
-          status: run.status,
-          mode: run.mode,
-          provider: run.provider,
-          model: run.model,
-          tokens: run.tokens,
-          cost_cny: run.cost_cny,
-          elapsed_ms: run.elapsed_ms,
-          started_at: run.started_at,
-          finished_at: run.finished_at ?? '',
-          error_code: run.error_code ?? '',
-        }));
-        if (rows.length === 0) {
-          setNotice('导出接口不可用，且当前范围无运行明细可回退导出');
-          return;
-        }
-        downloadFile(`audit-${threadId}-${Date.now()}.csv`, toCsv(rows), 'text/csv;charset=utf-8');
-      }
-      setNotice('导出接口不可用，已回退到前端导出');
+  /** 按日序列（升序，补足近 N 天连续日期，图表不断档）。 */
+  const daySeries = useMemo(() => {
+    const days = range === 'today' ? 1 : range === '7d' ? 7 : range === '30d' ? 30 : null;
+    const raw = [...(usage?.by_day ?? [])].reverse();
+    if (!days || raw.length === 0) {
+      return raw.map((day) => ({ label: day.date.slice(5), value: day.cost_cny }));
     }
-  };
+    const byDate = new Map(raw.map((day) => [day.date, day.cost_cny]));
+    const today = new Date();
+    const series: { label: string; value: number }[] = [];
+    for (let offset = days - 1; offset >= 0; offset -= 1) {
+      const date = new Date(today);
+      date.setDate(today.getDate() - offset);
+      const key = date.toISOString().slice(0, 10);
+      series.push({ label: key.slice(5), value: byDate.get(key) ?? 0 });
+    }
+    return series;
+  }, [usage, range]);
 
-  const exportJson = () => void downloadExport('json');
-  const exportCsv = () => void downloadExport('csv');
-
-  const byStatus = usage ? Object.entries(usage.by_status) : [];
+  const modelTotal = usage?.by_model ?? [];
+  const maxModelTokens = Math.max(...modelTotal.map((item) => item.tokens), 1);
+  const topProvider =
+    [...(usage?.by_provider ?? [])].sort((a, b) => b.cost_cny - a.cost_cny)[0]?.provider ?? '';
+  const console_ = providerConsole(topProvider);
+  const runs = audit?.runs ?? [];
   const approvals = audit?.approvals ?? [];
   const artifacts = audit?.artifacts ?? [];
 
   return (
     <PageShell
       title="审计用量"
-      description="运行审计与用量聚合：按日/会话查看 tokens、成本、耗时与审批记录；支持 JSON/CSV 导出。"
+      description="运行消耗与用量趋势：数据来自运行审计实时聚合，充值与账单请前往模型供应商开放平台。"
       actions={
-        <>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => void load()}
-            leading={<IconRefresh size={13} />}
-            loading={loading}
-          >
-            刷新
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={exportJson}
-            leading={<IconExport size={13} />}
-          >
-            导出 JSON
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={exportCsv}
-            leading={<IconDownload size={13} />}
-          >
-            导出 CSV
-          </Button>
-        </>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void load()}
+          leading={<IconRefresh size={13} />}
+          loading={loading}
+        >
+          刷新
+        </Button>
       }
     >
-      {notice ? (
-        <div className="mb-3 rounded-control border border-brand-line bg-brand-soft px-3 py-2 text-caption text-brand-strong">
-          {notice}
-        </div>
-      ) : null}
-
-      <Card className="mb-4">
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-          <label className="flex items-center gap-1.5 text-caption text-muted">
-            会话
-            <select
-              value={threadId}
-              onChange={(event) => setThreadId(event.target.value)}
-              aria-label="选择会话"
-              className="h-8 max-w-[260px] rounded-control border border-line bg-surface px-2 text-caption text-ink"
-            >
-              <option value="">全部会话</option>
-              {threads.map((thread) => (
-                <option key={thread.thread_id} value={thread.thread_id}>
-                  {thread.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-caption text-muted">
-            最近
-            <select
-              value={limit}
-              onChange={(event) => setLimit(Number(event.target.value))}
-              aria-label="统计条数"
-              className="h-8 rounded-control border border-line bg-surface px-2 text-caption text-ink"
-            >
-              {[20, 50, 100, 200].map((value) => (
-                <option key={value} value={value}>
-                  {value} 条
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-caption text-muted">
-            范围
-            <select
-              value={range}
-              onChange={(event) => setRange(event.target.value)}
-              aria-label="统计范围"
-              className="h-8 rounded-control border border-line bg-surface px-2 text-caption text-ink"
-            >
-              <option value="7d">近 7 天</option>
-              <option value="30d">近 30 天</option>
-              <option value="all">全部</option>
-            </select>
-          </label>
-          <span className="ml-auto text-caption text-faint">
-            当前范围：{threadLabel}
-            {threadId ? '' : '（全局用量；运行明细需选择具体会话）'}
-          </span>
-        </div>
-      </Card>
-
       {loading ? (
         <Card>
-          <CardLoading label="正在汇总审计与用量…" rows={4} />
+          <CardLoading label="正在汇总用量…" rows={4} />
         </Card>
       ) : loadError ? (
         <Card>
           <CardError message={loadError} onRetry={() => void load()} />
         </Card>
-      ) : !usage ? null : (
+      ) : (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {[
-              { label: '运行数', value: formatNumber(usage.runs) },
-              { label: 'tokens', value: formatNumber(usage.tokens) },
-              { label: '成本', value: formatCost(usage.cost_cny) },
-              { label: '总耗时', value: formatDuration(usage.elapsed_ms) },
-              { label: '平均耗时', value: formatDuration(usage.avg_elapsed_ms) },
-              {
-                label: '成功率',
-                value:
-                  usage.runs > 0
-                    ? `${Math.round(((usage.by_status.completed ?? 0) / usage.runs) * 100)}%`
-                    : '—',
-              },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="rounded-control border border-line bg-surface px-3 py-2"
-              >
-                <div className="text-caption text-faint">{item.label}</div>
-                <div className="mt-0.5 text-regular font-semibold text-ink">{item.value}</div>
-              </div>
-            ))}
+          {/* 总览：累计消耗 / 近 30 天消耗 / 请求次数 */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard
+              label="累计消费金额"
+              value={formatCost(usageAll?.cost_cny ?? 0)}
+              hint={`全部范围 · ${formatNumber(usageAll?.runs ?? 0)} 次运行`}
+              action={
+                <Tooltip label="前往供应商开放平台充值/查看账单" side="top">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => window.open(console_.topUp, '_blank', 'noopener')}
+                    trailing={<IconExternal size={12} />}
+                  >
+                    去充值
+                  </Button>
+                </Tooltip>
+              }
+            />
+            <StatCard
+              label="近 30 天消耗"
+              value={formatCost(usage30d?.cost_cny ?? 0)}
+              hint={`${formatNumber(usage30d?.runs ?? 0)} 次运行 · ${formatNumber(
+                usage30d?.tokens ?? 0,
+              )} tokens`}
+            />
+            <StatCard
+              label="API 请求次数"
+              value={formatNumber(usage30d?.runs ?? 0)}
+              hint="近 30 天运行次数"
+            />
           </div>
 
-          {byStatus.length > 0 ? (
+          {/* 筛选行 */}
+          <Card className="px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <SectionLabel>状态分布</SectionLabel>
-              {byStatus.map(([status, count]) => (
-                <Badge key={status} tone={statusTone(status)}>
-                  {statusLabel(status)} {count}
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-
-          <Card>
-            <div className="border-b border-line px-4 py-2.5 text-regular font-semibold text-ink">
-              按日聚合
-            </div>
-            {usage.by_day.length === 0 ? (
-              <CardEmpty label="没有用量数据" hint="完成一次运行后这里会按日汇总" />
-            ) : (
-              <table className="w-full text-left text-caption">
-                <thead className="bg-surface-soft text-faint">
-                  <tr>
-                    <th className="px-4 py-2 font-medium">日期</th>
-                    <th className="px-4 py-2 font-medium">运行数</th>
-                    <th className="px-4 py-2 font-medium">tokens</th>
-                    <th className="px-4 py-2 font-medium">成本</th>
-                    <th className="px-4 py-2 font-medium">耗时</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {usage.by_day.map((day) => (
-                    <tr key={day.date}>
-                      <td className="px-4 py-2 text-ink-soft">{day.date}</td>
-                      <td className="px-4 py-2 text-ink-soft">{day.runs}</td>
-                      <td className="px-4 py-2 text-ink-soft">{formatNumber(day.tokens)}</td>
-                      <td className="px-4 py-2 text-ink-soft">{formatCost(day.cost_cny)}</td>
-                      <td className="px-4 py-2 text-ink-soft">{formatDuration(day.elapsed_ms)}</td>
-                    </tr>
+              <label className="flex items-center gap-1.5 text-caption text-muted">
+                时间维度
+                <select
+                  value={range}
+                  onChange={(event) => setRange(event.target.value as RangeKey)}
+                  aria-label="时间维度"
+                  className="h-8 rounded-control border border-line bg-surface px-2 text-caption text-ink"
+                >
+                  {RANGE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
                   ))}
-                </tbody>
-              </table>
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 text-caption text-muted">
+                会话
+                <select
+                  value={threadId}
+                  onChange={(event) => setThreadId(event.target.value)}
+                  aria-label="选择会话"
+                  className="h-8 max-w-[220px] rounded-control border border-line bg-surface px-2 text-caption text-ink"
+                >
+                  <option value="">全部会话</option>
+                  {threads.map((thread) => (
+                    <option key={thread.thread_id} value={thread.thread_id}>
+                      {thread.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {threadId || range !== '30d' ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setThreadId('');
+                    setRange('30d');
+                  }}
+                >
+                  清除筛选条件
+                </Button>
+              ) : null}
+              <span className="ml-auto text-caption text-faint">
+                当前范围：{RANGE_LABEL[range]} · {threadLabel}
+              </span>
+            </div>
+          </Card>
+
+          {/* 区间统计 */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <StatCard
+              label="消费金额"
+              value={formatCost(usage?.cost_cny ?? 0)}
+              hint={RANGE_LABEL[range]}
+            />
+            <StatCard
+              label="API 请求次数"
+              value={formatNumber(usage?.runs ?? 0)}
+              hint={RANGE_LABEL[range]}
+            />
+            <StatCard
+              label="Tokens"
+              value={formatNumber(usage?.tokens ?? 0)}
+              hint={RANGE_LABEL[range]}
+            />
+          </div>
+
+          {/* 消费金额趋势 */}
+          <Card>
+            <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+              <span className="text-regular font-semibold text-ink">
+                消费金额（CNY）{formatCost(usage?.cost_cny ?? 0)}
+              </span>
+              <span className="ml-auto text-caption text-faint">{RANGE_LABEL[range]}</span>
+            </div>
+            <div className="px-2 pb-2 pt-3">
+              <AreaChart
+                data={daySeries}
+                formatValue={(value) => formatCost(value)}
+                unit=""
+                height={132}
+              />
+            </div>
+          </Card>
+
+          {/* 按模型分组 */}
+          <Card>
+            <div className="border-b border-line px-4 py-2.5">
+              <SectionLabel>按模型</SectionLabel>
+            </div>
+            {modelTotal.length === 0 ? (
+              <CardEmpty label="暂无模型用量" hint="完成一次运行后按模型汇总" />
+            ) : (
+              <ul className="max-h-[280px] divide-y divide-line overflow-y-auto">
+                {modelTotal.map((item) => (
+                  <li key={item.model} className="px-4 py-2.5">
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption">
+                      <span className="font-medium text-ink">{item.model}</span>
+                      <span className="text-faint">请求 {formatNumber(item.runs)} 次</span>
+                      <span className="text-faint">tokens {formatNumber(item.tokens)}</span>
+                      <span className="ml-auto text-ink-soft">{formatCost(item.cost_cny)}</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-sunken">
+                      <div
+                        className="h-full rounded-full bg-brand"
+                        style={{ width: `${Math.max(2, (item.tokens / maxModelTokens) * 100)}%` }}
+                      />
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
           </Card>
 
+          {/* 运行明细（选中会话后展示） */}
           {threadId ? (
             <>
               <Card>
-                <div className="border-b border-line px-4 py-2.5 text-regular font-semibold text-ink">
-                  运行审计
-                  <span className="ml-2 text-caption font-normal text-faint">
-                    {audit?.runs.length ?? 0} 条
-                  </span>
+                <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+                  <span className="text-regular font-semibold text-ink">运行明细</span>
+                  <span className="text-caption text-faint">{runs.length} 条</span>
                 </div>
-                {!audit || audit.runs.length === 0 ? (
+                {runs.length === 0 ? (
                   <CardEmpty label="该会话还没有运行记录" />
                 ) : (
-                  <table className="w-full min-w-[720px] text-left text-caption">
-                    <thead className="bg-surface-soft text-faint">
-                      <tr>
-                        <th className="px-3 py-2 font-medium">运行</th>
-                        <th className="px-3 py-2 font-medium">状态</th>
-                        <th className="px-3 py-2 font-medium">模型</th>
-                        <th className="px-3 py-2 font-medium">tokens</th>
-                        <th className="px-3 py-2 font-medium">成本</th>
-                        <th className="px-3 py-2 font-medium">耗时</th>
-                        <th className="px-3 py-2 font-medium">审批/产物</th>
-                        <th className="px-3 py-2 font-medium">开始时间</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-line">
-                      {audit.runs.map((run) => (
-                        <tr key={run.run_id} className="hover:bg-surface-soft">
-                          <td className="px-3 py-2 font-mono text-mini text-ink">{run.run_id}</td>
-                          <td className="px-3 py-2">
-                            <Badge tone={statusTone(run.status)}>{statusLabel(run.status)}</Badge>
-                          </td>
-                          <td className="px-3 py-2 text-ink-soft">
-                            {run.provider}/{run.model}
-                          </td>
-                          <td className="px-3 py-2 text-ink-soft">{formatNumber(run.tokens)}</td>
-                          <td className="px-3 py-2 text-ink-soft">{formatCost(run.cost_cny)}</td>
-                          <td className="px-3 py-2 text-ink-soft">
-                            {formatDuration(run.elapsed_ms)}
-                          </td>
-                          <td className="px-3 py-2 text-ink-soft">
-                            {(run.approvals ?? []).length} / {(run.artifacts ?? []).length}
-                          </td>
-                          <td className="px-3 py-2 text-ink-soft">
-                            {formatDateTime(run.started_at)}
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[640px] text-left text-caption">
+                      <thead className="bg-surface-soft text-faint">
+                        <tr>
+                          <th className="px-3 py-2 font-medium">运行</th>
+                          <th className="px-3 py-2 font-medium">状态</th>
+                          <th className="px-3 py-2 font-medium">模型</th>
+                          <th className="px-3 py-2 font-medium">tokens</th>
+                          <th className="px-3 py-2 font-medium">成本</th>
+                          <th className="px-3 py-2 font-medium">耗时</th>
+                          <th className="px-3 py-2 font-medium">开始时间</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-line">
+                        {runs.map((run) => (
+                          <tr key={run.run_id} className="hover:bg-surface-soft">
+                            <td className="px-3 py-2 font-mono text-mini text-ink">{run.run_id}</td>
+                            <td className="px-3 py-2">
+                              <Badge tone={statusTone(run.status)}>{statusLabel(run.status)}</Badge>
+                            </td>
+                            <td className="px-3 py-2 text-ink-soft">
+                              {run.provider}/{run.model}
+                            </td>
+                            <td className="px-3 py-2 text-ink-soft">{formatNumber(run.tokens)}</td>
+                            <td className="px-3 py-2 text-ink-soft">{formatCost(run.cost_cny)}</td>
+                            <td className="px-3 py-2 text-ink-soft">
+                              {formatDuration(run.elapsed_ms)}
+                            </td>
+                            <td className="px-3 py-2 text-ink-soft">
+                              {formatDateTime(run.started_at)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </Card>
 
@@ -415,7 +396,7 @@ export function AuditPage() {
                   {approvals.length === 0 ? (
                     <CardEmpty label="没有审批记录" />
                   ) : (
-                    <ul className="divide-y divide-line">
+                    <ul className="max-h-[240px] divide-y divide-line overflow-y-auto">
                       {approvals.map((approval) => (
                         <li
                           key={approval.approval_id}
@@ -453,7 +434,7 @@ export function AuditPage() {
                   {artifacts.length === 0 ? (
                     <CardEmpty label="没有产物" />
                   ) : (
-                    <ul className="divide-y divide-line">
+                    <ul className="max-h-[240px] divide-y divide-line overflow-y-auto">
                       {artifacts.map((artifact) => (
                         <li
                           key={artifact.artifact_id}
@@ -479,7 +460,7 @@ export function AuditPage() {
             </>
           ) : (
             <div className="rounded-control border border-dashed border-line px-4 py-4 text-center text-mini text-muted">
-              选择具体会话后，可查看该会话的运行明细、审批与产物，并导出 CSV。
+              选择具体会话后，可查看该会话的运行明细、审批与产物。
             </div>
           )}
         </div>

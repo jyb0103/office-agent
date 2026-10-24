@@ -106,6 +106,58 @@ describe('workbench reducer 状态机', () => {
     expect(completed.message.streaming).toBe(false);
   });
 
+  it('thinking.delta 追加思考流，completed 后折叠', () => {
+    let state = startStreaming();
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('thinking.delta', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        message_id: 'm_think',
+        delta: '我先理解任务',
+        index: 0,
+      }),
+      frameId: '2',
+      at: AT,
+    });
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('thinking.delta', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        message_id: 'm_think',
+        delta: '目标与约束。',
+        index: 1,
+      }),
+      frameId: '3',
+      at: AT,
+    });
+
+    const streaming = state.timeline.find((item) => item.id === 'm_think');
+    expect(streaming?.kind).toBe('thinking');
+    if (streaming?.kind !== 'thinking') throw new Error('thinking missing');
+    expect(streaming.thinking.content).toBe('我先理解任务目标与约束。');
+    expect(streaming.thinking.streaming).toBe(true);
+    expect(streaming.thinking.collapsed).toBe(false);
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('thinking.completed', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        message_id: 'm_think',
+        content: '我先理解任务目标与约束。',
+      }),
+      frameId: '4',
+      at: AT,
+    });
+    const done = state.timeline.find((item) => item.id === 'm_think');
+    if (done?.kind !== 'thinking') throw new Error('thinking missing');
+    expect(done.thinking.streaming).toBe(false);
+    expect(done.thinking.collapsed).toBe(true);
+  });
+
   it('plan.updated 整体替换 todos，tool.finished 追加工具卡与子智能体', () => {
     let state = startStreaming();
     state = dispatch(state, {

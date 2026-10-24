@@ -24,8 +24,194 @@ test.describe('冒烟：页面可达', () => {
 
   test('知识库占位页可达', async ({ page }) => {
     await page.goto('/knowledge');
-    await expect(page.getByText('即将上线')).toBeVisible();
+    await expect(page.getByText('即将上线').first()).toBeVisible();
     await expect(page.getByRole('button', { name: '返回工作台' })).toBeVisible();
+  });
+
+  test('右栏只保留审批与产物（素材框已移除）', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    await expect(page.getByText('审批', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('产物', { exact: true }).first()).toBeVisible();
+    // 素材区已按需求删除，不应再渲染空态框
+    await expect(page.getByText('暂无素材')).toBeHidden();
+    await expect(page.getByText('点击输入区回形针上传会议记录或素材')).toBeHidden();
+  });
+
+  test('顶栏 hover 提示不被视口裁切', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 顶栏紧贴视口上边缘：提示气泡必须自动翻到下方且完整可见
+    const toggle = page.getByRole('button', { name: /收起右栏|展开右栏/ });
+    await toggle.hover();
+
+    const tip = page.getByRole('tooltip');
+    await expect(tip).toBeVisible();
+    const box = await tip.boundingBox();
+    const viewport = page.viewportSize();
+    expect(box).not.toBeNull();
+    if (box && viewport) {
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+    }
+    // 气泡文案与按钮语义一致
+    await expect(tip).toHaveText(/收起右栏|展开右栏/);
+  });
+});
+
+test.describe('Mock 模式：新交互', () => {
+  test('右栏用量与额度：真实数据 + 充值跳转官方', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    await expect(page.getByText('用量与额度')).toBeVisible();
+    // 真实数据：近 30 天消耗 / 运行 / tokens / 累计消耗（mock fixture：¥0.06、8,123）
+    await expect(page.getByText('近 30 天消耗')).toBeVisible();
+    await expect(page.getByText('¥0.06').first()).toBeVisible();
+    await expect(page.getByText('8,123')).toBeVisible();
+    // 不再有虚拟余额与本地充值弹窗
+    await expect(page.getByText('可用额度')).toBeHidden();
+
+    // 充值按钮：跳转供应商开放平台（新标签页，不离开应用）
+    const recharge = page.getByRole('button', { name: '充值', exact: true });
+    await expect(recharge).toBeVisible();
+    await expect(page.getByText('按量计费')).toBeVisible();
+  });
+
+  test('左栏自定义个人模板', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    await page.getByRole('button', { name: '添加个人模板' }).click();
+    await page.getByLabel('模板名称').fill('测试模板');
+    await page.getByLabel('模板提示词').fill('把这份材料整理成测试用文档');
+    await page.getByRole('button', { name: '保存' }).click();
+
+    const template = page.getByRole('button', { name: /测试模板/ }).first();
+    await expect(template).toBeVisible();
+
+    // 刷新前先确认已落盘：否则一旦持久化坏了，失败信息会误导成「渲染问题」
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Boolean(
+            (window.localStorage.getItem('office-agent.user-templates.v1') ?? '').includes(
+              '测试模板',
+            ),
+          ),
+        ),
+      )
+      .toBe(true);
+
+    // 刷新后仍在（localStorage 持久化）；先等应用外壳挂载，再断言模板
+    await page.reload();
+    await expect(page.getByRole('button', { name: '新建会话' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /测试模板/ }).first()).toBeVisible();
+  });
+
+  test('输入框：用量 / 模型快捷气泡', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    await page.getByRole('button', { name: '当前用量' }).click();
+    await expect(page.getByText('近 7 天')).toBeVisible();
+    await expect(page.getByRole('link', { name: /查看审计用量/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    await page.getByRole('button', { name: '模型选择' }).click();
+    await expect(page.getByText('本地 mock', { exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /前往设置管理/ })).toBeVisible();
+  });
+
+  test('会话条目 ⋮ 菜单：置顶 / 重命名 / 删除', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 跑一次 mock 运行，产生会话（mock 流末尾必经邮件审批）
+    await page.getByLabel('任务输入框').fill('把这份材料整理成周报');
+    await page.getByRole('button', { name: '发送' }).click();
+    const approve = page.getByRole('button', { name: /批准并继续/ });
+    await expect(approve).toBeVisible({ timeout: 20_000 });
+    await approve.click();
+    await expect(page.getByText('运行完成')).toBeVisible({ timeout: 20_000 });
+
+    const row = page.locator('li', { hasText: '把这份材料整理成周报' }).first();
+    await expect(row).toBeVisible();
+    await row.hover();
+    await row.getByRole('button', { name: '更多操作' }).click();
+    const menu = page.getByRole('menu');
+    await expect(menu).toBeVisible();
+    await expect(menu.getByText('置顶')).toBeVisible();
+    await expect(menu.getByText('重命名')).toBeVisible();
+    await expect(menu.getByText('删除')).toBeVisible();
+
+    await menu.getByText('置顶').click();
+    await expect(menu).toBeHidden();
+    // 置顶后行内出现置顶标记（标题含「取消置顶」入口）
+    await row.hover();
+    await row.getByRole('button', { name: '更多操作' }).click();
+    await expect(page.getByRole('menu').getByText('取消置顶')).toBeVisible();
+  });
+
+  test('对话流：思考过程先于结果展示', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    await page.getByLabel('任务输入框').fill('把这份材料整理成周报');
+    await page.getByRole('button', { name: '发送' }).click();
+
+    // 思考区块（流式态）先于助手正文出现
+    await expect(page.getByText('正在思考').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/我先理解任务目标与约束/).first()).toBeVisible();
+
+    // 完成后折叠为「已思考」摘要
+    await expect(page.getByText('已思考').first()).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('审计用量页：dsh 风格总览与趋势图', async ({ page }) => {
+    await page.goto('/audit');
+
+    await expect(page.getByRole('heading', { name: '审计用量' })).toBeVisible();
+    // 总览三卡（真实聚合）
+    await expect(page.getByText('累计消费金额')).toBeVisible();
+    await expect(page.getByText('近 30 天消耗')).toBeVisible();
+    await expect(page.getByText('API 请求次数').first()).toBeVisible();
+    // 趋势图 + 按模型分组 + 无导出按钮
+    await expect(page.getByText(/消费金额（CNY）/)).toBeVisible();
+    await expect(page.getByText('按模型')).toBeVisible();
+    await expect(page.getByRole('button', { name: /导出 JSON/ })).toBeHidden();
+    await expect(page.getByRole('button', { name: /导出 CSV/ })).toBeHidden();
+    // 时间维度筛选
+    await page.getByLabel('时间维度').selectOption('7d');
+    await expect(page.getByText('当前范围：近 7 天 · 全部会话')).toBeVisible();
+    await page.getByRole('button', { name: '清除筛选条件' }).click();
+    await expect(page.getByText('当前范围：近 30 天 · 全部会话')).toBeVisible();
+  });
+
+  test('设置页：添加 Key 可直接粘贴供应商 Key', async ({ page }) => {
+    await page.goto('/settings');
+
+    await expect(page.getByText('可用模型与 Key 状态')).toBeVisible();
+    // 配置来源等冗余技术块已删除
+    await expect(page.getByText('配置来源')).toBeHidden();
+    await expect(page.getByText('环境变量提示')).toBeHidden();
+    await expect(page.getByText('后端运行信息')).toBeHidden();
+
+    // 添加 Key：必须有「可以直接粘贴 Key」的输入框（不能只登记 env 名）
+    await page.getByRole('button', { name: '添加 Key' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    const keyInput = dialog.getByLabel('API Key');
+    await expect(keyInput).toBeVisible();
+    // 默认是 password 类型，可切换显示
+    await expect(keyInput).toHaveAttribute('type', 'password');
+    await dialog.getByRole('button', { name: '显示' }).click();
+    await expect(keyInput).toHaveAttribute('type', 'text');
+
+    // 空 Key 时保存按钮不可用
+    await expect(dialog.getByRole('button', { name: '保存' })).toBeDisabled();
+    await keyInput.fill('sk-e2e-placeholder-key');
+    await expect(dialog.getByRole('button', { name: '保存' })).toBeEnabled();
+
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toBeHidden();
   });
 });
 
@@ -48,73 +234,25 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByText('设置已保存并生效')).toBeVisible({ timeout: 15_000 });
   });
 
-  test('运行中心：重试 / 取消入口 / 事件回放', async ({ page, request }) => {
-    test.skip(!(await backendReady(request)), '后端未启动');
-
-    await page.goto('/tasks');
-    await expect(page.getByText('运行中心').first()).toBeVisible({ timeout: 15_000 });
-
-    // 已完成的运行支持重试；重试接口返回新 SSE 流，前端解析新 run_id
-    await page.getByLabel('按状态筛选').selectOption('completed');
-    const retryButton = page.getByRole('button', { name: '重试' }).first();
-    await expect(retryButton).toBeVisible({ timeout: 20_000 });
-    await retryButton.click();
-    await expect(page.getByText(/正在发起重试|已发起重试|重试失败|后端版本较低/)).toBeVisible({
-      timeout: 20_000,
-    });
-
-    // 事件回放
-    await page.getByRole('button', { name: '回放' }).first().click();
-    const replayDialog = page.getByRole('dialog');
-    await expect(replayDialog).toBeVisible({ timeout: 15_000 });
-    await expect(replayDialog.getByText('run.started').first()).toBeVisible({ timeout: 20_000 });
-    await replayDialog.getByRole('button', { name: '关闭', exact: true }).first().click();
-
-    // 若存在运行中的运行，取消按钮应可用（后端 cancel 已上线）
-    const cancelButton = page.getByRole('button', { name: '取消' }).first();
-    if (await cancelButton.isVisible().catch(() => false)) {
-      await cancelButton.click();
-      await expect(page.getByText(/已取消|无需取消|取消失败/)).toBeVisible({ timeout: 15_000 });
-    }
-  });
-
-  test('产物中心：按类型筛选与预览', async ({ page, request }) => {
+  test('产物中心：列表、类型标注与分页可达', async ({ page, request }) => {
     test.skip(!(await backendReady(request)), '后端未启动');
 
     await page.goto('/artifacts');
     await expect(page.getByText('产物中心').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByLabel('按类型筛选')).toBeVisible();
 
-    await page.getByLabel('按类型筛选').selectOption('docx');
-    await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 20_000 });
+    // 类型下拉覆盖全部类型（含 md / csv / html）
+    const options = await page.getByLabel('按类型筛选').locator('option').allTextContents();
+    expect(options).toEqual(
+      expect.arrayContaining(['全部类型', 'Word 文档', 'Excel 表格', 'Markdown', 'CSV 表格']),
+    );
 
-    await page.getByLabel('搜索产物').fill('zzz-不存在-zzz');
-    await expect(page.getByText('没有匹配的产物')).toBeVisible({ timeout: 10_000 });
-    await page.getByLabel('搜索产物').fill('');
-
-    await page.getByRole('button', { name: '预览' }).first().click();
-    const previewDialog = page.getByRole('dialog');
-    await expect(previewDialog.getByText('sha256')).toBeVisible({ timeout: 15_000 });
-    await previewDialog.getByRole('button', { name: '关闭', exact: true }).first().click();
-  });
-
-  // B5 第 6 条（QA 新增）：审计导出（GET /api/v1/audit/export?format=json）
-  // 断言：页面可达 → 点击「导出 JSON」→ 触发文件下载，或至少出现明确的成功/降级提示（不允许静默失败）。
-  test('审计用量：导出 JSON 可下载', async ({ page, request }) => {
-    test.skip(!(await backendReady(request)), '后端未启动');
-
-    await page.goto('/audit');
-    await expect(page.getByText('审计用量').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('button', { name: '导出 JSON' })).toBeVisible({ timeout: 15_000 });
-
-    const downloadPromise = page.waitForEvent('download', { timeout: 15_000 }).catch(() => null);
-    await page.getByRole('button', { name: '导出 JSON' }).click();
-    const download = await downloadPromise;
-    if (download) {
-      expect(download.suggestedFilename()).toMatch(/\.json$/);
-    } else {
-      await expect(page.getByText(/已由后端导出 JSON|已回退到前端导出|导出失败/)).toBeVisible({
-        timeout: 10_000,
-      });
+    // 有产物时卡片带类型徽标；分页控件在多页时出现
+    const cards = page.locator('.grid > div', { hasText: '下载' });
+    if ((await cards.count()) > 0) {
+      await expect(cards.first()).toBeVisible();
     }
+    const total = await page.getByText(/共 \d+ 个产物/).textContent();
+    expect(total).toMatch(/共 \d+ 个产物/);
   });
 });

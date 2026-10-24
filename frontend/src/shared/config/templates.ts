@@ -1,9 +1,12 @@
-/** 模板入口（计划书 6.1：周报 / 纪要 / 文件摘要）。 */
+/**
+ * 模板入口（计划书 6.1：周报 / 纪要 / 文件摘要）。
+ * id 放宽为 string：内置模板用语义 id，用户自定义模板用 utpl_ 前缀 id。
+ */
 export interface TaskTemplate {
-  id: 'weekly' | 'minutes' | 'summary';
+  id: string;
   label: string;
   hint: string;
-  icon: 'doc' | 'meeting' | 'summary';
+  icon: 'doc' | 'meeting' | 'summary' | 'user';
   prompt: string;
 }
 

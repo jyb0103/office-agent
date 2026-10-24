@@ -8,8 +8,10 @@
  * 注意：这是 fixture，不是"假后端"——非流式接口（建会话/上传/审批/审计）
  * 在这里也有一份内存实现，保证主链路能点通。
  */
+import { OUTPUT_FORMAT_LABELS, isOutputFormat } from '../config/output-formats';
 import { EVENT_VERSION } from '../types/events';
 import type { RunStreamHandlers, RunStreamInput } from './sse';
+import type { OutputFormat } from '../config/output-formats';
 import type {
   ApiResponse,
   ArtifactMeta,
@@ -247,6 +249,15 @@ export async function runMockStream(
   const startedAt = nowIso();
   const signal = input.signal;
 
+  // 产物格式：与输入区选择保持一致（默认 docx）
+  const mockFormat: OutputFormat = isOutputFormat(input.outputFormat ?? '')
+    ? (input.outputFormat as OutputFormat)
+    : 'docx';
+  const mockFormatLabel = OUTPUT_FORMAT_LABELS[mockFormat];
+  const mockArtifactType =
+    mockFormat === 'docx' || mockFormat === 'pdf' || mockFormat === 'xlsx' ? mockFormat : 'txt';
+  const mockFilename = `周报_2026-W43.${mockFormat}`;
+
   let frameSeq = 0;
 
   const emit = (event: string, data: Record<string, unknown>) => {
@@ -292,6 +303,23 @@ export async function runMockStream(
     return true;
   };
 
+  // v1.2：思考过程流（先于正文，与大模型「先想后答」一致）
+  // 节奏刻意放慢到 ~1.4s：太快会让用户看不到思考过程，失去「先想后答」的观感。
+  const streamThinking = async (messageId: string, text: string, chunkSize = 4, gapMs = 62) => {
+    let count = 0;
+    for (let index = 0; index < text.length; index += chunkSize) {
+      if (stopIfAborted() || !(await sleep(gapMs))) return false;
+      emit('thinking.delta', {
+        message_id: messageId,
+        delta: text.slice(index, index + chunkSize),
+        index: count,
+      });
+      count += 1;
+    }
+    emit('thinking.completed', { message_id: messageId, content: text });
+    return true;
+  };
+
   const waitForApproval = (approvalId: string): Promise<ApprovalDecision | null> =>
     new Promise((resolve) => {
       const finish = (decision: ApprovalDecision | null) => {
@@ -308,8 +336,12 @@ export async function runMockStream(
 
   const message1 = '我先读取你上传的材料，然后按周报模板生成文档；发送邮件前会请你确认。';
   const message2 = '已读取 2 份素材（会议记录.docx、素材.txt），共 1,240 字。正在提炼周报要点。';
-  const message3 = '要点已提炼完成，正在按周报模板生成 DOCX……';
-  const message4 = '周报已生成：周报_2026-W43.docx。接下来要发送邮件草稿，发送前需要你确认。';
+  const message3 = `要点已提炼完成，正在按周报模板生成 ${mockFormatLabel}……`;
+  const message4 = `周报已生成：${mockFilename}。接下来要发送邮件草稿，发送前需要你确认。`;
+  const thinking1 =
+    '我先理解任务目标与约束；检测到上传素材，先读取并提炼关键信息；' +
+    '再按周报结构（摘要/进展/数据/风险/计划）组织内容；' +
+    `最后生成 ${mockFormatLabel} 文件，邮件草稿会停下来等你确认。`;
 
   emit('run.started', {
     thread_id: threadId,
@@ -318,6 +350,11 @@ export async function runMockStream(
     started_at: startedAt,
   });
   if (!(await sleep(260)) || stopIfAborted()) {
+    handlers.onAbort?.();
+    return;
+  }
+
+  if (!(await streamThinking(`m_${runId}_think`, thinking1))) {
     handlers.onAbort?.();
     return;
   }
@@ -334,7 +371,7 @@ export async function runMockStream(
   const todos = (s1: TodoStatus, s2: TodoStatus, s3: TodoStatus, s4: TodoStatus) => [
     todo('读取上传材料', s1, 't1'),
     todo('提炼周报要点', s2, 't2'),
-    todo('生成 DOCX 周报', s3, 't3'),
+    todo(`生成 ${mockFormatLabel} 周报`, s3, 't3'),
     todo('发送邮件草稿（需审批）', s4, 't4'),
   ];
   emit('plan.updated', { todos: todos('in_progress', 'pending', 'pending', 'pending') });
@@ -427,14 +464,15 @@ export async function runMockStream(
     tool: 'doc.generate_report',
     ok: true,
     risk: 'medium',
-    summary: '按周报模板生成 DOCX（18.2 KB）',
+    summary: `按周报模板生成 ${mockFormatLabel}（18.2 KB）`,
     duration_ms: 1240,
     input: {
       template: 'weekly_report_v1',
       title: '本周工作周报（2026-W43）',
+      format: mockFormat,
       sections: ['本周完成', '关键进展', '风险与求助', '下周计划'],
     },
-    output: { filename: '周报_2026-W43.docx', size: 18234, artifact_id: 'art_01' },
+    output: { filename: mockFilename, size: 18234, artifact_id: 'art_01' },
     artifact_id: 'art_01',
     subagent: { id: 'sa_doc', name: '文档撰写子智能体', role: '按模板成文并排版', status: 'done' },
   } satisfies Partial<ToolFinishedEvent>);
@@ -446,8 +484,8 @@ export async function runMockStream(
 
   const artifact: ArtifactMeta = {
     artifact_id: 'art_01',
-    type: 'docx',
-    filename: '周报_2026-W43.docx',
+    type: mockArtifactType,
+    filename: mockFilename,
     size: 18234,
     sha256: 'mock-9f2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e',
     created_at: nowIso(),
@@ -461,7 +499,7 @@ export async function runMockStream(
 
   emit('artifact.ready', {
     artifact_id: artifact.artifact_id,
-    type: 'docx',
+    type: mockArtifactType,
     filename: artifact.filename,
     size: artifact.size,
     download_url: artifact.download_url,
@@ -532,6 +570,16 @@ export async function runMockStream(
     }
     emit('plan.updated', { todos: todos('completed', 'completed', 'completed', 'completed') });
     if (!(await sleep(220)) || stopIfAborted()) {
+      handlers.onAbort?.();
+      return;
+    }
+    // 二次思考：审批通过后先核对执行结果，再给出收尾结论（更像真实智能体）
+    if (
+      !(await streamThinking(
+        `m_${runId}_think2`,
+        '邮件已获批准：先确认发件箱写入结果，再核对产物链接可用，最后汇报收尾。',
+      ))
+    ) {
       handlers.onAbort?.();
       return;
     }

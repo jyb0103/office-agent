@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { providerConsole } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
-import { IconCheck, IconExternal, IconRefresh, IconShield } from '../../shared/ui/Icons';
+import {
+  IconCheck,
+  IconExternal,
+  IconKey,
+  IconRefresh,
+  IconShield,
+} from '../../shared/ui/Icons';
 import { PageShell } from '../../shared/ui/PageShell';
 import {
   Badge,
@@ -8,6 +15,7 @@ import {
   Card,
   CardError,
   CardLoading,
+  Modal,
   SectionLabel,
 } from '../../shared/ui/primitives';
 import { settingsApi } from './api';
@@ -31,6 +39,10 @@ export function SettingsPage() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [testing, setTesting] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<Record<string, string>>({});
+  const [keyModalProvider, setKeyModalProvider] = useState<ModelOut | null>(null);
+  const [keySaving, setKeySaving] = useState(false);
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [keyNotice, setKeyNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -133,6 +145,23 @@ export function SettingsPage() {
       }`,
     }));
     setTesting(null);
+  };
+
+  /** 保存从供应商开放平台获取的 Key：落本地 .env，接口只回掩码。 */
+  const saveKey = async (model: ModelOut, apiKey: string, envName: string) => {
+    setKeySaving(true);
+    setKeyError(null);
+    try {
+      await settingsApi.saveModelKey(model.id, { api_key: apiKey, env_name: envName });
+      const response = await settingsApi.listModels();
+      setModels(response.data.models);
+      setKeyModalProvider(null);
+      setKeyNotice(`已保存 ${model.provider} Key（${maskedKey(apiKey)}），下一次运行即生效`);
+    } catch (error) {
+      setKeyError(errorMessage(error));
+    } finally {
+      setKeySaving(false);
+    }
   };
 
   const approvalToolOptions =
@@ -409,6 +438,11 @@ export function SettingsPage() {
                           <span className="font-mono">{model.model}</span>
                           <span>· Key 来源：{model.api_key_ref || '未配置'}</span>
                         </div>
+                        {model.configured ? null : (
+                          <div className="mt-0.5 text-caption text-danger">
+                            × 环境变量中未找到 Key（仅返回引用，不显示明文）
+                          </div>
+                        )}
                       </div>
                       <div className="ml-auto flex items-center gap-1.5">
                         <Button
@@ -427,6 +461,14 @@ export function SettingsPage() {
                           leading={testing === model.id ? undefined : <IconExternal size={12} />}
                         >
                           测试连接
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setKeyModalProvider(model)}
+                          leading={<IconKey size={12} />}
+                        >
+                          添加 Key
                         </Button>
                       </div>
                       {(() => {
@@ -451,15 +493,25 @@ export function SettingsPage() {
                   ))
                 )}
               </div>
+              {keyNotice ? (
+                <div
+                  role="status"
+                  className="border-t border-ok-line bg-ok-soft px-4 py-2 text-caption text-ok"
+                >
+                  {keyNotice}
+                </div>
+              ) : null}
+              <div className="border-t border-line px-4 py-2.5 text-caption text-faint">
+                在供应商开放平台创建 Key 后，点「添加 Key」粘贴即可：明文只写入本机 .env 与服务端内存，
+                界面仅显示掩码，不会回传明文。
+              </div>
             </Card>
           </div>
 
           <div className="space-y-4">
             <Card>
               <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-                <span className="text-regular font-semibold text-ink">
-                  引擎状态（/api/v1/health）
-                </span>
+                <span className="text-regular font-semibold text-ink">引擎状态</span>
                 <Badge
                   tone={!health ? 'neutral' : health.engine_supported ? 'ok' : 'warn'}
                   className="ml-auto"
@@ -509,107 +561,173 @@ export function SettingsPage() {
 
             <Card>
               <div className="border-b border-line px-4 py-3 text-regular font-semibold text-ink">
-                配置来源
-              </div>
-              <dl className="space-y-2 px-4 py-3 text-caption">
-                <div>
-                  <dt className="text-faint">服务端配置来源</dt>
-                  <dd className="mt-0.5 text-ink-soft">
-                    设置中心写入（PUT /api/v1/settings，DB 持久化，立即生效）
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-faint">模型 Key 状态</dt>
-                  <dd className="mt-0.5 space-y-0.5">
-                    {settings?.secrets
-                      ? Object.entries(settings.secrets).map(([provider, secret]) => (
-                          <div key={provider} className="text-ink-soft">
-                            <span className="font-mono">{provider}</span>：
-                            <span className={secret.configured ? 'text-ok' : 'text-faint'}>
-                              {secret.configured ? '已配置' : '未配置'}
-                            </span>
-                            {secret.ref ? (
-                              <span className="text-faint">（{secret.ref}）</span>
-                            ) : null}
-                          </div>
-                        ))
-                      : '未返回'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-faint">配置来源（后端 sources）</dt>
-                  <dd className="mt-0.5 space-y-0.5">
-                    {settings?.sources && Object.keys(settings.sources).length > 0
-                      ? Object.entries(settings.sources).map(([key, source]) => (
-                          <div key={key} className="text-ink-soft">
-                            <span className="font-mono">{key}</span>: {source}
-                          </div>
-                        ))
-                      : 'default（未显式配置）'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-faint">环境变量提示（env_hints）</dt>
-                  <dd className="mt-0.5 font-mono text-ink-soft">
-                    {settings?.env_hints && Object.keys(settings.env_hints).length > 0
-                      ? Object.entries(settings.env_hints)
-                          .map(([key, value]) => `${key}=${value}`)
-                          .join(' · ')
-                      : '无'}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-faint">当前生效模式</dt>
-                  <dd className="mt-0.5 text-ink-soft">
-                    {form.engine} ·{' '}
-                    {form.mockMode
-                      ? 'mock（预置数据，不外发）'
-                      : `${form.provider} / ${form.modelName}`}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-faint">运行参数</dt>
-                  <dd className="mt-0.5 text-ink-soft">
-                    模型超时 {form.modelTimeout}s · 审批超时 {form.approvalTimeout}s · 审批工具{' '}
-                    {form.approvalRules.join('、') || '无'}
-                  </dd>
-                </div>
-              </dl>
-            </Card>
-
-            <Card>
-              <div className="border-b border-line px-4 py-3 text-regular font-semibold text-ink">
                 安全提示
               </div>
               <ul className="space-y-1.5 px-4 py-3 text-caption text-muted">
-                <li>· 前端不读取、不回显任何 API Key；只展示「已配置/未配置」与 Key 引用名。</li>
-                <li>
-                  · 连通性测试由后端发起（POST /models/{'{provider}'}/test），浏览器不接触密钥。
-                </li>
-                <li>· 保存后立即作用于下一次运行；审批工具变更会更新审批策略。</li>
+                <li>· 界面不读取、不回显任何 API Key，只显示「已配置 / 未配置」状态。</li>
+                <li>· Key 需配置在服务器环境变量中；连通性测试由后端发起，浏览器不接触密钥。</li>
+                <li>· 保存后立即作用于下一次运行。</li>
               </ul>
             </Card>
-
-            {settings ? (
-              <Card>
-                <div className="border-b border-line px-4 py-3 text-regular font-semibold text-ink">
-                  后端运行信息
-                </div>
-                <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1 px-4 py-3 text-caption">
-                  <dt className="text-faint">数据库</dt>
-                  <dd className="truncate font-mono text-ink-soft">{settings.database_url}</dd>
-                  <dt className="text-faint">上传目录</dt>
-                  <dd className="truncate font-mono text-ink-soft">{settings.upload_dir}</dd>
-                  <dt className="text-faint">产物目录</dt>
-                  <dd className="truncate font-mono text-ink-soft">{settings.artifact_dir}</dd>
-                  <dt className="text-faint">降级链</dt>
-                  <dd className="text-ink-soft">{settings.fallback_chain.join(' → ')}</dd>
-                </dl>
-              </Card>
-            ) : null}
           </div>
         </div>
       )}
+
+      {keyModalProvider ? (
+        <KeyRefModal
+          model={keyModalProvider}
+          saving={keySaving}
+          error={keyError}
+          onClose={() => {
+            setKeyModalProvider(null);
+            setKeyError(null);
+          }}
+          onSave={(apiKey, envName) => void saveKey(keyModalProvider, apiKey, envName)}
+        />
+      ) : null}
     </PageShell>
+  );
+}
+
+const DEFAULT_ENV_NAME: Record<string, string> = {
+  deepseek: 'DEEPSEEK_API_KEY',
+  qwen: 'DASHSCOPE_API_KEY',
+  glm: 'GLM_API_KEY',
+  openai: 'OPENAI_API_KEY',
+};
+
+/** 掩码展示：sk-****abcd（与后端 masked_secret 口径一致）。 */
+function maskedKey(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '****';
+  if (trimmed.length <= 8) return '****';
+  return `${trimmed.slice(0, 3)}****${trimmed.slice(-4)}`;
+}
+
+/**
+ * 添加 Key：直接粘贴供应商开放平台获取的 Key。
+ *
+ * 明文只经本机回环发到后端，写入本地 .env 与进程内存；响应只回掩码，
+ * 界面上不做任何持久化（受控输入 + 关闭即清空）。
+ */
+function KeyRefModal({
+  model,
+  saving,
+  error,
+  onClose,
+  onSave,
+}: {
+  model: ModelOut;
+  saving: boolean;
+  error: string | null;
+  onClose: () => void;
+  onSave: (apiKey: string, envName: string) => void;
+}) {
+  const existingRef = model.api_key_ref?.startsWith('env:') ? model.api_key_ref.slice(4) : '';
+  const [apiKey, setApiKey] = useState('');
+  const [envName, setEnvName] = useState(existingRef || DEFAULT_ENV_NAME[model.provider] || '');
+  const [reveal, setReveal] = useState(false);
+  const [touched, setTouched] = useState(false);
+
+  const keyValid = apiKey.trim().length >= 8 && !/\s/.test(apiKey.trim());
+  const envValid = /^[A-Z][A-Z0-9_]*$/.test(envName);
+  const canSave = keyValid && envValid && !saving;
+  const console_ = providerConsole(model.provider);
+
+  return (
+    <Modal
+      title={`添加 ${model.provider} Key`}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!canSave}
+            loading={saving}
+            onClick={() => {
+              setTouched(true);
+              if (canSave) onSave(apiKey.trim(), envName);
+            }}
+          >
+            保存
+          </Button>
+        </>
+      }
+    >
+      <div className="flex items-start gap-2 rounded-control border border-brand-line bg-brand-soft px-2.5 py-2 text-caption text-brand-strong">
+        <span className="min-w-0">
+          在开放平台创建 Key 后粘贴到下方，点保存即可直接生效，无需手动改环境变量或重启后端。
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => window.open(console_.keys, '_blank', 'noopener')}
+        className="mt-2 inline-flex items-center gap-1 text-caption text-brand-strong hover:underline"
+      >
+        前往 {model.provider} 开放平台获取 Key
+        <IconExternal size={12} />
+      </button>
+
+      <label className="mt-3 block text-mini">
+        <span className="mb-1 block font-medium text-ink-soft">API Key</span>
+        <span className="relative block">
+          <input
+            value={apiKey}
+            onChange={(event) => setApiKey(event.target.value)}
+            onBlur={() => setTouched(true)}
+            type={reveal ? 'text' : 'password'}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="API Key"
+            placeholder={model.provider === 'deepseek' ? 'sk-...' : '粘贴供应商提供的 Key'}
+            className="h-8 w-full rounded-control border border-line bg-surface px-2 pr-14 font-mono text-mini text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setReveal((value) => !value)}
+            className="absolute right-1 top-1 h-6 rounded-chip px-2 text-caption text-muted hover:bg-surface-sunken hover:text-ink"
+          >
+            {reveal ? '隐藏' : '显示'}
+          </button>
+        </span>
+      </label>
+      {touched && !keyValid ? (
+        <p className="mt-1 text-caption text-danger">
+          {apiKey.trim() ? 'Key 至少 8 位且不能包含空格' : '请粘贴从开放平台获取的 Key'}
+        </p>
+      ) : null}
+
+      <details className="mt-3">
+        <summary className="cursor-pointer text-caption text-muted">高级：指定环境变量名</summary>
+        <label className="mt-2 block text-mini">
+          <span className="mb-1 block font-medium text-ink-soft">环境变量名（env:NAME）</span>
+          <input
+            value={envName}
+            onChange={(event) => setEnvName(event.target.value.trim().toUpperCase())}
+            aria-label="环境变量名"
+            placeholder="DEEPSEEK_API_KEY"
+            className="h-8 w-full rounded-control border border-line bg-surface px-2 font-mono text-mini text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+          />
+        </label>
+        {!envValid ? (
+          <p className="mt-1 text-caption text-danger">
+            仅支持大写字母、数字与下划线，且以字母开头
+          </p>
+        ) : null}
+        <p className="mt-1 text-caption text-faint">
+          默认使用 {DEFAULT_ENV_NAME[model.provider] ?? `${model.provider.toUpperCase()}_API_KEY`}
+          ；改动后请保持与后端读取的名字一致。
+        </p>
+      </details>
+
+      {error ? <p className="mt-1.5 text-caption text-danger">{error}</p> : null}
+      <p className="mt-2 text-caption text-faint">
+        明文只写入本机 .env 与服务端内存，界面仅显示掩码；不会上传到任何第三方。
+      </p>
+    </Modal>
   );
 }

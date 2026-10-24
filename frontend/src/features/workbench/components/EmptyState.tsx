@@ -1,15 +1,13 @@
 import { TASK_TEMPLATES } from '../../../shared/config/templates';
-import { IconArrowRight, IconPaperclip, IconSend, IconWand } from '../../../shared/ui/Icons';
+import { IconArrowRight, IconPaperclip, IconWand } from '../../../shared/ui/Icons';
 import type { TaskTemplate } from '../../../shared/config/templates';
 
 export function EmptyState({
   onUploadRequest,
   onTemplate,
-  onFocusInput,
 }: {
   onUploadRequest: () => void;
   onTemplate: (template: TaskTemplate) => void;
-  onFocusInput: () => void;
 }) {
   return (
     <div className="flex flex-col items-center px-4 pt-10 pb-6">
@@ -24,29 +22,19 @@ export function EmptyState({
         并在发送邮件等高风险动作前请你确认。
       </p>
 
-      <div className="mt-6 grid w-full max-w-[460px] grid-cols-2 gap-2.5">
+      <div className="mt-6 w-full max-w-[460px]">
         <button
           type="button"
           onClick={onUploadRequest}
-          className="group flex flex-col items-start gap-1 rounded-card border border-line bg-surface px-3.5 py-3 text-left shadow-card transition-colors hover:border-brand-line hover:bg-brand-soft/40"
+          className="group flex w-full flex-col items-start gap-1 rounded-card border border-line bg-surface px-3.5 py-3 text-left shadow-card transition-colors hover:border-brand-line hover:bg-brand-soft/40"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-control bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
             <IconPaperclip size={15} />
           </span>
           <span className="mt-1 text-mini font-semibold text-ink">上传素材</span>
-          <span className="text-caption text-faint">docx / txt / md / csv / pdf / xlsx</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onFocusInput}
-          className="group flex flex-col items-start gap-1 rounded-card border border-line bg-surface px-3.5 py-3 text-left shadow-card transition-colors hover:border-brand-line hover:bg-brand-soft/40"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
-            <IconSend size={15} />
+          <span className="text-caption text-faint">
+            docx / txt / md / csv / pdf / xlsx · 产物默认生成同格式文件，也可在输入区改选
           </span>
-          <span className="mt-1 text-mini font-semibold text-ink">输入任务</span>
-          <span className="text-caption text-faint">用一句话描述你要的结果</span>
         </button>
       </div>
 

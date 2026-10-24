@@ -1,4 +1,6 @@
-import { IconSpinner } from './Icons';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { IconSpinner, IconX } from './Icons';
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 /* ------------------------------------------------------------------ */
@@ -185,6 +187,177 @@ export function CardEmpty({ label, hint }: { label: string; hint?: string }) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Tooltip（统一 hover 提示：深色气泡 + 可选快捷键，参考编辑器风格）        */
+/* ------------------------------------------------------------------ */
+
+/** 气泡与目标元素的间距 */
+const TIP_GAP = 6;
+/** 气泡距视口边缘的最小留白 */
+const TIP_MARGIN = 8;
+/** 上方/下方剩余空间不足该值时就翻到另一侧 */
+const TIP_MIN_SPACE = 34;
+
+type TipPlacement = 'top' | 'bottom';
+
+/**
+ * 统一 hover 提示（深色气泡 + 可选快捷键，参考编辑器风格）。
+ *
+ * 用 fixed + portal 渲染：顶栏按钮、被 `overflow-hidden` 裁剪的卡片里的提示
+ * 都不会再被裁掉或顶出视口；上方空间不足时自动翻到下方。
+ */
+export function Tooltip({
+  label,
+  shortcut,
+  side = 'bottom',
+  children,
+}: {
+  label: string;
+  shortcut?: string;
+  side?: 'bottom' | 'top';
+  children: ReactNode;
+}) {
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const tipRef = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; placement: TipPlacement } | null>(
+    null,
+  );
+
+  /**
+   * 依据锚点与气泡尺寸计算位置：
+   * - 优先 side，空间不足则翻面；
+   * - 水平按「气泡实际宽度」夹取到视口内，避免贴边时只露出一半。
+   */
+  const place = () => {
+    const anchor = anchorRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const spaceAbove = rect.top;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    let placement: TipPlacement = side;
+    if (side === 'top' && spaceAbove < TIP_MIN_SPACE && spaceBelow > spaceAbove) {
+      placement = 'bottom';
+    } else if (side === 'bottom' && spaceBelow < TIP_MIN_SPACE && spaceAbove > spaceBelow) {
+      placement = 'top';
+    }
+    const half = (tipRef.current?.offsetWidth ?? 0) / 2;
+    const center = rect.left + rect.width / 2;
+    const minLeft = TIP_MARGIN + half;
+    const maxLeft = Math.max(window.innerWidth - TIP_MARGIN - half, minLeft);
+    setPos({
+      top: placement === 'top' ? rect.top - TIP_GAP : rect.bottom + TIP_GAP,
+      left: Math.min(Math.max(center, minLeft), maxLeft),
+      placement,
+    });
+  };
+
+  const show = () => place();
+
+  // 首次渲染后气泡才有宽度：布局阶段再夹一次，避免贴边裁切（不会闪烁）
+  useLayoutEffect(() => {
+    if (pos) place();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅在气泡首次出现时重新夹取
+  }, [pos?.placement]);
+
+  // 滚动/缩放时直接收起，避免气泡与目标错位
+  useEffect(() => {
+    if (!pos) return;
+    const hide = () => setPos(null);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [pos]);
+
+  return (
+    <span
+      ref={anchorRef}
+      className="inline-flex"
+      onMouseEnter={show}
+      onMouseLeave={() => setPos(null)}
+      onFocus={show}
+      onBlur={() => setPos(null)}
+    >
+      {children}
+      {pos
+        ? createPortal(
+            <span
+              ref={tipRef}
+              role="tooltip"
+              style={{ top: pos.top, left: pos.left }}
+              className={`pointer-events-none fixed z-[80] inline-flex max-w-[280px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-ink px-2 py-1 text-caption text-surface shadow-pop ${
+                pos.placement === 'top' ? '-translate-y-full' : ''
+              }`}
+            >
+              <span className="truncate">{label}</span>
+              {shortcut ? <span className="shrink-0 text-faint">{shortcut}</span> : null}
+            </span>,
+            document.body,
+          )
+        : null}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Modal（居中弹窗：Esc / 点击遮罩关闭）                                */
+/* ------------------------------------------------------------------ */
+
+export function Modal({
+  title,
+  onClose,
+  children,
+  footer,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  // 注意：这里监听的是 window 原生事件，必须用 DOM 的 KeyboardEvent，
+  // 不能用 React 的合成事件类型（两者结构不兼容）。
+  const onKeyDown = (event: globalThis.KeyboardEvent) => {
+    if (event.key === 'Escape') onClose();
+  };
+  useEffect(() => {
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onKeyDown 每次渲染重建，依赖 onClose 即可
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <button
+        type="button"
+        aria-label="关闭弹窗"
+        className="absolute inset-0 cursor-default bg-[#101828]/35 backdrop-blur-[1px]"
+        onClick={onClose}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="rise-in relative w-full max-w-[380px] rounded-card border border-line bg-surface shadow-pop"
+      >
+        <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
+          <span className="text-regular font-semibold text-ink">{title}</span>
+          <IconButton label="关闭" className="ml-auto h-7 w-7" onClick={onClose}>
+            <IconX size={14} />
+          </IconButton>
+        </div>
+        <div className="px-4 py-3">{children}</div>
+        {footer ? (
+          <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">
+            {footer}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* IconButton                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -194,15 +367,17 @@ export function IconButton({
   children,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+  // 统一 hover 提示：所有图标按钮自带深色气泡 tooltip（label 即提示文案）
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-40 ${className}`}
-      {...rest}
-    >
-      {children}
-    </button>
+    <Tooltip label={label} side="top">
+      <button
+        type="button"
+        aria-label={label}
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-40 ${className}`}
+        {...rest}
+      >
+        {children}
+      </button>
+    </Tooltip>
   );
 }

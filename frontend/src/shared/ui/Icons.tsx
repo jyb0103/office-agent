@@ -55,6 +55,58 @@ export function IconPlus(props: IconProps) {
   );
 }
 
+/** 钥匙（Key 管理入口）。 */
+export function IconKey(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="8" cy="15" r="4" />
+      <path d="M10.8 12.2 20 3M17 6l2.5 2.5M14.5 8.5 17 11" />
+    </svg>
+  );
+}
+
+/** 眼睛（预览入口）。 */
+export function IconEye(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M2.5 12S5.8 5.5 12 5.5 21.5 12 21.5 12 18.2 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+/** 竖向三点（更多操作菜单入口）。 */
+export function IconDots(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="12" cy="5" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="19" r="1.4" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** 用量仪表（环形 + 指针）。 */
+export function IconGauge(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4.5 17a8.5 8.5 0 1 1 15 0" />
+      <path d="M12 13.5l3.2-3.6" />
+      <circle cx="12" cy="13.8" r="1.2" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+/** 模型/技能（四角星）。 */
+export function IconSparkle(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+      <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" />
+    </svg>
+  );
+}
+
 export function IconSend(props: IconProps) {
   return (
     <svg {...base(props)}>

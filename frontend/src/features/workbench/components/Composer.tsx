@@ -1,4 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  OUTPUT_FORMAT_LABELS,
+  extOfFilename,
+  isOutputFormat,
+  orderedFormats,
+} from '../../../shared/config/output-formats';
 import { formatBytes } from '../../../shared/lib/format';
 import {
   IconAlertTriangle,
@@ -11,7 +17,10 @@ import {
   IconStop,
   IconX,
 } from '../../../shared/ui/Icons';
-import { Button, IconButton } from '../../../shared/ui/primitives';
+import { Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
+import { uploadTypeLabel } from '../../artifacts';
+import { ComposerQuickAccess } from './ComposerQuickAccess';
+import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { UploadItem } from '../state/workbench';
 import type { ChangeEvent, DragEvent, KeyboardEvent, RefObject } from 'react';
 
@@ -22,14 +31,14 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
   const isUploading = upload.status === 'uploading';
 
   return (
-    <div
-      className={`flex max-w-full items-center gap-1.5 rounded-chip border px-2 py-1 text-caption ${
-        isError
-          ? 'border-danger-line bg-danger-soft text-danger'
-          : 'border-line bg-surface-soft text-ink-soft'
-      }`}
-      title={upload.error ?? upload.filename}
-    >
+    <Tooltip label={upload.error ?? upload.filename} side="top">
+      <div
+        className={`flex max-w-full items-center gap-1.5 rounded-chip border px-2 py-1 text-caption ${
+          isError
+            ? 'border-danger-line bg-danger-soft text-danger'
+            : 'border-line bg-surface-soft text-ink-soft'
+        }`}
+      >
       {isError ? (
         <IconAlertTriangle size={12} />
       ) : isUploading ? (
@@ -37,6 +46,9 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
       ) : (
         <IconCheckCircle size={12} className="text-ok" />
       )}
+      <span className="shrink-0 rounded-chip bg-surface-sunken px-1 text-[10px] font-medium text-muted">
+        {uploadTypeLabel(upload.filename, upload.ext)}
+      </span>
       <span className="max-w-[180px] truncate">{upload.filename}</span>
       <span className="text-faint">
         {isUploading
@@ -63,7 +75,8 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
       >
         <IconX size={11} />
       </IconButton>
-    </div>
+      </div>
+    </Tooltip>
   );
 }
 
@@ -79,7 +92,11 @@ export function Composer({
   isStreaming,
   waitingApproval,
   onOpenApproval,
+  outputFormat,
+  onOutputFormatChange,
   textareaRef: externalTextareaRef,
+  model,
+  isMock,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -92,7 +109,14 @@ export function Composer({
   isStreaming: boolean;
   waitingApproval: boolean;
   onOpenApproval: () => void;
+  /** 产物格式：默认与首个上传素材同格式，用户可改选其他格式。 */
+  outputFormat: OutputFormat;
+  onOutputFormatChange: (format: OutputFormat) => void;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  /** 当前模型名（快捷入口展示用）。 */
+  model?: string | null;
+  /** 是否本地 mock 模式（快捷入口徽标用）。 */
+  isMock?: boolean;
 }) {
   const innerRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = externalTextareaRef ?? innerRef;
@@ -216,13 +240,13 @@ export function Composer({
               ? '等待审批中，暂不能发送新任务…'
               : isStreaming
                 ? '正在运行，可点击右下角停止…'
-                : '描述你要完成的办公任务，例如：把这份材料整理成 600 字周报，发我邮箱草稿'
+                : '今天帮你做些什么？例如：把这份材料整理成 600 字周报，发我邮箱草稿'
           }
           className="block max-h-[176px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           aria-label="任务输入框"
         />
 
-        <div className="flex items-center gap-1.5 px-2.5 pb-2">
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -239,10 +263,35 @@ export function Composer({
           >
             <IconPaperclip size={15} />
           </IconButton>
-          <span className="hidden items-center gap-1 text-caption text-faint sm:inline-flex">
-            <IconFile size={11} />
-            支持 docx / txt / md / csv / pdf / xlsx
-          </span>
+          <Tooltip label="生成文件的格式：默认与上传素材相同，也可改选其他格式" side="top">
+            <label className="flex items-center gap-1 text-caption text-faint">
+              <IconFile size={11} />
+              <span className="hidden sm:inline">产物格式</span>
+              <select
+                value={outputFormat}
+                onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+                  if (isOutputFormat(event.target.value)) {
+                    onOutputFormatChange(event.target.value);
+                  }
+                }}
+                aria-label="产物格式"
+                disabled={disabled}
+                className="h-7 max-w-[170px] rounded-control border border-line bg-surface px-1.5 text-caption text-ink disabled:opacity-60"
+              >
+                {orderedFormats(outputFormat).map((format) => {
+                  const sameAsMaterial =
+                    uploads.length > 0 && extOfFilename(uploads[0]?.filename ?? '') === format;
+                  return (
+                    <option key={format} value={format}>
+                      {OUTPUT_FORMAT_LABELS[format]}
+                      {sameAsMaterial ? '（默认·同素材）' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          </Tooltip>
+          <ComposerQuickAccess model={model ?? null} isMock={Boolean(isMock)} />
           <span className="ml-auto hidden text-caption text-faint md:inline">
             Enter 发送 · Shift + Enter 换行
           </span>

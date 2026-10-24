@@ -30,7 +30,7 @@
 ## 这个项目是什么
 
 一个**单用户、桌面优先**的办公 Agent 工作台：从上传素材 → 计划 → 工具调用 → 高风险审批 →
-DOCX 产物 → 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
+产物文件（默认与素材同格式：docx/pdf/xlsx/md/txt/csv/html）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
 - **契约可校验**：`contracts/openapi.v1.json`（32 paths / 40 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
@@ -101,7 +101,7 @@ office-agent-mvp/
 │   ├── e2e/smoke.spec.ts         # Playwright 6 条
 │   └── src/test/                 # Vitest setup / msw
 ├── contracts/                    # openapi.v1.json + events.v1.schema.json（入库，CI diff）
-├── deploy/                       # nginx.conf / requirements.api.txt / migrations（V2.0 基线）
+├── deploy/                       # nginx.conf.template + snippets / requirements.api.txt + lock / migrations
 ├── docs/                         # api.md / events.md / demo.md / acceptance.md / adr/0001-0005
 ├── scripts/                      # export_openapi.py / export.py / make_sample.py / check_commit_msg.py
 ├── tests/                        # 30 条黑盒 smoke（pytest + httpx）
@@ -146,6 +146,10 @@ copy .env.example .env
 .venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
+> 与 `make api` 等价（`make api` 会先 `cd backend` 再用 `app.main:app`）。
+> 两种写法只差工作目录：`backend/` 与 `backend/app/` 都有 `__init__.py`，均可运行；
+> 统一以本节命令为准，避免文档与 Makefile 漂移。
+
 验证：
 
 ```bash
@@ -153,7 +157,21 @@ curl -s http://127.0.0.1:8000/api/v1/health
 # {"trace_id":"...","status":"ok","mode":"mock",...}
 ```
 
-接口文档：<http://127.0.0.1:8000/docs>；契约快照：`contracts/`。
+接口文档：<http://127.0.0.1:8000/docs>（`APP_ENV=prod` 时自动关闭 `/docs`、`/redoc`、`/openapi.json`）；
+契约快照：`contracts/`。
+
+> **安全边界（默认只服务本机）**
+>
+> - 后端默认跑在 `127.0.0.1`，`docker-compose.yml` 也把端口绑定为 `127.0.0.1:8000` / `127.0.0.1:8080`，
+>   **不要改成 `0.0.0.0` 直接暴露到公网**——本服务没有账号体系，任何能访问端口的人都能花你的模型额度、
+>   读你的产物文件。
+> - 确需跨机访问时，打开可选的 API Token：`.env` 里设 `API_TOKEN=<随机串>`（建议
+>   `python -c "import secrets;print(secrets.token_urlsafe(32))"`），然后所有请求带
+>   `X-API-Token` 头。默认关闭，关闭时不做任何校验；`/` 与 `/health` 始终放行，
+>   `OPTIONS` 预检也放行（否则跨域全挂）。
+> - 出站请求（模型 `base_url`、联网类工具）走 `core/net_guard.py`：解析 DNS 后拒私网/回环/链路本地地址，
+>   可用 `MODEL_BASE_URL_ALLOWLIST` 收紧到具体域名。
+> - 上传做「解压后总大小 / 条目数 / 压缩比 / PDF 页数 / 解析文本长度」五重限制，防压缩炸弹。
 
 ### 4. 启动前端（终端 B）
 
@@ -246,7 +264,7 @@ RUN_REAL_MODEL_TEST=1 BASE_URL=http://127.0.0.1:8000 \
 
 **前端**：`cd frontend && npm run test`（24 passed）；覆盖率 `npm run test:coverage`（当前 8.54%，未达 60% 目标，见 DoD）。
 
-**Playwright 6 条**（页面可达 / 设置热更新 / 运行中心重试与回放 / 产物筛选预览 / 审计导出；需 8000 + 5173）：
+**Playwright 5 条**（页面可达 / 设置热更新 / 产物筛选预览 / 审计导出；需 8000 + 5173）：
 
 ```bash
 cd frontend && npx playwright test     # 6 passed
@@ -275,14 +293,14 @@ curl -s http://127.0.0.1:8080/api/v1/health
 
 `MOCK_MODE=true` 或 `ENGINE=mock` 时：
 
-- 不调用外部模型，由内置确定性引擎产出计划/工具调用/审批/DOCX；SSE 时序与真实模式一致。
+- 不调用外部模型，由内置确定性引擎产出计划/工具调用/审批/产物文件；SSE 时序与真实模式一致。
 - 邮件只写 `data/outbox/`（`.eml`），**绝不真实外发**；审批拒绝时零写入。
 - 断网可完整演示；CI 与 30 条 smoke 全部基于 mock。
 
 ## 8 分钟 Demo
 
 完整时间轴与备用台词见 **[docs/demo.md](docs/demo.md)**（设置热更新 → 上传 → 计划/工具 → 审批拒绝/批准 →
-产物中心 → 运行中心取消/重试/回放 → 审计导出 → 可选真实模型）。
+产物中心 → 审计导出 → 可选真实模型）。
 
 ## 扩展点清单（12 项）
 

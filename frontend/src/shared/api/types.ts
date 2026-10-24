@@ -14,6 +14,7 @@ export type SettingsOut = Schemas['SettingsOut'];
 export type SettingsUpdateIn = Schemas['SettingsUpdateIn'];
 export type ModelOut = Schemas['ModelOut'];
 export type ModelCreateIn = Schemas['ModelCreateIn'];
+export type ModelKeyOut = Schemas['ModelKeyOut'];
 export type ModelTestOut = Schemas['ModelTestOut'];
 export type ToolOut = Schemas['ToolOut'];
 export type SubagentOut = Schemas['SubagentOut'];

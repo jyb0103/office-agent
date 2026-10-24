@@ -5,6 +5,47 @@
 
 ## [Unreleased]
 
+### 评审整改（code-review-suggestions-2026-10-24）
+
+本轮按评审文档逐条整改，本节记录已完成项；未完成项见 `KNOWN_ISSUES.md`。
+
+**P0 / P1**
+
+- **P0-1 认证缺失**：compose 端口改为回环绑定（`127.0.0.1:8000` / `127.0.0.1:8080`）；
+  新增可选 API Token 中间件（`X-API-Token`，默认关闭，纯 ASGI 实现以免缓冲 SSE）。
+- **P0-2 SSE 被缓冲**：Nginx 改为 envsubst 模板，用一条正则 location 覆盖
+  `/api` 与 `/api/v1` 两个前缀下的三个 SSE 端点（此前只有旧别名路径生效，
+  前端实际走的 `/api/v1/...` 仍被缓冲 120s）。
+- **P1-3 SSRF**：新增 `core/net_guard.py`，出站 URL 做 DNS 解析 + 私网黑名单 + 域名白名单。
+- **P1-4 压缩炸弹**：上传改为「解压后总大小 / 条目数 / 压缩比」三重限制，PDF 页数与解析文本长度上限。
+- **P1-5 file.delete**：补齐此前配置里声明但未实现的高风险工具（软删到回收站 + 审批门禁）。
+- **P1-6 依赖锁**：pip-tools 生成 `deploy/requirements.lock.txt`（36 个包全 `==` 锁定），
+  新增 `scripts/check_requirements_sync.py` 校验三处依赖清单一致（已发现并修掉 `pyyaml` 漏声明）。
+- **P1-7 前端覆盖率**：**8.61% → 46.02%**（22 个测试文件 / 633 条用例），
+  并在 `vitest.config.ts` 写入 40% 起步门槛（四项指标同时卡），CI 已接入。
+  补测重点：workbench reducer（86%）、`sse.ts`（96%）、五个 feature 的 `api.ts`、
+  `primitives.tsx`（95%，含本轮重写的 Tooltip）、`markdown.ts` / `redact.ts` 纯函数。
+
+**P2**
+
+- 生产环境关闭 `/docs` `/redoc` `openapi.json`；补齐安全响应头（CSP / Referrer-Policy / Permissions-Policy）。
+- 上传大小限制由 `MAX_UPLOAD_MB` 经 envsubst 注入 Nginx，前端 `MAX_UPLOAD_BYTES` 与后端默认值对齐。
+- `APP_ENV` 此前被静默忽略（字段名不匹配），改为 `AliasChoices` 兼容；`.env.example` 清理幻影变量。
+- 模型 `temperature` / token 预算改为可配置；`.gitignore` 补齐测试残留目录。
+
+### 修复
+
+- 设置页「添加 Key」只能登记环境变量名、无法粘贴供应商 Key → 新增
+  `PUT /api/v1/models/{id}/key`，可直接粘贴 Key（落本机 `.env`，权限 600，响应仅回掩码）。
+- 顶栏 hover 提示被视口裁切 / 贴边只露一半 → Tooltip 改为 portal + `fixed` 定位，
+  按实测宽度二次夹取，空间不足自动翻面，滚动/缩放时收起。
+- 右栏无用的「素材」区块移除，只保留审批与产物。
+- mock 邮件在同一秒内互相覆盖 → 文件名冲突时追加 `-2` / `-3` 后缀。
+- **`.gitignore` 误吞源码目录**（本轮排查发现的历史遗留问题）：`artifacts/` 规则没有前导 `/`，
+  git 会匹配任意层级的同名目录，导致 `frontend/src/features/artifacts/`（整个产物中心 feature，
+  含页面、卡片、api 层）**从未入库**。已将 `outbox/` `uploads/` `artifacts/` 三条运行时目录规则
+  锚定为 `/outbox/` `/uploads/` `/artifacts/`；`data/artifacts/` 仍由 `data/*` 正常忽略。
+
 ## [0.2.0] - 2026-10-23
 
 V2.1 标准化版本（B0–B5 分批落地）。本版目标：从「毛胚」升级为

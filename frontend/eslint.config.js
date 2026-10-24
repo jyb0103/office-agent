@@ -138,5 +138,22 @@ export default tseslint.config(
       globals: { ...globals.node },
     },
   },
+  {
+    // 测试文件放宽两条规则：
+    // - `vi.mock('x', async (orig) => orig<typeof import('x')>())` 是 vitest 官方推荐的
+    //   保留原实现写法，这里的 import() 只作类型标注用，无法改成 type-import；
+    // - 断言处偶尔需要 `as unknown as T` 之类的双重断言绕过 mock 类型。
+    files: ['**/*.test.{ts,tsx}', 'src/test/**/*.ts'],
+    rules: {
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        {
+          prefer: 'type-imports',
+          fixStyle: 'separate-type-imports',
+          disallowTypeAnnotations: false,
+        },
+      ],
+    },
+  },
   prettier,
 );

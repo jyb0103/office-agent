@@ -56,8 +56,19 @@ export interface ChatMessage {
   created_at: string;
 }
 
+/** 思考过程条目（v1.2 thinking.*）：先于正文展示「怎么想」，完成后自动折叠。 */
+export interface ThinkingItem {
+  id: string;
+  content: string;
+  streaming: boolean;
+  /** 完成后折叠，用户可手动展开 */
+  collapsed: boolean;
+  created_at: string;
+}
+
 export type TimelineItem =
   | { kind: 'message'; id: string; message: ChatMessage }
+  | { kind: 'thinking'; id: string; thinking: ThinkingItem }
   | { kind: 'plan'; id: string; plan: PlanSnapshot }
   | { kind: 'tool'; id: string; tool: ToolCallItem }
   | { kind: 'subagent'; id: string; subagent: SubagentItem };
@@ -237,11 +248,38 @@ function updateMessage(
 }
 
 function markMessagesSettled(timeline: TimelineItem[]): TimelineItem[] {
-  return timeline.map((item) =>
-    item.kind === 'message' && item.message.streaming
-      ? { ...item, message: { ...item.message, streaming: false } }
-      : item,
+  return timeline.map((item) => {
+    if (item.kind === 'message' && item.message.streaming) {
+      return { ...item, message: { ...item.message, streaming: false } };
+    }
+    // 思考流收尾：停止流式态并自动折叠
+    if (item.kind === 'thinking' && item.thinking.streaming) {
+      return {
+        ...item,
+        thinking: { ...item.thinking, streaming: false, collapsed: true },
+      };
+    }
+    return item;
+  });
+}
+
+function updateThinking(
+  state: WorkbenchState,
+  thinkingId: string,
+  update: (thinking: ThinkingItem) => ThinkingItem,
+  fallback: ThinkingItem,
+): TimelineItem[] {
+  const index = state.timeline.findIndex(
+    (item) => item.kind === 'thinking' && item.id === thinkingId,
   );
+  if (index === -1) {
+    return [...state.timeline, { kind: 'thinking', id: thinkingId, thinking: fallback }];
+  }
+  const current = state.timeline[index];
+  if (!current || current.kind !== 'thinking') return state.timeline;
+  const next = state.timeline.slice();
+  next[index] = { kind: 'thinking', id: thinkingId, thinking: update(current.thinking) };
+  return next;
 }
 
 function upsertSubagent(
@@ -744,6 +782,46 @@ function applyRunEvent(
             role: 'assistant',
             content: event.content,
             streaming: false,
+            created_at: at,
+          },
+        ),
+      };
+
+    case 'thinking.delta':
+      return {
+        ...state,
+        status: state.status === 'waiting_approval' ? 'waiting_approval' : 'streaming',
+        timeline: updateThinking(
+          state,
+          event.message_id,
+          (thinking) => ({ ...thinking, content: thinking.content + event.delta, streaming: true }),
+          {
+            id: event.message_id,
+            content: event.delta,
+            streaming: true,
+            collapsed: false,
+            created_at: at,
+          },
+        ),
+      };
+
+    case 'thinking.completed':
+      return {
+        ...state,
+        timeline: updateThinking(
+          state,
+          event.message_id,
+          (thinking) => ({
+            ...thinking,
+            content: event.content,
+            streaming: false,
+            collapsed: true,
+          }),
+          {
+            id: event.message_id,
+            content: event.content,
+            streaming: false,
+            collapsed: true,
             created_at: at,
           },
         ),

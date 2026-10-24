@@ -6,7 +6,6 @@
 export interface FeatureFlags {
   settings: boolean;
   knowledge: boolean;
-  tasks: boolean;
   artifacts: boolean;
   audit: boolean;
 }
@@ -14,7 +13,6 @@ export interface FeatureFlags {
 export const FEATURE_FLAGS: FeatureFlags = {
   settings: true,
   knowledge: true,
-  tasks: true,
   artifacts: true,
   audit: true,
 };
@@ -31,13 +29,6 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  {
-    key: 'tasks',
-    label: '运行中心',
-    path: '/tasks',
-    description: '运行列表、取消/重试与事件回放',
-    real: true,
-  },
   {
     key: 'artifacts',
     label: '产物中心',

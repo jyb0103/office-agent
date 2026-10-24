@@ -28,6 +28,8 @@ export interface RunStreamInput {
   threadId: string;
   message: string;
   mode?: RunMode;
+  /** 产物格式（docx/pdf/xlsx/md/txt/csv/html）；缺省由后端按素材推导。 */
+  outputFormat?: string;
   signal?: AbortSignal;
 }
 
@@ -260,6 +262,7 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
         body: JSON.stringify({
           message: input.message,
           ...(input.mode ? { mode: input.mode } : {}),
+          ...(input.outputFormat ? { output_format: input.outputFormat } : {}),
         }),
         signal: controller.signal,
       },

@@ -1,0 +1,244 @@
+/** 产物接口（feature: artifacts，正式 /api/v1）。 */
+import { isMockMode } from '../../shared/config/runtime';
+import { API_V1_BASE, UPLOAD_TIMEOUT_MS } from '../../shared/config/runtime';
+import { encodeId, requestV1 } from '../../shared/lib/api';
+import { mockGetArtifact, mockUploadFile } from '../../shared/lib/mock-run';
+import type { ArtifactOut } from '../../shared/api/types';
+import type { ApiResponse, UploadResponse } from '../../shared/types/api';
+
+export interface ArtifactListQuery {
+  threadId?: string;
+  runId?: string;
+  type?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+export interface ArtifactListData {
+  artifacts: ArtifactOut[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/** 上传结果（兼容 v0.1 单文件顶层字段 + files 列表 + 文本预览）。 */
+export interface UploadResult extends UploadResponse {
+  text_preview?: string;
+  files?: UploadResponse[];
+}
+
+/** 支持的上传扩展名（与后端 files 校验一致）。 */
+export const ACCEPTED_UPLOAD_EXTENSIONS = [
+  '.docx',
+  '.txt',
+  '.md',
+  '.csv',
+  '.pdf',
+  '.xlsx',
+] as const;
+
+/** 单文件大小上限 20MB（与后端 max_upload_mb 默认值一致）。 */
+export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+/** 产物/素材类型全集：生成产物（docx/xlsx/pdf/txt）+ 上传扩展名（md/csv/html）。 */
+export const ARTIFACT_TYPES = [
+  'docx',
+  'xlsx',
+  'pdf',
+  'txt',
+  'md',
+  'csv',
+  'html',
+  'upload',
+] as const;
+
+/** 每个类型都要有中文标明，缺失时回退为类型名本身。 */
+export const ARTIFACT_TYPE_LABELS: Record<string, string> = {
+  docx: 'Word 文档',
+  xlsx: 'Excel 表格',
+  pdf: 'PDF',
+  txt: '文本',
+  md: 'Markdown',
+  csv: 'CSV 表格',
+  html: '网页',
+  upload: '上传文件',
+};
+
+export type ArtifactTone = 'brand' | 'ok' | 'warn' | 'neutral' | 'accent';
+
+/** 类型徽标色调（产物卡片 / 产物中心 / 素材列表共用）。 */
+export function artifactTypeTone(type: string): ArtifactTone {
+  if (type === 'docx' || type === 'html') return 'brand';
+  if (type === 'xlsx' || type === 'csv') return 'ok';
+  if (type === 'pdf') return 'warn';
+  if (type === 'md') return 'accent';
+  return 'neutral';
+}
+
+/** 上传素材的类型标签：优先按扩展名命中，未知名回退大写扩展名。 */
+export function uploadTypeLabel(filename: string, ext?: string): string {
+  const rawExt = (ext ?? filename.split('.').pop() ?? '').replace(/^\./, '').toLowerCase();
+  return ARTIFACT_TYPE_LABELS[rawExt] ?? (rawExt ? rawExt.toUpperCase() : '文件');
+}
+
+function toArtifactOut(meta: {
+  artifact_id: string;
+  type: string;
+  filename: string;
+  size: number;
+  sha256?: string;
+  created_at?: string;
+  download_url: string;
+  preview_url: string;
+  thread_id?: string;
+  run_id?: string | null;
+}): ArtifactOut {
+  return {
+    artifact_id: meta.artifact_id,
+    type: meta.type,
+    filename: meta.filename,
+    size: meta.size,
+    sha256: meta.sha256 ?? '',
+    content_type: '',
+    created_at: meta.created_at ?? new Date().toISOString(),
+    thread_id: meta.thread_id ?? '',
+    run_id: meta.run_id ?? null,
+    download_url: meta.download_url,
+    preview_url: meta.preview_url,
+    extra: {},
+    has_preview_file: false,
+    has_text: true,
+  };
+}
+
+export const artifactsApi = {
+  async listArtifacts(
+    query: ArtifactListQuery = {},
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<ArtifactListData>> {
+    if (isMockMode()) {
+      const known = mockGetArtifact('art_01');
+      const items = known.data ? [toArtifactOut(known.data)] : [];
+      return {
+        data: { artifacts: items, total: items.length, page: 1, page_size: 20 },
+        traceId: known.traceId ?? null,
+      };
+    }
+    const params = new URLSearchParams();
+    if (query.threadId) params.set('thread_id', query.threadId);
+    if (query.runId) params.set('run_id', query.runId);
+    if (query.type) params.set('type', query.type);
+    params.set('page', String(query.page ?? 1));
+    params.set('page_size', String(query.pageSize ?? 20));
+    const search = params.toString();
+    return requestV1<ArtifactListData>(`/artifacts${search ? `?${search}` : ''}`, 'GET', {
+      signal,
+    });
+  },
+
+  async getArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<ArtifactOut>> {
+    if (isMockMode()) {
+      const response = mockGetArtifact(artifactId);
+      return { data: toArtifactOut(response.data), traceId: response.traceId ?? null };
+    }
+    return requestV1<ArtifactOut>(`/artifacts/${encodeId(artifactId)}`, 'GET', { signal });
+  },
+
+  /** 下载地址（后端 FileResponse，软删后 404）。 */
+  artifactDownloadUrl(artifactId: string): string {
+    return `${API_V1_BASE}/artifacts/${encodeId(artifactId)}/download`;
+  },
+
+  /** 预览地址（后端 HTML 片段，可在新标签打开）。 */
+  artifactPreviewUrl(artifactId: string): string {
+    return `${API_V1_BASE}/artifacts/${encodeId(artifactId)}/preview`;
+  },
+
+  /**
+   * 上传素材（XHR 以支持上传进度）。
+   * 成功后返回与后端 UploadResultOut 一致的结构（顶层为首个文件字段）。
+   */
+  uploadFile(
+    threadId: string,
+    file: File,
+    options: { onProgress?: (progress: number) => void; signal?: AbortSignal } = {},
+  ): Promise<ApiResponse<UploadResult>> {
+    if (isMockMode()) {
+      return mockUploadFile(threadId, file).then((response) => ({
+        data: response.data as UploadResult,
+        traceId: response.traceId ?? null,
+      }));
+    }
+    return new Promise<ApiResponse<UploadResult>>((resolve, reject) => {
+      const form = new FormData();
+      form.append('file', file);
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_V1_BASE}/threads/${encodeId(threadId)}/files`);
+      xhr.responseType = 'text';
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && options.onProgress) {
+          options.onProgress(Math.round((event.loaded / event.total) * 100));
+        }
+      };
+      xhr.onload = () => {
+        let raw: unknown = null;
+        try {
+          raw = xhr.responseText ? (JSON.parse(xhr.responseText) as unknown) : null;
+        } catch {
+          raw = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300) {
+          const trace =
+            raw && typeof raw === 'object' && typeof (raw as { trace_id?: unknown }).trace_id === 'string'
+              ? ((raw as { trace_id: string }).trace_id as string)
+              : null;
+          resolve({ data: raw as UploadResult, traceId: trace });
+          return;
+        }
+        const body = raw as { error?: { code?: string; message?: string }; trace_id?: string } | null;
+        const message =
+          body?.error?.message ?? `上传失败（HTTP ${xhr.status}）`;
+        const error = new Error(message) as Error & { code?: string; status?: number; traceId?: string | null };
+        error.code = body?.error?.code ?? `HTTP_${xhr.status}`;
+        error.status = xhr.status;
+        error.traceId = body?.trace_id ?? null;
+        reject(error);
+      };
+      xhr.onerror = () => reject(new Error('无法连接后端（/api 代理未通或服务未启动）'));
+      xhr.ontimeout = () => reject(new Error('上传超时'));
+      xhr.timeout = UPLOAD_TIMEOUT_MS;
+      if (options.signal) {
+        options.signal.addEventListener(
+          'abort',
+          () => xhr.abort(),
+          { once: true },
+        );
+      }
+      xhr.send(form);
+    });
+  },
+
+  /** 拉取产物文本预览（后端返回 HTML 片段，剥掉标签后取前 limit 字）。 */
+  async fetchPreviewText(artifactId: string, limit = 200): Promise<string> {
+    if (isMockMode()) {
+      const known = mockGetArtifact(artifactId);
+      return (known.data.filename ?? '').slice(0, limit);
+    }
+    const response = await fetch(artifactsApi.artifactPreviewUrl(artifactId), { cache: 'no-store' });
+    if (!response.ok) throw new Error(`预览不可用（HTTP ${response.status}）`);
+    const html = await response.text();
+    const matched = /<pre[^>]*>([\s\S]*?)<\/pre>/i.exec(html);
+    const source = matched?.[1] ?? html.replace(/<[^>]+>/g, ' ');
+    const decoded = source
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
+    return decoded.trim().slice(0, limit);
+  },
+
+  async deleteArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
+    return requestV1<unknown>(`/artifacts/${encodeId(artifactId)}`, 'DELETE', { signal });
+  },
+};

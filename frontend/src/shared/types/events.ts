@@ -47,6 +47,25 @@ export interface MessageCompletedEvent {
 }
 
 /* ------------------------------------------------------------------ */
+/* 2.5. thinking.delta / thinking.completed（v1.2 思考过程）              */
+/* ------------------------------------------------------------------ */
+
+export interface ThinkingDeltaEvent {
+  version: EventVersion;
+  run_id: string;
+  message_id: string;
+  delta: string;
+  index: number;
+}
+
+export interface ThinkingCompletedEvent {
+  version: EventVersion;
+  run_id: string;
+  message_id: string;
+  content: string;
+}
+
+/* ------------------------------------------------------------------ */
 /* 4. plan.updated                                                     */
 /* ------------------------------------------------------------------ */
 
@@ -198,6 +217,8 @@ export const RUN_EVENT_NAMES = [
   'run.started',
   'message.delta',
   'message.completed',
+  'thinking.delta',
+  'thinking.completed',
   'plan.updated',
   'tool.finished',
   'approval.required',
@@ -213,6 +234,8 @@ export type RunEventMap = {
   'run.started': RunStartedEvent;
   'message.delta': MessageDeltaEvent;
   'message.completed': MessageCompletedEvent;
+  'thinking.delta': ThinkingDeltaEvent;
+  'thinking.completed': ThinkingCompletedEvent;
   'plan.updated': PlanUpdatedEvent;
   'tool.finished': ToolFinishedEvent;
   'approval.required': ApprovalRequiredEvent;
@@ -259,6 +282,10 @@ export function parseRunEvent(name: string, data: unknown): ParsedRunEvent | nul
       return { name, event: data as MessageDeltaEvent };
     case 'message.completed':
       return { name, event: data as MessageCompletedEvent };
+    case 'thinking.delta':
+      return { name, event: data as ThinkingDeltaEvent };
+    case 'thinking.completed':
+      return { name, event: data as ThinkingCompletedEvent };
     case 'plan.updated':
       return { name, event: data as PlanUpdatedEvent };
     case 'tool.finished':

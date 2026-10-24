@@ -32,7 +32,7 @@ src/
   features/
     workbench/             # 工作台页面、ChatStream/Composer/StatusBar/RightPanel、state（reducer+hook）
     sessions/              # 会话列表（服务端搜索/分页）、改名/置顶/软删、会话 API
-    runs/                  # 计划/工具/子智能体/审批卡、运行中心 /tasks、事件回放、运行 API
+    runs/                  # 计划/工具/子智能体/审批卡、SSE/审批接口（运行过程可视化）
     artifacts/             # 产物卡、产物中心 /artifacts（筛选/预览/软删/重新生成）、上传 API
     audit/                 # 审计抽屉、审计用量 /audit（按日聚合、JSON/CSV 导出）、审计 API
     settings/              # 设置中心 /settings（模型/Key 状态/连通性测试/审批/热更新）、设置 API
@@ -67,18 +67,26 @@ scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
 
 ## B3 页面与联调（v0.3）
 
-| 路由         | 功能                                                                                | 关键接口                                                                      |
-| ------------ | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `/`          | 工作台三区：会话管理（搜索/分页/改名/置顶/软删）、流式对话、审批、产物、多文件上传  | `/api/v1/threads`、`/runs/stream`、`/approvals/{id}`、`/files`                |
-| `/settings`  | 设置中心：供应商/模型/Key 状态/连通性测试/审批工具/mock/上传上限/降级链；保存即生效 | `GET/PUT /settings`、`GET /models`、`POST /models/{id}/test`                  |
-| `/tasks`     | 运行中心：跨会话列表、状态/会话筛选、分页、取消、重试、事件回放、5s 自动刷新        | `GET /runs`、`POST /runs/{id}/cancel                                          | retry`、`GET /runs/{id}/events` |
-| `/artifacts` | 产物中心：跨会话、类型/会话筛选、分页、iframe 预览、下载、软删、重新生成            | `GET /artifacts`、`DELETE /artifacts/{id}`、`POST /artifacts/{id}/regenerate` |
-| `/audit`     | 审计用量：全局/会话范围、按日聚合、状态分布、运行/审批/产物明细、后端 JSON/CSV 导出 | `GET /usage/summary`、`GET /threads/{id}/audit`、`GET /audit/export`          |
+| 路由         | 功能                                                                                                                  | 关键接口                                                                      |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `/`          | 工作台三区：会话（⋮ 菜单：置顶/重命名/删除、分页）、个人模板、流式对话+思考过程、审批、产物、多文件上传、产物格式选择 | `/api/v1/threads`、`/runs/stream`、`/approvals/{id}`、`/files`                |
+| `/settings`  | 设置中心：供应商/模型/Key 状态/添加 Key/连通性测试/审批工具/mock/上传上限/降级链；保存即生效                          | `GET/PUT /settings`、`GET/POST /models`、`POST /models/{id}/test`             |
+| `/artifacts` | 产物中心：跨会话、类型/会话筛选、每页 12 条 + 下拉选页、预览弹窗（docx→HTML）、下载、软删                             | `GET /artifacts`、`DELETE /artifacts/{id}`、`POST /artifacts/{id}/regenerate` |
+| `/audit`     | 审计用量（dsh 风格）：累计/近 30 天/请求次数总览、时间维度筛选、消费金额趋势图、按模型分组、真实用量                  | `GET /usage/summary`、`GET /threads/{id}/audit`                               |
 
 - 类型来源：`npm run gen:api` → `shared/api/generated/schema.d.ts`；业务代码通过 `shared/api/types.ts` 的别名使用，禁止手改生成目录。
 - SSE 断线重连：失败后进入 `reconnecting` 状态，最多 3 次退避重连 `GET /runs/{id}/events/stream`（带 `Last-Event-ID`），按事件 seq 去重；失败给出错误条 + 重试。
+- 思考过程（v1.2）：`thinking.delta/thinking.completed` → `ThinkingBlock`（流式打字机 → 完成后折叠「已思考」可展开）；首段在开场消息前，审批后追加一段二次思考。
 - 上传：支持多文件（`files` 字段一次提交，后端不支持时回退 `file` 逐个上传）、XHR 真实进度、扩展名/大小前端校验、解析预览（后端 `text_preview` 前 200 字）。
+- 产物格式：输入区「产物格式」下拉（`shared/config/output-formats.ts`）——第一项默认与首个上传素材同格式，
+  其余为其他可选格式（docx/pdf/xlsx/md/txt/csv/html）；用户改选后随 `POST /runs/stream` 的 `output_format` 下发，
+  后端按格式渲染（docx=python-docx、xlsx=openpyxl、pdf=reportlab、md/txt/csv/html=文本渲染）。
+- 产物预览：`ArtifactPreviewModal` —— docx 用 mammoth 转 HTML（文档级排版）、md/txt/csv/html 文本渲染、
+  pdf/xlsx 引导下载；不接第三方在线预览（WPS 开放平台需企业凭证，本期不做）。
+- 统一 hover 提示：`shared/ui/primitives.tsx` 的 `Tooltip`（深色气泡），`IconButton` 已内置，替换全站原生 `title`。
+- 限额容器：右栏三区（审批/产物/素材）各自 `max-h` + 内部滚动；产物中心分页；均不撑大页面。
 - 设置保存白名单字段：`model_provider/model_name/mock_mode/approval_rules/mail_to/max_upload_mb/fallback_chain/model_timeout_seconds/approval_timeout_seconds`；Key 不回显，仅展示 `configured` 与 `api_key_ref`。
+- 添加 Key：`POST /models` 只登记 `env:NAME` 引用（不落明文），保存后需在服务端环境变量注入真实值方可生效；连通性用 `POST /models/{id}/test` 验证。
 - 真实模型不可用时可加 `?run_mode=mock` 强制 mock 运行（仅影响运行时 mode 字段，不写配置）。
 
 ## 契约与类型生成
@@ -95,8 +103,34 @@ scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
   审批阻塞、停止/失败收尾。
 - `PlanCard.test.tsx` / `ApprovalCard.test.tsx`：计划进度与折叠、审批三按钮/提交中/已决议状态。
 - 新增 B3 单测：设置表单校验（`settings/form.test.ts`）、产物筛选（`artifacts/filter.test.ts`）、运行状态/耗时汇总（`runs/lib/run-view.test.ts`）。
-- `e2e/smoke.spec.ts`：工作台/知识库可达 + 设置保存生效 + 运行中心重试/取消入口/事件回放 + 产物中心筛选/预览（Playwright，channel=chrome；后端不可用时自动 skip）。
-- 覆盖率约 12%（24+ 条单测）；V2.1 60% 目标在 B5 随组件/E2E 测试补齐。
+- `e2e/smoke.spec.ts`：11 条（工作台/知识库可达、右栏用量与额度、个人模板、输入框快捷气泡、
+  会话 ⋮ 菜单、思考过程、审计页、设置 Key 弹窗、设置保存生效、产物中心分页）。
+  浏览器走本机 Edge（`channel: 'msedge'`，Chrome 同内核）；本机并发多实例会崩 worker，故 `workers: 1` 串行。
+
+### 覆盖率现状与门槛
+
+```bash
+npm run test:coverage   # 覆盖率报告 + 40% 门槛校验
+```
+
+当前 `All files | 46.02% Stmts | 41.87% Branch | 41.5% Funcs | 46.12% Lines`
+（22 个测试文件 / 633 条用例）。门槛写在 `vitest.config.ts` 的 `coverage.thresholds`，
+四项指标同时卡 40%，低于门槛时命令以非 0 退出（CI 已接入）。
+
+覆盖重点（按评审建议的优先级补齐）：
+
+- `features/workbench/state/workbench.ts` reducer 86%（运行事件 + UI 状态两条链路）
+- `shared/lib/`：`sse.ts` 96%（含 `streamRun` / `resumeRunEvents` 的成功、HTTP 错误、
+  断流、abort）、`api.ts` 98%、`format.ts` / `redact.ts` / `markdown.ts` 接近全覆盖
+- 五个 feature 的 `api.ts`（settings/runs/sessions/artifacts/audit）真实请求与 mock 两条路径
+- `shared/ui/`：`primitives.tsx` 95%、`Icons.tsx` 100%
+
+仍未覆盖的大块（下一步目标）：`useWorkbench.ts`、`SettingsPage.tsx`、
+`SessionList.tsx`、`mock-run.ts` 的 `runMockStream`。
+
+> 注意：测试在 `vitest.config.ts` 里关闭了文件级并行（`fileParallelism: false`）。
+> 并行时每个 worker 各加载一份 jsdom，实测会触发 V8 OOM，
+> 表现为「部分测试文件静默不执行、覆盖率虚低到 22%」，比直接崩溃更难排查。
 
 ## 安全
 
@@ -110,7 +144,6 @@ scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
   - `settings.png` / `settings-saved.png`（设置中心 + 保存生效）
   - `sessions-managed.png`（会话搜索/改名/置顶）
   - `upload-multi.png`（txt + xlsx 多文件上传与解析预览）
-  - `tasks.png` / `tasks-replay.png`（运行中心 + 事件回放）
   - `artifacts.png` / `artifacts-filter.png` / `artifacts-preview.png`（产物筛选/预览）
   - `audit.png` / `audit-thread.png`（用量聚合 + 会话明细）
   - `workbench-approval.png` / `workbench-done.png`（v1 主链路：审批→产物→用量）

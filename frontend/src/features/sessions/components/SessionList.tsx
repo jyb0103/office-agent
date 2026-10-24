@@ -1,23 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
-import { NavLink } from 'react-router-dom';
-import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
+import { NavLink } from 'react-router-dom';import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
+import {
+  addUserTemplate,
+  loadUserTemplates,
+  MAX_LABEL_LENGTH,
+  MAX_PROMPT_LENGTH,
+  removeUserTemplate,
+} from '../../../shared/lib/user-templates';
 import {
   IconBook,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconDots,
   IconFile,
-  IconInbox,
   IconList,
   IconPencil,
   IconPin,
   IconPlus,
   IconRefresh,
-  IconSearch,
   IconSettings,
   IconTrash,
+  IconWand,
   IconX,
 } from '../../../shared/ui/Icons';
 import {
@@ -29,18 +35,20 @@ import {
   Skeleton,
 } from '../../../shared/ui/primitives';
 import type { TaskTemplate } from '../../../shared/config/templates';
+import type { UserTemplate } from '../../../shared/lib/user-templates';
 import type { ThreadSummary } from '../../../shared/types/api';
+import type { ReactNode } from 'react';
 
 const TEMPLATE_ICON = {
   doc: IconFile,
   meeting: IconList,
-  summary: IconSearch,
+  summary: IconBook,
+  user: IconWand,
 } as const;
 
 const NAV_ICON = {
   settings: IconSettings,
   knowledge: IconBook,
-  tasks: IconInbox,
   artifacts: IconFile,
   audit: IconList,
 } as const;
@@ -60,8 +68,147 @@ export interface SessionListProps {
   onRename: (threadId: string, title: string) => void;
   onTogglePin: (threadId: string, pinned: boolean) => void;
   onDelete: (threadId: string) => void;
-  onSearch: (query: string) => void;
   onPage: (page: number) => void;
+}
+
+/** 会话条目操作菜单（⋮）：置顶 / 重命名 / 删除，点面板外自动收起。 */
+function SessionRowMenu({
+  pinned,
+  onTogglePin,
+  onRename,
+  onDelete,
+}: {
+  pinned: boolean;
+  onTogglePin: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    // 捕获阶段监听：面板内任何点击（含其它条目）都先关菜单
+    document.addEventListener('mousedown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const itemClass =
+    'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-sunken';
+
+  return (
+    <div ref={rootRef} className="relative">
+      <IconButton
+        label="更多操作"
+        className={`h-6 w-6 ${open ? 'bg-surface-sunken text-ink' : ''}`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <IconDots size={13} />
+      </IconButton>
+      {open ? (
+        <div
+          role="menu"
+          className="absolute top-7 right-0 z-20 w-[128px] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              setOpen(false);
+              onTogglePin();
+            }}
+          >
+            <IconPin size={12} className={pinned ? 'text-warn' : 'text-muted'} />
+            {pinned ? '取消置顶' : '置顶'}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              setOpen(false);
+              onRename();
+            }}
+          >
+            <IconPencil size={12} className="text-muted" />
+            重命名
+          </button>
+          <div className="my-1 border-t border-line" />
+          <button
+            type="button"
+            role="menuitem"
+            className={`${itemClass} text-danger hover:bg-danger-soft`}
+            onClick={() => {
+              setOpen(false);
+              onDelete();
+            }}
+          >
+            <IconTrash size={12} />
+            删除
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** 用户自定义模板：行内添加表单（名称 + 提示词）。 */
+function AddTemplateForm({
+  onCancel,
+  onSave,
+}: {
+  onCancel: () => void;
+  onSave: (label: string, prompt: string) => void;
+}) {
+  const [label, setLabel] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const valid = label.trim().length > 0 && prompt.trim().length > 0;
+
+  return (
+    <div className="space-y-1.5 rounded-control border border-brand-line bg-surface p-2">
+      <input
+        value={label}
+        onChange={(event) => setLabel(event.target.value)}
+        placeholder={`模板名称（${MAX_LABEL_LENGTH} 字内）`}
+        maxLength={MAX_LABEL_LENGTH}
+        aria-label="模板名称"
+        className="h-7 w-full rounded-control border border-line bg-surface-soft px-2 text-caption text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+      />
+      <textarea
+        value={prompt}
+        onChange={(event) => setPrompt(event.target.value)}
+        placeholder="提示词，如：把这份材料整理成…"
+        rows={2}
+        maxLength={MAX_PROMPT_LENGTH}
+        aria-label="模板提示词"
+        className="w-full resize-none rounded-control border border-line bg-surface-soft px-2 py-1 text-caption text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+      />
+      <div className="flex items-center justify-end gap-1">
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          取消
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
+          disabled={!valid}
+          onClick={() => onSave(label, prompt)}
+        >
+          保存
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function SessionList({
@@ -79,31 +226,13 @@ export function SessionList({
   onRename,
   onTogglePin,
   onDelete,
-  onSearch,
   onPage,
 }: SessionListProps) {
-  const [query, setQuery] = useState('');
-  const searchTimerRef = useRef<number | null>(null);
-  const onSearchRef = useRef(onSearch);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-
-  useEffect(() => {
-    onSearchRef.current = onSearch;
-  }, [onSearch]);
-
-  // 搜索输入防抖：300ms 后调用服务端搜索（重置到第 1 页）
-  // 注意只依赖 query，否则父组件每次渲染传入新回调会造成重复搜索、列表被旧关键词覆盖。
-  useEffect(() => {
-    if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
-    searchTimerRef.current = window.setTimeout(() => {
-      onSearchRef.current(query.trim());
-    }, 300);
-    return () => {
-      if (searchTimerRef.current) window.clearTimeout(searchTimerRef.current);
-    };
-  }, [query]);
+  const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(() => loadUserTemplates());
+  const [addingTemplate, setAddingTemplate] = useState(false);
 
   const pageCount = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
 
@@ -115,61 +244,109 @@ export function SessionList({
     setRenamingId(null);
   };
 
+  const renderTemplateRow = (
+    key: string,
+    icon: (typeof TEMPLATE_ICON)[keyof typeof TEMPLATE_ICON],
+    label: string,
+    hint: string,
+    onClick: () => void,
+    trailing?: ReactNode,
+  ) => {
+    const Icon = icon;
+    return (
+      <div key={key} className="group relative">
+        <button
+          type="button"
+          onClick={onClick}
+          className="flex w-full items-center gap-2 rounded-control py-1 pr-6 pl-2 text-left transition-colors hover:bg-surface-sunken"
+          title={hint}
+        >
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
+            <Icon size={12} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
+              {label}
+            </span>
+            <span className="block truncate text-caption text-faint">{hint}</span>
+          </span>
+        </button>
+        {trailing}
+      </div>
+    );
+  };
+
   return (
     <aside className="flex h-full w-rail shrink-0 flex-col border-r border-line bg-surface">
-      <div className="space-y-2 p-3">
+      <div className="px-3 pt-2.5 pb-2">
         <Button
           variant="primary"
-          size="md"
+          size="sm"
           className="w-full"
           onClick={onNew}
-          leading={<IconPlus size={15} />}
+          leading={<IconPlus size={14} />}
         >
           新建会话
         </Button>
-        <div className="relative">
-          <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint">
-            <IconSearch size={13} />
-          </span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="搜索会话"
-            aria-label="搜索会话"
-            className="h-7 w-full rounded-control border border-line bg-surface-soft pr-2 pl-7 text-caption text-ink placeholder:text-faint focus:border-brand-line focus:outline-none"
-          />
-        </div>
       </div>
 
       <div className="px-3">
         <SectionLabel className="mb-1">模板</SectionLabel>
         <div className="space-y-0.5">
-          {TASK_TEMPLATES.map((template) => {
-            const Icon = TEMPLATE_ICON[template.icon];
-            return (
-              <button
-                key={template.id}
-                type="button"
-                onClick={() => onTemplate(template)}
-                className="group flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-surface-sunken"
-                title={template.prompt}
+          {TASK_TEMPLATES.map((template) =>
+            renderTemplateRow(template.id, TEMPLATE_ICON[template.icon], template.label, template.hint, () =>
+              onTemplate(template),
+            ),
+          )}
+
+          {userTemplates.map((template) =>
+            renderTemplateRow(
+              template.id,
+              TEMPLATE_ICON.user,
+              template.label,
+              template.prompt,
+              () =>
+                onTemplate({
+                  id: template.id,
+                  label: template.label,
+                  hint: template.prompt,
+                  icon: 'user',
+                  prompt: template.prompt,
+                }),
+              <IconButton
+                label={`删除模板「${template.label}」`}
+                className="absolute top-1/2 right-0 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
+                onClick={() => setUserTemplates(removeUserTemplate(template.id))}
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
-                  <Icon size={12} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
-                    {template.label}
-                  </span>
-                  <span className="block truncate text-caption text-faint">{template.hint}</span>
-                </span>
-              </button>
-            );
-          })}
+                <IconX size={11} />
+              </IconButton>,
+            ),
+          )}
+
+          {addingTemplate ? (
+            <AddTemplateForm
+              onCancel={() => setAddingTemplate(false)}
+              onSave={(label, prompt) => {
+                setUserTemplates(addUserTemplate(label, prompt));
+                setAddingTemplate(false);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingTemplate(true)}
+              className="flex w-full items-center gap-2 rounded-control border border-dashed border-line-strong py-1 pr-2 pl-2 text-left transition-colors hover:border-brand-line hover:bg-brand-soft/40"
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted">
+                <IconPlus size={12} />
+              </span>
+              <span className="text-caption text-muted">添加个人模板</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="mt-4 flex min-h-0 flex-1 flex-col">
+      <div className="mt-3 flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-3">
           <SectionLabel>
             最近会话
@@ -194,12 +371,8 @@ export function SessionList({
             <CardError message={sessionsError ?? '会话加载失败'} onRetry={onRetry} />
           ) : sessions.length === 0 ? (
             <div className="rounded-control border border-dashed border-line px-2.5 py-4 text-center">
-              <div className="text-caption text-muted">
-                {query ? '没有匹配的会话' : '还没有会话'}
-              </div>
-              <div className="mt-1 text-caption text-faint">
-                {query ? '换个关键词试试' : '发送第一条任务即可创建'}
-              </div>
+              <div className="text-caption text-muted">还没有会话</div>
+              <div className="mt-1 text-caption text-faint">发送第一条任务即可创建</div>
             </div>
           ) : (
             <ul className="space-y-0.5">
@@ -240,7 +413,7 @@ export function SessionList({
                       <button
                         type="button"
                         onClick={() => onSelect(session.thread_id)}
-                        className={`relative w-full rounded-control px-2.5 py-2 text-left transition-colors ${
+                        className={`w-full rounded-control px-2.5 py-2 pr-7 text-left transition-colors ${
                           active
                             ? 'bg-brand-soft text-brand-strong'
                             : 'text-ink-soft hover:bg-surface-sunken'
@@ -257,7 +430,7 @@ export function SessionList({
                             {session.title || '未命名会话'}
                           </div>
                         </div>
-                        <div className="mt-0.5 flex items-center gap-1 text-caption text-faint">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-caption text-faint">
                           <span>{timeAgo(session.updated_at)}</span>
                           <span>·</span>
                           <span>{session.message_count} 条</span>
@@ -268,15 +441,11 @@ export function SessionList({
                       </button>
                     )}
 
-                    {!renaming ? (
-                      <div
-                        className={`absolute top-1.5 right-1 flex items-center gap-0.5 rounded-chip bg-surface/90 transition-opacity ${
-                          confirming ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                        }`}
-                      >
+                    {renaming ? null : (
+                      <div className="absolute top-1 right-0.5">
                         {confirming ? (
-                          <>
-                            <span className="px-1 text-caption text-danger">删除？</span>
+                          <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-1 py-0.5 shadow-card">
+                            <span className="px-0.5 text-caption text-danger">删除？</span>
                             <IconButton
                               label="确认删除会话"
                               className="h-6 w-6 text-danger"
@@ -294,40 +463,23 @@ export function SessionList({
                             >
                               <IconX size={12} />
                             </IconButton>
-                          </>
+                          </div>
                         ) : (
-                          <>
-                            <IconButton
-                              label="重命名会话"
-                              className="h-6 w-6"
-                              onClick={() => {
+                          <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                            <SessionRowMenu
+                              pinned={Boolean(session.pinned)}
+                              onTogglePin={() => onTogglePin(session.thread_id, !session.pinned)}
+                              onRename={() => {
                                 setRenamingId(session.thread_id);
                                 setRenameDraft(session.title);
                                 setConfirmDeleteId(null);
                               }}
-                            >
-                              <IconPencil size={12} />
-                            </IconButton>
-                            <IconButton
-                              label={session.pinned ? '取消置顶' : '置顶会话'}
-                              className={`h-6 w-6 ${session.pinned ? 'text-warn' : ''}`}
-                              onClick={() =>
-                                onTogglePin(session.thread_id, Boolean(session.pinned))
-                              }
-                            >
-                              <IconPin size={12} />
-                            </IconButton>
-                            <IconButton
-                              label="删除会话"
-                              className="h-6 w-6 hover:text-danger"
-                              onClick={() => setConfirmDeleteId(session.thread_id)}
-                            >
-                              <IconTrash size={12} />
-                            </IconButton>
-                          </>
+                              onDelete={() => setConfirmDeleteId(session.thread_id)}
+                            />
+                          </div>
                         )}
                       </div>
-                    ) : null}
+                    )}
                   </li>
                 );
               })}
@@ -360,24 +512,34 @@ export function SessionList({
         ) : null}
       </div>
 
-      <nav className="border-t border-line px-2 py-2">
+      {/* 底部导航：紧凑图标坞，避免占用过多纵向空间（最近会话占大头） */}
+      <nav className="grid grid-cols-4 gap-0.5 border-t border-line px-1.5 py-1.5">
         {navItems.map((item) => {
           const Icon = NAV_ICON[item.key];
           return (
             <NavLink
               key={item.key}
               to={item.path}
+              title={item.real ? item.description : `${item.description}（即将上线）`}
               className={({ isActive }) =>
-                `flex items-center gap-2 rounded-control px-2 py-1.5 text-mini transition-colors ${
+                `flex flex-col items-center gap-0.5 rounded-control py-1 transition-colors ${
                   isActive
                     ? 'bg-surface-sunken font-medium text-ink'
-                    : 'text-muted hover:bg-surface-sunken hover:text-ink'
+                    : item.real
+                      ? 'text-muted hover:bg-surface-sunken hover:text-ink'
+                      : 'text-faint hover:bg-surface-sunken'
                 }`
               }
             >
               <Icon size={14} />
-              <span className="flex-1">{item.label}</span>
-              {!item.real ? <span className="text-caption text-faint">即将上线</span> : null}
+              <span className="w-full truncate text-center text-[10px] leading-tight">
+                {item.label}
+              </span>
+              {!item.real ? (
+                <span className="w-full truncate text-center text-[9px] leading-tight text-faint">
+                  即将上线
+                </span>
+              ) : null}
             </NavLink>
           );
         })}

@@ -36,6 +36,12 @@ import type { SseFrame } from '../../runs';
 
 const NOTICE_TTL_MS = 5000;
 
+/** 会话标题摘要：取任务首行前 20 字，超出省略。 */
+function summarizeTitle(message: string): string {
+  const firstLine = message.trim().split('\n')[0] ?? '';
+  return firstLine.length > 20 ? `${firstLine.slice(0, 20)}…` : firstLine;
+}
+
 function normalizeRunMode(value: string | null | undefined): RunMode | null {
   return value === 'mock' || value === 'real' ? value : null;
 }
@@ -139,7 +145,7 @@ export function useWorkbench() {
   const threadIdRef = useRef<string | null>(null);
   const threadPromiseRef = useRef<Promise<string> | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
-  const sessionsQueryRef = useRef({ q: '', page: 1, pageSize: 8 });
+  const sessionsQueryRef = useRef({ page: 1, pageSize: 8 });
 
   useEffect(() => {
     threadIdRef.current = state.threadId;
@@ -171,9 +177,9 @@ export function useWorkbench() {
 
   const loadSessions = useCallback(async () => {
     dispatch({ type: 'sessions/loading' });
-    const { q, page, pageSize } = sessionsQueryRef.current;
+    const { page, pageSize } = sessionsQueryRef.current;
     try {
-      const response = await sessionsApi.listThreads({ q: q || undefined, page, pageSize });
+      const response = await sessionsApi.listThreads({ page, pageSize });
       dispatch({
         type: 'sessions/loaded',
         sessions: response.data.threads,
@@ -187,15 +193,6 @@ export function useWorkbench() {
       dispatch({ type: 'sessions/error', message: errorMessage(error) });
     }
   }, []);
-
-  /** 服务端搜索：重置到第 1 页。 */
-  const searchSessions = useCallback(
-    (query: string) => {
-      sessionsQueryRef.current = { ...sessionsQueryRef.current, q: query, page: 1 };
-      void loadSessions();
-    },
-    [loadSessions],
-  );
 
   /** 服务端分页。 */
   const goToSessionsPage = useCallback(
@@ -234,12 +231,12 @@ export function useWorkbench() {
   /* 会话                                                              */
   /* ---------------------------------------------------------------- */
 
-  const ensureThread = useCallback(async (): Promise<string | null> => {
+  const ensureThread = useCallback(async (title?: string): Promise<string | null> => {
     if (threadIdRef.current) return threadIdRef.current;
 
-    // mock 模式下用本地 fixture 创建，保证无后端也能演示
+    // mock 模式下用本地 fixture 创建，保证无后端也能演示；标题取任务摘要
     if (isMockMode()) {
-      const created = mockCreateThread('演示会话');
+      const created = mockCreateThread(title);
       threadIdRef.current = created.data.thread_id;
       dispatch({ type: 'thread/created', thread: created.data });
       dispatch({
@@ -294,7 +291,8 @@ export function useWorkbench() {
   const toggleThreadPin = useCallback(
     async (threadId: string, pinned: boolean) => {
       try {
-        const response = await sessionsApi.updateThread(threadId, { pinned: !pinned });
+        // pinned 即调用方给出的目标值（SessionList 已做取反），直接透传
+        const response = await sessionsApi.updateThread(threadId, { pinned });
         dispatch({ type: 'sessions/upsert', thread: response.data });
         notify('info', response.data.pinned ? '会话已置顶' : '已取消置顶');
       } catch (error) {
@@ -364,7 +362,7 @@ export function useWorkbench() {
   /* ---------------------------------------------------------------- */
 
   const runStream = useCallback(
-    async (threadId: string, message: string) => {
+    async (threadId: string, message: string, outputFormat?: string) => {
       const controller = new AbortController();
       abortRef.current = controller;
       dispatch({ type: 'run/connection', connection: 'connecting' });
@@ -440,7 +438,7 @@ export function useWorkbench() {
       try {
         if (isMockMode()) {
           await runMockStream(
-            { threadId, message, signal: controller.signal },
+            { threadId, message, outputFormat, signal: controller.signal },
             {
               ...handlers,
               onFailure: (failure: { code: string; message: string; retryable: boolean }) => {
@@ -460,6 +458,7 @@ export function useWorkbench() {
           {
             threadId,
             message,
+            outputFormat,
             signal: controller.signal,
             ...(RUN_MODE_OVERRIDE ? { mode: RUN_MODE_OVERRIDE } : {}),
           },
@@ -506,17 +505,17 @@ export function useWorkbench() {
   );
 
   const sendMessage = useCallback(
-    async (rawMessage: string) => {
+    async (rawMessage: string, outputFormat?: string) => {
       const message = rawMessage.trim();
       if (!message) return;
       if (selectInputDisabled(state)) {
         notify('info', '运行中或等待审批时不能发送新任务');
         return;
       }
-      const threadId = await ensureThread();
+      const threadId = await ensureThread(summarizeTitle(message));
       if (!threadId) return;
       dispatch({ type: 'run/begin', threadId, message, at: new Date().toISOString() });
-      await runStream(threadId, message);
+      await runStream(threadId, message, outputFormat);
     },
     [ensureThread, notify, runStream, state],
   );
@@ -539,13 +538,16 @@ export function useWorkbench() {
     }
   }, [notify, state.runId]);
 
-  const retryRun = useCallback(() => {
-    if (!state.lastUserMessage) {
-      notify('info', '没有可重试的任务');
-      return;
-    }
-    void sendMessage(state.lastUserMessage);
-  }, [notify, sendMessage, state.lastUserMessage]);
+  const retryRun = useCallback(
+    (outputFormat?: string) => {
+      if (!state.lastUserMessage) {
+        notify('info', '没有可重试的任务');
+        return;
+      }
+      void sendMessage(state.lastUserMessage, outputFormat);
+    },
+    [notify, sendMessage, state.lastUserMessage],
+  );
 
   /* ---------------------------------------------------------------- */
   /* 审批                                                              */
@@ -760,7 +762,6 @@ export function useWorkbench() {
     newThread,
     selectThread,
     loadSessions,
-    searchSessions,
     goToSessionsPage,
     loadArtifactMeta,
     openAudit,

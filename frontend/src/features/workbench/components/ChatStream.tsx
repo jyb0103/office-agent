@@ -5,6 +5,7 @@ import { PlanCard } from '../../runs';
 import { ToolCard } from '../../runs';
 import { SubagentCard } from '../../runs';
 import { MessageBubble } from './MessageBubble';
+import { ThinkingBlock } from './ThinkingBlock';
 import type { TimelineItem, WorkbenchStatus } from '../state/workbench';
 import type { ReactNode } from 'react';
 
@@ -57,6 +58,8 @@ export function ChatStream({
             switch (item.kind) {
               case 'message':
                 return <MessageBubble key={item.id} message={item.message} />;
+              case 'thinking':
+                return <ThinkingBlock key={item.id} thinking={item.thinking} />;
               case 'plan':
                 return <PlanCard key={item.id} plan={item.plan} />;
               case 'tool':

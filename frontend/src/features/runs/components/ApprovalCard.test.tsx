@@ -23,7 +23,7 @@ const approval: ApprovalItem = {
 };
 
 describe('ApprovalCard', () => {
-  it('展示动作、影响范围与三个按钮', () => {
+  it('展示动作、影响范围与操作按钮', () => {
     render(<ApprovalCard approval={approval} onDecision={vi.fn()} />);
 
     expect(screen.getByText('需要你确认')).toBeInTheDocument();
@@ -32,7 +32,9 @@ describe('ApprovalCard', () => {
     expect(screen.getByText('将写入 mock 发件箱，不会真实外发')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /批准并继续/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /拒绝/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /查看详情/ })).toBeInTheDocument();
+    // 完整预览参数 JSON 与「查看详情」已移除（对用户无用）
+    expect(screen.queryByRole('button', { name: /查看详情/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('完整预览参数')).not.toBeInTheDocument();
   });
 
   it('点击批准/拒绝回调对应 decision', async () => {
@@ -61,13 +63,5 @@ describe('ApprovalCard', () => {
     );
     expect(screen.getByText('已批准，继续执行')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /批准并继续/ })).not.toBeInTheDocument();
-  });
-
-  it('查看详情展开完整预览参数', async () => {
-    const user = userEvent.setup();
-    render(<ApprovalCard approval={approval} onDecision={vi.fn()} />);
-
-    await user.click(screen.getByRole('button', { name: /查看详情/ }));
-    expect(screen.getByText('完整预览参数')).toBeInTheDocument();
   });
 });

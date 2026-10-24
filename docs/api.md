@@ -57,7 +57,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real` |
+| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real`、`output_format: docx|pdf|xlsx|md|txt|csv|html` |
 | GET | `/runs` | 运行列表（`thread_id`、`status` 过滤 + 分页） |
 | GET | `/threads/{thread_id}/runs` | 会话运行列表 |
 | GET | `/runs/{run_id}` | 运行详情（status/mode/engine/provider/model/tokens/cost/耗时） |
@@ -173,6 +173,12 @@
 ```json
 {"message":"把这份材料整理成 600 字周报，发我邮箱草稿","mode":"real"}
 ```
+```json
+{"message":"...","output_format":"md"}
+```
+
+- `output_format`：产物格式。缺省时**与首个上传素材同格式**（如素材为 txt 则生成 txt），
+  无素材时回落 `docx`；非法值返回 `400 BAD_REQUEST`。
 ```json
 {"message":"...","run_id":"r_20261023_ccc2a2","mode":"real"}
 ```

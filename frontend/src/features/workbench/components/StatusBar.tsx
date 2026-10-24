@@ -6,7 +6,7 @@ import {
   IconRefresh,
   IconX,
 } from '../../../shared/ui/Icons';
-import { Badge, Button, IconButton } from '../../../shared/ui/primitives';
+import { Badge, Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import type { RunErrorInfo, RunMode } from '../../../shared/types/events';
 import type { ConnectionState, HealthState, Notice } from '../state/workbench';
 
@@ -96,15 +96,16 @@ export function StatusBar({
 
         <div className="ml-auto flex items-center gap-1.5">
           {auditEnabled ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={onOpenAudit}
-              disabled={!canAudit}
-              title="查看运行审计"
-            >
-              审计
-            </Button>
+            <Tooltip label={canAudit ? '查看运行审计' : '需要先选择会话'} side="top">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={onOpenAudit}
+                disabled={!canAudit}
+              >
+                审计
+              </Button>
+            </Tooltip>
           ) : null}
           <IconButton
             label={rightOpen ? '收起右栏' : '展开右栏'}

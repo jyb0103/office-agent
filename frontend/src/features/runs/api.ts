@@ -31,7 +31,7 @@ export type {
 } from '../../shared/lib/sse';
 
 export interface RunWithContext extends RunOut {
-  /** 会话标题（运行中心跨会话展示用，由页面拼装）。 */
+  /** 会话标题（跨会话展示用，由调用方拼装）。 */
   thread_title?: string;
 }
 
@@ -178,7 +178,7 @@ export const runsApi = {
   },
 
   async getRun(runId: string, signal?: AbortSignal): Promise<ApiResponse<RunEnvelope>> {
-    if (isMockMode()) throw new ApiError('mock 模式无运行中心数据', { code: 'MOCK_EMPTY' });
+    if (isMockMode()) throw new ApiError('mock 模式无运行详情数据', { code: 'MOCK_EMPTY' });
     return requestV1<RunEnvelope>(`/runs/${encodeId(runId)}`, 'GET', { signal });
   },
 

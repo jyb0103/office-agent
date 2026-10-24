@@ -3,6 +3,7 @@ import { isMockMode } from '../../shared/config/runtime';
 import { ApiError, isEndpointUnavailable, requestV1 } from '../../shared/lib/api';
 import type {
   HealthOut,
+  ModelKeyOut,
   ModelListOut,
   ModelOut,
   SettingsOut,
@@ -123,6 +124,76 @@ export const settingsApi = {
       return { data: { trace_id: 'mock-trace', models: MOCK_MODELS }, traceId: 'mock-trace' };
     }
     return requestV1<ModelListOut>('/models', 'GET', { signal });
+  },
+
+  /**
+   * 登记/更新模型供应商（api_key_ref 只允许 env:NAME，后端不存明文 Key）。
+   * mock 模式下写入本地内存列表，便于无后端演示完整流程。
+   */
+  async upsertModel(
+    payload: { provider: string; model?: string; api_key_ref: string; base_url?: string },
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<ModelOut>> {
+    if (isMockMode()) {
+      const existing = MOCK_MODELS.find((item) => item.provider === payload.provider);
+      const next: ModelOut = existing
+        ? { ...existing, api_key_ref: payload.api_key_ref }
+        : {
+            id: `mock-${payload.provider}`,
+            provider: payload.provider,
+            base_url: payload.base_url ?? '',
+            model: payload.model ?? `${payload.provider}-chat`,
+            api_key_ref: payload.api_key_ref,
+            configured: false,
+            enabled: true,
+            priority: 100,
+            builtin: false,
+            last_probe: null,
+            extra: {},
+          };
+      if (existing) {
+        MOCK_MODELS[MOCK_MODELS.indexOf(existing)] = next;
+      } else {
+        MOCK_MODELS.push(next);
+      }
+      return { data: next, traceId: 'mock-trace' };
+    }
+    return requestV1<ModelOut>('/models', 'POST', {
+      signal,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /**
+   * 保存供应商 Key（明文只经 HTTPS 发到本机后端，落本地 .env；响应仅回掩码）。
+   * mock 模式只把状态置为「已配置」，不保存任何明文。
+   */
+  async saveModelKey(
+    modelId: string,
+    payload: { api_key: string; env_name?: string },
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<ModelKeyOut>> {
+    if (isMockMode()) {
+      const target = MOCK_MODELS.find(
+        (item) => item.id === modelId || item.provider === modelId.replace(/^env:/, ''),
+      );
+      if (target) target.configured = true;
+      return {
+        data: {
+          trace_id: 'mock-trace',
+          provider: target?.provider ?? modelId.replace(/^env:/, ''),
+          api_key_ref: target?.api_key_ref ?? `env:${payload.env_name ?? 'API_KEY'}`,
+          configured: true,
+          masked: `${payload.api_key.slice(0, 3)}****${payload.api_key.slice(-4)}`,
+          persisted: false,
+        },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<ModelKeyOut>(`/models/${encodeURIComponent(modelId)}/key`, 'PUT', {
+      signal,
+      body: JSON.stringify(payload),
+    });
   },
 
   async listTools(signal?: AbortSignal): Promise<ApiResponse<ToolListOut>> {

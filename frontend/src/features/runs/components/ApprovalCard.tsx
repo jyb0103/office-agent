@@ -1,6 +1,5 @@
-import { useState } from 'react';
 import { formatDateTime, toolLabel } from '../../../shared/lib/format';
-import { IconChevronDown, IconShield, IconX, IconCheck } from '../../../shared/ui/Icons';
+import { IconShield, IconX, IconCheck } from '../../../shared/ui/Icons';
 import { Badge, Button, Card, CardError, CardLoading } from '../../../shared/ui/primitives';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { ApprovalItem } from '../../../shared/types/view';
@@ -34,8 +33,6 @@ export function ApprovalCard({
   loading?: boolean;
   loadError?: string | null;
 }) {
-  const [showDetail, setShowDetail] = useState(false);
-
   if (loading) {
     return (
       <Card className="border-warn-line">
@@ -112,20 +109,6 @@ export function ApprovalCard({
           ) : null}
         </div>
 
-        {showDetail ? (
-          <div className="mt-2 space-y-1.5">
-            <div className="text-caption font-semibold tracking-wide text-faint uppercase">
-              完整预览参数
-            </div>
-            <pre className="max-h-56 overflow-auto rounded-control border border-line bg-surface-soft px-2.5 py-2 font-mono text-caption leading-relaxed text-ink-soft">
-              {JSON.stringify(preview, null, 2)}
-            </pre>
-            <div className="text-caption text-faint">
-              approval_id: <span className="font-mono">{approval.approval_id}</span>
-            </div>
-          </div>
-        ) : null}
-
         {decided ? (
           <div
             className={`mt-2.5 flex items-center gap-2 rounded-control border px-2.5 py-2 text-mini ${
@@ -172,14 +155,6 @@ export function ApprovalCard({
             leading={<IconX size={14} />}
           >
             拒绝
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setShowDetail((value) => !value)}
-            trailing={<IconChevronDown size={13} className={showDetail ? 'rotate-180' : ''} />}
-          >
-            查看详情
           </Button>
         </div>
       ) : null}

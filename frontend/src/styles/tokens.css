@@ -55,7 +55,7 @@
   /* 间距 */
   --spacing-gutter: 1.5rem;
   --spacing-rail: 220px;
-  --spacing-panel: 380px;
+  --spacing-panel: 320px;
 
   /* 圆角 / 阴影 */
   --radius-card: 0.75rem;
@@ -168,4 +168,70 @@
 /* 预览 iframe 内的 DOCX HTML：给一点默认排版，避免裸 HTML 太毛糙 */
 .preview-frame {
   color-scheme: light;
+}
+
+/* 产物预览（mammoth 渲染的 docx HTML）：紧凑文档排版 */
+.prose-docx h1 {
+  margin: 0.8em 0 0.4em;
+  font-size: var(--text-title);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+.prose-docx h2 {
+  margin: 0.7em 0 0.35em;
+  font-size: var(--text-regular);
+  font-weight: 700;
+  color: var(--color-ink);
+}
+.prose-docx h3 {
+  margin: 0.6em 0 0.3em;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.prose-docx p {
+  margin: 0.4em 0;
+}
+.prose-docx ul,
+.prose-docx ol {
+  margin: 0.4em 0;
+  padding-left: 1.4em;
+}
+.prose-docx li {
+  margin: 0.15em 0;
+  list-style: disc;
+}
+.prose-docx ol li {
+  list-style: decimal;
+}
+.prose-docx table {
+  margin: 0.5em 0;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-caption);
+}
+.prose-docx th,
+.prose-docx td {
+  border: 1px solid var(--color-line);
+  padding: 4px 8px;
+  text-align: left;
+}
+.prose-docx th {
+  background: var(--color-surface-soft);
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.prose-docx img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--radius-control);
+}
+.prose-docx blockquote {
+  margin: 0.5em 0;
+  border-left: 3px solid var(--color-brand-line);
+  padding-left: 0.8em;
+  color: var(--color-muted);
+}
+.prose-docx a {
+  color: var(--color-brand-strong);
 }

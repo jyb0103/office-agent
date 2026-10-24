@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FEATURE_FLAGS } from '../../shared/config/feature-flags';
+import { defaultFormatForUploads } from '../../shared/config/output-formats';
 import { isMockMode } from '../../shared/config/runtime';
 import { Badge } from '../../shared/ui/primitives';
 import { AuditDrawer } from '../audit';
@@ -12,6 +13,7 @@ import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
 import { useWorkbench } from './state/useWorkbench';
 import type { WorkbenchStatus } from './state/workbench';
+import type { OutputFormat } from '../../shared/config/output-formats';
 import type { TaskTemplate } from '../../shared/config/templates';
 import type { BadgeTone } from '../../shared/ui/primitives';
 import type { ChangeEvent } from 'react';
@@ -32,8 +34,30 @@ export function WorkbenchPage() {
   const [rightOpen, setRightOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth >= 1024,
   );
+  // 断位跟踪：桌面渲染常驻侧栏，移动端渲染抽屉；两者只挂载一份，避免重复控件
+  const [isDesktop, setIsDesktop] = useState(
+    () => typeof window === 'undefined' || window.matchMedia('(min-width: 1024px)').matches,
+  );
+  // 产物格式：未手动改选时始终跟随首个上传素材；用户改选后以用户为准
+  const [outputFormat, setOutputFormat] = useState<OutputFormat>(() =>
+    defaultFormatForUploads(state.uploads),
+  );
+  const [formatTouched, setFormatTouched] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (formatTouched) return;
+    setOutputFormat(defaultFormatForUploads(state.uploads));
+  }, [state.uploads, formatTouched]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const query = window.matchMedia('(min-width: 1024px)');
+    const onChange = () => setIsDesktop(query.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
 
   const statusMeta = STATUS_META[state.status];
   const isMock = isMockMode();
@@ -42,7 +66,7 @@ export function WorkbenchPage() {
     const text = draft;
     if (!text.trim() || controller.inputDisabled) return;
     setDraft('');
-    void controller.sendMessage(text);
+    void controller.sendMessage(text, outputFormat);
   };
 
   const applyTemplate = (template: TaskTemplate) => {
@@ -64,10 +88,8 @@ export function WorkbenchPage() {
     <RightPanel
       approvals={state.approvals}
       artifacts={state.artifacts}
-      uploads={state.uploads}
       onDecision={(approvalId, decision) => void controller.submitApproval(approvalId, decision)}
       onLoadArtifactMeta={(artifactId) => void controller.loadArtifactMeta(artifactId)}
-      onClose={() => setRightOpen(false)}
     />
   );
 
@@ -81,7 +103,7 @@ export function WorkbenchPage() {
         connection={state.connection}
         runError={state.runError}
         notice={state.notice}
-        onRetryRun={controller.retryRun}
+        onRetryRun={() => controller.retryRun(outputFormat)}
         onRetryHealth={() => void controller.checkHealth()}
         onDismissNotice={controller.dismissNotice}
         rightOpen={rightOpen}
@@ -108,7 +130,6 @@ export function WorkbenchPage() {
             onRename={(threadId, title) => void controller.renameThread(threadId, title)}
             onTogglePin={(threadId, pinned) => void controller.toggleThreadPin(threadId, pinned)}
             onDelete={(threadId) => void controller.deleteThread(threadId)}
-            onSearch={(query) => controller.searchSessions(query)}
             onPage={(page) => controller.goToSessionsPage(page)}
           />
         </div>
@@ -140,7 +161,6 @@ export function WorkbenchPage() {
               <EmptyState
                 onUploadRequest={() => uploadInputRef.current?.click()}
                 onTemplate={applyTemplate}
-                onFocusInput={() => textareaRef.current?.focus()}
               />
             }
           />
@@ -168,19 +188,26 @@ export function WorkbenchPage() {
             isStreaming={controller.isStreaming}
             waitingApproval={state.status === 'waiting_approval'}
             onOpenApproval={() => setRightOpen(true)}
+            outputFormat={outputFormat}
+            onOutputFormatChange={(format) => {
+              setFormatTouched(true);
+              setOutputFormat(format);
+            }}
+            model={state.model}
+            isMock={isMock}
             textareaRef={textareaRef}
           />
         </main>
 
-        {rightOpen ? (
+        {rightOpen && isDesktop ? (
           <aside className="hidden w-panel shrink-0 border-l border-line bg-surface lg:flex lg:flex-col">
             {rightPanel}
           </aside>
         ) : null}
       </div>
 
-      {/* <1024px：右栏转抽屉 */}
-      {rightOpen ? (
+      {/* <1024px：右栏转抽屉（与桌面侧栏只挂载一份） */}
+      {rightOpen && !isDesktop ? (
         <div className="fixed inset-0 z-40 flex justify-end lg:hidden">
           <button
             type="button"
