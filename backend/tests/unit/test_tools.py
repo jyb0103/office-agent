@@ -10,11 +10,15 @@ from app.tools.registry import REGISTRY, build_schema
 BASE_TOOLS = {
     "file.list",
     "file.read",
+    "file.delete",
     "doc.generate_report",
     "todo.write",
     "todo.list",
     "mail.send",
 }
+
+# 高风险工具：执行前需人工审批
+HIGH_RISK_TOOLS = {"mail.send", "file.delete"}
 
 
 def test_base_tools_registered_with_risk():
@@ -22,6 +26,15 @@ def test_base_tools_registered_with_risk():
     assert REGISTRY.get("mail.send") is not None
     assert REGISTRY.get("mail.send").risk.value == "high"
     assert REGISTRY.get("file.read").risk.value == "low"
+    assert REGISTRY.get("file.delete").risk.value == "high"
+
+
+def test_high_risk_tools_require_approval_by_default():
+    """高风险工具的 requires_approval_default 必须为 True。"""
+    for name in HIGH_RISK_TOOLS:
+        spec = REGISTRY.get(name)
+        assert spec is not None, f"{name} 未注册"
+        assert spec.requires_approval_default is True, f"{name} 应默认需要审批"
 
 
 def test_add_tool_without_touching_core():

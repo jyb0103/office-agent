@@ -1,7 +1,8 @@
 """MockEngine：确定性主链路（与 v0.1 事件顺序完全一致）。
 
 事件顺序：
-run.started -> message.delta* -> message.completed -> plan.updated(4 条，逐步更新)
+run.started -> thinking.delta* -> thinking.completed -> message.delta*
+-> message.completed -> plan.updated(4 条，逐步更新)
 -> tool.finished(file.list) -> tool.finished(file.read) -> tool.finished(doc.generate_report)
 -> artifact.ready -> approval.required（挂起）-> 批准/拒绝 -> plan.updated
 -> message.delta* -> message.completed -> run.completed
@@ -27,6 +28,8 @@ from ..core.events import (
     RUN_COMPLETED,
     RUN_FAILED,
     RUN_STARTED,
+    THINKING_COMPLETED,
+    THINKING_DELTA,
     TOOL_FINISHED,
     build_event,
 )
@@ -43,15 +46,30 @@ logger = get_logger("app.agents.mock_engine")
 PLAN_TEMPLATE = [
     ("t1", "读取上传材料"),
     ("t2", "提炼周报要点"),
-    ("t3", "生成 DOCX 周报"),
+    ("t3", "生成报告产物"),
     ("t4", "发送邮件草稿（需审批）"),
 ]
 
 SUBAGENT_DOC = {
     "id": "doc_agent",
     "name": "文档智能体",
-    "role": "读取素材、按模板成文、生成 DOCX",
+    "role": "读取素材、按模板成文、生成报告文件",
 }
+
+# 思考过程模板（v1.2 thinking.* 事件）：按素材数与产物格式生成一段「怎么想」
+THINKING_TEMPLATE = (
+    "我先理解任务目标与约束；"
+    "检测到 {uploads} 份上传素材，先读取并提炼关键信息；"
+    "再按周报结构（摘要/进展/数据/风险/计划）组织内容；"
+    "最后生成 {fmt} 文件，邮件草稿会停下来等你确认。"
+)
+
+
+def format_label(fmt: str) -> str:
+    """产物格式展示名（docx -> DOCX）。"""
+    from ..tools.builtin.doc import OUTPUT_FORMATS
+
+    return OUTPUT_FORMATS.get(fmt, {}).get("label", fmt.upper())
 
 
 class MockEngine:
@@ -103,8 +121,13 @@ class MockEngine:
             ),
         )
 
+        # v1.2：先流思考过程，再流正文（与大模型对话产品的「先想后答」一致）
+        async for think_event in self._stream_thinking(ctx, event, speed):
+            yield think_event
+
         opening = (
-            "我先读取你上传的素材，然后按周报模板成文；生成 DOCX 后会停下来，等你确认邮件发送。"
+            "我先读取你上传的素材，然后按周报模板成文；"
+            f"生成 {format_label(ctx.output_format)} 后会停下来，等你确认邮件发送。"
         )
         if ctx.degraded:
             opening += "（模型不可用，已切换演示模式）"
@@ -163,7 +186,7 @@ class MockEngine:
             event,
             tool_ctx,
             "doc.generate_report",
-            {"title": title, "template": "weekly"},
+            {"title": title, "template": "weekly", "format": ctx.output_format},
             subagent_status="done",
         )
         yield EngineEvent(TOOL_FINISHED, doc_data)
@@ -331,6 +354,16 @@ class MockEngine:
             ),
         )
 
+        # 二次思考：审批结束后先核对执行结果，再给出收尾结论（更像真实智能体）
+        async for think_event in self._stream_thinking(
+            ctx,
+            event,
+            speed,
+            message_id="m_think_done",
+            thought="审批已结束：先核对工具执行结果与产物是否就绪，再整理收尾结论。",
+        ):
+            yield think_event
+
         async for delta_event in self._stream_message(ctx, event, conclusion, speed, "m_done"):
             yield delta_event
         token_chars += count_chars(conclusion)
@@ -370,6 +403,38 @@ class MockEngine:
         )
 
     # ---------- 内部工具 ----------
+    async def _stream_thinking(
+        self,
+        ctx: RunContext,
+        event: Any,
+        speed: float,
+        message_id: str = "m_think",
+        thought: str | None = None,
+    ) -> AsyncIterator[EngineEvent]:
+        """思考过程流（v1.2）：先于正文下发，让用户看到「怎么想」再看到结果。"""
+        if thought is None:
+            thought = THINKING_TEMPLATE.format(
+                uploads=len(ctx.uploads),
+                fmt=format_label(ctx.output_format),
+            )
+        step = 4
+        for index, start in enumerate(range(0, len(thought), step)):
+            yield EngineEvent(
+                THINKING_DELTA,
+                event(
+                    THINKING_DELTA,
+                    message_id=message_id,
+                    delta=thought[start : start + step],
+                    index=index,
+                ),
+            )
+            # 节奏刻意放慢（约 1.4s）：太快会让用户看不到思考过程。
+            if speed > 0:
+                await asyncio.sleep(speed * 1.2)
+        yield EngineEvent(
+            THINKING_COMPLETED, event(THINKING_COMPLETED, message_id=message_id, content=thought)
+        )
+
     async def _stream_message(
         self,
         ctx: RunContext,

@@ -83,6 +83,8 @@ class UsageAccumulator:
     cost_cny: float = 0.0
     calls: int = 0
     by_provider: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # 单次运行 token 预算：由 Settings.model_token_budget 注入（默认沿用常量）
+    budget: int = TOKEN_BUDGET_PER_RUN
 
     def add(self, result: ChatResult) -> None:
         self.calls += 1
@@ -118,7 +120,7 @@ class UsageAccumulator:
             "cost_cny": self.cost_cny,
             "calls": self.calls,
             "by_provider": list(self.by_provider.values()),
-            "budget": TOKEN_BUDGET_PER_RUN,
+            "budget": self.budget,
             "currency": "CNY",
         }
 
@@ -184,7 +186,7 @@ class ModelRouter:
         self._preferred: str | None = None
         self._degraded = False
         self._attempts: list[dict[str, Any]] = []
-        self._usage = UsageAccumulator()
+        self._usage = UsageAccumulator(budget=self.settings.model_token_budget)
 
     # ---------- 描述 ----------
     def chain(self, start: str | None = None) -> list[str]:
@@ -274,7 +276,7 @@ class ModelRouter:
 
     # ---------- run 生命周期 ----------
     def begin_run(self, preferred: str | None = None) -> None:
-        self._usage = UsageAccumulator()
+        self._usage = UsageAccumulator(budget=self.settings.model_token_budget)
         self._attempts = []
         self._degraded = False
         if preferred:

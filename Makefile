@@ -37,6 +37,8 @@ help:
 	@echo "== 质量门禁 =="
 	@echo "make lint         后端 ruff + format + mypy；前端 eslint + prettier + tsc"
 	@echo "make contract     导出 OpenAPI/事件快照并校验 contracts/ diff 为空"
+	@echo "make lock         重新生成 deploy/requirements.lock.txt 并校验清单一致"
+	@echo "make lock-check   校验 pyproject / requirements.api / lock 三份清单一致"
 	@echo "make build        前端生产构建；Docker 可用时构建镜像"
 	@echo "make security     secret/PII 扫描（CI 另含 pip-audit/npm audit/bandit）"
 	@echo "make verify       本地等价六门禁：lint + test + contract + smoke + build + security"
@@ -129,6 +131,16 @@ contract:
 contract-check:
 	$(PY) scripts/export_openapi.py --check
 
+# 重新生成锁定依赖（pyproject.toml 是唯一真源）
+lock:
+	cd backend && $(PY) -m piptools compile --quiet --strip-extras \
+		--output-file=../deploy/requirements.lock.txt --resolver=backtracking pyproject.toml
+	$(PY) scripts/check_requirements_sync.py
+
+# 校验三份依赖清单一致（CI 同款）
+lock-check:
+	$(PY) scripts/check_requirements_sync.py
+
 smoke: mock-api
 	@set -e; \
 	$(PY) -m pytest tests -q --base-url=$(BASE_URL); status=$$?; \
@@ -153,7 +165,7 @@ security:
 	@echo ">> PII 扫描"
 	@if git grep -nE '[A-Za-z0-9._%+-]+@(qq|163|126|gmail|outlook|hotmail|foxmail)\.(com|cn)' -- . ':(exclude).env*'; then \
 		echo "发现真实邮箱域名"; exit 1; else echo "OK：无真实邮箱"; fi
-	@command -v pip-audit >/dev/null 2>&1 && pip-audit -r deploy/requirements.api.txt || echo "提示：pip-audit 未安装，CI security job 会执行"
+	@command -v pip-audit >/dev/null 2>&1 && pip-audit -r deploy/requirements.lock.txt || echo "提示：pip-audit 未安装，CI security job 会执行"
 	@command -v bandit >/dev/null 2>&1 && bandit -r backend/app -x backend/tests -ll || echo "提示：bandit 未安装，CI security job 会执行"
 
 verify: lint test contract smoke build security

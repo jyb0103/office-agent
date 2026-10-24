@@ -168,6 +168,13 @@ class RunRequestIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
     message: str = ""
     mode: str | None = Field(default=None, description="mock | real；缺省按配置")
+    output_format: str | None = Field(
+        default=None,
+        description=(
+            "产物格式：docx | pdf | xlsx | md | txt | csv | html；"
+            "缺省时与首个上传素材同格式，无素材时 docx"
+        ),
+    )
     run_id: str | None = Field(
         default=None, description="断线续传：配合 Last-Event-ID / after 回放该运行事件"
     )
@@ -400,6 +407,23 @@ class ModelCreateIn(BaseModel):
     api_key_ref: str | None = Field(default=None, description="只允许 env:NAME 形式；禁止明文 Key")
     priority: int = 100
     enabled: bool = True
+
+
+class ModelKeyIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    api_key: str = Field(description="供应商开放平台获取的 Key 明文；只落本地 .env，不回显")
+    env_name: str | None = Field(
+        default=None, description="可选：环境变量名（缺省按供应商约定，如 DEEPSEEK_API_KEY）"
+    )
+
+
+class ModelKeyOut(BaseModel):
+    trace_id: str
+    provider: str
+    api_key_ref: str
+    configured: bool
+    masked: str = Field(description="掩码展示，如 sk-****abcd")
+    persisted: bool = Field(description="是否已写入本地 .env（只读文件系统时为 false）")
 
 
 class ModelTestOut(BaseModel):

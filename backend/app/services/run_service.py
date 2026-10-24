@@ -90,6 +90,7 @@ class RunService:
         *,
         trace_id: str = "",
         mode_override: str | None = None,
+        output_format: str | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
         self.threads.ensure_title(thread_id, message)
@@ -99,6 +100,8 @@ class RunService:
             force_mock=(mode_override == "mock") or engine_pref == "mock",
             approval_tools=self.runtime.tools.approval_tools(approval_rules),
         )
+        uploads = self._uploads(thread_id)
+        effective_format = self._resolve_output_format(output_format, uploads)
         run_id = new_id("r")
         ctx_tokens = bind_log_context(trace_id=trace_id, run_id=run_id)
         run = Run(
@@ -142,7 +145,8 @@ class RunService:
             approval_gate=self.approval_service,
             tools=self.runtime.tools,
             approval_tools=selection_approval_tools(selection, self.runtime),
-            uploads=self._uploads(thread_id),
+            uploads=uploads,
+            output_format=effective_format,
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -530,6 +534,21 @@ class RunService:
                 )
             )
         return uploads
+
+    @staticmethod
+    def _resolve_output_format(requested: str | None, uploads: list[UploadInfo]) -> str:
+        """产物格式优先级：用户显式选择 > 首个上传素材格式 > docx。"""
+        from ..tools.builtin.doc import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS
+
+        if requested:
+            normalized = requested.strip().lower()
+            if normalized in OUTPUT_FORMATS:
+                return normalized
+        for upload in uploads:
+            ext = (upload.ext or "").strip().lower().lstrip(".")
+            if ext in OUTPUT_FORMATS:
+                return ext
+        return DEFAULT_OUTPUT_FORMAT
 
     def _finish_run(self, run: Run, engine_event: EngineEvent, mode: str = "") -> None:
         data = engine_event.data

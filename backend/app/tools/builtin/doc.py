@@ -1,14 +1,20 @@
 """文档工具：doc.generate_report（唯一的"真实产出"工具，低风险）。
 
-用 python-docx 生成 DOCX：标题 / 摘要 / 本周进展 / 关键数据 / 风险与问题 / 下周计划 / 来源引用，
+默认生成 DOCX：标题 / 摘要 / 本周进展 / 关键数据 / 风险与问题 / 下周计划 / 来源引用，
 同时落一份同名 .preview.html；模板 weekly 完整，meeting / summary 简化可用。
 素材带小节标题时按标题切段，各节只取本节内容。
+
+format 参数支持多格式输出（docx / pdf / xlsx / md / txt / csv / html）：
+前端「产物格式」选择器会把用户选的格式传进来（默认与上传素材同格式），
+模型也可在 tool call 里显式指定 format。
 """
 
 from __future__ import annotations
 
 import contextlib
+import csv
 import html
+import io
 import json
 import re
 from pathlib import Path
@@ -27,6 +33,48 @@ from ...domain.enums import ArtifactType
 from ..spec import ToolContext, tool
 
 TEMPLATES = ("weekly", "meeting", "summary")
+
+DEFAULT_OUTPUT_FORMAT = "docx"
+
+# 支持的产物格式：label 用于提示词/摘要，artifact_type/content_type 决定登记与下载头。
+# md / csv / html 归入 TXT 产物类型（预览按纯文本读取）。
+OUTPUT_FORMATS: dict[str, dict[str, str]] = {
+    "docx": {
+        "label": "DOCX",
+        "artifact_type": ArtifactType.DOCX.value,
+        "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    },
+    "pdf": {
+        "label": "PDF",
+        "artifact_type": ArtifactType.PDF.value,
+        "content_type": "application/pdf",
+    },
+    "xlsx": {
+        "label": "XLSX",
+        "artifact_type": ArtifactType.XLSX.value,
+        "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    },
+    "txt": {
+        "label": "TXT",
+        "artifact_type": ArtifactType.TXT.value,
+        "content_type": "text/plain; charset=utf-8",
+    },
+    "md": {
+        "label": "Markdown",
+        "artifact_type": ArtifactType.TXT.value,
+        "content_type": "text/markdown; charset=utf-8",
+    },
+    "csv": {
+        "label": "CSV",
+        "artifact_type": ArtifactType.TXT.value,
+        "content_type": "text/csv; charset=utf-8",
+    },
+    "html": {
+        "label": "HTML",
+        "artifact_type": ArtifactType.TXT.value,
+        "content_type": "text/html; charset=utf-8",
+    },
+}
 
 _SOURCE_TO_HEADING = {
     "summary": "摘要",
@@ -388,9 +436,118 @@ def render_preview_html(title: str, sections: list[DocSection], meta: dict[str, 
     return "\n".join(parts)
 
 
+# ---------- 多格式渲染 ----------
+def _meta_line(meta: dict[str, Any]) -> str:
+    return "生成时间：{time} ｜ 模式：{mode} ｜ 来源：{sources}".format(
+        time=meta.get("generated_at", now_iso()),
+        mode=meta.get("mode", "mock"),
+        sources=meta.get("source_names") or "无上传素材",
+    )
+
+
+def render_markdown(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
+    lines = [f"# {title}", "", _meta_line(meta), ""]
+    for section in sections:
+        lines.append(f"## {section['heading']}")
+        lines.append("")
+        for text in section.get("paragraphs") or [""]:
+            lines.append(f"- {text}" if section["heading"] == "来源引用" else text)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
+    lines = [title, _meta_line(meta), ""]
+    for section in sections:
+        lines.append(f"【{section['heading']}】")
+        for text in section.get("paragraphs") or [""]:
+            lines.append(f"  - {text}" if section["heading"] == "来源引用" else text)
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_csv(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["标题", title])
+    writer.writerow(["元信息", _meta_line(meta)])
+    writer.writerow([])
+    writer.writerow(["章节", "内容"])
+    for section in sections:
+        for text in section.get("paragraphs") or [""]:
+            writer.writerow([section["heading"], text])
+    return buffer.getvalue()
+
+
+def render_html_file(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
+    body = render_preview_html(title, sections, meta)
+    return (
+        "<!DOCTYPE html>\n"
+        '<html lang="zh-CN">\n<head>\n<meta charset="utf-8" />\n'
+        f"<title>{html.escape(title)}</title>\n"
+        "<style>body{font-family:'Microsoft YaHei',sans-serif;max-width:760px;margin:24px auto;"
+        "padding:0 16px;color:#1f2937;line-height:1.7}h1{font-size:22px}.meta{color:#6b7280;"
+        "font-size:12px}h2{font-size:16px;margin-top:20px}ul{padding-left:20px}</style>\n"
+        "</head>\n<body>\n" + body + "\n</body>\n</html>\n"
+    )
+
+
+def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
+    from openpyxl import Workbook
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = "报告"
+    sheet.append([title])
+    sheet.append([_meta_line(meta)])
+    sheet.append([])
+    for section in sections:
+        sheet.append([section["heading"]])
+        for text in section.get("paragraphs") or [""]:
+            sheet.append([text])
+    sheet.column_dimensions["A"].width = 90
+    workbook.save(str(path))
+    if not path.exists() or path.stat().st_size == 0:
+        raise RuntimeError("XLSX 保存失败")
+
+
+def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+
+    # STSong-Light 为 PDF 内置 CID 中文字体，无需外部字体文件
+    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
+    title_style = ParagraphStyle("TitleCN", fontName="STSong-Light", fontSize=18, leading=26)
+    heading_style = ParagraphStyle("HeadingCN", fontName="STSong-Light", fontSize=13, leading=20)
+    body_style = ParagraphStyle("BodyCN", fontName="STSong-Light", fontSize=10.5, leading=17)
+    meta_style = ParagraphStyle("MetaCN", fontName="STSong-Light", fontSize=8.5, leading=14)
+
+    story: list[Any] = [Paragraph(html.escape(title), title_style), Spacer(1, 4 * mm)]
+    story.append(Paragraph(html.escape(_meta_line(meta)), meta_style))
+    story.append(Spacer(1, 6 * mm))
+    for section in sections:
+        story.append(Paragraph(html.escape(section["heading"]), heading_style))
+        story.append(Spacer(1, 2 * mm))
+        for text in section.get("paragraphs") or [""]:
+            story.append(Paragraph(html.escape(text), body_style))
+            story.append(Spacer(1, 1.5 * mm))
+    document = SimpleDocTemplate(
+        str(path),
+        title=title,
+        author="Office Agent",
+    )
+    document.build(story)
+    if not path.exists() or path.stat().st_size == 0:
+        raise RuntimeError("PDF 保存失败")
+
+
 @tool(
     "doc.generate_report",
-    "根据会话素材与模板生成 DOCX 报告（weekly/meeting/summary），登记产物并返回路径",
+    "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
+    "format 支持 docx/pdf/xlsx/md/txt/csv/html，缺省 docx；用户指定过格式时按用户格式输出",
     risk="low",
 )
 def generate_report(
@@ -398,6 +555,7 @@ def generate_report(
     title: str = "",
     template: str = "weekly",
     files: list[str] | None = None,
+    format: str = "",
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
@@ -435,22 +593,56 @@ def generate_report(
     else:
         sections = _build_sections(template, ctx.material_text, sources, ctx.llm_text)
 
+    output_format = (format or "").strip().lower()
+    if output_format not in OUTPUT_FORMATS:
+        output_format = DEFAULT_OUTPUT_FORMAT
+    format_spec = OUTPUT_FORMATS[output_format]
+
     prefix = {
         "weekly": "周报",
         "meeting": "纪要",
         "summary": "摘要",
     }.get(template, safe_filename(str((custom or {}).get("name") or "自定义")))
     stem = safe_filename(f"{prefix}_{week_label() if template == 'weekly' else today[:10]}")
-    path = ctx.storage.new_artifact_path(f"{stem}.docx")
+    path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
     meta = {
         "generated_at": today,
         "mode": ctx.mode,
         "source_names": "、".join(source["filename"] for source in sources),
     }
-    render_docx(doc_title, sections, path, meta)
 
-    preview_path = ctx.storage.preview_path(path)
-    ctx.storage.write_text(preview_path, render_preview_html(doc_title, sections, meta))
+    if output_format == "docx":
+        render_docx(doc_title, sections, path, meta)
+    elif output_format == "pdf":
+        render_pdf(doc_title, sections, path, meta)
+    elif output_format == "xlsx":
+        render_xlsx(doc_title, sections, path, meta)
+    else:
+        text_renderers = {
+            "md": render_markdown,
+            "txt": render_text,
+            "csv": render_csv,
+            "html": render_html_file,
+        }
+        ctx.storage.write_text(path, text_renderers[output_format](doc_title, sections, meta))
+
+    extra: dict[str, Any] = {
+        "template": template,
+        "title": doc_title,
+        "chars": count_chars(ctx.material_text),
+        "sections": [section["heading"] for section in sections],
+        "sources": [source["filename"] for source in sources],
+        "format": output_format,
+    }
+    # 预览策略：docx 落 HTML 预览；xlsx/pdf 落纯文本预览；其余文本格式直接读原文件
+    if output_format == "docx":
+        preview_path = ctx.storage.preview_path(path)
+        ctx.storage.write_text(preview_path, render_preview_html(doc_title, sections, meta))
+        extra["preview_path"] = str(preview_path)
+    elif output_format in ("xlsx", "pdf"):
+        text_preview = path.with_suffix(".preview.txt")
+        ctx.storage.write_text(text_preview, render_text(doc_title, sections, meta))
+        extra["text_path"] = str(text_preview)
 
     sha = sha256_file(path)
     size = path.stat().st_size
@@ -458,21 +650,14 @@ def generate_report(
         id=new_id("art"),
         thread_id=ctx.thread_id,
         run_id=ctx.run_id,
-        type=ArtifactType.DOCX.value,
+        type=format_spec["artifact_type"],
         filename=path.name,
         path=str(path),
         size=size,
         sha256=sha,
-        content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content_type=format_spec["content_type"],
         created_at=today,
-        extra={
-            "template": template,
-            "title": doc_title,
-            "chars": count_chars(ctx.material_text),
-            "sections": [section["heading"] for section in sections],
-            "preview_path": str(preview_path),
-            "sources": [source["filename"] for source in sources],
-        },
+        extra=extra,
     )
     ctx.artifacts.add(artifact)
     ctx.register_artifact(artifact)
@@ -484,7 +669,11 @@ def generate_report(
         "size": size,
         "sha256": sha,
         "template": template,
+        "format": output_format,
         "sections": [section["heading"] for section in sections],
         "source_count": len(sources),
-        "_summary": f"已生成 DOCX《{artifact.filename}》，{len(sections)} 个章节，{size:,} 字节",
+        "_summary": (
+            f"已生成 {format_spec['label']}《{artifact.filename}》，"
+            f"{len(sections)} 个章节，{size:,} 字节"
+        ),
     }

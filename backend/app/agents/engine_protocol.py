@@ -41,6 +41,7 @@ class RunContext:
     approval_tools: list[str]
     uploads: list[UploadInfo] = field(default_factory=list)
     llm_text: str = ""
+    output_format: str = "docx"
 
     @property
     def tool_names(self) -> list[str]:

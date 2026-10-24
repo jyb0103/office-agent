@@ -23,9 +23,12 @@ data/*
 *.sqlite3
 logs/
 *.log
-outbox/
-uploads/
-artifacts/
+# 下面三个是「运行时输出目录」，必须锚定到仓库根目录：
+# 不带前导 / 时 git 会匹配任意层级的同名目录，实测会连带忽略
+# frontend/src/features/artifacts/（整个产物中心 feature 模块，从未入库）。
+/outbox/
+/uploads/
+/artifacts/
 
 # ---- Node / 前端 ----
 node_modules/
@@ -77,3 +80,10 @@ Thumbs.db
 tmp/
 .tmp/
 scratch/
+# 根目录散落的 tmp* 临时文件/目录（曾在工作区残留 tmpmopmgbv4，误导 CI「工作区洁净」断言）
+/tmp*
+# pytest 会话临时根（conftest 写入 .pytest-tmp/<pid>）
+.pytest-tmp/
+
+# ---- WorkBuddy 工作区数据（会话记录 / 记忆，不入库）----
+.workbuddy/

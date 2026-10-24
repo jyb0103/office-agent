@@ -43,10 +43,14 @@ services:
       MAIL_TO: "${MAIL_TO:-me@example.com}"
       ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-http://127.0.0.1:8080,http://localhost:8080}"
       MAX_UPLOAD_MB: "${MAX_UPLOAD_MB:-20}"
+      # 单用户兜底鉴权（可选）：配置后业务接口需带 X-API-Token 请求头。
+      # 留空 = 关闭鉴权，仅监听回环，请勿直接暴露公网。
+      API_TOKEN: "${API_TOKEN:-}"
     volumes:
       - app-data:/app/data
     ports:
-      - "8000:8000"
+      # 只绑回环地址：容器内 8000 不向局域网/公网开放，外部访问一律走 web(8080)
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
 
   web:
@@ -60,8 +64,13 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    environment:
+      # 与后端 MAX_UPLOAD_MB 用同一个值，避免「后端允许 100MB、nginx 卡 20MB」的 413 漂移
+      NGINX_CLIENT_MAX_BODY_SIZE: "${MAX_UPLOAD_MB:-20}m"
     ports:
-      - "8080:80"
+      # 与 api 一致：默认只对本机开放。需要局域网/公网访问时，
+      # 请先设置 API_TOKEN 并自行在前置网关加 HTTPS 与认证。
+      - "127.0.0.1:8080:80"
     restart: unless-stopped
 
 volumes:

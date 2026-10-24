@@ -22,6 +22,7 @@ import httpx
 
 from ..core.config import PROVIDER_DEFAULTS, Settings
 from ..core.logging import get_logger
+from ..core.net_guard import UnsafeUrlError, validate_outbound_url
 from ..infra.http import build_http_client
 
 logger = get_logger("app.providers")
@@ -225,6 +226,24 @@ class OpenAICompatibleProvider:
         }
 
     # ---------- 调用 ----------
+    def _assert_base_url_allowed(self) -> None:
+        """出网前兜底 SSRF 校验：请求会带 Authorization 头，目标必须是可信外网地址。
+
+        登记接口已校验一次，但 base_url 之后仍可能被环境变量/DB 覆盖，
+        因此在真正发请求前再校验一次（不可重试，避免放大风险）。
+        """
+        try:
+            validate_outbound_url(
+                self.base_url,
+                allowlist=self.settings.model_base_url_allowlist_hosts or None,
+            )
+        except UnsafeUrlError as exc:
+            raise ProviderError(
+                ErrorCategory.BAD_FORMAT,
+                f"base_url 不安全，已拒绝请求：{exc.message}",
+                provider=self.name,
+            ) from exc
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -240,6 +259,7 @@ class OpenAICompatibleProvider:
                 f"供应商未配置（缺 Key 或 Base URL）：{self.name}",
                 provider=self.name,
             )
+        self._assert_base_url_allowed()
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,

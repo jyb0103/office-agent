@@ -7,6 +7,7 @@ OpenAI 兼容 /chat/completions；返回结果与耗时，错误原因脱敏，�
 from __future__ import annotations
 
 import os
+import re
 import time
 from typing import Any
 
@@ -14,6 +15,8 @@ import httpx
 
 from ..core.config import PROJECT_ROOT, Settings
 from ..core.errors import AppError, ErrorCode
+from ..core.net_guard import UnsafeUrlError, validate_outbound_url
+from ..core.security import masked_secret
 from ..core.utils import new_id
 from ..domain.entities import ModelConfigEntity
 from ..domain.ports import ModelConfigRepository
@@ -22,6 +25,21 @@ from ..providers.base import API_KEY_ENV, resolve_api_key, resolve_model
 from .settings_service import SettingsService
 
 _KNOWN_PROVIDERS = ("deepseek", "qwen", "glm", "openai")
+
+# env 变量名规则（与前端输入校验保持一致）
+_ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+
+def _assert_safe_base_url(base_url: str, settings: Settings) -> None:
+    """登记/调用前统一做 SSRF 校验：拒绝内网地址，避免「带 Key 请求任意地址」。
+
+    base_url 会与供应商 Key 一起发出，属高风险输入，登记时与调用时都要校验
+    （登记后环境变量仍可能被改动，故不能只校验一次）。
+    """
+    try:
+        validate_outbound_url(base_url, allowlist=settings.model_base_url_allowlist_hosts or None)
+    except UnsafeUrlError as exc:
+        raise AppError(ErrorCode.BAD_REQUEST, f"base_url 不安全：{exc.message}") from exc
 
 
 class ModelService:
@@ -136,8 +154,7 @@ class ModelService:
         if not env_name:
             raise AppError(ErrorCode.BAD_REQUEST, "api_key_ref 环境变量名不能为空")
         base_url = str(payload.get("base_url") or self.settings.provider_base_url(provider))
-        if not base_url.startswith(("http://", "https://")):
-            raise AppError(ErrorCode.BAD_REQUEST, "base_url 必须是 http(s) 地址")
+        _assert_safe_base_url(base_url, self.settings)
         model = str(payload.get("model") or resolve_model(self.settings, provider))
         priority = int(payload.get("priority", 100))
         enabled = bool(payload.get("enabled", True))
@@ -179,11 +196,60 @@ class ModelService:
         public = self.get_model(config.id)
         return public
 
+    # ---------- Key 写入 ----------
+    def save_key(self, model_id: str, api_key: str, env_name: str | None = None) -> dict[str, Any]:
+        """保存用户从供应商开放平台获取的 Key（写入进程环境 + 本地 .env）。
+
+        - 明文只落本地 .env（已 gitignore）与服务端内存，接口只回显掩码；
+        - 写盘失败（只读文件系统，如容器）不影响本次运行，返回 persisted=False；
+        - 同时把 api_key_ref 定向到该 env 名，保证探测/调用取到同一份 Key。
+        """
+        item = self.get_model(model_id)
+        provider = str(item["provider"])
+        value = (api_key or "").strip()
+        if not value:
+            raise AppError(ErrorCode.BAD_REQUEST, "Key 不能为空")
+        if len(value) < 8 or any(ch.isspace() for ch in value):
+            raise AppError(ErrorCode.BAD_REQUEST, "Key 格式不正确（不能为空、含空格或过短）")
+        ref_name = (
+            (env_name or "").strip()
+            or str(item.get("api_key_ref") or "").removeprefix("env:")
+            or API_KEY_ENV.get(provider, f"{provider.upper()}_API_KEY")
+        )
+        if not _ENV_NAME_RE.match(ref_name):
+            raise AppError(
+                ErrorCode.BAD_REQUEST, "环境变量名只能是大写字母、数字与下划线，且以字母开头"
+            )
+
+        self.settings.apply_secret(ref_name, value)
+        persisted = self.settings.persist_secret(ref_name, value)
+
+        # 把登记的 Key 引用指向同一个 env 名（自定义 provider 也支持）
+        payload = {
+            "id": (item.get("extra") or {}).get("registered_id") or item.get("id"),
+            "provider": provider,
+            "base_url": item.get("base_url"),
+            "model": item.get("model"),
+            "api_key_ref": f"env:{ref_name}",
+            "priority": int(item.get("priority", 100)),
+            "enabled": bool(item.get("enabled", True)),
+        }
+        self.upsert_model(payload)
+        return {
+            "provider": provider,
+            "api_key_ref": f"env:{ref_name}",
+            "configured": True,
+            "masked": masked_secret(value),
+            "persisted": persisted,
+        }
+
     # ---------- 探测 ----------
     async def test_model(self, model_id: str) -> dict[str, Any]:
         item = self.get_model(model_id)
         provider = str(item["provider"])
         base_url = str(item["base_url"]).rstrip("/")
+        # 带 Key 发出请求，出网前再校验一次（登记后 base_url 仍可能被改动）
+        _assert_safe_base_url(base_url, self.settings)
         model = str(item["model"])
         api_key = self._resolved_key(item)
         started = time.perf_counter()

@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .agents.runtime import build_runtime
+from .api.auth import ApiTokenMiddleware
 from .api.deps import AppContainer
 from .api.v1.router import api_router
 from .core.config import Settings, get_settings
@@ -67,7 +68,7 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
     model_config_repo = SqlModelConfigRepository(session_factory)
 
     storage = LocalFileStorage(settings)
-    parser = LocalFileParser()
+    parser = LocalFileParser(settings)
     runtime = build_runtime(settings, storage)
     threads = ThreadService(thread_repo, message_repo, artifact_repo)
     artifacts = ArtifactService(artifact_repo, thread_repo, storage, parser, settings)
@@ -158,12 +159,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /
 APPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /
 PAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /
-APPROVAL_TIMEOUT / INTERNAL。
+APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
 错误体固定为 {"trace_id": str, "error": {"code": str, "message": str, "details": any}}。
+服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。
 
 旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。""",
         lifespan=lifespan,
+        # 生产环境关闭交互文档与 OpenAPI JSON（版本化快照由 contracts/ 提供）
+        docs_url=None if settings.is_prod else "/docs",
+        redoc_url=None if settings.is_prod else "/redoc",
+        openapi_url=None if settings.is_prod else "/openapi.json",
     )
+    # 鉴权先于 CORS/observability 注册 → 位于调用链内层，可复用 observability 的 trace_id。
+    # 用纯 ASGI 实现，避免 BaseHTTPMiddleware 缓冲 SSE 流。
+    app.add_middleware(ApiTokenMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,

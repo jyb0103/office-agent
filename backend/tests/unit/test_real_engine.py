@@ -212,9 +212,13 @@ def make_tools(
         ]
         return {"todos": ctx.todos, "_summary": f"计划已更新（{len(ctx.todos)} 条）"}
 
-    @registry.register("doc.generate_report", "生成 DOCX 报告", risk="low")
+    @registry.register("doc.generate_report", "生成报告文件", risk="low")
     def generate_report(
-        ctx: Any, title: str = "", template: str = "weekly", files: list[str] | None = None
+        ctx: Any,
+        title: str = "",
+        template: str = "weekly",
+        files: list[str] | None = None,
+        format: str = "",
     ) -> dict[str, Any]:
         artifact = Artifact(
             id="art_1",
@@ -234,7 +238,8 @@ def make_tools(
             "filename": artifact.filename,
             "path": artifact.path,
             "template": template,
-            "_summary": "已生成 DOCX《周报_2026-W43.docx》",
+            "format": format or "docx",
+            "_summary": "已生成《周报_2026-W43.docx》",
         }
 
     @registry.register("mail.send", "发送邮件（需审批）", risk="high")

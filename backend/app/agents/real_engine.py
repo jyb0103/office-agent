@@ -34,6 +34,8 @@ from ..core.events import (
     RUN_COMPLETED,
     RUN_FAILED,
     RUN_STARTED,
+    THINKING_COMPLETED,
+    THINKING_DELTA,
     TOOL_FINISHED,
     TOOL_STARTED,
     build_event,
@@ -55,6 +57,7 @@ OBSERVATION_LIMIT_CHARS = 1800
 # file.read 的正文观察上限：足够写 600 字周报，又不至于撑爆上下文
 MATERIAL_OBSERVATION_LIMIT = 7000
 RESPONSE_CHUNK_CHARS = 12
+THINKING_CHUNK_CHARS = 12
 TOKEN_BUDGET_PER_RUN = 200_000
 
 # 任务意图识别（仅用于"模型漏做时内核兜底"，不改变模型自主决策）
@@ -64,7 +67,7 @@ SEND_INTENT_KEYWORDS = ("发送", "发我", "发到", "发至", "发给", "邮�
 KERNEL_PLAN: tuple[tuple[str, str], ...] = (
     ("t1", "读取并理解会话素材"),
     ("t2", "整理要点、拟定文档结构"),
-    ("t3", "生成 DOCX 产物"),
+    ("t3", "生成报告产物"),
     ("t4", "交付确认（发送/审批）"),
 )
 
@@ -73,10 +76,18 @@ TOOL_RULES = """# 工具调用约定
 - file_read 的返回 observation 中 `material` 字段就是素材正文（超长时会截断并带 material_notice）；必须基于该正文写作，不得编造。
 - 任务超过 2 步时，先调用 todo_write 写 3–6 条计划；完成一项后用 todo_write 更新状态。
 - 任务要求"生成/整理/撰写/周报/纪要/报告/文档"时，**必须调用 doc_generate_report 产出文件**（template=weekly/meeting/summary），不能只在回复里给文本。
+- doc_generate_report 的 `format` 必须使用【产物格式】中指定的格式（用户已在界面选择，默认与素材同格式），用户明确要求其他格式时才改用用户格式。
 - 任务包含"发送/发我/发到邮箱"时，**必须调用 mail_send**（高风险，内核会暂停等待用户审批），不得只输出文本或跳过。
 - mail_send 的 `to` 使用任务上下文【用户邮箱】中的地址，不要编造；attachment 传产物 path。
 - 每次先看上一次工具返回结果再决定下一步，不要假设工具成功；工具失败时按错误信息调整，不要编造。
 - 回复使用中文，简洁，先结论后依据；引用素材时标注文件名。"""
+
+
+def output_format_label(fmt: str) -> str:
+    """产物格式展示名（docx -> DOCX）。"""
+    from ..tools.builtin.doc import OUTPUT_FORMATS
+
+    return OUTPUT_FORMATS.get(fmt, {}).get("label", fmt.upper())
 
 
 class RealEngine:
@@ -149,6 +160,14 @@ class RealEngine:
         initial_plan = self._kernel_plan({"t1": "in_progress"})
         yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=initial_plan))
 
+        # v1.2：先输出思考过程（执行规划），再进入工具循环，与对话产品「先想后答」一致
+        plan_thought = (
+            "收到任务，正在规划执行步骤：读取素材 → 提炼要点 → 生成报告 → 邮件草稿待确认。"
+            f"可用素材 {len(ctx.uploads)} 份，目标产物格式 {ctx.output_format}。"
+        )
+        async for think_event in self._stream_thinking(ctx, event, plan_thought):
+            yield think_event
+
         messages = self._initial_messages(ctx)
         tools_schema = self.tools.openai_tools()
         budget_exceeded = False
@@ -162,7 +181,7 @@ class RealEngine:
                 result = await router.chat_with_tools(
                     messages,
                     tools=tools_schema,
-                    temperature=0.3,
+                    temperature=self.router.settings.model_temperature,
                     max_tokens=self._max_output_tokens(),
                 )
             except ModelUnavailableError as exc:
@@ -202,12 +221,13 @@ class RealEngine:
                 return
 
             usage = router.usage_snapshot()
-            if int(usage["total_tokens"]) > TOKEN_BUDGET_PER_RUN:
+            budget = int(usage.get("budget") or TOKEN_BUDGET_PER_RUN)
+            if int(usage["total_tokens"]) > budget:
                 budget_exceeded = True
                 self._stop_reason = "token_budget"
                 note = (
                     f"本次运行已消耗 {usage['total_tokens']} tokens，"
-                    f"超过预算 {TOKEN_BUDGET_PER_RUN}，已停止继续调用模型。"
+                    f"超过预算 {budget}，已停止继续调用模型。"
                 )
                 async for engine_event in self._stream_text(
                     ctx, event, note, self._message_id(ctx, "budget")
@@ -271,6 +291,10 @@ class RealEngine:
     def _initial_messages(self, ctx: RunContext) -> list[dict[str, Any]]:
         system = self.prompt.strip() or "你是办公助理，目标是把任务做完并交付文件。"
         system = f"{system}\n\n{TOOL_RULES}"
+        system += (
+            f"\n\n【产物格式】{output_format_label(ctx.output_format)}"
+            f"（format={ctx.output_format}）"
+        )
         upload_lines: list[str] = []
         for upload in ctx.uploads:
             state = "已解析" if upload.parsed else "未解析"
@@ -517,7 +541,10 @@ class RealEngine:
         has_material = bool(tool_ctx.material_text.strip()) or bool(ctx.uploads)
         if self._has_intent(ctx.message, DOC_INTENT_KEYWORDS) and not tool_ctx.artifact_ids:
             if has_material:
-                note = "模型未产出文档，内核按任务要求自动补生成 DOCX 产物。"
+                note = (
+                    "模型未产出文档，内核按任务要求自动补生成 "
+                    f"{output_format_label(ctx.output_format)} 产物。"
+                )
                 async for engine_event in self._stream_text(
                     ctx, event, note, self._message_id(ctx, "fallback_doc")
                 ):
@@ -526,7 +553,11 @@ class RealEngine:
                     ctx,
                     tool_ctx,
                     "doc.generate_report",
-                    {"title": self._fallback_title(template), "template": template},
+                    {
+                        "title": self._fallback_title(template),
+                        "template": template,
+                        "format": ctx.output_format,
+                    },
                     messages,
                     f"{ctx.run_id}_fb_doc",
                     self._steps + 1,
@@ -762,6 +793,33 @@ class RealEngine:
         )
 
     # ================= 流式文本 =================
+    async def _stream_thinking(
+        self,
+        ctx: RunContext,
+        event: Any,
+        text: str,
+        message_id: str = "m_think",
+    ) -> AsyncIterator[EngineEvent]:
+        """思考过程流（v1.2）：流式下发推理/规划内容。"""
+        text = (text or "").strip()
+        if not text:
+            return
+        for index, start in enumerate(range(0, len(text), THINKING_CHUNK_CHARS)):
+            yield EngineEvent(
+                THINKING_DELTA,
+                event(
+                    THINKING_DELTA,
+                    message_id=message_id,
+                    delta=text[start : start + THINKING_CHUNK_CHARS],
+                    index=index,
+                ),
+            )
+            await asyncio.sleep(0)
+        yield EngineEvent(
+            THINKING_COMPLETED,
+            event(THINKING_COMPLETED, message_id=message_id, content=text),
+        )
+
     async def _stream_text(
         self,
         ctx: RunContext,

@@ -73,6 +73,49 @@
       "if": {
         "properties": {
           "event": {
+            "const": "thinking.delta"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "version",
+              "run_id",
+              "message_id",
+              "delta",
+              "index"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "thinking.completed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "version",
+              "run_id",
+              "message_id",
+              "content"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
             "const": "plan.updated"
           }
         }
@@ -299,6 +342,8 @@
         "run.started",
         "message.delta",
         "message.completed",
+        "thinking.delta",
+        "thinking.completed",
         "plan.updated",
         "tool.started",
         "tool.finished",

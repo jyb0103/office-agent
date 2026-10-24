@@ -1,10 +1,10 @@
-"""文件工具：file.list / file.read（低风险，不需审批）。"""
+"""文件工具：file.list / file.read（低风险）+ file.delete（高风险，需审批）。"""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ...core.utils import count_chars
+from ...core.utils import count_chars, now_iso
 from ..spec import ToolContext, tool
 
 
@@ -59,5 +59,64 @@ def read_files(ctx: ToolContext, files: list[str] | None = None) -> dict[str, An
         "chars": total,
         "_material": material,
         "_sources": sources,
+        "_summary": summary,
+    }
+
+
+@tool(
+    "file.delete",
+    "删除当前会话的产物文件（软删：文件移入回收站，记录保留供审计），高风险需审批",
+    risk="high",
+)
+def delete_files(ctx: ToolContext, files: list[str] | None = None) -> dict[str, Any]:
+    """删除本会话产物；高危操作，命中审批规则时先暂停等待人工确认。
+
+    作用域严格限制在当前会话（thread_id）内，且不允许删除会话素材（上传文件）。
+    """
+    candidates = ctx.artifacts.list(thread_id=ctx.thread_id, include_deleted=False, limit=500)
+    wanted = {name.strip() for name in (files or []) if name and name.strip()}
+    if wanted:
+        targets = [item for item in candidates if item.filename in wanted]
+        missing = sorted(wanted - {item.filename for item in targets})
+    else:
+        # 未指定文件名时只删本次运行刚产生的产物，避免误删历史产物
+        run_ids = {ctx.run_id}
+        targets = [item for item in candidates if item.run_id in run_ids]
+        missing = []
+
+    if not targets:
+        return {
+            "deleted": [],
+            "count": 0,
+            "missing": missing,
+            "_summary": "没有可删除的产物（未匹配到当前会话的产物文件）",
+        }
+
+    deleted: list[dict[str, Any]] = []
+    trashed: list[str] = []
+    for artifact in targets:
+        moved = ctx.storage.trash(artifact.path)
+        if moved:
+            trashed.append(moved)
+        extra = artifact.extra or {}
+        for key in ("text_path", "preview_path"):
+            candidate = extra.get(key)
+            if candidate and ctx.storage.exists(str(candidate)):
+                moved = ctx.storage.trash(str(candidate))
+                if moved:
+                    trashed.append(moved)
+        ctx.artifacts.soft_delete(artifact.id, now_iso())
+        if artifact.id in ctx.artifact_ids:
+            ctx.artifact_ids.remove(artifact.id)
+        deleted.append({"artifact_id": artifact.id, "filename": artifact.filename})
+
+    summary = f"已删除 {len(deleted)} 个产物（文件已移入回收站）"
+    if missing:
+        summary += f"；未找到：{', '.join(missing[:5])}"
+    return {
+        "deleted": deleted,
+        "count": len(deleted),
+        "missing": missing,
+        "trashed": trashed,
         "_summary": summary,
     }

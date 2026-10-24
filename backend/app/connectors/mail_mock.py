@@ -46,8 +46,14 @@ class MockMailConnector:
                 )
 
         stamp = now_dt().strftime("%Y%m%d_%H%M%S")
-        filename = safe_filename(f"{stamp}_{subject}_{to}")[:80] + ".eml"
-        path = self.outbox / filename
+        base = safe_filename(f"{stamp}_{subject}_{to}")[:80]
+        # 同秒内发两封同主题邮件时，按秒级时间戳会互相覆盖（历史邮件被静默替换），
+        # 这里追加序号保证唯一，便于审计逐封追溯。
+        path = self.outbox / f"{base}.eml"
+        counter = 2
+        while path.exists():
+            path = self.outbox / f"{base}-{counter}.eml"
+            counter += 1
         try:
             path.write_bytes(bytes(message))
         except OSError as exc:

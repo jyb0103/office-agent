@@ -16,7 +16,17 @@ RUN npm run build
 
 FROM nginx:1.27-alpine
 
-COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
+# 通过模板渲染 client_max_body_size（与后端 MAX_UPLOAD_MB 联动）。
+# NGINX_ENVSUBST_FILTER 限定只替换 NGINX_ 前缀的变量，避免误伤 $host 等 nginx 变量。
+ENV NGINX_ENVSUBST_FILTER=NGINX_ \
+    NGINX_CLIENT_MAX_BODY_SIZE=20m
+
+COPY deploy/nginx.conf.template /etc/nginx/templates/default.conf.template
+# 片段必须放 snippets/：conf.d/*.conf 会被顶层 nginx.conf 自动 include，
+# location 级指令放进去会直接导致 nginx 启动失败。
+COPY deploy/nginx-proxy-common.conf /etc/nginx/snippets/proxy-common.conf
+COPY deploy/nginx-sse.conf /etc/nginx/snippets/sse.conf
+COPY deploy/nginx-security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "office-agent-mvp",
-    "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /\nAPPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /\nPAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /\nAPPROVAL_TIMEOUT / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
+    "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /\nAPPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /\nPAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /\nAPPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
     "version": "0.2.0"
   },
   "paths": {
@@ -1325,6 +1325,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ModelEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/{model_id}/key": {
+      "put": {
+        "tags": [
+          "models"
+        ],
+        "summary": "保存供应商 Key（明文只落本地 .env，响应仅回显掩码）",
+        "operationId": "save_model_key_api_v1_models__model_id__key_put",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelKeyIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelKeyOut"
                 }
               }
             }
@@ -2810,6 +2862,72 @@
         ],
         "title": "ModelEnvelope"
       },
+      "ModelKeyIn": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "title": "Api Key",
+            "description": "供应商开放平台获取的 Key 明文；只落本地 .env，不回显"
+          },
+          "env_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env Name",
+            "description": "可选：环境变量名（缺省按供应商约定，如 DEEPSEEK_API_KEY）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_key"
+        ],
+        "title": "ModelKeyIn"
+      },
+      "ModelKeyOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "api_key_ref": {
+            "type": "string",
+            "title": "Api Key Ref"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "masked": {
+            "type": "string",
+            "title": "Masked",
+            "description": "掩码展示，如 sk-****abcd"
+          },
+          "persisted": {
+            "type": "boolean",
+            "title": "Persisted",
+            "description": "是否已写入本地 .env（只读文件系统时为 false）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "provider",
+          "api_key_ref",
+          "configured",
+          "masked",
+          "persisted"
+        ],
+        "title": "ModelKeyOut"
+      },
       "ModelListOut": {
         "properties": {
           "trace_id": {
@@ -3288,6 +3406,18 @@
             ],
             "title": "Mode",
             "description": "mock | real；缺省按配置"
+          },
+          "output_format": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Format",
+            "description": "产物格式：docx | pdf | xlsx | md | txt | csv | html；缺省时与首个上传素材同格式，无素材时 docx"
           },
           "run_id": {
             "anyOf": [

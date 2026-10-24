@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from ...core.errors import AppError, ErrorCode
 from ...core.events import parse_last_event_id, sse_comment, sse_frame
 from ...services.run_service import RunChunk
+from ...tools.builtin.doc import OUTPUT_FORMATS
 from ..deps import ContainerDep
 from .schemas import (
     RunCancelOut,
@@ -79,6 +80,10 @@ async def stream_run(
     if body.mode is not None and body.mode not in ("mock", "real"):
         raise AppError(ErrorCode.BAD_REQUEST, "mode 只能是 mock 或 real")
 
+    if body.output_format is not None and body.output_format.strip().lower() not in OUTPUT_FORMATS:
+        supported = " / ".join(sorted(OUTPUT_FORMATS))
+        raise AppError(ErrorCode.BAD_REQUEST, f"output_format 仅支持：{supported}")
+
     if body.run_id:
         run = container.runs.get_run(body.run_id)
         if run.thread_id != thread_id:
@@ -95,6 +100,7 @@ async def stream_run(
             message,
             trace_id=request.state.trace_id,
             mode_override=body.mode,
+            output_format=body.output_format,
         ),
         request.state.trace_id,
     )

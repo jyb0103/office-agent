@@ -11,6 +11,7 @@ from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.security import (
     SUPPORTED_UPLOAD_EXTS,
+    UploadLimits,
     UploadValidationError,
     safe_filename,
     validate_upload,
@@ -68,6 +69,10 @@ class ArtifactService:
         self._touch(thread_id)
         return results
 
+    def _upload_limits(self) -> UploadLimits:
+        """解析防护阈值（压缩炸弹/超大文档），来自 Settings。"""
+        return UploadLimits.from_settings(self.settings)
+
     def _upload_one(self, thread_id: str, item: UploadInput) -> dict[str, Any]:
         safe_name = safe_filename(item.filename or "upload.bin")
         max_bytes = self.settings.max_upload_mb * 1024 * 1024
@@ -78,7 +83,7 @@ class ArtifactService:
                 details={"filename": safe_name},
             )
         try:
-            validate_upload(safe_name, item.content_type, item.data)
+            validate_upload(safe_name, item.content_type, item.data, limits=self._upload_limits())
         except UploadValidationError as exc:
             code = (
                 ErrorCode.FILE_PARSE_ERROR

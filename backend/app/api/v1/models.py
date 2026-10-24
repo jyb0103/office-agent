@@ -7,7 +7,14 @@ from typing import Any
 from fastapi import APIRouter, Request, status
 
 from ..deps import ContainerDep
-from .schemas import ModelCreateIn, ModelEnvelope, ModelListOut, ModelTestOut
+from .schemas import (
+    ModelCreateIn,
+    ModelEnvelope,
+    ModelKeyIn,
+    ModelKeyOut,
+    ModelListOut,
+    ModelTestOut,
+)
 
 router = APIRouter(tags=["models"])
 
@@ -35,6 +42,18 @@ async def upsert_model(
 ) -> dict[str, Any]:
     model = container.models.upsert_model(body.model_dump())
     return {"trace_id": request.state.trace_id, **model}
+
+
+@router.put(
+    "/models/{model_id}/key",
+    response_model=ModelKeyOut,
+    summary="保存供应商 Key（明文只落本地 .env，响应仅回显掩码）",
+)
+async def save_model_key(
+    model_id: str, body: ModelKeyIn, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.models.save_key(model_id, body.api_key, body.env_name)
+    return {"trace_id": request.state.trace_id, **result}
 
 
 @router.post(

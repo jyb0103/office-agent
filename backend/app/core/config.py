@@ -6,10 +6,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
+import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/app/core/config.py -> 仓库根
@@ -35,7 +39,10 @@ class Settings(BaseSettings):
     # ---- 应用 ----
     app_name: str = "office-agent-backend"
     version: str = "0.2.0"
-    environment: str = "dev"
+    # 环境标识：兼容 APP_ENV（compose/.env.example 用法）与 ENVIRONMENT 两种写法。
+    # 此前只有 environment 字段，导致 compose 里的 APP_ENV=prod 被静默忽略，
+    # 「生产环境关闭 /docs」等按环境分支的逻辑永远不生效。
+    environment: str = Field(default="dev", validation_alias=AliasChoices("APP_ENV", "ENVIRONMENT"))
     log_level: str = "INFO"
     log_format: str = "json"  # json | text
     git_sha: str = ""  # 未显式提供时由 core.utils.detect_git_sha() 填充
@@ -50,6 +57,9 @@ class Settings(BaseSettings):
     model_timeout_seconds: float = 30.0
     model_max_steps: int = 8
     model_max_tokens: int = 2000
+    # 采样温度与单次运行的 token 预算（此前硬编码在 real_engine/model_router 里）
+    model_temperature: float = 0.3
+    model_token_budget: int = 200_000
     # 各家 Key（只从环境读取）
     deepseek_api_key: str = ""
     # 通义千问：qwen_api_key（QWEN_API_KEY）兼顾 DASHSCOPE_API_KEY（旧名）
@@ -85,6 +95,16 @@ class Settings(BaseSettings):
     # ---- HTTP ----
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     max_upload_mb: int = 20
+    # 单用户兜底鉴权：配置后所有业务接口需带 X-API-Token；留空 = 关闭（本地开发默认）
+    api_token: str = ""
+    # ---- 解析防护（压缩炸弹 / 超大文档）----
+    max_uncompressed_mb: int = 256
+    max_archive_entries: int = 2000
+    max_pdf_pages: int = 500
+    max_parsed_chars: int = 1_000_000
+    # ---- 模型请求防护 ----
+    # 允许模型 base_url 指向的域名白名单（留空 = 只做内网地址段黑名单）
+    model_base_url_allowlist: str = ""
 
     def model_post_init(self, _context: Any) -> None:
         # DASHSCOPE_API_KEY 旧名兼容：合并到 qwen_api_key（providers/base 只读该字段）
@@ -190,6 +210,22 @@ class Settings(BaseSettings):
     def mode(self) -> str:
         return "real" if self.real_model_configured else "mock"
 
+    @property
+    def is_prod(self) -> bool:
+        return self.environment.strip().lower() in ("prod", "production")
+
+    @property
+    def is_auth_enabled(self) -> bool:
+        return bool(self.api_token)
+
+    @property
+    def model_base_url_allowlist_hosts(self) -> set[str]:
+        return {
+            host.strip().lower()
+            for host in self.model_base_url_allowlist.split(",")
+            if host.strip()
+        }
+
     def ensure_dirs(self) -> None:
         for path in (
             self.uploads_path,
@@ -201,6 +237,63 @@ class Settings(BaseSettings):
         db = self.sqlite_path
         if db and db.name != ":memory:":
             db.parent.mkdir(parents=True, exist_ok=True)
+
+    # ---------- 密钥写入（本地单用户「添加 Key」） ----------
+    # env 变量名 -> Settings 字段名。写入后既改进程环境变量，也改当前 Settings
+    # 实例，使下一次运行立即生效（无需重启）。
+    _SECRET_FIELDS: ClassVar[dict[str, str]] = {
+        "DEEPSEEK_API_KEY": "deepseek_api_key",
+        "QWEN_API_KEY": "qwen_api_key",
+        "DASHSCOPE_API_KEY": "dashscope_api_key",
+        "GLM_API_KEY": "glm_api_key",
+        "OPENAI_API_KEY": "openai_api_key",
+    }
+
+    def apply_secret(self, env_name: str, value: str) -> None:
+        """把 Key 写入当前进程与 Settings 实例（只作用于本机运行期）。"""
+        env_name = env_name.strip()
+        if not env_name:
+            raise ValueError("环境变量名不能为空")
+        os.environ[env_name] = value
+        field = self._SECRET_FIELDS.get(env_name)
+        if field:
+            object.__setattr__(self, field, value)
+            if field == "dashscope_api_key":
+                object.__setattr__(self, "qwen_api_key", value)
+        # get_settings() 的缓存指向同一实例，无需 cache_clear
+
+    @property
+    def env_file_path(self) -> Path:
+        return PROJECT_ROOT / ".env"
+
+    def persist_secret(self, env_name: str, value: str) -> bool:
+        """把 Key 落盘到仓库 .env（已 gitignore），重启后仍生效。
+
+        返回 True 表示已写入；写失败（只读文件系统/权限）返回 False，
+        由调用方提示「需手动配置环境变量」。
+        """
+        path = self.env_file_path
+        line = f"{env_name}={value}"
+        try:
+            existing = path.read_text(encoding="utf-8") if path.exists() else ""
+            lines = existing.splitlines()
+            pattern = re.compile(rf"^\s*{re.escape(env_name)}\s*=")
+            replaced = False
+            for index, item in enumerate(lines):
+                if pattern.match(item):
+                    lines[index] = line
+                    replaced = True
+                    break
+            if not replaced:
+                if lines and lines[-1].strip():
+                    lines.append("")
+                lines.append(line)
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            with contextlib.suppress(OSError):
+                path.chmod(0o600)
+            return True
+        except OSError:
+            return False
 
     def redacted(self) -> dict[str, Any]:
         """用于日志/健康检查的脱敏配置快照（不含任何 Key）。"""
