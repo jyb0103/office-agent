@@ -139,8 +139,9 @@ class SettingsService:
             "env_hints": {key: _ENV_HINTS[key] for key in _EDITABLE if key in _ENV_HINTS},
             "secrets": self._secret_refs(),
             "database_url": self.settings.database_url.split("@")[-1],
-            "upload_dir": self.settings.upload_dir,
-            "artifact_dir": self.settings.artifact_dir,
+            # 给界面看的是真实可访问的绝对路径（相对路径点不开也没法复制去用）
+            "upload_dir": str(self.settings.uploads_path),
+            "artifact_dir": str(self.settings.artifacts_path),
             "log_level": self.settings.log_level,
             "environment": self.settings.environment,
         }

@@ -35,6 +35,15 @@
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
 - **契约可校验**：`contracts/openapi.v1.json`（32 paths / 40 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
 - **真实模型**：DeepSeek 默认（OpenAI 兼容），千问/GLM 可切换，fallback 链 + 降级；无 Key 自动 mock。
+- **代码执行**：`code.run_python` 在受控目录跑 Python 脚本（`$OA_INPUTS` 读素材、`$OA_OUTPUT_DIR` 写产物），
+  执行完自动登记为产物，适合「用 python-docx 改既有文档 / 用 pandas 汇总表格」这类模板做不了的加工；
+  高风险，默认走审批，子进程不继承任何 Key。
+- **界面**：浅色/深色主题（顶栏太阳/月亮，本地记忆）、90% 基准缩放（设置→外观可在 85–100% 微调）、
+  自绘圆角下拉（原生 select 的系统弹层无法圆角化）、所有可交互元素都有对比明显的 hover 反馈
+  （`--color-surface-hover` / `--color-brand-solid` 两个令牌统一控制，深浅色各一套）。
+- **本机存储可访问**：设置 → 数据与路径 显示上传/产物目录的绝对路径，点「打开」直接唤起系统文件管理器
+  （`GET /storage/paths` + `POST /storage/reveal`，只允许这两个固定目录）。
+- **会话由用户决定**：回到首页会恢复上次打开的会话（`oa:last-thread`），只有点「新建会话」才开始新会话。
 - **可验证的质量**：后端 117 passed / 覆盖率 84.70%（core 88%）；30 条 smoke；Playwright 6 条；CI 六门禁。
 - **可交接**：README + CONTRIBUTING + ADR 0001–0005 + `docs/acceptance.md`（DoD 30 条）+ `KNOWN_ISSUES.md`。
 
@@ -330,7 +339,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 | `DEEPSEEK_API_KEY` / `DASHSCOPE_API_KEY` / `GLM_API_KEY` | 供应商 Key（只放 .env） | 空 |
 | `MODEL_TIMEOUT_SECONDS` / `MODEL_MAX_STEPS` | 超时 / ReAct 步数上限 | `60` / `8` |
 | `DATABASE_URL` | SQLite/PostgreSQL 连接串 | `sqlite:///data/app.db` |
-| `APPROVAL_RULES` / `APPROVAL_TIMEOUT_SECONDS` | 审批工具 / 超时 | `doc.generate_report,file.delete` / `180` |
+| `APPROVAL_RULES` / `APPROVAL_TIMEOUT_SECONDS` | 审批工具 / 超时 | `doc.generate_report,file.delete,code.run_python` / `180` |
 | `UPLOAD_DIR` / `ARTIFACT_DIR` | 目录 | `./data/{uploads,artifacts}` |
 | `LOG_FORMAT` | `json / text` | `json` |
 | `FEATURE_FLAGS` | 特性开关（JSON） | `{}` |

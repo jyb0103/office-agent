@@ -171,7 +171,8 @@ describe('ArtifactsPage 多选删除', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: '选择 报告.txt' }));
     expect(screen.getByText('已选 1 项')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('按类型筛选'), { target: { value: 'pdf' } });
+    fireEvent.click(screen.getByLabelText('按类型筛选'));
+    fireEvent.click(await screen.findByRole('option', { name: 'PDF' }));
     await waitFor(() => expect(screen.queryByText(/已选/)).toBeNull());
   });
 

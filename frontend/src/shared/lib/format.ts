@@ -67,6 +67,7 @@ const TOOL_LABELS: Record<string, string> = {
   'doc.generate_report': '生成文档',
   'doc.generate': '生成文档',
   'file.delete': '删除产物',
+  'code.run_python': '执行 Python',
   'web.search': '检索资料',
   'knowledge.search': '检索知识库',
 };

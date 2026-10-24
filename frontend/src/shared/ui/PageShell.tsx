@@ -1,10 +1,35 @@
-import { NavLink, Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../config/feature-flags';
-import { IconLogo } from './Icons';
-import { Tooltip } from './primitives';
+import { toggleTheme, useTheme } from '../lib/theme';
+import { IconChevronLeft, IconLogo, IconMoon, IconSun } from './Icons';
+import { IconButton, Tooltip } from './primitives';
 import type { ReactNode } from 'react';
 
-/** 二级页面统一外壳：顶部导航 + 内容容器（运行/产物/审计/设置共用）。 */
+/** 顶部导航项：位置固定，不随各页右侧动作按钮变化而左右移动。 */
+function NavLinks({ className }: { className: string }) {
+  const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
+  return (
+    <nav className={className} aria-label="页面导航">
+      {navItems.map((item) => (
+        <NavLink
+          key={item.key}
+          to={item.path}
+          className={({ isActive }) =>
+            `rounded-full px-3 py-1.5 text-regular font-medium transition-colors ${
+              isActive
+                ? 'bg-brand-soft text-brand-strong'
+                : 'text-muted hover:bg-surface-hover hover:text-ink'
+            }`
+          }
+        >
+          {item.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** 二级页面统一外壳：顶部导航 + 内容容器（产物/审计/设置/知识库共用）。 */
 export function PageShell({
   title,
   description,
@@ -16,37 +41,40 @@ export function PageShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
+  const theme = useTheme();
 
   return (
     <div className="flex h-dvh flex-col bg-canvas">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-        <Tooltip label="返回工作台" side="bottom">
+      <header className="relative flex h-13 shrink-0 items-center gap-2.5 border-b border-line bg-surface px-4">
+        <Tooltip label="回到工作台" side="bottom">
           <Link to="/" className="flex items-center gap-2">
-            <IconLogo size={20} />
+            <IconLogo size={21} />
             <span className="text-regular font-semibold text-ink">Office Agent</span>
           </Link>
         </Tooltip>
         <span className="h-4 w-px bg-line" />
-        <h1 className="text-mini font-semibold text-ink">{title}</h1>
-        <nav className="ml-4 hidden items-center gap-0.5 md:flex" aria-label="页面导航">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.key}
-              to={item.path}
-              className={({ isActive }) =>
-                `rounded-control px-2 py-1 text-caption transition-colors ${
-                  isActive
-                    ? 'bg-brand-soft font-medium text-brand-strong'
-                    : 'text-muted hover:bg-surface-sunken hover:text-ink'
-                }`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
+        <h1 className="text-regular font-semibold text-ink">{title}</h1>
+
+        {/* 宽屏：导航绝对居中，任何页面的动作按钮都不会把它推来推去 */}
+        <NavLinks className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 lg:flex" />
+
+        <div className="ml-auto flex items-center gap-3">
+          {/* 中等宽度放不下居中导航，退回行内排布 */}
+          <NavLinks className="hidden items-center gap-1 md:flex lg:hidden" />
+          <span className="hidden h-4 w-px bg-line md:block lg:hidden" />
+          {/* 每个页面都能一键回工作台，不只靠左上角 logo */}
+          <Link
+            to="/"
+            className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-3 text-mini font-medium text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink"
+          >
+            <IconChevronLeft size={13} />
+            返回首页
+          </Link>
+          <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
+            {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+          </IconButton>
+          {actions}
+        </div>
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto">

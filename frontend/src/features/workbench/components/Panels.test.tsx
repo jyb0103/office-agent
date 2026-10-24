@@ -1,6 +1,6 @@
 /**
- * 右栏与输入区的辅助面板：运行摘要卡、用量额度卡、快捷入口。
- * 后两个会打 /usage/summary，用假 api 覆盖 loading / ready / error / 重试 四条路径。
+ * 右栏与输入区的辅助面板：运行摘要卡、快捷入口。
+ * 快捷入口会打 /usage/summary 与 /models，用假 api 覆盖 loading / ready / error / 重试 四条路径。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -8,14 +8,26 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatCost, formatNumber } from '../../../shared/lib/format';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
 import { RunSummaryCard } from './RunSummaryCard';
-import { UsageQuotaCard } from './UsageQuotaCard';
 import type { UsageSummary } from '../state/workbench';
 
 const usageMock = vi.hoisted(() => ({ getUsageSummary: vi.fn() }));
+const modelMock = vi.hoisted(() => ({ listModels: vi.fn(), updateSettings: vi.fn() }));
 
 vi.mock('../../audit', () => ({
   auditApi: { getUsageSummary: usageMock.getUsageSummary },
 }));
+
+vi.mock('../../settings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../settings')>();
+  return {
+    ...actual,
+    settingsApi: {
+      ...actual.settingsApi,
+      listModels: modelMock.listModels,
+      updateSettings: modelMock.updateSettings,
+    },
+  };
+});
 
 function usageOut(range: string, patch: Record<string, unknown> = {}) {
   return {
@@ -122,93 +134,60 @@ describe('RunSummaryCard', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* UsageQuotaCard                                                      */
-/* ------------------------------------------------------------------ */
-
-describe('UsageQuotaCard', () => {
-  beforeEach(() => {
-    usageMock.getUsageSummary.mockImplementation((options: { range?: string }) =>
-      Promise.resolve(usageOut(options.range ?? '7d')),
-    );
-  });
-
-  it('先显示加载中，再把 30 天与累计消耗分开呈现', async () => {
-    usageMock.getUsageSummary.mockImplementation((options: { range?: string }) =>
-      Promise.resolve(
-        options.range === 'all'
-          ? usageOut('all', { cost_cny: 9.87 })
-          : usageOut('30d', { cost_cny: 1.23 }),
-      ),
-    );
-    render(<UsageQuotaCard />);
-
-    expect(screen.getByText('用量加载中…')).toBeInTheDocument();
-
-    await waitFor(() => expect(screen.getByText('近 30 天消耗')).toBeInTheDocument());
-    expect(screen.getByText(formatCost(1.23))).toBeInTheDocument();
-    expect(screen.getByText(formatCost(9.87))).toBeInTheDocument();
-    expect(screen.getByText('12 次')).toBeInTheDocument();
-    expect(screen.getByText(formatNumber(34_567))).toBeInTheDocument();
-    // 供应商取消耗最高的那个（标题与页脚都会出现，所以用 getAllByText）
-    expect(screen.getAllByText(/DeepSeek/).length).toBeGreaterThanOrEqual(1);
-  });
-
-  it('充值 / 明细按钮都跳供应商开放平台', async () => {
-    const open = vi.fn();
-    vi.stubGlobal('open', open);
-    render(<UsageQuotaCard />);
-
-    await waitFor(() => expect(screen.getByRole('button', { name: /充值/ })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /充值/ }));
-    expect(open).toHaveBeenCalledWith(expect.stringContaining('http'), '_blank', 'noopener');
-
-    fireEvent.click(screen.getByRole('button', { name: /明细/ }));
-    expect(open).toHaveBeenCalledTimes(2);
-    vi.unstubAllGlobals();
-  });
-
-  it('加载失败给出错误态，重试会重新请求', async () => {
-    usageMock.getUsageSummary
-      .mockRejectedValueOnce(new Error('挂了'))
-      .mockRejectedValueOnce(new Error('挂了'));
-    render(<UsageQuotaCard />);
-
-    await waitFor(() => expect(screen.getByText('用量加载失败')).toBeInTheDocument());
-
-    usageMock.getUsageSummary.mockImplementation((options: { range?: string }) =>
-      Promise.resolve(usageOut(options.range ?? '7d')),
-    );
-    fireEvent.click(screen.getByRole('button', { name: /重试/ }));
-
-    await waitFor(() => expect(screen.getByText('近 30 天消耗')).toBeInTheDocument());
-  });
-
-  it('没有用量数据时全部显示 0，不崩', async () => {
-    usageMock.getUsageSummary.mockResolvedValue(
-      usageOut('30d', { runs: 0, tokens: 0, cost_cny: 0, by_provider: [] }),
-    );
-    render(<UsageQuotaCard />);
-
-    await waitFor(() => expect(screen.getByText('0 次')).toBeInTheDocument());
-    expect(screen.getAllByText('¥0.00').length).toBeGreaterThanOrEqual(2);
-  });
-});
-
-/* ------------------------------------------------------------------ */
 /* ComposerQuickAccess                                                 */
 /* ------------------------------------------------------------------ */
+
+const MODEL_ROWS = [
+  {
+    id: 'env:deepseek',
+    provider: 'deepseek',
+    base_url: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    api_key_ref: 'env:DEEPSEEK_API_KEY',
+    configured: true,
+    enabled: true,
+    priority: 0,
+    builtin: true,
+    last_probe: null,
+    extra: {},
+  },
+  {
+    id: 'env:qwen',
+    provider: 'qwen',
+    base_url: '',
+    model: 'qwen-plus',
+    api_key_ref: 'env:QWEN_API_KEY',
+    configured: false,
+    enabled: true,
+    priority: 0,
+    builtin: true,
+    last_probe: null,
+    extra: {},
+  },
+];
 
 describe('ComposerQuickAccess', () => {
   beforeEach(() => {
     usageMock.getUsageSummary.mockImplementation((options: { range?: string }) =>
       Promise.resolve(usageOut(options.range ?? '7d')),
     );
+    modelMock.listModels.mockResolvedValue({
+      data: { trace_id: 'tr', models: MODEL_ROWS },
+      traceId: 'tr',
+    });
+    modelMock.updateSettings.mockResolvedValue({ data: {}, traceId: 'tr' });
   });
 
-  function renderAccess(props: { model?: string | null; isMock?: boolean } = {}) {
+  function renderAccess(
+    props: { model?: string | null; isMock?: boolean; onModelChanged?: () => void } = {},
+  ) {
     return render(
       <MemoryRouter>
-        <ComposerQuickAccess model={props.model ?? null} isMock={props.isMock ?? false} />
+        <ComposerQuickAccess
+          model={props.model ?? null}
+          isMock={props.isMock ?? false}
+          onModelChanged={props.onModelChanged}
+        />
       </MemoryRouter>,
     );
   }
@@ -216,7 +195,7 @@ describe('ComposerQuickAccess', () => {
   it('默认两个按钮都收起', () => {
     renderAccess();
     expect(screen.queryByText('当前用量')).toBeNull();
-    expect(screen.queryByText('当前模型')).toBeNull();
+    expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
   });
 
   it('点用量展开近 7 天速览', async () => {
@@ -236,31 +215,57 @@ describe('ComposerQuickAccess', () => {
     expect(screen.queryByText('近 7 天')).toBeNull();
   });
 
-  it('模型面板：无模型时回落 mock-scripted，mock 与真实徽标不同', () => {
-    const { unmount } = renderAccess({ model: null, isMock: true });
+  it('模型面板：全部模型都列出，已配置的单独标注', async () => {
+    renderAccess({ model: 'deepseek-chat', isMock: true });
     fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
-    expect(screen.getByText('mock-scripted')).toBeInTheDocument();
+
+    expect(await screen.findByText('deepseek-chat')).toBeInTheDocument();
+    expect(screen.getByText('qwen-plus')).toBeInTheDocument();
+    expect(screen.getByText('已配置')).toBeInTheDocument();
+    expect(screen.getByText('未配置')).toBeInTheDocument();
+    expect(screen.getByText('1 个已配置 / 共 2 个')).toBeInTheDocument();
     expect(screen.getByText('本地 mock')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /前往设置管理/ })).toHaveAttribute('href', '/settings');
-    unmount();
+  });
 
-    renderAccess({ model: 'deepseek-chat', isMock: false });
+  it('点已配置的模型会写回设置并刷新外层', async () => {
+    const onModelChanged = vi.fn();
+    renderAccess({ model: 'mock-scripted', onModelChanged });
     fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
-    expect(screen.getByText('deepseek-chat')).toBeInTheDocument();
-    expect(screen.getByText('real')).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByText('deepseek-chat'));
+
+    await waitFor(() =>
+      expect(modelMock.updateSettings).toHaveBeenCalledWith({
+        model_provider: 'deepseek',
+        model_name: 'deepseek-chat',
+      }),
+    );
+    expect(onModelChanged).toHaveBeenCalled();
+    expect(await screen.findByText(/已切换到 deepseek-chat/)).toBeInTheDocument();
+  });
+
+  it('未配置 Key 的模型是禁用态，点不动', async () => {
+    renderAccess();
+    fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
+
+    const row = await screen.findByText('qwen-plus');
+    expect(row.closest('button')).toBeDisabled();
+    expect(modelMock.updateSettings).not.toHaveBeenCalled();
   });
 
   it('点击面板外部 / 按 Esc 都收起', () => {
     renderAccess();
-    fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
-    expect(screen.getByText('当前模型')).toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: '模型选择' });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('link', { name: /前往设置管理/ })).toBeInTheDocument();
 
     fireEvent.mouseDown(document.body);
-    expect(screen.queryByText('当前模型')).toBeNull();
+    expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
+    fireEvent.click(trigger);
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByText('当前模型')).toBeNull();
+    expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
   });
 
   it('用量接口失败时面板显示错误态', async () => {

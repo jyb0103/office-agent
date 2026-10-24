@@ -29,13 +29,15 @@ export function EmptyState({
         <button
           type="button"
           onClick={onUploadRequest}
-          className="group flex w-full flex-col items-start gap-1 rounded-card border border-line bg-surface px-3.5 py-3 text-left shadow-card transition-colors hover:border-brand-line hover:bg-brand-soft/40"
+          className="group flex w-full flex-col items-start gap-1 rounded-card border border-line bg-surface px-3.5 py-3 text-left shadow-card transition-all duration-150 hover:border-brand-border hover:bg-brand-soft/70 hover:shadow-pop active:bg-brand-soft"
         >
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
+          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-surface-sunken text-muted transition-colors group-hover:bg-brand-solid group-hover:text-white">
             <IconPaperclip size={15} />
           </span>
-          <span className="mt-1 text-mini font-semibold text-ink">上传素材</span>
-          <span className="text-caption text-faint">
+          <span className="mt-1 text-mini font-semibold text-ink transition-colors group-hover:text-brand-strong">
+            上传素材
+          </span>
+          <span className="text-caption text-faint transition-colors group-hover:text-ink-soft">
             docx / txt / md / pdf / xlsx / csv（素材会解析成文本，产物格式可在输入区改选）
           </span>
         </button>
@@ -52,11 +54,16 @@ export function EmptyState({
               key={template.id}
               type="button"
               onClick={() => onTemplate(template)}
-              className="group inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-caption text-ink-soft shadow-card transition-colors hover:border-brand-line hover:bg-brand-soft/50 hover:text-brand-strong"
+              className="group inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-caption text-ink-soft shadow-card transition-all duration-150 hover:border-brand-border hover:bg-brand-soft hover:text-brand-strong hover:shadow-pop active:bg-brand-soft/80"
             >
               {template.label}
-              <span className="text-faint group-hover:text-brand">{template.hint}</span>
-              <IconArrowRight size={11} className="text-faint" />
+              <span className="text-faint transition-colors group-hover:text-brand-strong">
+                {template.hint}
+              </span>
+              <IconArrowRight
+                size={11}
+                className="text-faint transition-colors group-hover:text-brand"
+              />
             </button>
           ))}
         </div>

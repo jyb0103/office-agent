@@ -96,7 +96,7 @@ export function KeyRefModal({
           <button
             type="button"
             onClick={() => setReveal((value) => !value)}
-            className="absolute right-1 top-1 h-6 rounded-chip px-2 text-caption text-muted hover:bg-surface-sunken hover:text-ink"
+            className="absolute right-1 top-1 h-6 rounded-chip px-2 text-caption text-muted hover:bg-surface-hover hover:text-ink"
           >
             {reveal ? '隐藏' : '显示'}
           </button>

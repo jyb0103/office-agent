@@ -99,33 +99,46 @@ describe('settingsApi（mock 模式）', () => {
     expect(result.data.trace_id).toBe('mock-trace');
   });
 
-  it('listModels 初始只含内置 mock 模型', async () => {
+  it('listModels 列出全部已知供应商，只有 mock 是已配置', async () => {
     const api = await freshSettingsApi();
     const result = await api.listModels();
-    expect(result.data.models).toHaveLength(1);
-    expect(result.data.models[0]).toMatchObject({ id: 'mock', builtin: true, configured: true });
+    const models = result.data.models;
+    expect(models).toHaveLength(4);
+    expect(models[0]).toMatchObject({ id: 'mock', builtin: true, configured: true });
+    // 未配置 Key 的供应商也要返回，界面才能标注出差异
+    const others = models.slice(1);
+    expect(others.map((model) => model.provider)).toEqual(['deepseek', 'qwen', 'glm']);
+    expect(others.every((model) => model.configured === false)).toBe(true);
   });
 
-  it('upsertModel：新供应商入列，已存在供应商只更新 api_key_ref', async () => {
+  it('upsertModel：已存在供应商就地更新，新供应商才追加', async () => {
     const api = await freshSettingsApi();
-    const created = await api.upsertModel({ provider: 'qwen', api_key_ref: 'env:QWEN_API_KEY' });
+    // 已知供应商（deepseek）再登记一次：只更新引用，不新增条目
+    const updated = await api.upsertModel({
+      provider: 'deepseek',
+      api_key_ref: 'env:DEEPSEEK_API_KEY',
+      base_url: 'https://example.test/v1',
+    });
+    expect(updated.data).toMatchObject({
+      id: 'env:deepseek',
+      provider: 'deepseek',
+      api_key_ref: 'env:DEEPSEEK_API_KEY',
+    });
+    expect((await api.listModels()).data.models).toHaveLength(4);
+
+    // 未知供应商才追加
+    const created = await api.upsertModel({
+      provider: 'openai',
+      api_key_ref: 'env:OPENAI_API_KEY',
+    });
     expect(created.data).toMatchObject({
-      id: 'mock-qwen',
-      provider: 'qwen',
-      api_key_ref: 'env:QWEN_API_KEY',
+      id: 'mock-openai',
+      provider: 'openai',
+      api_key_ref: 'env:OPENAI_API_KEY',
       configured: false,
       builtin: false,
     });
-
-    const updated = await api.upsertModel({
-      provider: 'qwen',
-      api_key_ref: 'env:QWEN_API_KEY',
-      base_url: 'https://example.test/v1',
-    });
-    expect(updated.data.id).toBe('mock-qwen');
-    expect(updated.data.api_key_ref).toBe('env:QWEN_API_KEY');
-    // 同一供应商不应产生重复条目
-    expect((await api.listModels()).data.models).toHaveLength(2);
+    expect((await api.listModels()).data.models).toHaveLength(5);
   });
 
   it('saveModelKey：置为已配置，返回掩码且 persisted=false（不落盘明文）', async () => {

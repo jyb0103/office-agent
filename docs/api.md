@@ -19,7 +19,7 @@
 - **认证**：本版单用户，无鉴权；不要将服务暴露到公网。
 - **OpenAPI**：`/openapi.json`、`/docs`（40 个操作 / 32 条路径）。
 
-## 1. 接口清单（32 paths / 40 operations）
+## 1. 接口清单（34 paths / 42 operations）
 
 ### 1.1 健康检查
 
@@ -109,6 +109,20 @@
 可写白名单：`approval_rules`、`mock_mode`、`model_provider`、`model_name`、`fallback_chain`、
 `max_upload_mb`、`model_timeout_seconds`、`approval_timeout_seconds`、`feature_flags`。
 
+### 1.7.1 本机存储目录
+
+设置页要能真的「访问」存储路径（而不是只显示一行 `./data/uploads`），所以单开两个只读/无副作用接口：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/storage/paths` | 上传目录 / 产物目录的**绝对路径**、是否存在、文件数 |
+| POST | `/storage/reveal` | 在系统文件管理器中打开目录（body `{"kind":"uploads"\|"artifacts"}`） |
+
+- 只接受 `uploads` / `artifacts` 两个固定 kind，任意路径一律 400/422 —— 不做通用文件系统入口。
+- 目录不存在时 `reveal` 会先创建；唤起文件管理器失败不返回 5xx，而是 `opened=false` + `error` 原因，由界面提示。
+- `GET /settings` 里的 `upload_dir` / `artifact_dir` 现在返回服务端解析后的绝对路径；
+  `database_url` 仍然返回，但界面不再展示（对用户无意义）。
+
 ### 1.8 模型供应商
 
 | 方法 | 路径 | 说明 |
@@ -153,7 +167,7 @@
  "mode":"real","provider":"deepseek","model":"deepseek-chat","degraded":false,"mock":false,
  "tools":6,"subagents":3,"skills":["weekly-report"],"prompt_version":"1.3.0",
  "engines":["mock","real","deepagents"],"engine":"real","engine_effective":"real",
- "engine_supported":true,"approval_tools":["doc.generate_report","file.delete"]}
+ "engine_supported":true,"approval_tools":["code.run_python","doc.generate_report","file.delete"]}
 ```
 
 ### 2.2 会话
@@ -209,12 +223,13 @@
 ### 2.7 设置（来源 + 密钥引用）
 
 ```json
-{"trace_id":"tr_x","approval_rules":["doc.generate_report","file.delete"],"mock_mode":false,
+{"trace_id":"tr_x","approval_rules":["code.run_python","doc.generate_report","file.delete"],"mock_mode":false,
  "model_provider":"deepseek","model_name":"deepseek-chat",
  "fallback_chain":["deepseek","qwen","glm","mock"],
  "sources":{"model_provider":"env","approval_rules":"db"},
  "secrets":{"deepseek":{"configured":true,"ref":"env:DEEPSEEK_API_KEY"}},
- "feature_flags":{},"database_url":"sqlite:///data/app.db"}
+ "feature_flags":{},"database_url":"sqlite:///data/app.db",
+ "upload_dir":"D:/office-agent/data/uploads","artifact_dir":"D:/office-agent/data/artifacts"}
 ```
 
 ### 2.8 审计

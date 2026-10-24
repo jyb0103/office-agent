@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
 import { FEATURE_FLAGS, PLACEHOLDER_NAV } from '../config/feature-flags';
-import { IconArrowRight, IconBook, IconLogo } from './Icons';
-import { Badge, Button } from './primitives';
+import { toggleTheme, useTheme } from '../lib/theme';
+import { IconArrowRight, IconBook, IconChevronLeft, IconLogo, IconMoon, IconSun } from './Icons';
+import { Badge, Button, IconButton } from './primitives';
 import type { PlaceholderRoute } from '../config/feature-flags';
 
 const ICONS = {
@@ -10,6 +11,8 @@ const ICONS = {
 
 /** 占位页（计划书 6.4）：路由已注册、入口可点、有「即将上线」空状态。 */
 export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
+  // hooks 必须在任何 early return 之前调用，否则每次渲染顺序不一致
+  const theme = useTheme();
   const entry = PLACEHOLDER_NAV.find((item) => item.key === routeKey) ?? PLACEHOLDER_NAV[0];
   if (!entry) return null;
 
@@ -25,11 +28,18 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
         </Link>
         <span className="h-4 w-px bg-line" />
         <span className="text-mini text-muted">{entry.label}</span>
-        <Link to="/" className="ml-auto">
-          <Button variant="secondary" size="sm">
-            返回工作台
-          </Button>
-        </Link>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Link
+            to="/"
+            className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-3 text-mini font-medium text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink"
+          >
+            <IconChevronLeft size={13} />
+            返回首页
+          </Link>
+          <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
+            {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+          </IconButton>
+        </div>
       </header>
 
       <main className="flex flex-1 items-center justify-center p-6">
@@ -52,7 +62,7 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
           <div className="mt-6 flex items-center justify-center gap-2">
             <Link to="/">
               <Button variant="primary" size="md" trailing={<IconArrowRight size={14} />}>
-                回到工作台
+                返回首页
               </Button>
             </Link>
             <Button

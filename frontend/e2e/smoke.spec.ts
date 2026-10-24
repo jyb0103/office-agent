@@ -25,7 +25,7 @@ test.describe('冒烟：页面可达', () => {
   test('知识库占位页可达', async ({ page }) => {
     await page.goto('/knowledge');
     await expect(page.getByText('即将上线').first()).toBeVisible();
-    await expect(page.getByRole('button', { name: '返回工作台' })).toBeVisible();
+    await expect(page.getByRole('link', { name: /返回首页/ }).first()).toBeVisible();
   });
 
   test('右栏只保留审批与产物（素材框已移除）', async ({ page }) => {
@@ -62,21 +62,32 @@ test.describe('冒烟：页面可达', () => {
 });
 
 test.describe('Mock 模式：新交互', () => {
-  test('右栏用量与额度：真实数据 + 充值跳转官方', async ({ page }) => {
+  test('右栏不再放用量与额度（只留审批与产物）', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    await expect(page.getByText('用量与额度')).toBeVisible();
-    // 真实数据：近 30 天消耗 / 运行 / tokens / 累计消耗（mock fixture：¥0.06、8,123）
-    await expect(page.getByText('近 30 天消耗')).toBeVisible();
-    await expect(page.getByText('¥0.06').first()).toBeVisible();
-    await expect(page.getByText('8,123')).toBeVisible();
-    // 不再有虚拟余额与本地充值弹窗
-    await expect(page.getByText('可用额度')).toBeHidden();
+    await expect(page.getByText('审批', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('产物', { exact: true }).first()).toBeVisible();
+    // 用量与额度已按需求从右栏移除，充值入口一并下线
+    await expect(page.getByText('用量与额度')).toBeHidden();
+    await expect(page.getByRole('button', { name: '充值', exact: true })).toHaveCount(0);
+  });
 
-    // 充值按钮：跳转供应商开放平台（新标签页，不离开应用）
-    const recharge = page.getByRole('button', { name: '充值', exact: true });
-    await expect(recharge).toBeVisible();
-    await expect(page.getByText('按量计费')).toBeVisible();
+  test('顶栏太阳/月亮切换整页配色', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const html = page.locator('html');
+
+    await page.getByRole('button', { name: '切换到深色' }).click();
+    await expect(html).toHaveClass(/dark/);
+    await page.getByRole('button', { name: '切换到浅色' }).click();
+    await expect(html).not.toHaveClass(/dark/);
+  });
+
+  test('未选会话点审计：给提示而不是禁用', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const audit = page.getByRole('button', { name: '审计', exact: true });
+    await expect(audit).toBeEnabled();
+    await audit.click();
+    await expect(page.getByText(/当前还没有可审计的运行/)).toBeVisible();
   });
 
   test('左栏自定义个人模板', async ({ page }) => {
@@ -178,8 +189,14 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByText('按模型')).toBeVisible();
     await expect(page.getByRole('button', { name: /导出 JSON/ })).toBeHidden();
     await expect(page.getByRole('button', { name: /导出 CSV/ })).toBeHidden();
-    // 时间维度筛选
-    await page.getByLabel('时间维度').selectOption('7d');
+    // 时间维度筛选：审计数据是异步装载的，页面可能重渲染一次把刚展开的弹层收起，
+    // 所以用 toPass 重试「展开 → 看到选项」，再点具体项
+    const rangeTrigger = page.getByLabel('时间维度');
+    await expect(async () => {
+      await rangeTrigger.click();
+      await expect(page.getByRole('option', { name: '近 7 天' })).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
+    await page.getByRole('option', { name: '近 7 天' }).click();
     await expect(page.getByText('当前范围：近 7 天 · 全部会话')).toBeVisible();
     await page.getByRole('button', { name: '清除筛选条件' }).click();
     await expect(page.getByText('当前范围：近 30 天 · 全部会话')).toBeVisible();
@@ -241,8 +258,10 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByText('产物中心').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByLabel('按类型筛选')).toBeVisible();
 
-    // 类型下拉覆盖全部类型（含 md / csv / html）
-    const options = await page.getByLabel('按类型筛选').locator('option').allTextContents();
+    // 类型下拉覆盖全部类型（含 md / csv / html）：自绘下拉要先展开才拿得到 option
+    await page.getByLabel('按类型筛选').click();
+    const options = await page.getByRole('option').allTextContents();
+    await page.keyboard.press('Escape');
     expect(options).toEqual(
       expect.arrayContaining(['全部类型', 'Word 文档', 'Excel 表格', 'Markdown', 'CSV 表格']),
     );

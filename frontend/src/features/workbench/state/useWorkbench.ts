@@ -17,6 +17,7 @@ import { auditApi } from '../../audit';
 import { resumeRunEvents, runsApi, streamRun } from '../../runs';
 import { sessionsApi } from '../../sessions';
 import { settingsApi } from '../../settings';
+import { clearLastThreadId, readLastThreadId, writeLastThreadId } from './last-thread';
 import {
   failureToError,
   normalizeRunMode,
@@ -47,6 +48,8 @@ export function useWorkbench() {
 
   useEffect(() => {
     threadIdRef.current = state.threadId;
+    // 记住当前会话：路由切走再回来时据此恢复，避免每次回首页都变成新会话
+    if (state.threadId) writeLastThreadId(state.threadId);
   }, [state.threadId]);
 
   const notify = useCallback((kind: 'info' | 'error', text: string, traceId?: string | null) => {
@@ -105,6 +108,49 @@ export function useWorkbench() {
     void checkHealth();
     void loadSessions();
   }, [checkHealth, loadSessions]);
+
+  /**
+   * 回到工作台时恢复上次打开的会话（只跑一次）。
+   * 没有记录 / 记录已失效就保持空状态 —— 是否新建会话完全由用户点「新建会话」决定，
+   * 任何情况下都不在挂载时自动建线程。
+   */
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = readLastThreadId();
+    if (!saved) return;
+
+    void (async () => {
+      try {
+        const [detailResult, auditResult] = await Promise.allSettled([
+          sessionsApi.getThread(saved),
+          auditApi.getAudit(saved),
+        ]);
+        if (detailResult.status === 'rejected') {
+          clearLastThreadId(); // 会话已删 / 后端重置：丢掉记录，停在空状态
+          return;
+        }
+        // 请求期间用户已经选了别的会话或新建了会话：以用户操作为准，不覆盖
+        if (threadIdRef.current !== null) return;
+
+        const detail = detailResult.value.data;
+        dispatch({
+          type: 'thread/selected',
+          threadId: saved,
+          title: detail.title ?? '会话',
+          history: toHistoryMessages(detail),
+          ...toThreadAssets(detail),
+          approvals:
+            auditResult.status === 'fulfilled'
+              ? toApprovalItems(auditResult.value.data.approvals ?? [])
+              : [],
+        });
+      } catch {
+        clearLastThreadId();
+      }
+    })();
+  }, []);
 
   // notice 自动消失
   useEffect(() => {
@@ -171,6 +217,8 @@ export function useWorkbench() {
   const newThread = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
+    // 用户主动开新会话：把「上次会话」清掉，否则刷新/回首页又会被恢复回来
+    clearLastThreadId();
     dispatch({ type: 'thread/new' });
   }, []);
 
@@ -205,9 +253,11 @@ export function useWorkbench() {
 
   const deleteThread = useCallback(
     async (threadId: string) => {
+      const wasActive = threadIdRef.current === threadId;
       try {
         await sessionsApi.deleteThread(threadId);
         dispatch({ type: 'sessions/removed', threadId });
+        if (wasActive) clearLastThreadId();
         notify('info', '会话已删除（软删）');
       } catch (error) {
         notify('error', `删除会话失败：${errorMessage(error)}`);

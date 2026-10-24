@@ -16,6 +16,7 @@
   --color-surface: #ffffff;
   --color-surface-soft: #fbfbfc;
   --color-surface-sunken: #f2f4f7;
+  --color-surface-hover: #e9edf3; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
   --color-line: #e4e7ec;
   --color-line-strong: #d0d5dd;
   --color-ink: #101828;
@@ -26,6 +27,13 @@
   --color-brand-strong: #1d4ed8;
   --color-brand-soft: #eff4ff;
   --color-brand-line: #c7d7fe;
+  /* 实色按钮与实色边框单独走一组：文字用的 brand 在深色下会被提亮，
+     直接拿它当按钮底色会在暗色主题里变成「浅蓝发白」 */
+  --color-brand-solid: #2563eb;
+  --color-brand-solid-hover: #1d4ed8;
+  --color-brand-border: #2563eb;
+  --color-tooltip: #101828;
+  --color-tooltip-ink: #ffffff;
   --color-ok: #067647;
   --color-ok-soft: #ecfdf3;
   --color-ok-line: #abefc6;
@@ -54,7 +62,7 @@
 
   /* 间距（rem 单位跟着根字号缩放：见下方 html { font-size } 的 90% 基准） */
   --spacing-gutter: 1.5rem;
-  --spacing-rail: 13.75rem; /* 220px @16 基准 */
+  --spacing-rail: 16.5rem; /* 264px @16 基准 */
   --spacing-panel: 20rem; /* 320px @16 基准 */
 
   /* 圆角 / 阴影 */
@@ -65,12 +73,56 @@
   --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18);
 }
 
+/* ------------------------------------------------------------------
+   暗色主题：只覆盖变量，组件里的 bg-surface / text-ink 等类自动跟随。
+   挂在 html.dark（比 :root 高一档特异度），由 shared/lib/theme.ts 切换。
+   ------------------------------------------------------------------ */
+html.dark {
+  color-scheme: dark;
+
+  --color-canvas: #141416;
+  --color-surface: #1c1c1f;
+  --color-surface-soft: #222225;
+  --color-surface-sunken: #2a2a2e;
+  --color-surface-hover: #2c2c31;
+  --color-line: #303035;
+  --color-line-strong: #3d3d43;
+  --color-ink: #f2f2f4;
+  --color-ink-soft: #d3d3da;
+  --color-muted: #9b9ba6;
+  --color-faint: #74747f;
+  --color-brand: #3b82f6;
+  --color-brand-strong: #7cb2ff;
+  --color-brand-soft: #1b2a44;
+  --color-brand-line: #2b4066;
+  --color-brand-solid: #2f6fe0;
+  --color-brand-solid-hover: #2559b8;
+  --color-brand-border: #40649e;
+  --color-tooltip: #34343c;
+  --color-tooltip-ink: #f2f2f4;
+  --color-ok: #4ade80;
+  --color-ok-soft: #12291d;
+  --color-ok-line: #235c3a;
+  --color-warn: #fbbf24;
+  --color-warn-soft: #2a2110;
+  --color-warn-line: #574118;
+  --color-danger: #f87171;
+  --color-danger-soft: #2c1618;
+  --color-danger-line: #5c2a2c;
+  --color-accent: #c4b5fd;
+  --color-accent-soft: #241f36;
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-pop: 0 14px 36px -10px rgba(0, 0, 0, 0.75);
+}
+
 @layer base {
   /* 基准字号 90%：整页等比缩到「浏览器 90% 缩放」的观感——信息密度更低、留白更多。
      Tailwind 的字号/间距/圆角全部走 rem，改这一处即可整体缩放；
-     布局里写死 px 的宽度都已换成 rem（如 max-w-[51.25rem]），避免只有字变小、容器不变。 */
+     布局里写死 px 的宽度都已换成 rem（如 max-w-[51.25rem]），避免只有字变小、容器不变。
+     设置页「外观」可在 85%~100% 之间调（写到 --ui-scale，默认 90%）。 */
   html {
-    font-size: 90%;
+    font-size: var(--ui-scale, 90%);
   }
 
   html,
@@ -91,20 +143,20 @@
   }
 
   ::selection {
-    background: #dbe7ff;
+    background: var(--color-brand-line);
   }
 
-  /* 细滚动条，演示时不抢戏 */
+  /* 细滚动条，演示时不抢戏（颜色走令牌，暗色下自动变深） */
   * {
     scrollbar-width: thin;
-    scrollbar-color: #d0d5dd transparent;
+    scrollbar-color: var(--color-line-strong) transparent;
   }
   *::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   *::-webkit-scrollbar-thumb {
-    background: #d0d5dd;
+    background: var(--color-line-strong);
     border-radius: 999px;
     border: 2px solid transparent;
     background-clip: padding-box;
@@ -211,7 +263,12 @@
   }
 }
 .shimmer {
-  background-image: linear-gradient(90deg, #eef2f7 0%, #f8fafc 50%, #eef2f7 100%);
+  background-image: linear-gradient(
+    90deg,
+    var(--color-surface-sunken) 0%,
+    var(--color-surface-soft) 50%,
+    var(--color-surface-sunken) 100%
+  );
   background-size: 320px 100%;
   animation: shimmer 1.6s linear infinite;
 }

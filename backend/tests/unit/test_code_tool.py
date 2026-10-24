@@ -1,0 +1,159 @@
+"""code.run_python 工具：高风险登记 + 真实执行 + 产物登记 + 环境变量脱敏。
+
+这条链路是「让智能体用 Python 改文档」的基础：脚本在受控目录跑，
+向 $OA_OUTPUT_DIR 写文件，执行完自动登记为可下载产物。
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Any
+
+from app.core.config import Settings
+from app.domain.entities import Artifact
+from app.domain.enums import Risk
+from app.tools.builtin import code as code_tools
+from app.tools.registry import REGISTRY
+from app.tools.spec import ToolContext
+
+
+class FakeArtifactRepo:
+    def __init__(self) -> None:
+        self.items: list[Artifact] = []
+
+    def add(self, artifact: Artifact) -> Artifact:
+        self.items.append(artifact)
+        return artifact
+
+
+class FakeStorage:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    def new_artifact_path(self, filename: str) -> Path:
+        target = self.root / filename
+        index = 1
+        while target.exists():
+            target = self.root / f"{Path(filename).stem}-{index}{Path(filename).suffix}"
+            index += 1
+        return target
+
+
+def _context(tmp_path: Path) -> ToolContext:
+    settings = Settings(
+        artifact_dir=str(tmp_path / "artifacts"),
+        upload_dir=str(tmp_path / "uploads"),
+        approval_rules="code.run_python",
+    )
+    return ToolContext(
+        thread_id="th_1",
+        run_id="run_1",
+        trace_id="tr_1",
+        settings=settings,
+        artifacts=FakeArtifactRepo(),  # type: ignore[arg-type]
+        storage=FakeStorage(tmp_path / "artifacts"),  # type: ignore[arg-type]
+    )
+
+
+def test_registered_as_high_risk() -> None:
+    spec = REGISTRY.get("code.run_python")
+    assert spec is not None, "code.run_python 未注册"
+    assert spec.risk == Risk.HIGH, "脚本执行必须走审批，不能是低风险"
+    assert "code.run_python" in Settings().approval_tools
+
+
+def test_runs_script_and_registers_output(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(
+        ctx,
+        script=(
+            "import os, pathlib\n"
+            "out = pathlib.Path(os.environ['OA_OUTPUT_DIR'])\n"
+            "(out / 'result.md').write_text('# 改好了\\n', encoding='utf-8')\n"
+            "print('done')\n"
+        ),
+    )
+
+    assert result["ok"] is True, result
+    assert result["exit_code"] == 0
+    assert "done" in result["stdout"]
+    assert [item["filename"] for item in result["outputs"]] == ["result.md"]
+    repo = ctx.artifacts
+    assert isinstance(repo, FakeArtifactRepo)
+    assert len(repo.items) == 1
+    assert repo.items[0].filename == "result.md"
+    assert repo.items[0].type == "txt"
+    assert "1 个文件" in result["_summary"]
+
+
+def test_child_process_does_not_inherit_secrets(tmp_path: Path) -> None:
+    os.environ["DEEPSEEK_API_KEY"] = "sk-should-not-leak"
+    try:
+        ctx = _context(tmp_path)
+        result = code_tools.run_python(
+            ctx,
+            script="import os; print(os.environ.get('DEEPSEEK_API_KEY', 'missing'))",
+        )
+    finally:
+        os.environ.pop("DEEPSEEK_API_KEY", None)
+
+    assert result["ok"] is True
+    assert "sk-should-not-leak" not in result["stdout"]
+    assert "missing" in result["stdout"]
+
+
+def test_failed_script_reports_stderr(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(ctx, script="raise SystemExit('boom')")
+
+    assert result["ok"] is False
+    assert result["exit_code"] != 0
+    assert "脚本执行失败" in result["_summary"]
+
+
+def test_rejects_empty_or_oversized_script(tmp_path: Path) -> None:
+    ctx = _context(tmp_path)
+    empty = code_tools.run_python(ctx, script="   ")
+    assert empty["ok"] is False
+    assert "不能为空" in empty["error"]
+
+    huge = code_tools.run_python(ctx, script="#" * (code_tools.MAX_SCRIPT_CHARS + 1))
+    assert huge["ok"] is False
+    assert "过长" in huge["error"]
+
+
+def test_inputs_are_copied_into_workspace(tmp_path: Path) -> None:
+    source = tmp_path / "素材.txt"
+    source.write_text("原始内容", encoding="utf-8")
+    ctx = _context(tmp_path)
+    ctx.uploads = [
+        type(
+            "Upload",
+            (),
+            {
+                "artifact_id": "up_1",
+                "filename": "素材.txt",
+                "path": str(source),
+                "ext": "txt",
+                "chars": 4,
+                "text_path": "",
+                "parsed": True,
+            },
+        )()
+    ]
+
+    result: dict[str, Any] = code_tools.run_python(
+        ctx,
+        files=["素材.txt"],
+        script=(
+            "import json, os, pathlib\n"
+            "items = json.loads(os.environ['OA_INPUTS'])\n"
+            "data = pathlib.Path(items[0]['path']).read_text(encoding='utf-8')\n"
+            "print(len(items), data)\n"
+        ),
+    )
+
+    assert result["ok"] is True
+    assert "1 原始内容" in result["stdout"]

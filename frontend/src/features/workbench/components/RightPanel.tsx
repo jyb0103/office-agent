@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { toolLabel } from '../../../shared/lib/format';
 import { IconCheck, IconShield, IconX } from '../../../shared/ui/Icons';
 import { Badge, SectionLabel } from '../../../shared/ui/primitives';
+import { Select } from '../../../shared/ui/Select';
 import { ArtifactCard } from '../../artifacts';
 import { ApprovalCard } from '../../runs';
-import { UsageQuotaCard } from './UsageQuotaCard';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { ApprovalItem, ArtifactItem } from '../state/workbench';
 
@@ -13,17 +13,20 @@ import type { ApprovalItem, ArtifactItem } from '../state/workbench';
 const NARROW_PANEL_PX = 270;
 const DRAWER_QUERY = '(max-width: 1023px)';
 
-type SectionKey = 'approval' | 'artifact' | 'usage';
+/** 列表限高：条目再多也收进这一块内部滚动，不把右栏框架顶长（参照左侧会话列表的做法）。 */
+const LIST_CAP = 'max-h-[13.5rem] overflow-y-auto overscroll-contain pr-0.5';
+
+type SectionKey = 'approval' | 'artifact';
 
 const SECTION_META: { key: SectionKey; label: string }[] = [
   { key: 'approval', label: '审批' },
   { key: 'artifact', label: '产物' },
-  { key: 'usage', label: '用量与额度' },
 ];
 
 function EmptySlot({ label, hint }: { label: string; hint: string }) {
   return (
-    <div className="rounded-control border border-dashed border-line px-3 py-4 text-center">
+    // 空状态也保留 hover 反馈：鼠标扫过时边框/底色要看得出来，否则像一块贴图
+    <div className="rounded-control border border-dashed border-line px-3 py-4 text-center transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover">
       <div className="text-caption font-medium text-muted">{label}</div>
       <div className="mt-0.5 text-caption text-faint">{hint}</div>
     </div>
@@ -82,11 +85,13 @@ export function RightPanel({
       </div>
 
       {pending.length > 0 ? (
-        pending.map((approval) => (
-          <ApprovalCard key={approval.approval_id} approval={approval} onDecision={onDecision} />
-        ))
+        <div className={`${LIST_CAP} space-y-2`}>
+          {pending.map((approval) => (
+            <ApprovalCard key={approval.approval_id} approval={approval} onDecision={onDecision} />
+          ))}
+        </div>
       ) : (
-        <div className="rounded-control border border-dashed border-line px-3 py-3 text-center">
+        <div className="rounded-control border border-dashed border-line px-3 py-3 text-center transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover">
           <span className="inline-flex items-center gap-1.5 text-caption text-muted">
             <IconShield size={12} />
             当前无待审批动作
@@ -95,7 +100,7 @@ export function RightPanel({
       )}
 
       {history.length > 0 ? (
-        <div className="max-h-[180px] min-w-0 space-y-1 overflow-y-auto pr-0.5">
+        <div className={`${LIST_CAP} min-w-0 space-y-1`}>
           {history.map((approval) => (
             <div
               key={approval.approval_id}
@@ -134,7 +139,7 @@ export function RightPanel({
       {artifacts.length === 0 ? (
         <EmptySlot label="暂无产物" hint="文档生成完成后会出现在这里" />
       ) : (
-        <div className="max-h-[320px] space-y-2 overflow-y-auto pr-0.5">
+        <div className={`${LIST_CAP} space-y-2`}>
           {artifacts.map((artifact) => (
             <ArtifactCard
               key={artifact.artifact_id}
@@ -150,14 +155,10 @@ export function RightPanel({
   const sectionCount: Record<SectionKey, number> = {
     approval: pending.length,
     artifact: artifacts.length,
-    usage: 0,
   };
 
-  const renderSection = (key: SectionKey) => {
-    if (key === 'approval') return renderApprovals();
-    if (key === 'artifact') return renderArtifacts();
-    return <UsageQuotaCard />;
-  };
+  const renderSection = (key: SectionKey) =>
+    key === 'approval' ? renderApprovals() : renderArtifacts();
 
   return (
     <div ref={rootRef} className="flex h-full min-w-0 flex-col bg-surface">
@@ -176,19 +177,18 @@ export function RightPanel({
         <>
           {/* 窄面板：区块切下拉，一次只展示一个区，避免三区堆叠把框架撑高/撑宽 */}
           <div className="shrink-0 border-b border-line px-3 py-2">
-            <select
+            <Select
               value={activeSection}
-              onChange={(event) => setActiveSection(event.target.value as SectionKey)}
-              aria-label="切换面板区块"
-              className="h-8 w-full rounded-control border border-line bg-surface px-2 text-caption text-ink"
-            >
-              {SECTION_META.map((section) => (
-                <option key={section.key} value={section.key}>
-                  {section.label}
-                  {sectionCount[section.key] > 0 ? `（${sectionCount[section.key]}）` : ''}
-                </option>
-              ))}
-            </select>
+              options={SECTION_META.map((section) => ({
+                value: section.key,
+                label: section.label,
+                note:
+                  sectionCount[section.key] > 0 ? `（${sectionCount[section.key]}）` : undefined,
+              }))}
+              onChange={(next) => setActiveSection(next)}
+              ariaLabel="切换面板区块"
+              variant="ghost"
+            />
           </div>
           <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-3 py-3">
             {renderSection(activeSection)}
@@ -198,7 +198,6 @@ export function RightPanel({
         <div className="min-h-0 min-w-0 flex-1 space-y-5 overflow-y-auto px-3 py-3">
           {renderApprovals()}
           {renderArtifacts()}
-          <UsageQuotaCard />
         </div>
       )}
     </div>

@@ -20,7 +20,7 @@ import type { ApiResponse } from '../../shared/types/api';
 const MOCK_SETTINGS: SettingsOut = {
   trace_id: 'mock-trace',
   engine: 'real',
-  approval_rules: ['doc.generate_report', 'file.delete'],
+  approval_rules: ['doc.generate_report', 'file.delete', 'code.run_python'],
   mock_mode: true,
   model_provider: 'mock',
   model_name: 'mock-scripted',
@@ -43,6 +43,10 @@ const MOCK_SETTINGS: SettingsOut = {
   environment: 'mock',
 };
 
+/**
+ * mock 模式下的模型清单：与后端一致地「列出全部已知供应商」，
+ * 未配置 Key 的也返回（configured=false），界面才能标注出差异。
+ */
 const MOCK_MODELS: ModelOut[] = [
   {
     id: 'mock',
@@ -57,6 +61,45 @@ const MOCK_MODELS: ModelOut[] = [
     last_probe: null,
     extra: {},
   },
+  {
+    id: 'env:deepseek',
+    provider: 'deepseek',
+    base_url: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    api_key_ref: 'env:DEEPSEEK_API_KEY',
+    configured: false,
+    enabled: true,
+    priority: 10,
+    builtin: true,
+    last_probe: null,
+    extra: {},
+  },
+  {
+    id: 'env:qwen',
+    provider: 'qwen',
+    base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-plus',
+    api_key_ref: 'env:QWEN_API_KEY',
+    configured: false,
+    enabled: true,
+    priority: 20,
+    builtin: true,
+    last_probe: null,
+    extra: {},
+  },
+  {
+    id: 'env:glm',
+    provider: 'glm',
+    base_url: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4-plus',
+    api_key_ref: 'env:GLM_API_KEY',
+    configured: false,
+    enabled: true,
+    priority: 30,
+    builtin: true,
+    last_probe: null,
+    extra: {},
+  },
 ];
 
 export interface ModelTestResult {
@@ -64,6 +107,27 @@ export interface ModelTestResult {
   message: string;
   latency_ms?: number;
   unavailable?: boolean;
+}
+
+/** 本机存储目录（上传素材 / 产物）：设置页需要真实路径 + 一键打开。 */
+export type StorageKind = 'uploads' | 'artifacts';
+
+export interface StoragePathOut {
+  path: string;
+  exists: boolean;
+  files: number;
+}
+
+export interface StoragePathsOut {
+  uploads: StoragePathOut;
+  artifacts: StoragePathOut;
+}
+
+export interface StorageRevealOut {
+  kind: StorageKind;
+  path: string;
+  opened: boolean;
+  error: string | null;
 }
 
 export const settingsApi = {
@@ -89,7 +153,7 @@ export const settingsApi = {
           engine_effective: 'mock',
           engine_supported: true,
           engines: ['mock', 'real', 'deepagents'],
-          approval_tools: ['doc.generate_report', 'file.delete'],
+          approval_tools: ['doc.generate_report', 'file.delete', 'code.run_python'],
         },
         traceId: 'mock-trace',
       };
@@ -100,6 +164,37 @@ export const settingsApi = {
   async getSettings(signal?: AbortSignal): Promise<ApiResponse<SettingsOut>> {
     if (isMockMode()) return { data: MOCK_SETTINGS, traceId: 'mock-trace' };
     return requestV1<SettingsOut>('/settings', 'GET', { signal });
+  },
+
+  /** 本机存储目录：上传素材 / 产物的绝对路径 + 文件数（设置页要能真访问）。 */
+  async getStoragePaths(signal?: AbortSignal): Promise<ApiResponse<StoragePathsOut>> {
+    if (isMockMode()) {
+      return {
+        data: {
+          uploads: { path: 'data/uploads', exists: true, files: 0 },
+          artifacts: { path: 'data/artifacts', exists: true, files: 0 },
+        },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<StoragePathsOut>('/storage/paths', 'GET', { signal });
+  },
+
+  /** 在系统文件管理器里打开目录（后端只允许 uploads / artifacts 两个固定目录）。 */
+  async revealStorage(
+    kind: StorageKind,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<StorageRevealOut>> {
+    if (isMockMode()) {
+      return {
+        data: { kind, path: `data/${kind}`, opened: true, error: null },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<StorageRevealOut>('/storage/reveal', 'POST', {
+      signal,
+      body: JSON.stringify({ kind }),
+    });
   },
 
   async updateSettings(

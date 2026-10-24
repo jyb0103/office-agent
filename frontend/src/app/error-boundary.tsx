@@ -48,7 +48,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <button
             type="button"
             onClick={this.handleReload}
-            className="mt-5 inline-flex h-9 items-center justify-center rounded-control bg-brand px-4 text-regular font-medium text-white shadow-card transition-colors hover:bg-brand-strong"
+            className="mt-5 inline-flex h-9 items-center justify-center rounded-control bg-brand-solid px-4 text-regular font-medium text-white shadow-card transition-colors hover:bg-brand-solid-hover"
           >
             刷新页面
           </button>

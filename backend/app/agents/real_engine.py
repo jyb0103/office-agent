@@ -70,12 +70,13 @@ KERNEL_PLAN: tuple[tuple[str, str], ...] = (
 )
 
 TOOL_RULES = """# 工具调用约定
-- 工具函数名中的点已改为下划线：file_list、file_read、doc_generate_report、todo_write、todo_list、file_delete。
+- 工具函数名中的点已改为下划线：file_list、file_read、doc_generate_report、code_run_python、todo_write、todo_list、file_delete。
 - file_read 的返回 observation 中 `material` 字段就是素材正文（超长时会截断并带 material_notice）；必须基于该正文写作，不得编造。
 - 任务超过 2 步时，先调用 todo_write 写 3–6 条计划；完成一项后用 todo_write 更新状态。
 - 任务要求"生成/整理/撰写/周报/纪要/报告/文档"时，**必须调用 doc_generate_report 产出文件**（template=weekly/meeting/summary），不能只在回复里给文本。
 - doc_generate_report 的 `format` 必须使用【产物格式】中指定的格式（用户已在界面选择，默认与素材同格式），用户明确要求其他格式时才改用用户格式。
 - doc_generate_report 属高风险动作：内核会先暂停等待用户审批，批准后才真正写盘，被拒绝时本轮不产生文件。
+- 需要改写既有文档、按表格汇总或做模板做不到的格式加工时，调用 code_run_python：脚本用 $OA_INPUTS 读素材、写入 $OA_OUTPUT_DIR，执行后自动登记为产物。该工具同样先审批。
 - 每次先看上一次工具返回结果再决定下一步，不要假设工具成功；工具失败时按错误信息调整，不要编造。
 - 回复使用中文，简洁，先结论后依据；引用素材时标注文件名。"""
 

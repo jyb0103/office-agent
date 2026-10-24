@@ -12,12 +12,13 @@ BASE_TOOLS = {
     "file.read",
     "file.delete",
     "doc.generate_report",
+    "code.run_python",
     "todo.write",
     "todo.list",
 }
 
 # 高风险工具：执行前需人工审批
-HIGH_RISK_TOOLS = {"doc.generate_report", "file.delete"}
+HIGH_RISK_TOOLS = {"doc.generate_report", "file.delete", "code.run_python"}
 
 
 def test_base_tools_registered_with_risk():

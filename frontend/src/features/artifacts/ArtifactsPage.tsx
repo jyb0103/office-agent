@@ -4,6 +4,7 @@ import { formatBytes, formatDateTime } from '../../shared/lib/format';
 import { IconDownload, IconExternal, IconRefresh, IconTrash } from '../../shared/ui/Icons';
 import { PageShell } from '../../shared/ui/PageShell';
 import { Badge, Button, Card, CardEmpty, CardError, CardLoading } from '../../shared/ui/primitives';
+import { Select } from '../../shared/ui/Select';
 import { sessionsApi } from '../sessions';
 import { ARTIFACT_TYPES, ARTIFACT_TYPE_LABELS, artifactTypeTone, artifactsApi } from './api';
 import type { ArtifactListQuery } from './api';
@@ -176,46 +177,45 @@ export function ArtifactsPage() {
 
       <Card className="mb-4">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-          <label className="flex items-center gap-1.5 text-caption text-muted">
-            会话
-            <select
+          <div className="flex items-center gap-1.5 text-caption text-muted">
+            <span className="shrink-0">会话</span>
+            <Select
               value={threadId}
-              onChange={(event) => {
-                setThreadId(event.target.value);
+              options={[
+                { value: '', label: '全部会话' },
+                ...threads.map((thread) => ({ value: thread.thread_id, label: thread.title })),
+              ]}
+              onChange={(next) => {
+                setThreadId(next);
                 setPage(1);
                 clearSelection();
               }}
-              aria-label="按会话筛选"
-              className="h-8 max-w-[260px] rounded-control border border-line bg-surface px-2 text-caption text-ink"
-            >
-              <option value="">全部会话</option>
-              {threads.map((thread) => (
-                <option key={thread.thread_id} value={thread.thread_id}>
-                  {thread.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-1.5 text-caption text-muted">
-            类型
-            <select
+              ariaLabel="按会话筛选"
+              className="w-[16rem]"
+              minWidth={200}
+            />
+          </div>
+          <div className="flex items-center gap-1.5 text-caption text-muted">
+            <span className="shrink-0">类型</span>
+            <Select
               value={type}
-              onChange={(event) => {
-                setType(event.target.value);
+              options={[
+                { value: '', label: '全部类型' },
+                ...ARTIFACT_TYPES.map((value) => ({
+                  value,
+                  label: ARTIFACT_TYPE_LABELS[value] ?? value,
+                })),
+              ]}
+              onChange={(next) => {
+                setType(next);
                 setPage(1);
                 clearSelection();
               }}
-              aria-label="按类型筛选"
-              className="h-8 rounded-control border border-line bg-surface px-2 text-caption text-ink"
-            >
-              <option value="">全部类型</option>
-              {ARTIFACT_TYPES.map((value) => (
-                <option key={value} value={value}>
-                  {ARTIFACT_TYPE_LABELS[value] ?? value}
-                </option>
-              ))}
-            </select>
-          </label>
+              ariaLabel="按类型筛选"
+              className="w-[9rem]"
+              minWidth={150}
+            />
+          </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {artifacts.length > 0 ? (
               <label className="flex cursor-pointer select-none items-center gap-1.5 text-caption text-muted">
@@ -276,7 +276,9 @@ export function ArtifactsPage() {
               return (
                 <Card
                   key={artifact.artifact_id}
-                  className={`p-3 transition-shadow ${isSelected ? 'ring-1 ring-brand-line' : ''}`}
+                  className={`p-3 transition-all duration-150 hover:border-line-strong hover:shadow-pop ${
+                    isSelected ? 'ring-1 ring-brand-line' : ''
+                  }`}
                 >
                   <div className="flex items-start gap-2">
                     <input
@@ -293,10 +295,7 @@ export function ArtifactsPage() {
                       {formatBytes(artifact.size)}
                     </span>
                   </div>
-                  <div
-                    className="mt-2 text-regular font-medium text-ink break-all"
-                    title={artifact.filename}
-                  >
+                  <div className="mt-2 text-regular font-medium text-ink break-all">
                     {artifact.filename}
                   </div>
                   <div className="mt-1 text-caption text-faint">
@@ -363,24 +362,22 @@ export function ArtifactsPage() {
               >
                 上一页
               </Button>
-              <label className="flex items-center gap-1.5">
-                <span className="text-faint">跳转</span>
-                <select
-                  value={page}
-                  onChange={(event) => {
-                    setPage(Number(event.target.value));
+              <div className="flex items-center gap-1.5">
+                <span className="shrink-0 text-faint">跳转</span>
+                <Select
+                  value={String(page)}
+                  options={Array.from({ length: totalPages }, (_, index) => index + 1).map(
+                    (value) => ({ value: String(value), label: `第 ${value} / ${totalPages} 页` }),
+                  )}
+                  onChange={(next) => {
+                    setPage(Number(next));
                     clearSelection();
                   }}
-                  aria-label="选择页码"
-                  className="h-8 rounded-control border border-line bg-surface px-2 text-caption text-ink"
-                >
-                  {Array.from({ length: totalPages }, (_, index) => index + 1).map((value) => (
-                    <option key={value} value={value}>
-                      第 {value} / {totalPages} 页
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  ariaLabel="选择页码"
+                  className="w-[8.5rem]"
+                  minWidth={130}
+                />
+              </div>
               <Button
                 variant="secondary"
                 size="sm"

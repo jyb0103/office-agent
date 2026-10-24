@@ -8,6 +8,7 @@ import { formatBytes } from '../../../shared/lib/format';
 import {
   IconAlertTriangle,
   IconCheckCircle,
+  IconFile,
   IconPaperclip,
   IconSend,
   IconShield,
@@ -16,9 +17,9 @@ import {
   IconX,
 } from '../../../shared/ui/Icons';
 import { Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
+import { Select } from '../../../shared/ui/Select';
 import { uploadTypeLabel } from '../../artifacts';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
-import { OutputFormatSelect } from './OutputFormatSelect';
 import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { UploadItem } from '../state/workbench';
 import type { ChangeEvent, DragEvent, KeyboardEvent, RefObject } from 'react';
@@ -96,6 +97,7 @@ export function Composer({
   textareaRef: externalTextareaRef,
   model,
   isMock,
+  onModelChanged,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -116,6 +118,8 @@ export function Composer({
   model?: string | null;
   /** 是否本地 mock 模式（快捷入口徽标用）。 */
   isMock?: boolean;
+  /** 切换模型后回调（外层刷新健康检查）。 */
+  onModelChanged?: () => void;
 }) {
   const innerRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = externalTextareaRef ?? innerRef;
@@ -132,8 +136,17 @@ export function Composer({
 
   const canSend = value.trim().length > 0 && !disabled;
 
+  /**
+   * 发送按钮不再用 native disabled 表达「还没写内容」：
+   * 实色主按钮却点不动、hover 也没反馈，观感像坏掉了。
+   * 现在没内容时点它 = 把焦点送回输入框；只有运行中 / 等审批才是真正的禁用。
+   */
   const submit = () => {
-    if (!canSend) return;
+    if (disabled) return;
+    if (!canSend) {
+      textareaRef.current?.focus();
+      return;
+    }
     onSubmit();
   };
 
@@ -239,7 +252,7 @@ export function Composer({
               ? '等待审批中，暂不能发送新任务…'
               : isStreaming
                 ? '正在运行，可点击右下角停止…'
-                : '今天帮你做些什么？例如：把这份材料整理成 600 字周报，发我邮箱草稿'
+                : '今天帮你做些什么？例如：把这份材料整理成 600 字周报'
           }
           className="block max-h-[11rem] min-h-[2.75rem] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           aria-label="任务输入框"
@@ -262,10 +275,10 @@ export function Composer({
           >
             <IconPaperclip size={15} />
           </IconButton>
-          <OutputFormatSelect
+          <Select
             value={outputFormat}
-            items={orderedFormats(outputFormat).map((format) => ({
-              format,
+            options={orderedFormats(outputFormat).map((format) => ({
+              value: format,
               label: OUTPUT_FORMAT_LABELS[format],
               note:
                 uploads.length > 0 && extOfFilename(uploads[0]?.filename ?? '') === format
@@ -274,9 +287,16 @@ export function Composer({
             }))}
             disabled={disabled}
             onChange={onOutputFormatChange}
+            ariaLabel="产物格式"
+            variant="pill"
+            leading={<IconFile size={11} />}
             hint="默认与素材同格式，可改选"
           />
-          <ComposerQuickAccess model={model ?? null} isMock={Boolean(isMock)} />
+          <ComposerQuickAccess
+            model={model ?? null}
+            isMock={Boolean(isMock)}
+            onModelChanged={onModelChanged}
+          />
           <span className="ml-auto hidden text-caption text-faint md:inline">
             Enter 发送 · Shift + Enter 换行
           </span>
@@ -295,7 +315,8 @@ export function Composer({
               variant="primary"
               size="sm"
               onClick={submit}
-              disabled={!canSend}
+              disabled={disabled}
+              aria-disabled={!canSend}
               leading={<IconSend size={13} />}
               className="ml-2"
             >

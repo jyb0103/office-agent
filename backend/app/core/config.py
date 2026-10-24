@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     templates_file: str = "./data/templates.json"
 
     # ---- 审批 / 业务 ----
-    approval_rules: str = "doc.generate_report,file.delete"
+    approval_rules: str = "doc.generate_report,file.delete,code.run_python"
     approval_timeout_seconds: int = 180
 
     # ---- HTTP ----

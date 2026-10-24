@@ -106,7 +106,7 @@ function SessionRowMenu({
   }, [open]);
 
   const itemClass =
-    'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-sunken';
+    'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-hover';
 
   return (
     <div ref={rootRef} className="relative">
@@ -252,22 +252,23 @@ export function SessionList({
     const Icon = icon;
     return (
       <div key={key} className="group relative">
-        <button
-          type="button"
-          onClick={onClick}
-          className="flex w-full items-center gap-2 rounded-control py-1 pr-6 pl-2 text-left transition-colors hover:bg-surface-sunken"
-          title={hint}
-        >
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
-            <Icon size={12} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
-              {label}
+        <Tooltip label={hint} side="top">
+          <button
+            type="button"
+            onClick={onClick}
+            className="flex w-full items-center gap-2 rounded-control py-1 pr-6 pl-2 text-left transition-colors hover:bg-surface-hover"
+          >
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
+              <Icon size={12} />
             </span>
-            <span className="block truncate text-caption text-faint">{hint}</span>
-          </span>
-        </button>
+            <span className="min-w-0 flex-1">
+              <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
+                {label}
+              </span>
+              <span className="block truncate text-caption text-faint">{hint}</span>
+            </span>
+          </button>
+        </Tooltip>
         {trailing}
       </div>
     );
@@ -417,7 +418,7 @@ export function SessionList({
                         className={`w-full rounded-control px-2.5 py-2 pr-7 text-left transition-colors ${
                           active
                             ? 'bg-brand-soft text-brand-strong'
-                            : 'text-ink-soft hover:bg-surface-sunken'
+                            : 'text-ink-soft hover:bg-surface-hover'
                         }`}
                       >
                         {active ? (
@@ -528,19 +529,19 @@ export function SessionList({
                 className={({ isActive }) =>
                   `flex w-full flex-col items-center gap-0.5 rounded-control py-1 transition-colors ${
                     isActive
-                      ? 'bg-surface-sunken font-medium text-ink'
+                      ? 'bg-brand-soft font-medium text-brand-strong'
                       : item.real
-                        ? 'text-muted hover:bg-surface-sunken hover:text-ink'
-                        : 'text-faint hover:bg-surface-sunken'
+                        ? 'text-muted hover:bg-surface-hover hover:text-ink'
+                        : 'text-faint hover:bg-surface-hover'
                   }`
                 }
               >
-                <Icon size={14} />
-                <span className="w-full truncate text-center text-[0.625rem] leading-tight">
+                <Icon size={15} />
+                <span className="w-full truncate text-center text-caption font-medium leading-tight">
                   {item.label}
                 </span>
                 {!item.real ? (
-                  <span className="w-full truncate text-center text-[0.5625rem] leading-tight text-faint">
+                  <span className="w-full truncate text-center text-[0.625rem] leading-tight text-faint">
                     即将上线
                   </span>
                 ) : null}

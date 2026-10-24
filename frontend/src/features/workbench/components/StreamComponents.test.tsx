@@ -405,12 +405,12 @@ describe('StatusBar', () => {
     expect(screen.getByText(/本次运行已降级/)).toBeInTheDocument();
   });
 
-  it('审计入口：开关控制显隐，选中会话才可点', () => {
+  it('审计入口：开关控制显隐，未选会话也可点（提示交给外层）', () => {
     const props = renderBar({ canAudit: false });
     const auditButton = screen.getByRole('button', { name: '审计' });
-    expect(auditButton).toBeDisabled();
+    expect(auditButton).not.toBeDisabled();
     fireEvent.click(auditButton);
-    expect(props.onOpenAudit).not.toHaveBeenCalled();
+    expect(props.onOpenAudit).toHaveBeenCalledTimes(1);
     props.unmount();
 
     const { unmount } = render(

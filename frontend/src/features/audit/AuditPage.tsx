@@ -15,6 +15,7 @@ import {
   SectionLabel,
   Tooltip,
 } from '../../shared/ui/primitives';
+import { Select } from '../../shared/ui/Select';
 import { sessionsApi } from '../sessions';
 import { auditApi } from './api';
 import type { AuditOut, ThreadOut, UsageOut } from '../../shared/api/types';
@@ -223,37 +224,37 @@ export function AuditPage() {
           {/* 筛选行 */}
           <Card className="px-4 py-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 text-caption text-muted">
-                时间维度
-                <select
+              <div className="flex items-center gap-1.5 text-caption text-muted">
+                <span className="shrink-0">时间维度</span>
+                <Select
                   value={range}
-                  onChange={(event) => setRange(event.target.value as RangeKey)}
-                  aria-label="时间维度"
-                  className="h-8 rounded-control border border-line bg-surface px-2 text-caption text-ink"
-                >
-                  {RANGE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex items-center gap-1.5 text-caption text-muted">
-                会话
-                <select
+                  options={RANGE_OPTIONS.map((option) => ({
+                    value: option.value,
+                    label: option.label,
+                  }))}
+                  onChange={(next) => setRange(next as RangeKey)}
+                  ariaLabel="时间维度"
+                  className="w-[8.5rem]"
+                  minWidth={140}
+                />
+              </div>
+              <div className="flex items-center gap-1.5 text-caption text-muted">
+                <span className="shrink-0">会话</span>
+                <Select
                   value={threadId}
-                  onChange={(event) => setThreadId(event.target.value)}
-                  aria-label="选择会话"
-                  className="h-8 max-w-[220px] rounded-control border border-line bg-surface px-2 text-caption text-ink"
-                >
-                  <option value="">全部会话</option>
-                  {threads.map((thread) => (
-                    <option key={thread.thread_id} value={thread.thread_id}>
-                      {thread.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={[
+                    { value: '', label: '全部会话' },
+                    ...threads.map((thread) => ({
+                      value: thread.thread_id,
+                      label: thread.title,
+                    })),
+                  ]}
+                  onChange={(next) => setThreadId(next)}
+                  ariaLabel="选择会话"
+                  className="w-[14rem]"
+                  minWidth={190}
+                />
+              </div>
               {threadId || range !== '30d' ? (
                 <Button
                   variant="ghost"

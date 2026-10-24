@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { FEATURE_FLAGS } from '../../shared/config/feature-flags';
 import { defaultFormatForUploads } from '../../shared/config/output-formats';
 import { isMockMode } from '../../shared/config/runtime';
-import { Badge } from '../../shared/ui/primitives';
 import { AuditDrawer } from '../audit';
 import { SessionList } from '../sessions';
 import { ChatStream } from './components/ChatStream';
@@ -12,19 +11,9 @@ import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
 import { useWorkbench } from './state/useWorkbench';
-import type { WorkbenchStatus } from './state/workbench';
 import type { OutputFormat } from '../../shared/config/output-formats';
 import type { TaskTemplate } from '../../shared/config/templates';
-import type { BadgeTone } from '../../shared/ui/primitives';
 import type { ChangeEvent } from 'react';
-
-const STATUS_META: Record<WorkbenchStatus, { label: string; tone: BadgeTone; pulse?: boolean }> = {
-  idle: { label: '空闲', tone: 'neutral' },
-  streaming: { label: '运行中', tone: 'brand', pulse: true },
-  waiting_approval: { label: '等待审批', tone: 'warn', pulse: true },
-  done: { label: '已完成', tone: 'ok' },
-  error: { label: '出错', tone: 'danger' },
-};
 
 export function WorkbenchPage() {
   const controller = useWorkbench();
@@ -59,7 +48,6 @@ export function WorkbenchPage() {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  const statusMeta = STATUS_META[state.status];
   const isMock = isMockMode();
 
   const submit = () => {
@@ -83,6 +71,15 @@ export function WorkbenchPage() {
   };
 
   const canAudit = state.threadId !== null && (state.usage !== null || state.artifacts.length > 0);
+
+  /** 审计入口始终可点：没有可审计的运行时不静默失败，而是给一条明确提示。 */
+  const openAudit = () => {
+    if (!canAudit) {
+      controller.notify('info', '当前还没有可审计的运行：先选择一个会话，或先发起一次任务。');
+      return;
+    }
+    void controller.openAudit();
+  };
 
   const rightPanel = (
     <RightPanel
@@ -110,7 +107,7 @@ export function WorkbenchPage() {
         onToggleRightPanel={() => setRightOpen((value) => !value)}
         auditEnabled={FEATURE_FLAGS.audit}
         canAudit={canAudit}
-        onOpenAudit={() => void controller.openAudit()}
+        onOpenAudit={openAudit}
       />
 
       <div className="flex min-h-0 flex-1">
@@ -135,25 +132,6 @@ export function WorkbenchPage() {
         </div>
 
         <main className="flex min-w-0 flex-1 flex-col bg-canvas">
-          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface/70 px-5 backdrop-blur">
-            <span className="truncate text-mini font-semibold text-ink">
-              {state.threadTitle || '新的会话'}
-            </span>
-            <Badge tone={statusMeta.tone} dot={statusMeta.pulse}>
-              {statusMeta.label}
-            </Badge>
-            <div className="ml-auto flex min-w-0 items-center gap-2 text-caption text-faint">
-              {state.runId ? (
-                <span className="hidden truncate font-mono lg:inline" title={state.runId}>
-                  {state.runId}
-                </span>
-              ) : null}
-              {state.model ? <span className="hidden xl:inline">model: {state.model}</span> : null}
-              {state.uploads.length > 0 ? <span>{state.uploads.length} 个素材</span> : null}
-              {state.artifacts.length > 0 ? <span>{state.artifacts.length} 个产物</span> : null}
-            </div>
-          </div>
-
           <ChatStream
             items={state.timeline}
             status={state.status}
@@ -171,7 +149,7 @@ export function WorkbenchPage() {
                 usage={state.usage}
                 artifactCount={state.artifacts.length}
                 auditEnabled={FEATURE_FLAGS.audit}
-                onOpenAudit={() => void controller.openAudit()}
+                onOpenAudit={openAudit}
               />
             </div>
           ) : null}
@@ -195,6 +173,7 @@ export function WorkbenchPage() {
             }}
             model={state.model}
             isMock={isMock}
+            onModelChanged={() => void controller.checkHealth()}
             textareaRef={textareaRef}
           />
         </main>

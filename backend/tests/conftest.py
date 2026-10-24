@@ -43,7 +43,7 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         dashscope_api_key="",
         glm_api_key="",
         openai_api_key="test-openai-key",
-        approval_rules="doc.generate_report,file.delete",
+        approval_rules="doc.generate_report,file.delete,code.run_python",
         approval_timeout_seconds=3,
         database_url=f"sqlite:///{root / 'app.db'}",
         upload_dir=str(root / "uploads"),

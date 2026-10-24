@@ -1,9 +1,12 @@
+import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import {
   IconAlertTriangle,
   IconInfo,
   IconLogo,
+  IconMoon,
   IconPanelRight,
   IconRefresh,
+  IconSun,
   IconX,
 } from '../../../shared/ui/Icons';
 import { Badge, Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
@@ -53,6 +56,7 @@ export function StatusBar({
 }) {
   const effectiveMode = mode ?? health.mode;
   const connectionMeta = CONNECTION[connection];
+  const theme = useTheme();
 
   return (
     <header className="shrink-0 border-b border-line bg-surface">
@@ -96,12 +100,18 @@ export function StatusBar({
 
         <div className="ml-auto flex items-center gap-1.5">
           {auditEnabled ? (
-            <Tooltip label={canAudit ? '查看运行审计' : '需要先选择会话'} side="top">
-              <Button variant="secondary" size="sm" onClick={onOpenAudit} disabled={!canAudit}>
+            <Tooltip
+              label={canAudit ? '查看本次运行的审计记录' : '查看审计用量（先选择一个会话）'}
+              side="top"
+            >
+              <Button variant="secondary" size="sm" onClick={onOpenAudit}>
                 审计
               </Button>
             </Tooltip>
           ) : null}
+          <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
+            {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+          </IconButton>
           <IconButton
             label={rightOpen ? '收起右栏' : '展开右栏'}
             onClick={onToggleRightPanel}
@@ -115,7 +125,7 @@ export function StatusBar({
       {runError ? (
         <div className="flex min-h-8 flex-wrap items-center gap-2 border-b border-danger-line bg-danger-soft px-4 py-1 text-caption text-danger">
           <IconAlertTriangle size={13} />
-          <span className="rounded-chip border border-danger-line bg-white/60 px-1.5 py-[1px] font-mono font-medium">
+          <span className="rounded-chip border border-danger-line bg-surface/60 px-1.5 py-[1px] font-mono font-medium">
             {runError.code}
           </span>
           <span className="min-w-0 flex-1 truncate">{runError.message}</span>

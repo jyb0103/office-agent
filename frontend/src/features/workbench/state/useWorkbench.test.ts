@@ -154,6 +154,8 @@ function replayStream(frames: SseFrame[], open = true): void {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // 「上次打开的会话」落在 localStorage 里，用例之间必须清掉，否则会跨用例恢复上一次的线程
+  window.localStorage.clear();
   mocks.isMockMode.mockReturnValue(false);
   mocks.health.mockResolvedValue({
     data: { mode: 'real', version: '0.2.0' },
@@ -252,6 +254,53 @@ describe('初始化', () => {
     await act(async () => result.current.goToSessionsPage(3));
     const lastCall = mocks.listThreads.mock.calls.at(-1)?.[0] as { page: number };
     expect(lastCall.page).toBe(3);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 回到工作台时恢复会话（是否新建会话由用户决定）                      */
+/* ------------------------------------------------------------------ */
+
+describe('恢复上次会话', () => {
+  it('有记录时挂载即恢复该会话，不偷偷新建线程', async () => {
+    window.localStorage.setItem('oa:last-thread', 't1');
+    const { result } = renderHook(() => useWorkbench());
+
+    await waitFor(() => expect(result.current.state.threadId).toBe('t1'));
+    expect(result.current.state.threadTitle).toBe('旧会话');
+    expect(mocks.getThread).toHaveBeenCalledWith('t1');
+    expect(mocks.createThread).not.toHaveBeenCalled();
+  });
+
+  it('记录已失效 → 停在空状态、清掉记录，也不弹错误提示', async () => {
+    window.localStorage.setItem('oa:last-thread', 't-gone');
+    mocks.getThread.mockRejectedValue(
+      new ApiError('会话不存在', { code: 'NOT_FOUND', status: 404 }),
+    );
+
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(mocks.getThread).toHaveBeenCalledWith('t-gone'));
+
+    expect(result.current.state.threadId).toBeNull();
+    expect(result.current.state.notice).toBeNull();
+    expect(window.localStorage.getItem('oa:last-thread')).toBeNull();
+  });
+
+  it('点「新建会话」清掉记录：再回首页不会被恢复回来', async () => {
+    window.localStorage.setItem('oa:last-thread', 't1');
+    const first = renderHook(() => useWorkbench());
+    await waitFor(() => expect(first.result.current.state.threadId).toBe('t1'));
+
+    act(() => first.result.current.newThread());
+    expect(first.result.current.state.threadId).toBeNull();
+    expect(window.localStorage.getItem('oa:last-thread')).toBeNull();
+
+    first.unmount();
+    mocks.getThread.mockClear();
+    const second = renderHook(() => useWorkbench());
+    await waitFor(() => expect(second.result.current.state.sessionsStatus).not.toBe('loading'));
+    expect(second.result.current.state.threadId).toBeNull();
+    expect(mocks.getThread).not.toHaveBeenCalled();
   });
 });
 

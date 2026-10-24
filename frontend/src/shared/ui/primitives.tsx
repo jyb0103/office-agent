@@ -11,16 +11,18 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'succ
 export type ButtonSize = 'sm' | 'md';
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
+  // 主按钮禁用时也保持实色（只用 cursor/无阴影区分）：半透明浅蓝看着像「坏掉的按钮」。
+  // hover 用 brand-strong（比 brand 更深的蓝）而不是 90% 透明，深浅差看得见。
   primary:
-    'bg-brand text-white border border-transparent hover:bg-brand-strong shadow-card focus-visible:outline-brand',
+    'bg-brand-solid text-white border border-transparent hover:bg-brand-solid-hover active:bg-brand-solid-hover shadow-card focus-visible:outline-brand disabled:opacity-100 disabled:hover:bg-brand-solid disabled:active:bg-brand-solid disabled:shadow-none',
   secondary:
-    'bg-surface text-ink-soft border border-line hover:bg-surface-sunken hover:text-ink focus-visible:outline-brand',
+    'bg-surface text-ink-soft border border-line hover:border-line-strong hover:bg-surface-hover hover:text-ink focus-visible:outline-brand disabled:opacity-50',
   ghost:
-    'bg-transparent text-muted border border-transparent hover:bg-surface-sunken hover:text-ink focus-visible:outline-brand',
+    'bg-transparent text-muted border border-transparent hover:bg-surface-hover hover:text-ink focus-visible:outline-brand disabled:opacity-50',
   danger:
-    'bg-surface text-danger border border-danger-line hover:bg-danger-soft focus-visible:outline-danger',
+    'bg-surface text-danger border border-danger-line hover:border-danger hover:bg-danger-soft focus-visible:outline-danger disabled:opacity-50',
   success:
-    'bg-ok text-white border border-transparent hover:bg-[#055d38] shadow-card focus-visible:outline-ok',
+    'bg-ok text-white border border-transparent hover:brightness-110 shadow-card focus-visible:outline-ok disabled:opacity-100',
 };
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
@@ -52,7 +54,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex select-none items-center justify-center font-medium transition-colors duration-150 disabled:opacity-50 ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`inline-flex select-none items-center justify-center font-medium transition-colors duration-150 disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
       {...rest}
     >
       {loading ? <IconSpinner size={size === 'sm' ? 13 : 15} /> : leading}
@@ -286,7 +288,7 @@ export function Tooltip({
               ref={tipRef}
               role="tooltip"
               style={{ top: pos.top, left: pos.left }}
-              className={`pointer-events-none fixed z-[80] inline-flex max-w-[280px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-ink px-2 py-1 text-caption text-surface shadow-pop ${
+              className={`pointer-events-none fixed z-[80] inline-flex max-w-[280px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-tooltip px-2 py-1 text-caption text-tooltip-ink shadow-pop ${
                 pos.placement === 'top' ? '-translate-y-full' : ''
               }`}
             >
@@ -373,7 +375,7 @@ export function IconButton({
       <button
         type="button"
         aria-label={label}
-        className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-sunken hover:text-ink disabled:opacity-40 ${className}`}
+        className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40 ${className}`}
         {...rest}
       >
         {children}

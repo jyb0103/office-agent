@@ -2,17 +2,13 @@
  * 右栏（RightPanel）单元测试。
  *
  * 守护两条已确认的产品约束：
- * 1. 只保留「审批 / 产物 / 用量与额度」，素材区已按需求删除；
+ * 1. 只保留「审批 / 产物」，素材区与用量额度区已按需求删除；
  * 2. 审批待办与历史要分开呈现，待办优先。
  */
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RightPanel } from './RightPanel';
 import type { ApprovalItem, ArtifactItem } from '../state/workbench';
-
-vi.mock('./UsageQuotaCard', () => ({
-  UsageQuotaCard: () => <div data-testid="usage-quota">用量与额度卡片</div>,
-}));
 
 vi.mock('../../artifacts', () => ({
   ArtifactCard: ({ artifact }: { artifact: ArtifactItem }) => (
@@ -76,12 +72,12 @@ function renderPanel(
 }
 
 describe('RightPanel', () => {
-  it('只渲染审批 / 产物 / 用量三区，不再有素材区', () => {
+  it('只渲染审批 / 产物两区，素材与用量额度都不再出现', () => {
     renderPanel();
 
     expect(screen.getByText('审批')).toBeTruthy();
     expect(screen.getByText('产物')).toBeTruthy();
-    expect(screen.getByTestId('usage-quota')).toBeTruthy();
+    expect(screen.queryByText('用量与额度')).toBeNull();
 
     // 素材区已删除：无论标题还是空态文案都不应出现
     expect(screen.queryByText('素材')).toBeNull();

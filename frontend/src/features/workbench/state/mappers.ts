@@ -94,7 +94,9 @@ export function toApprovalItems(approvals: ApprovalOut[]): ApprovalItem[] {
       run_id: raw.run_id ?? '',
       tool: raw.tool,
       risk:
-        raw.tool === 'doc.generate_report' || raw.tool === 'file.delete'
+        raw.tool === 'doc.generate_report' ||
+        raw.tool === 'file.delete' ||
+        raw.tool === 'code.run_python'
           ? ('high' as const)
           : ('medium' as const),
       message: '历史审批记录',
