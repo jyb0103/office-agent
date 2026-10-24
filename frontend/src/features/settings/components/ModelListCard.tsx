@@ -1,0 +1,118 @@
+/** 可用模型与 Key 状态列表（设置页右栏顶部）。 */
+import { IconExternal, IconKey } from '../../../shared/ui/Icons';
+import { Badge, Button, Card } from '../../../shared/ui/primitives';
+import type { ModelOut } from '../api';
+
+export function ModelListCard({
+  models,
+  testing,
+  testResult,
+  keyNotice,
+  onSelect,
+  onTest,
+  onAddKey,
+}: {
+  models: ModelOut[];
+  testing: string | null;
+  testResult: Record<string, string>;
+  keyNotice: string | null;
+  onSelect: (model: ModelOut) => void;
+  onTest: (model: ModelOut) => void;
+  onAddKey: (model: ModelOut) => void;
+}) {
+  return (
+    <Card>
+      <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        <span className="text-regular font-semibold text-ink">可用模型与 Key 状态</span>
+        <Badge tone="neutral" className="ml-auto">
+          {models.length} 个供应商
+        </Badge>
+      </div>
+      <div className="divide-y divide-line">
+        {models.length === 0 ? (
+          <div className="px-4 py-4 text-mini text-muted">后端未返回模型列表。</div>
+        ) : (
+          models.map((model) => (
+            <div key={model.provider} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-mini font-semibold text-ink">{model.provider}</span>
+                  <Badge tone={model.configured ? 'ok' : 'neutral'}>
+                    {model.configured ? '已配置' : '未配置'}
+                  </Badge>
+                  {model.priority === 0 ? <Badge tone="brand">首选</Badge> : null}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-faint">
+                  <span className="font-mono">{model.model}</span>
+                  <span>· Key 来源：{model.api_key_ref || '未配置'}</span>
+                </div>
+                {model.configured ? null : (
+                  <div className="mt-0.5 text-caption text-danger">
+                    × 环境变量中未找到 Key（仅返回引用，不显示明文）
+                  </div>
+                )}
+              </div>
+              <div className="ml-auto flex items-center gap-1.5">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => onSelect(model)}
+                  aria-label={`选择 ${model.provider}`}
+                >
+                  选择
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onTest(model)}
+                  loading={testing === model.id}
+                  leading={testing === model.id ? undefined : <IconExternal size={12} />}
+                >
+                  测试连接
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onAddKey(model)}
+                  leading={<IconKey size={12} />}
+                >
+                  添加 Key
+                </Button>
+              </div>
+              {(() => {
+                const result = testResult[model.id];
+                if (!result) return null;
+                return (
+                  <div
+                    className={`basis-full text-caption ${
+                      result.startsWith('✓')
+                        ? 'text-ok'
+                        : result.startsWith('ⓘ')
+                          ? 'text-warn'
+                          : 'text-danger'
+                    }`}
+                    role="status"
+                  >
+                    {result}
+                  </div>
+                );
+              })()}
+            </div>
+          ))
+        )}
+      </div>
+      {keyNotice ? (
+        <div
+          role="status"
+          className="border-t border-ok-line bg-ok-soft px-4 py-2 text-caption text-ok"
+        >
+          {keyNotice}
+        </div>
+      ) : null}
+      <div className="border-t border-line px-4 py-2.5 text-caption text-faint">
+        在供应商开放平台创建 Key 后，点「添加 Key」粘贴即可：明文只写入本机 .env 与服务端内存，
+        界面仅显示掩码，不会回传明文。
+      </div>
+    </Card>
+  );
+}

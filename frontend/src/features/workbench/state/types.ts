@@ -1,0 +1,216 @@
+/**
+ * 工作台状态机（计划书 6.3 / api.md 第 4 节）。
+ *
+ * 状态：idle → streaming → waiting_approval → done / error
+ * 规则：只有 reducer 能改状态；组件只读 state，不自行猜测运行进度。
+ * 事件驱动的迁移：
+ *   run.started        → streaming
+ *   approval.required  → waiting_approval
+ *   run.completed      → done
+ *   run.failed         → error
+ *   审批 POST 成功      → streaming（connection 始终保持打开）
+ */
+import type { AuditOut } from '../../../shared/api/types';
+import type { ThreadSummary, UploadResponse } from '../../../shared/types/api';
+import type {
+  ApprovalDecision,
+  ParsedRunEvent,
+  RunErrorInfo,
+  RunMode,
+} from '../../../shared/types/events';
+import type {
+  ApprovalItem,
+  ArtifactItem,
+  AuditViewState,
+  PlanSnapshot,
+  SubagentItem,
+  ToolCallItem,
+  UsageSummary,
+} from '../../../shared/types/view';
+
+// 视图模型定义在 shared/types/view（跨 feature 共用）；这里再导出，
+// 供 workbench 内部组件继续从 state 模块引入。
+export type {
+  ApprovalItem,
+  ArtifactItem,
+  PlanSnapshot,
+  SubagentItem,
+  ToolCallItem,
+  UsageSummary,
+} from '../../../shared/types/view';
+
+/* ------------------------------------------------------------------ */
+/* 状态类型                                                            */
+/* ------------------------------------------------------------------ */
+
+export type WorkbenchStatus = 'idle' | 'streaming' | 'waiting_approval' | 'done' | 'error';
+
+export type ConnectionState = 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed';
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  streaming: boolean;
+  created_at: string;
+}
+
+/** 思考过程条目（v1.2 thinking.*）：先于正文展示「怎么想」，完成后自动折叠。 */
+export interface ThinkingItem {
+  id: string;
+  content: string;
+  streaming: boolean;
+  /** 完成后折叠，用户可手动展开 */
+  collapsed: boolean;
+  created_at: string;
+}
+
+export type TimelineItem =
+  | { kind: 'message'; id: string; message: ChatMessage }
+  | { kind: 'thinking'; id: string; thinking: ThinkingItem }
+  | { kind: 'plan'; id: string; plan: PlanSnapshot }
+  | { kind: 'tool'; id: string; tool: ToolCallItem }
+  | { kind: 'subagent'; id: string; subagent: SubagentItem };
+
+export interface UploadItem {
+  local_id: string;
+  filename: string;
+  size: number;
+  status: 'uploading' | 'parsed' | 'error';
+  /** 0-100 上传进度（XHR progress）。 */
+  progress?: number;
+  chars?: number;
+  /** 解析预览（前 200 字，来自 preview 端点）。 */
+  preview?: string | null;
+  file_id?: string;
+  artifact_id?: string;
+  ext?: string;
+  error: string | null;
+}
+
+export interface HealthState {
+  status: 'unknown' | 'ok' | 'unreachable';
+  mode: RunMode | null;
+  version?: string;
+  checked_at: string | null;
+}
+
+export interface Notice {
+  kind: 'info' | 'error';
+  text: string;
+  traceId?: string | null;
+}
+
+export interface WorkbenchState {
+  status: WorkbenchStatus;
+  threadId: string | null;
+  threadTitle: string;
+  sessions: ThreadSummary[];
+  sessionsMeta: { page: number; pageSize: number; total: number };
+  sessionsStatus: 'idle' | 'loading' | 'ready' | 'error';
+  sessionsError: string | null;
+  timeline: TimelineItem[];
+  plan: PlanSnapshot | null;
+  approvals: ApprovalItem[];
+  artifacts: ArtifactItem[];
+  uploads: UploadItem[];
+  subagents: SubagentItem[];
+  runId: string | null;
+  mode: RunMode | null;
+  model: string | null;
+  degraded: boolean;
+  usage: UsageSummary | null;
+  runError: RunErrorInfo | null;
+  connection: ConnectionState;
+  health: HealthState;
+  notice: Notice | null;
+  audit: AuditViewState;
+  lastUserMessage: string | null;
+}
+
+export function createInitialState(): WorkbenchState {
+  return {
+    status: 'idle',
+    threadId: null,
+    threadTitle: '新的会话',
+    sessions: [],
+    sessionsMeta: { page: 1, pageSize: 8, total: 0 },
+    sessionsStatus: 'loading',
+    sessionsError: null,
+    timeline: [],
+    plan: null,
+    approvals: [],
+    artifacts: [],
+    uploads: [],
+    subagents: [],
+    runId: null,
+    mode: null,
+    model: null,
+    degraded: false,
+    usage: null,
+    runError: null,
+    connection: 'idle',
+    health: { status: 'unknown', mode: null, checked_at: null },
+    notice: null,
+    audit: { open: false, status: 'idle', data: null, error: null },
+    lastUserMessage: null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Actions                                                             */
+/* ------------------------------------------------------------------ */
+
+export type WorkbenchAction =
+  | {
+      type: 'health/checked';
+      status: HealthState['status'];
+      mode: RunMode | null;
+      version?: string;
+      at: string;
+    }
+  | { type: 'sessions/loading' }
+  | {
+      type: 'sessions/loaded';
+      sessions: ThreadSummary[];
+      meta?: { page: number; pageSize: number; total: number };
+    }
+  | { type: 'sessions/upsert'; thread: ThreadSummary }
+  | { type: 'sessions/removed'; threadId: string }
+  | { type: 'sessions/error'; message: string }
+  | { type: 'thread/new' }
+  | { type: 'thread/created'; thread: ThreadSummary }
+  | {
+      type: 'thread/selected';
+      threadId: string;
+      title: string;
+      history: ChatMessage[];
+      artifacts?: ArtifactItem[];
+      approvals?: ApprovalItem[];
+      uploads?: UploadItem[];
+    }
+  | { type: 'thread/title'; title: string }
+  | { type: 'notice'; notice: Notice | null }
+  | { type: 'run/begin'; threadId: string; message: string; at: string }
+  | { type: 'run/connection'; connection: ConnectionState }
+  | { type: 'run/event'; parsed: ParsedRunEvent; frameId: string | null; at: string }
+  | { type: 'run/stopped'; at: string }
+  | { type: 'run/failed'; error: RunErrorInfo; at: string }
+  | { type: 'run/streamClosed'; at: string }
+  | { type: 'approval/submitting'; approvalId: string }
+  | { type: 'approval/decided'; approvalId: string; decision: ApprovalDecision; at: string }
+  | { type: 'approval/error'; approvalId: string; message: string }
+  | { type: 'upload/start'; item: UploadItem }
+  | { type: 'upload/progress'; localId: string; progress: number }
+  | { type: 'upload/preview'; localId: string; preview: string }
+  | { type: 'upload/success'; localId: string; response: UploadResponse }
+  | { type: 'upload/error'; localId: string; message: string }
+  | { type: 'upload/remove'; localId: string }
+  | { type: 'artifact/metaLoading'; artifactId: string }
+  | { type: 'artifact/meta'; artifactId: string; sha256?: string; createdAt?: string }
+  | { type: 'artifact/metaError'; artifactId: string; message: string }
+  | { type: 'audit/open' }
+  | { type: 'audit/loading' }
+  | { type: 'audit/loaded'; data: AuditOut }
+  | { type: 'audit/error'; message: string }
+  | { type: 'audit/close' };

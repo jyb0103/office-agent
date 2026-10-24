@@ -44,6 +44,13 @@
   去掉原先 `1000 线程 × 500 runs` 的截断与一次性载入。
 - **P2-16 工作区残留**：已核实 `git status` 洁净（此前记录的 ` D tmpmopmgbv4` 删除项已不在工作区），
   CI 的「工作区洁净」断言可正常使用。
+- **P2-14 前端大文件拆分（行为不变）**：
+  - `state/workbench.ts` 1005 → 392 行，按职责拆成 `types.ts`（状态/action/初始态）、
+    `helpers.ts`（timeline 与收尾纯函数）、`run-events.ts`（SSE 事件分支）、
+    `selectors.ts`（派生查询）；入口用 `export *` 保持原有导入路径与 API 不变。
+  - `SettingsPage.tsx` 733 → 498 行，抽出 `components/KeyRefModal.tsx`（添加 Key 弹窗）、
+    `components/ModelListCard.tsx`（模型与 Key 状态列表）、`keys.ts`（默认环境变量名 + 掩码）。
+  - 验证：`tsc -b` / eslint 干净，784 条前端用例全过，Playwright 13/13（含设置页保存、添加 Key 两条）。
 
 ### 新增
 
