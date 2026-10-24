@@ -146,9 +146,9 @@ copy .env.example .env
 .venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-> 与 `make api` 等价（`make api` 会先 `cd backend` 再用 `app.main:app`）。
-> 两种写法只差工作目录：`backend/` 与 `backend/app/` 都有 `__init__.py`，均可运行；
-> 统一以本节命令为准，避免文档与 Makefile 漂移。
+> 与 `make api` 完全等价：两者都以**仓库根**为工作目录、模块路径都是 `backend.app.main:app`
+> （`backend/` 与 `backend/app/` 都有 `__init__.py`，`cd backend && app.main:app` 也能跑，
+> 但为与 Dockerfile `CMD` 保持一致，统一用本节写法）。修改其中一处时请同步另一处。
 
 验证：
 

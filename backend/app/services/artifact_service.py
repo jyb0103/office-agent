@@ -202,10 +202,15 @@ class ArtifactService:
             self._ensure_thread(thread_id)
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
-        artifacts = self.artifacts.list(thread_id=thread_id, run_id=run_id, type=type_filter)
-        total = len(artifacts)
-        start = (page - 1) * page_size
-        selected = artifacts[start : start + page_size]
+        # 分页下推到 SQL：COUNT 取总数，LIMIT/OFFSET 只取当前页
+        total = self.artifacts.count(thread_id=thread_id, run_id=run_id, type=type_filter)
+        selected = self.artifacts.list(
+            thread_id=thread_id,
+            run_id=run_id,
+            type=type_filter,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
         return {
             "artifacts": [self.metadata(artifact) for artifact in selected],
             "total": total,

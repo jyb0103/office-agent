@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ....domain.entities import Run
@@ -73,17 +73,44 @@ class SqlRunRepository:
             row.extra = dict(run.extra)
         return run
 
-    def list_by_thread(self, thread_id: str, limit: int = 50) -> list[Run]:
+    def list_by_thread(
+        self,
+        thread_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        status: str | None = None,
+    ) -> list[Run]:
+        stmt = select(RunModel).where(RunModel.thread_id == thread_id)
+        if status:
+            stmt = stmt.where(RunModel.status == status)
         stmt = (
-            select(RunModel)
-            .where(RunModel.thread_id == thread_id)
-            .order_by(RunModel.started_at.desc())
+            stmt.order_by(RunModel.started_at.desc(), RunModel.id.desc())
             .limit(limit)
+            .offset(max(0, offset))
         )
         with session_scope(self._sf) as session:
             return [_to_entity(row) for row in session.scalars(stmt)]
 
-    def list_recent(self, limit: int = 100) -> list[Run]:
-        stmt = select(RunModel).order_by(RunModel.started_at.desc()).limit(limit)
+    def list_recent(
+        self, limit: int = 100, offset: int = 0, status: str | None = None
+    ) -> list[Run]:
+        stmt = select(RunModel)
+        if status:
+            stmt = stmt.where(RunModel.status == status)
+        stmt = (
+            stmt.order_by(RunModel.started_at.desc(), RunModel.id.desc())
+            .limit(limit)
+            .offset(max(0, offset))
+        )
         with session_scope(self._sf) as session:
             return [_to_entity(row) for row in session.scalars(stmt)]
+
+    def count(self, thread_id: str | None = None, status: str | None = None) -> int:
+        """分页总数用 SQL COUNT，避免 list_recent(limit=2000) 把历史全量读进内存。"""
+        stmt = select(func.count()).select_from(RunModel)
+        if thread_id:
+            stmt = stmt.where(RunModel.thread_id == thread_id)
+        if status:
+            stmt = stmt.where(RunModel.status == status)
+        with session_scope(self._sf) as session:
+            return int(session.scalar(stmt) or 0)

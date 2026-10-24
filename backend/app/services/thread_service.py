@@ -45,21 +45,12 @@ class ThreadService:
         """会话列表：搜索（标题/ID）+ 分页 + 置顶优先、最近更新优先。"""
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
-        threads = self.threads.list(limit=1000)
-        keyword = (q or "").strip().lower()
-        if keyword:
-            threads = [
-                thread
-                for thread in threads
-                if keyword in thread.title.lower() or keyword in thread.id.lower()
-            ]
-        threads.sort(key=lambda item: item.updated_at, reverse=True)
-        threads.sort(key=lambda item: item.pinned, reverse=True)
-        total = len(threads)
-        start = (page - 1) * page_size
-        selected = threads[start : start + page_size]
+        # 搜索与分页都下推 SQL（原实现 list(limit=1000) 后在内存过滤/切片）
+        keyword = (q or "").strip()
+        total = self.threads.count(q=keyword)
+        threads = self.threads.list(limit=page_size, offset=(page - 1) * page_size, q=keyword)
         return {
-            "threads": [self._summary(thread) for thread in selected],
+            "threads": [self._summary(thread) for thread in threads],
             "total": total,
             "page": page,
             "page_size": page_size,

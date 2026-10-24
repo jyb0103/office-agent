@@ -72,7 +72,7 @@ install:
 
 # ---------------------------------------------------------------- 开发
 api:
-	cd backend && ../$(PY) -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+	$(PY) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 
 web:
 	@if [ -f frontend/package-lock.json ]; then $(NPM) --prefix frontend ci; else $(NPM) --prefix frontend install; fi
@@ -87,11 +87,11 @@ dev:
 mock-api:
 	@mkdir -p data/b5/uploads data/b5/artifacts data/b5/outbox
 	@echo ">> 启动 mock 服务 $(BASE_URL)（日志 $(MOCK_LOG)）"
-	@cd backend && NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 \
+	@NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 \
 		MOCK_MODE=true ENGINE=mock DATABASE_URL=sqlite:///$(abspath $(MOCK_DB)) \
 		UPLOAD_DIR=$(abspath data/b5/uploads) ARTIFACT_DIR=$(abspath data/b5/artifacts) \
 		OUTBOX_DIR=$(abspath data/b5/outbox) \
-		../$(PY) -m uvicorn app.main:app --host 127.0.0.1 --port 8004 > ../$(MOCK_LOG) 2>&1 & echo $$! > $(MOCK_PID)
+		$(PY) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8004 > $(MOCK_LOG) 2>&1 & echo $$! > $(MOCK_PID)
 	@for i in $$(seq 1 60); do \
 		if curl -fsS $(BASE_URL)/api/v1/health >/dev/null 2>&1; then echo "mock 服务就绪"; exit 0; fi; \
 		sleep 1; \

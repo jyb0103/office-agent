@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from typing import Any
+
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ....domain.entities import Artifact
@@ -63,7 +65,34 @@ class SqlArtifactRepository:
         type: str | None = None,
         include_deleted: bool = False,
         limit: int = 200,
+        offset: int = 0,
     ) -> list[Artifact]:
+        stmt = self._filtered(thread_id, run_id, type, include_deleted)
+        stmt = stmt.order_by(ArtifactModel.created_at.asc(), ArtifactModel.id.asc())
+        stmt = stmt.limit(limit).offset(max(0, offset))
+        with session_scope(self._sf) as session:
+            return [_to_entity(row) for row in session.scalars(stmt)]
+
+    def count(
+        self,
+        thread_id: str | None = None,
+        run_id: str | None = None,
+        type: str | None = None,
+        include_deleted: bool = False,
+    ) -> int:
+        """分页总数用 SQL COUNT，避免把整表读进内存再切片。"""
+        stmt = self._filtered(thread_id, run_id, type, include_deleted)
+        count_stmt = select(func.count()).select_from(stmt.subquery())
+        with session_scope(self._sf) as session:
+            return int(session.scalar(count_stmt) or 0)
+
+    def _filtered(
+        self,
+        thread_id: str | None,
+        run_id: str | None,
+        type: str | None,
+        include_deleted: bool,
+    ) -> Select[Any]:
         stmt = select(ArtifactModel)
         if thread_id:
             stmt = stmt.where(ArtifactModel.thread_id == thread_id)
@@ -73,9 +102,7 @@ class SqlArtifactRepository:
             stmt = stmt.where(ArtifactModel.type == type)
         if not include_deleted:
             stmt = stmt.where(ArtifactModel.deleted_at.is_(None))
-        stmt = stmt.order_by(ArtifactModel.created_at.asc()).limit(limit)
-        with session_scope(self._sf) as session:
-            return [_to_entity(row) for row in session.scalars(stmt)]
+        return stmt
 
     def count_by_thread(self, thread_id: str) -> int:
         stmt = (

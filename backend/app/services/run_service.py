@@ -11,7 +11,7 @@ import contextlib
 import csv
 import io
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,7 +28,7 @@ from ..core.events import (
 )
 from ..core.logging import bind_log_context, get_logger, reset_log_context
 from ..core.utils import new_id, now_iso
-from ..domain.entities import Artifact, Message, Run, RunEventEntity, UploadInfo
+from ..domain.entities import Artifact, Message, Run, RunEventEntity, Thread, UploadInfo
 from ..domain.enums import MessageRole, RunStatus
 from ..domain.ports import (
     ApprovalRepository,
@@ -313,17 +313,16 @@ class RunService:
     ) -> dict[str, Any]:
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
+        offset = (page - 1) * page_size
+        # 分页下推到 SQL（含 status 过滤），不再 list_recent(2000) 后在内存切片
+        total = self.runs.count(thread_id=thread_id, status=status)
         runs = (
-            self.runs.list_by_thread(thread_id, limit=500)
+            self.runs.list_by_thread(thread_id, limit=page_size, offset=offset, status=status)
             if thread_id
-            else self.runs.list_recent(limit=2000)
+            else self.runs.list_recent(limit=page_size, offset=offset, status=status)
         )
-        if status:
-            runs = [run for run in runs if run.status == status]
-        total = len(runs)
-        start = (page - 1) * page_size
         return {
-            "runs": [self.usage_public(run) for run in runs[start : start + page_size]],
+            "runs": [self.usage_public(run) for run in runs],
             "total": total,
             "page": page,
             "page_size": page_size,
@@ -433,15 +432,12 @@ class RunService:
         fmt = fmt.lower()
         if fmt not in ("json", "csv"):
             raise AppError(ErrorCode.BAD_REQUEST, "format 只能是 json 或 csv")
-        if thread_id:
-            threads = [self.threads.get(thread_id)]
-        else:
-            threads = self.threads.threads.list(limit=1000)
         records: list[dict[str, Any]] = []
-        for thread in threads:
+        # 线程与 run 都分批取（每批 200），避免一次性把 1000×500 行读进内存
+        for thread in self._iter_export_threads(thread_id):
             approvals = self.approval_service.list_by_thread(thread.id)
-            artifacts = self.artifacts.list(thread_id=thread.id)
-            for run in self.runs.list_by_thread(thread.id, limit=500):
+            artifacts = self.artifacts.list(thread_id=thread.id, limit=1000)
+            for run in self._iter_thread_runs(thread.id):
                 record = self._audit_run(run, approvals, artifacts)
                 record["thread_id"] = thread.id
                 record["thread_title"] = thread.title
@@ -507,6 +503,36 @@ class RunService:
         }
 
     # ---------- 内部 ----------
+    # 审计导出批次：线程与 run 都按页拉取，避免全量常驻内存
+    _EXPORT_BATCH = 200
+
+    def _iter_export_threads(self, thread_id: str | None) -> Iterator[Thread]:
+        if thread_id:
+            thread = self.threads.get(thread_id)
+            if thread is not None:
+                yield thread
+            return
+        offset = 0
+        while True:
+            batch = self.threads.threads.list(limit=self._EXPORT_BATCH, offset=offset)
+            if not batch:
+                return
+            yield from batch
+            if len(batch) < self._EXPORT_BATCH:
+                return
+            offset += len(batch)
+
+    def _iter_thread_runs(self, thread_id: str) -> Iterator[Run]:
+        offset = 0
+        while True:
+            batch = self.runs.list_by_thread(thread_id, limit=self._EXPORT_BATCH, offset=offset)
+            if not batch:
+                return
+            yield from batch
+            if len(batch) < self._EXPORT_BATCH:
+                return
+            offset += len(batch)
+
     def _persist_event(self, run_id: str, seq: int, event: EngineEvent) -> None:
         self.events.append(
             RunEventEntity(

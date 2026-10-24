@@ -34,6 +34,16 @@
 - 上传大小限制由 `MAX_UPLOAD_MB` 经 envsubst 注入 Nginx，前端 `MAX_UPLOAD_BYTES` 与后端默认值对齐。
 - `APP_ENV` 此前被静默忽略（字段名不匹配），改为 `AliasChoices` 兼容；`.env.example` 清理幻影变量。
 - 模型 `temperature` / token 预算改为可配置；`.gitignore` 补齐测试残留目录。
+- **P2-12 启动命令统一**：Makefile 的 `api` / `mock-api` 改为仓库根执行
+  `python -m uvicorn backend.app.main:app`，与 README、Dockerfile `CMD`、`tests/conftest.py` 完全一致
+  （此前 Makefile 走 `cd backend && app.main:app`，三处写法并存，文档与实现容易漂移）。
+- **P2-15 分页下推 SQL**：`/threads`、`/runs`、`/artifacts` 三个列表接口此前是
+  `list(limit=1000/2000)` + 内存过滤切片，超过上限的数据永远翻不到，且每次翻页都把整段历史读进内存。
+  现在改为 `COUNT(*)` 取总数 + `LIMIT/OFFSET` 只取当前页，`status` / `type` / 关键词过滤全部下推到 SQL；
+  排序补 `id` 作为兜底，翻页不再出现重复或漏项。审计导出改成按 200 为一批迭代线程与 run，
+  去掉原先 `1000 线程 × 500 runs` 的截断与一次性载入。
+- **P2-16 工作区残留**：已核实 `git status` 洁净（此前记录的 ` D tmpmopmgbv4` 删除项已不在工作区），
+  CI 的「工作区洁净」断言可正常使用。
 
 ### 新增
 

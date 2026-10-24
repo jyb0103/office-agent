@@ -25,8 +25,14 @@ class ThreadRepository(Protocol):
     def get(self, thread_id: str, include_deleted: bool = False) -> Thread | None: ...
 
     def list(
-        self, include_deleted: bool = False, limit: int = 100, offset: int = 0
+        self,
+        include_deleted: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+        q: str | None = None,
     ) -> list[Thread]: ...
+
+    def count(self, include_deleted: bool = False, q: str | None = None) -> int: ...
 
     def update(self, thread: Thread) -> Thread: ...
 
@@ -50,9 +56,15 @@ class RunRepository(Protocol):
 
     def update(self, run: Run) -> Run: ...
 
-    def list_by_thread(self, thread_id: str, limit: int = 50) -> list[Run]: ...
+    def list_by_thread(
+        self, thread_id: str, limit: int = 50, offset: int = 0, status: str | None = None
+    ) -> list[Run]: ...
 
-    def list_recent(self, limit: int = 100) -> list[Run]: ...
+    def list_recent(
+        self, limit: int = 100, offset: int = 0, status: str | None = None
+    ) -> list[Run]: ...
+
+    def count(self, thread_id: str | None = None, status: str | None = None) -> int: ...
 
 
 @runtime_checkable
@@ -94,7 +106,16 @@ class ArtifactRepository(Protocol):
         type: str | None = None,
         include_deleted: bool = False,
         limit: int = 200,
+        offset: int = 0,
     ) -> list[Artifact]: ...
+
+    def count(
+        self,
+        thread_id: str | None = None,
+        run_id: str | None = None,
+        type: str | None = None,
+        include_deleted: bool = False,
+    ) -> int: ...
 
     def count_by_thread(self, thread_id: str) -> int: ...
 

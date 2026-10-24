@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from typing import Any
+
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ....domain.entities import Thread
@@ -47,14 +49,40 @@ class SqlThreadRepository:
             return _to_entity(row)
 
     def list(
-        self, include_deleted: bool = False, limit: int = 100, offset: int = 0
+        self,
+        include_deleted: bool = False,
+        limit: int = 100,
+        offset: int = 0,
+        q: str | None = None,
     ) -> list[Thread]:
-        stmt = select(ThreadModel).order_by(ThreadModel.updated_at.desc())
-        if not include_deleted:
-            stmt = stmt.where(ThreadModel.deleted_at.is_(None))
-        stmt = stmt.limit(limit).offset(offset)
+        """置顶优先 + 最近更新优先；关键词过滤与分页都下推到 SQL。"""
+        stmt = self._filtered(include_deleted, q)
+        stmt = (
+            stmt.order_by(
+                ThreadModel.pinned.desc(),
+                ThreadModel.updated_at.desc(),
+                ThreadModel.id.desc(),
+            )
+            .limit(limit)
+            .offset(max(0, offset))
+        )
         with session_scope(self._sf) as session:
             return [_to_entity(row) for row in session.scalars(stmt)]
+
+    def count(self, include_deleted: bool = False, q: str | None = None) -> int:
+        stmt = select(func.count()).select_from(self._filtered(include_deleted, q).subquery())
+        with session_scope(self._sf) as session:
+            return int(session.scalar(stmt) or 0)
+
+    def _filtered(self, include_deleted: bool, q: str | None) -> Select[Any]:
+        stmt = select(ThreadModel)
+        if not include_deleted:
+            stmt = stmt.where(ThreadModel.deleted_at.is_(None))
+        keyword = (q or "").strip()
+        if keyword:
+            pattern = f"%{keyword}%"
+            stmt = stmt.where(or_(ThreadModel.title.like(pattern), ThreadModel.id.like(pattern)))
+        return stmt
 
     def update(self, thread: Thread) -> Thread:
         with session_scope(self._sf) as session:
