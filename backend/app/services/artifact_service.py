@@ -287,6 +287,42 @@ class ArtifactService:
         self.artifacts.soft_delete(artifact_id, now_iso())
         return {"artifact_id": artifact_id, "deleted": True, "trashed": trashed}
 
+    def delete_many(self, artifact_ids: list[str]) -> dict[str, Any]:
+        """批量软删：逐条复用 delete()，单条失败不影响其余（部分成功语义）。
+
+        去重保序：同一 ID 重复提交只删一次，避免前端重复点击导致计数虚高。
+        """
+        unique_ids: list[str] = []
+        seen: set[str] = set()
+        for artifact_id in artifact_ids:
+            key = (artifact_id or "").strip()
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            unique_ids.append(key)
+
+        trashed: list[str] = []
+        failed: list[dict[str, Any]] = []
+        deleted = 0
+        for artifact_id in unique_ids:
+            try:
+                result = self.delete(artifact_id)
+            except AppError as error:
+                failed.append(
+                    {"artifact_id": artifact_id, "deleted": False, "message": error.message}
+                )
+            except Exception as error:  # 单条异常不阻断整批
+                failed.append({"artifact_id": artifact_id, "deleted": False, "message": str(error)})
+            else:
+                deleted += 1
+                trashed.extend(result.get("trashed", []))
+        return {
+            "requested": len(unique_ids),
+            "deleted": deleted,
+            "failed": failed,
+            "trashed": trashed,
+        }
+
     # ---------- 内部 ----------
     def _ensure_thread(self, thread_id: str) -> None:
         if self.threads.get(thread_id) is None:

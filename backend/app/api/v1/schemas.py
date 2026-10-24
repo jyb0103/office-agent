@@ -163,6 +163,30 @@ class DeleteOut(BaseModel):
     trashed: list[str] = Field(default_factory=list, description="移入回收站的文件路径")
 
 
+class ArtifactBatchDeleteIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    artifact_ids: list[str] = Field(
+        default_factory=list,
+        max_length=200,
+        description="待软删的产物 ID 列表（单次上限 200，重复 ID 自动去重）",
+    )
+
+
+class ArtifactBatchDeleteItem(BaseModel):
+    artifact_id: str
+    deleted: bool
+    message: str = Field(default="", description="失败原因（成功时为空）")
+
+
+class ArtifactBatchDeleteOut(BaseModel):
+    trace_id: str
+    requested: int = Field(description="去重后的请求数量")
+    deleted: int = Field(description="实际软删成功数量")
+    failed: list[ArtifactBatchDeleteItem] = Field(default_factory=list)
+    trashed: list[str] = Field(default_factory=list, description="移入回收站的文件路径")
+
+
 # ---------- runs ----------
 class RunRequestIn(BaseModel):
     model_config = ConfigDict(extra="ignore")

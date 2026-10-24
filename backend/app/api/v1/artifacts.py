@@ -10,7 +10,13 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from ...core.events import sse_comment, sse_frame
 from ..deps import ContainerDep
-from .schemas import ArtifactEnvelope, ArtifactListOut, DeleteOut
+from .schemas import (
+    ArtifactBatchDeleteIn,
+    ArtifactBatchDeleteOut,
+    ArtifactEnvelope,
+    ArtifactListOut,
+    DeleteOut,
+)
 
 router = APIRouter(tags=["artifacts"])
 
@@ -32,6 +38,21 @@ async def list_artifacts(
         page=page,
         page_size=page_size,
     )
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post(
+    "/artifacts/batch-delete",
+    response_model=ArtifactBatchDeleteOut,
+    status_code=status.HTTP_200_OK,
+    summary="批量软删产物（部分成功语义，逐条返回结果）",
+)
+async def batch_delete_artifacts(
+    payload: ArtifactBatchDeleteIn,
+    request: Request,
+    container: ContainerDep,
+) -> dict[str, Any]:
+    result = container.artifacts.delete_many(payload.artifact_ids)
     return {"trace_id": request.state.trace_id, **result}
 
 

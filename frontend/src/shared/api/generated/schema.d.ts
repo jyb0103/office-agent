@@ -258,6 +258,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/artifacts/batch-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量软删产物（部分成功语义，逐条返回结果） */
+        post: operations["batch_delete_artifacts_api_v1_artifacts_batch_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/artifacts/{artifact_id}": {
         parameters: {
             query?: never;
@@ -628,6 +645,49 @@ export interface components {
             decision: string;
             /** Comment */
             comment?: string | null;
+        };
+        /** ArtifactBatchDeleteIn */
+        ArtifactBatchDeleteIn: {
+            /**
+             * Artifact Ids
+             * @description 待软删的产物 ID 列表（单次上限 200，重复 ID 自动去重）
+             */
+            artifact_ids?: string[];
+        };
+        /** ArtifactBatchDeleteItem */
+        ArtifactBatchDeleteItem: {
+            /** Artifact Id */
+            artifact_id: string;
+            /** Deleted */
+            deleted: boolean;
+            /**
+             * Message
+             * @description 失败原因（成功时为空）
+             * @default
+             */
+            message: string;
+        };
+        /** ArtifactBatchDeleteOut */
+        ArtifactBatchDeleteOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Requested
+             * @description 去重后的请求数量
+             */
+            requested: number;
+            /**
+             * Deleted
+             * @description 实际软删成功数量
+             */
+            deleted: number;
+            /** Failed */
+            failed?: components["schemas"]["ArtifactBatchDeleteItem"][];
+            /**
+             * Trashed
+             * @description 移入回收站的文件路径
+             */
+            trashed?: string[];
         };
         /** ArtifactEnvelope */
         ArtifactEnvelope: {
@@ -2533,6 +2593,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArtifactListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_delete_artifacts_api_v1_artifacts_batch_delete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArtifactBatchDeleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactBatchDeleteOut"];
                 };
             };
             /** @description Validation Error */

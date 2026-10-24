@@ -91,9 +91,13 @@
 | GET | `/artifacts/{artifact_id}/download` | 下载文件（软删后 404） |
 | GET | `/artifacts/{artifact_id}/preview` | HTML 片段预览 |
 | DELETE | `/artifacts/{artifact_id}` | 软删（文件移入 `data/trash`；下载/预览 404） |
+| POST | `/artifacts/batch-delete` | 批量软删（body `{artifact_ids: []}`，单次上限 200；部分成功语义） |
 | POST | `/artifacts/{artifact_id}/regenerate` | 基于原 run 任务消息**重新生成（返回 SSE）**，产生新 run/新产物 |
 
 - `type ∈ docx | pdf | txt | xlsx | upload`。
+- 批量软删是**部分成功**语义：`{ "artifact_ids": ["a1","a2"] }` →
+  `{ "requested": 2, "deleted": 1, "failed": [{"artifact_id":"a2","deleted":false,"message":"产物不存在：a2"}], "trashed": [...] }`。
+  重复 ID 自动去重；`artifact_ids` 超过 200 条 → `400 BAD_REQUEST`。
 
 ### 1.7 设置中心（热更新）
 

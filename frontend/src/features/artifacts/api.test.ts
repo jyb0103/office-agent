@@ -213,6 +213,15 @@ describe('artifactsApi（mock 模式）', () => {
     // limit 足够大时返回完整文件名
     expect(await api.fetchPreviewText('art_01', 200)).toContain('.docx');
   });
+
+  it('deleteArtifacts 在 mock 下直接返回全成功，不发请求', async () => {
+    const api = await freshArtifactsApi();
+    const result = await api.deleteArtifacts(['art_01', 'art_02']);
+    expect(result.data).toEqual({ requested: 2, deleted: 2, failed: [], trashed: [] });
+    expect(fetchMock().mock.calls.some((call) => String(call[0]).includes('batch-delete'))).toBe(
+      false,
+    );
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -254,6 +263,22 @@ describe('artifactsApi（真实请求）', () => {
     const api = await freshArtifactsApi();
     expect(api.artifactDownloadUrl('a b')).toBe('/api/v1/artifacts/a%20b/download');
     expect(api.artifactPreviewUrl('a/b')).toBe('/api/v1/artifacts/a%2Fb/preview');
+  });
+
+  it('deleteArtifacts 走批量接口，POST id 数组', async () => {
+    const api = await freshArtifactsApi();
+    stubFetch(async () =>
+      jsonResponse(200, { trace_id: 'tr_1', requested: 2, deleted: 2, failed: [], trashed: [] }),
+    );
+
+    const result = await api.deleteArtifacts(['a1', 'a2']);
+
+    expect(lastFetchUrl()).toBe('/api/v1/artifacts/batch-delete');
+    const [, init] = fetchMock().mock.calls.at(-1) as [string, RequestInit];
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(String(init.body))).toEqual({ artifact_ids: ['a1', 'a2'] });
+    expect(result.data.deleted).toBe(2);
+    expect(result.traceId).toBe('tr_1');
   });
 
   it('fetchPreviewText 从 <pre> 中提取文本并反转义', async () => {

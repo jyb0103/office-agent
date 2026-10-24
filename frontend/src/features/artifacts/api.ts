@@ -27,6 +27,20 @@ export interface UploadResult extends UploadResponse {
   files?: UploadResponse[];
 }
 
+/** 批量删除的单条结果（部分成功语义：失败的 ID 逐条给出原因）。 */
+export interface BatchDeleteItem {
+  artifact_id: string;
+  deleted: boolean;
+  message: string;
+}
+
+export interface BatchDeleteResult {
+  requested: number;
+  deleted: number;
+  failed: BatchDeleteItem[];
+  trashed: string[];
+}
+
 /** 支持的上传扩展名（与后端 files 校验一致）。 */
 export const ACCEPTED_UPLOAD_EXTENSIONS = [
   '.docx',
@@ -189,16 +203,24 @@ export const artifactsApi = {
         }
         if (xhr.status >= 200 && xhr.status < 300) {
           const trace =
-            raw && typeof raw === 'object' && typeof (raw as { trace_id?: unknown }).trace_id === 'string'
+            raw &&
+            typeof raw === 'object' &&
+            typeof (raw as { trace_id?: unknown }).trace_id === 'string'
               ? ((raw as { trace_id: string }).trace_id as string)
               : null;
           resolve({ data: raw as UploadResult, traceId: trace });
           return;
         }
-        const body = raw as { error?: { code?: string; message?: string }; trace_id?: string } | null;
-        const message =
-          body?.error?.message ?? `上传失败（HTTP ${xhr.status}）`;
-        const error = new Error(message) as Error & { code?: string; status?: number; traceId?: string | null };
+        const body = raw as {
+          error?: { code?: string; message?: string };
+          trace_id?: string;
+        } | null;
+        const message = body?.error?.message ?? `上传失败（HTTP ${xhr.status}）`;
+        const error = new Error(message) as Error & {
+          code?: string;
+          status?: number;
+          traceId?: string | null;
+        };
         error.code = body?.error?.code ?? `HTTP_${xhr.status}`;
         error.status = xhr.status;
         error.traceId = body?.trace_id ?? null;
@@ -208,11 +230,7 @@ export const artifactsApi = {
       xhr.ontimeout = () => reject(new Error('上传超时'));
       xhr.timeout = UPLOAD_TIMEOUT_MS;
       if (options.signal) {
-        options.signal.addEventListener(
-          'abort',
-          () => xhr.abort(),
-          { once: true },
-        );
+        options.signal.addEventListener('abort', () => xhr.abort(), { once: true });
       }
       xhr.send(form);
     });
@@ -224,7 +242,9 @@ export const artifactsApi = {
       const known = mockGetArtifact(artifactId);
       return (known.data.filename ?? '').slice(0, limit);
     }
-    const response = await fetch(artifactsApi.artifactPreviewUrl(artifactId), { cache: 'no-store' });
+    const response = await fetch(artifactsApi.artifactPreviewUrl(artifactId), {
+      cache: 'no-store',
+    });
     if (!response.ok) throw new Error(`预览不可用（HTTP ${response.status}）`);
     const html = await response.text();
     const matched = /<pre[^>]*>([\s\S]*?)<\/pre>/i.exec(html);
@@ -240,5 +260,27 @@ export const artifactsApi = {
 
   async deleteArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
     return requestV1<unknown>(`/artifacts/${encodeId(artifactId)}`, 'DELETE', { signal });
+  },
+
+  /** 批量软删（单次上限 200，后端去重；失败的 ID 逐条返回，不影响其余）。 */
+  async deleteArtifacts(
+    artifactIds: string[],
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<BatchDeleteResult>> {
+    if (isMockMode()) {
+      return {
+        data: {
+          requested: artifactIds.length,
+          deleted: artifactIds.length,
+          failed: [],
+          trashed: [],
+        },
+        traceId: null,
+      };
+    }
+    return requestV1<BatchDeleteResult>('/artifacts/batch-delete', 'POST', {
+      signal,
+      body: JSON.stringify({ artifact_ids: artifactIds }),
+    });
   },
 };

@@ -1006,6 +1006,47 @@
         }
       }
     },
+    "/api/v1/artifacts/batch-delete": {
+      "post": {
+        "tags": [
+          "artifacts"
+        ],
+        "summary": "批量软删产物（部分成功语义，逐条返回结果）",
+        "operationId": "batch_delete_artifacts_api_v1_artifacts_batch_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtifactBatchDeleteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactBatchDeleteOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/artifacts/{artifact_id}": {
       "get": {
         "tags": [
@@ -2025,6 +2066,85 @@
           "decision"
         ],
         "title": "ApprovalRequestIn"
+      },
+      "ArtifactBatchDeleteIn": {
+        "properties": {
+          "artifact_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Artifact Ids",
+            "description": "待软删的产物 ID 列表（单次上限 200，重复 ID 自动去重）"
+          }
+        },
+        "type": "object",
+        "title": "ArtifactBatchDeleteIn"
+      },
+      "ArtifactBatchDeleteItem": {
+        "properties": {
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "失败原因（成功时为空）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifact_id",
+          "deleted"
+        ],
+        "title": "ArtifactBatchDeleteItem"
+      },
+      "ArtifactBatchDeleteOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "requested": {
+            "type": "integer",
+            "title": "Requested",
+            "description": "去重后的请求数量"
+          },
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted",
+            "description": "实际软删成功数量"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/ArtifactBatchDeleteItem"
+            },
+            "type": "array",
+            "title": "Failed"
+          },
+          "trashed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Trashed",
+            "description": "移入回收站的文件路径"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "requested",
+          "deleted"
+        ],
+        "title": "ArtifactBatchDeleteOut"
       },
       "ArtifactEnvelope": {
         "properties": {
