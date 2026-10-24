@@ -42,12 +42,23 @@ src/
     types/                 # 手写类型（events/api/view），与 docs 契约对应
     api/generated/         # openapi-typescript 生成物（禁止手改）
     config/                # runtime（baseURL/mock）、feature flags、任务模板
-  styles/tokens.css        # Tailwind @theme 设计 token
+  styles/tokens.css        # Tailwind @theme 设计 token（含 90% 基准字号与空状态自适应节奏）
   test/setup.ts            # Vitest + jest-dom 初始化
 e2e/                       # Playwright 冒烟
 scripts/gen-api.mjs        # OpenAPI → TS 类型脚本
 scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
 ```
+
+### 视觉基准（90%）
+
+整页基准字号是 **90%**（`tokens.css` 的 `html { font-size: 90% }`，即 14.4px 根），
+视觉密度等价于浏览器 90% 缩放：信息更疏、留白更多。两条约定：
+
+- **尺寸一律用 rem**（Tailwind 的字号/间距/圆角天然如此）。需要写死时用 `[Nrem]` 而不是 `[Npx]`，
+  换算 `N/16`；只有 1px 描边、滚动条、阴影这类不参与缩放的细节保留 px。
+- 首屏（空状态）的垂直节奏用 `clamp(..., vh, ...)` 随窗口高度伸缩，`max-height: 700px`
+  切紧凑版（图标与标题并排、隐藏重复说明）；内容用 `my-auto` 居中，空间不足时自动顶部对齐。
+- 右栏「窄面板转下拉」阈值 270px，对应 20rem 面板在 90% 基准下的实宽 288px。
 
 ### 职责归类说明
 
@@ -79,8 +90,8 @@ scripts/build.mjs          # 构建入口（本地 .tmp + tsc + vite build）
 - 思考过程（v1.2）：`thinking.delta/thinking.completed` → `ThinkingBlock`（流式打字机 → 完成后折叠「已思考」可展开）；首段在开场消息前，审批后追加一段二次思考。
 - 上传：支持多文件（`files` 字段一次提交，后端不支持时回退 `file` 逐个上传）、XHR 真实进度、扩展名/大小前端校验、解析预览（后端 `text_preview` 前 200 字）。
 - 产物格式：输入区「产物格式」下拉（`shared/config/output-formats.ts`）——第一项默认与首个上传素材同格式，
-  其余为其他可选格式（docx/pdf/xlsx/md/txt/csv/html）；用户改选后随 `POST /runs/stream` 的 `output_format` 下发，
-  后端按格式渲染（docx=python-docx、xlsx=openpyxl、pdf=reportlab、md/txt/csv/html=文本渲染）。
+  其余为其他可选格式（docx/pdf/xlsx/md/txt）；用户改选后随 `POST /runs/stream` 的 `output_format` 下发，
+  后端按格式渲染（docx=python-docx、xlsx=openpyxl、pdf=reportlab、md/txt=文本渲染）。
 - 产物预览：`ArtifactPreviewModal` —— docx 用 mammoth 转 HTML（文档级排版）、md/txt/csv/html 文本渲染、
   pdf/xlsx 引导下载；不接第三方在线预览（WPS 开放平台需企业凭证，本期不做）。
 - 统一 hover 提示：`shared/ui/primitives.tsx` 的 `Tooltip`（深色气泡），`IconButton` 已内置，替换全站原生 `title`。

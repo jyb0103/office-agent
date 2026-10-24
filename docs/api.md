@@ -57,7 +57,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real`、`output_format: docx|pdf|xlsx|md|txt|csv|html` |
+| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real`、`output_format: docx|pdf|xlsx|md|txt` |
 | GET | `/runs` | 运行列表（`thread_id`、`status` 过滤 + 分页） |
 | GET | `/threads/{thread_id}/runs` | 会话运行列表 |
 | GET | `/runs/{run_id}` | 运行详情（status/mode/engine/provider/model/tokens/cost/耗时） |

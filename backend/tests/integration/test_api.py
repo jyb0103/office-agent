@@ -78,6 +78,22 @@ def test_not_found_error_body(client: httpx.Client):
     assert "th_not_exist" in body["error"]["message"]
 
 
+def test_output_format_rejects_removed_formats(client: httpx.Client):
+    """csv / html 已从产物格式下线：接口直接 400，提示里不再列出它们。"""
+    thread_id = client.post("/api/v1/threads", json={}).json()["thread_id"]
+    for removed in ("csv", "html"):
+        response = client.post(
+            f"/api/v1/threads/{thread_id}/runs/stream",
+            json={"message": "整理成周报", "mode": "mock", "output_format": removed},
+        )
+        assert response.status_code == 400
+        message = response.json()["error"]["message"]
+        supported = message.split("仅支持：")[-1]
+        assert "docx" in supported
+        assert "csv" not in supported
+        assert "html" not in supported
+
+
 def test_default_thread_title_backfill(client: httpx.Client):
     thread_id = client.post("/api/v1/threads", json={}).json()["thread_id"]
     long_message = "  把这份材料整理成 600 字周报，\n发我邮箱草稿，并标注来源文件  "

@@ -52,10 +52,10 @@
   --text-display: 1.375rem; /* 22px */
   --text-display--line-height: 1.875rem;
 
-  /* 间距 */
+  /* 间距（rem 单位跟着根字号缩放：见下方 html { font-size } 的 90% 基准） */
   --spacing-gutter: 1.5rem;
-  --spacing-rail: 220px;
-  --spacing-panel: 320px;
+  --spacing-rail: 13.75rem; /* 220px @16 基准 */
+  --spacing-panel: 20rem; /* 320px @16 基准 */
 
   /* 圆角 / 阴影 */
   --radius-card: 0.75rem;
@@ -66,6 +66,13 @@
 }
 
 @layer base {
+  /* 基准字号 90%：整页等比缩到「浏览器 90% 缩放」的观感——信息密度更低、留白更多。
+     Tailwind 的字号/间距/圆角全部走 rem，改这一处即可整体缩放；
+     布局里写死 px 的宽度都已换成 rem（如 max-w-[51.25rem]），避免只有字变小、容器不变。 */
+  html {
+    font-size: 90%;
+  }
+
   html,
   body,
   #root {
@@ -111,6 +118,50 @@
   }
   button:disabled {
     cursor: not-allowed;
+  }
+}
+
+/* 空状态首屏：垂直节奏随视口高度伸缩。
+   矮窗口（1000×560 这类）压缩间距保证首屏不裁切，高窗口保持舒展留白。 */
+.empty-hero {
+  padding-top: clamp(0.5rem, 3.6vh, 2.5rem);
+  padding-bottom: clamp(0.5rem, 2vh, 1.5rem);
+}
+.empty-hero__icon {
+  width: clamp(2.25rem, 8vh, 3rem);
+  height: clamp(2.25rem, 8vh, 3rem);
+}
+.empty-hero__title {
+  margin-top: clamp(0.5rem, 2vh, 1rem);
+  font-size: clamp(1.125rem, 3vh, 1.375rem);
+  line-height: 1.35;
+}
+.empty-hero__lead {
+  margin-top: clamp(0.25rem, 1vh, 0.5rem);
+}
+.empty-hero__block {
+  margin-top: clamp(0.75rem, 3vh, 1.5rem);
+}
+.empty-hero__foot {
+  margin-top: clamp(0.5rem, 3vh, 2rem);
+}
+/* 矮窗口（<700px）里底部说明与输入区提示重复，直接让位给主内容 */
+@media (max-height: 700px) {
+  .empty-hero__foot {
+    display: none;
+  }
+  /* 图标与标题并排，省下一整行高度，首屏才能完整落在可视区内 */
+  .empty-hero__head {
+    flex-direction: row;
+    gap: 0.6rem;
+  }
+  .empty-hero__title {
+    margin-top: 0;
+  }
+  .empty-hero__icon {
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.75rem;
   }
 }
 

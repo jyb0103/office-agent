@@ -23,10 +23,11 @@ export function ChatStream({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
 
-  // 自动滚动：只有用户已经在底部附近时才跟随，避免打断向上翻阅
+  // 自动滚动：只有用户已经在底部附近时才跟随，避免打断向上翻阅。
+  // 空状态不滚动——首屏比可视区高时，滚到底会把顶部图标和标题推出屏幕。
   useEffect(() => {
     const element = scrollRef.current;
-    if (!element || !pinned) return;
+    if (!element || !pinned || items.length === 0) return;
     element.scrollTop = element.scrollHeight;
   }, [items, pinned]);
 
@@ -49,10 +50,10 @@ export function ChatStream({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="h-full overflow-y-auto overscroll-contain px-gutter pt-6 pb-4"
+        className="h-full overflow-y-auto overscroll-contain px-gutter pt-[clamp(0.75rem,2.4vh,1.5rem)] pb-[clamp(0.5rem,1.6vh,1rem)]"
         data-testid="chat-stream"
       >
-        <div className="mx-auto flex w-full max-w-[780px] flex-col gap-5">
+        <div className="mx-auto flex min-h-full w-full max-w-[48.75rem] flex-col gap-5">
           {items.length === 0 ? emptyState : null}
           {items.map((item) => {
             switch (item.kind) {

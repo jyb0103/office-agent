@@ -195,8 +195,7 @@ class RunRequestIn(BaseModel):
     output_format: str | None = Field(
         default=None,
         description=(
-            "产物格式：docx | pdf | xlsx | md | txt | csv | html；"
-            "缺省时与首个上传素材同格式，无素材时 docx"
+            "产物格式：docx | pdf | xlsx | md | txt；缺省时与首个上传素材同格式，无素材时 docx"
         ),
     )
     run_id: str | None = Field(

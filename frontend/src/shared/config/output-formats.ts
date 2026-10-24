@@ -7,7 +7,7 @@
  * - 无上传素材时默认 docx。
  */
 
-export const OUTPUT_FORMATS = ['docx', 'pdf', 'xlsx', 'md', 'txt', 'csv', 'html'] as const;
+export const OUTPUT_FORMATS = ['docx', 'pdf', 'xlsx', 'md', 'txt'] as const;
 
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
@@ -19,8 +19,6 @@ export const OUTPUT_FORMAT_LABELS: Record<OutputFormat, string> = {
   xlsx: 'Excel 表格（xlsx）',
   md: 'Markdown（md）',
   txt: '纯文本（txt）',
-  csv: 'CSV 表格（csv）',
-  html: '网页（html）',
 };
 
 /** 简短标签（下拉按钮 / 徽标用）。 */
@@ -30,8 +28,6 @@ export const OUTPUT_FORMAT_SHORT: Record<OutputFormat, string> = {
   xlsx: 'xlsx',
   md: 'md',
   txt: 'txt',
-  csv: 'csv',
-  html: 'html',
 };
 
 export function isOutputFormat(value: string): value is OutputFormat {

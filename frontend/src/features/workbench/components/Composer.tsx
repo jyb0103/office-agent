@@ -48,7 +48,7 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
         <span className="shrink-0 rounded-chip bg-surface-sunken px-1 text-[10px] font-medium text-muted">
           {uploadTypeLabel(upload.filename, upload.ext)}
         </span>
-        <span className="max-w-[180px] truncate">{upload.filename}</span>
+        <span className="max-w-[11.25rem] truncate">{upload.filename}</span>
         <span className="text-faint">
           {isUploading
             ? `上传中 ${upload.progress ?? 0}%`
@@ -162,7 +162,7 @@ export function Composer({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[820px] px-gutter pt-2 pb-5">
+    <div className="mx-auto w-full max-w-[51.25rem] px-gutter pt-1 pb-[clamp(0.75rem,2.2vh,1.25rem)]">
       <div
         onDragOver={(event) => {
           event.preventDefault();
@@ -241,7 +241,7 @@ export function Composer({
                 ? '正在运行，可点击右下角停止…'
                 : '今天帮你做些什么？例如：把这份材料整理成 600 字周报，发我邮箱草稿'
           }
-          className="block max-h-[176px] min-h-[44px] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+          className="block max-h-[11rem] min-h-[2.75rem] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           aria-label="任务输入框"
         />
 
@@ -255,7 +255,7 @@ export function Composer({
             onChange={onPickFile}
           />
           <IconButton
-            label="上传素材（docx / txt / md / csv / pdf / xlsx / csv）"
+            label="上传素材（docx / txt / md / csv / pdf / xlsx）"
             onClick={() => fileInputRef.current?.click()}
             disabled={disabled}
             className="h-7 w-7"

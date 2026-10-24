@@ -8,8 +8,9 @@ import { UsageQuotaCard } from './UsageQuotaCard';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { ApprovalItem, ArtifactItem } from '../state/workbench';
 
-/** 面板窄于此宽度、或处于抽屉模式（<1024px）时，各区改为下拉切换（避免纵向堆叠 + 横向被撑宽）。 */
-const NARROW_PANEL_PX = 300;
+/** 面板窄于此宽度、或处于抽屉模式（<1024px）时，各区改为下拉切换（避免纵向堆叠 + 横向被撑宽）。
+ *  阈值跟着设计令牌走：面板 `--spacing-panel: 20rem`，90% 基准下实宽 288px，取 270 留出余量。 */
+const NARROW_PANEL_PX = 270;
 const DRAWER_QUERY = '(max-width: 1023px)';
 
 type SectionKey = 'approval' | 'artifact' | 'usage';

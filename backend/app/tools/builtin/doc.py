@@ -4,7 +4,7 @@
 同时落一份同名 .preview.html；模板 weekly 完整，meeting / summary 简化可用。
 素材带小节标题时按标题切段，各节只取本节内容。
 
-format 参数支持多格式输出（docx / pdf / xlsx / md / txt / csv / html）：
+format 参数支持多格式输出（docx / pdf / xlsx / md / txt）：
 前端「产物格式」选择器会把用户选的格式传进来（默认与上传素材同格式），
 模型也可在 tool call 里显式指定 format。
 """
@@ -12,9 +12,7 @@ format 参数支持多格式输出（docx / pdf / xlsx / md / txt / csv / html�
 from __future__ import annotations
 
 import contextlib
-import csv
 import html
-import io
 import json
 import re
 from pathlib import Path
@@ -37,7 +35,7 @@ TEMPLATES = ("weekly", "meeting", "summary")
 DEFAULT_OUTPUT_FORMAT = "docx"
 
 # 支持的产物格式：label 用于提示词/摘要，artifact_type/content_type 决定登记与下载头。
-# md / csv / html 归入 TXT 产物类型（预览按纯文本读取）。
+# md 归入 TXT 产物类型（预览按纯文本读取）。
 OUTPUT_FORMATS: dict[str, dict[str, str]] = {
     "docx": {
         "label": "DOCX",
@@ -63,16 +61,6 @@ OUTPUT_FORMATS: dict[str, dict[str, str]] = {
         "label": "Markdown",
         "artifact_type": ArtifactType.TXT.value,
         "content_type": "text/markdown; charset=utf-8",
-    },
-    "csv": {
-        "label": "CSV",
-        "artifact_type": ArtifactType.TXT.value,
-        "content_type": "text/csv; charset=utf-8",
-    },
-    "html": {
-        "label": "HTML",
-        "artifact_type": ArtifactType.TXT.value,
-        "content_type": "text/html; charset=utf-8",
     },
 }
 
@@ -466,32 +454,6 @@ def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) ->
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_csv(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
-    buffer = io.StringIO()
-    writer = csv.writer(buffer)
-    writer.writerow(["标题", title])
-    writer.writerow(["元信息", _meta_line(meta)])
-    writer.writerow([])
-    writer.writerow(["章节", "内容"])
-    for section in sections:
-        for text in section.get("paragraphs") or [""]:
-            writer.writerow([section["heading"], text])
-    return buffer.getvalue()
-
-
-def render_html_file(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
-    body = render_preview_html(title, sections, meta)
-    return (
-        "<!DOCTYPE html>\n"
-        '<html lang="zh-CN">\n<head>\n<meta charset="utf-8" />\n'
-        f"<title>{html.escape(title)}</title>\n"
-        "<style>body{font-family:'Microsoft YaHei',sans-serif;max-width:760px;margin:24px auto;"
-        "padding:0 16px;color:#1f2937;line-height:1.7}h1{font-size:22px}.meta{color:#6b7280;"
-        "font-size:12px}h2{font-size:16px;margin-top:20px}ul{padding-left:20px}</style>\n"
-        "</head>\n<body>\n" + body + "\n</body>\n</html>\n"
-    )
-
-
 def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
     from openpyxl import Workbook
 
@@ -547,7 +509,7 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
 @tool(
     "doc.generate_report",
     "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
-    "format 支持 docx/pdf/xlsx/md/txt/csv/html，缺省 docx；用户指定过格式时按用户格式输出",
+    "format 支持 docx/pdf/xlsx/md/txt，缺省 docx；用户指定过格式时按用户格式输出",
     risk="high",
 )
 def generate_report(
@@ -621,8 +583,6 @@ def generate_report(
         text_renderers = {
             "md": render_markdown,
             "txt": render_text,
-            "csv": render_csv,
-            "html": render_html_file,
         }
         ctx.storage.write_text(path, text_renderers[output_format](doc_title, sections, meta))
 

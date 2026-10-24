@@ -250,7 +250,7 @@ describe('runMockStream', () => {
       ['pdf', 'pdf'],
       ['xlsx', 'xlsx'],
       ['md', 'txt'],
-      ['html', 'txt'],
+      ['txt', 'txt'],
     ];
     for (const [format, expectedType] of cases) {
       const spy = await runScript(format, 'approved');

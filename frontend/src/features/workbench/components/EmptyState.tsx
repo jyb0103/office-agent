@@ -9,20 +9,23 @@ export function EmptyState({
   onUploadRequest: () => void;
   onTemplate: (template: TaskTemplate) => void;
 }) {
+  // my-auto：空间富余时垂直居中，空间不足时自动退化为顶部对齐（不会被裁掉上半截）
   return (
-    <div className="flex flex-col items-center px-4 pt-10 pb-6">
-      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white shadow-card">
-        <IconWand size={22} />
+    <div className="empty-hero my-auto flex flex-col items-center px-4">
+      <div className="empty-hero__head flex flex-col items-center">
+        <div className="empty-hero__icon flex items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white shadow-card">
+          <IconWand size={22} />
+        </div>
+        <h1 className="empty-hero__title text-display font-semibold tracking-tight text-ink">
+          把一份材料，变成可交付的文档
+        </h1>
       </div>
-      <h1 className="mt-4 text-display font-semibold tracking-tight text-ink">
-        把一份材料，变成可交付的文档
-      </h1>
-      <p className="mt-2 max-w-[440px] text-center text-mini text-muted">
+      <p className="empty-hero__lead max-w-[27.5rem] text-center text-mini text-muted">
         上传素材或选择模板。Agent 会先给出计划，逐步执行工具调用，
         并在生成文件、删除产物等高风险动作前请你确认。
       </p>
 
-      <div className="mt-6 w-full max-w-[460px]">
+      <div className="empty-hero__block w-full max-w-[28.75rem]">
         <button
           type="button"
           onClick={onUploadRequest}
@@ -33,12 +36,12 @@ export function EmptyState({
           </span>
           <span className="mt-1 text-mini font-semibold text-ink">上传素材</span>
           <span className="text-caption text-faint">
-            docx / txt / md / csv / pdf / xlsx · 产物默认生成同格式文件，也可在输入区改选
+            docx / txt / md / pdf / xlsx / csv（素材会解析成文本，产物格式可在输入区改选）
           </span>
         </button>
       </div>
 
-      <div className="mt-5 w-full max-w-[460px]">
+      <div className="empty-hero__block w-full max-w-[28.75rem]">
         <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-caption text-faint">
           <IconWand size={11} />
           或从模板开始
@@ -59,7 +62,7 @@ export function EmptyState({
         </div>
       </div>
 
-      <div className="mt-8 flex items-center gap-1.5 text-caption text-faint">
+      <div className="empty-hero__foot flex items-center gap-1.5 text-caption text-faint">
         <span className="h-1 w-1 rounded-full bg-faint" />
         演示使用 mock 引擎：产物只写入本地产物目录，不外发
       </div>

@@ -30,7 +30,7 @@
 ## 这个项目是什么
 
 一个**单用户、桌面优先**的办公 Agent 工作台：从上传素材 → 计划 → 工具调用 → 高风险审批 →
-产物文件（默认与素材同格式：docx/pdf/xlsx/md/txt/csv/html）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
+产物文件（默认与素材同格式：docx/pdf/xlsx/md/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
 - **契约可校验**：`contracts/openapi.v1.json`（32 paths / 40 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。

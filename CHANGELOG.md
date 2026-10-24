@@ -5,6 +5,38 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-24 第三轮：产物格式收敛到 5 种，页面基准缩到 90%）
+
+**产物格式去掉 csv / html**
+
+- 后端 `doc.py` 的 `OUTPUT_FORMATS` 只保留 docx / pdf / xlsx / md / txt，
+  连带删除 `render_csv` / `render_html_file` 与不再需要的 `csv` / `io` 导入；
+  DOCX 预览用的 `render_preview_html` 保留（那是预览，不是产物格式）。
+- 前端 `shared/config/output-formats.ts` 同步收敛，下拉只剩 5 项；
+  上传 `.csv` 素材仍可解析，只是产物默认回落到 docx。
+- 契约快照与生成类型重新导出；`RunRequestIn.output_format` 的说明文本、`docs/api.md`、
+  两个 README 的格式清单同步。
+- 新增用例：`POST /runs/stream` 传 `output_format=csv|html` 必须 400，且报错文案里不再列出这两个格式。
+
+**整页缩到 90% 基准（对齐浏览器 90% 缩放的观感）**
+
+- `tokens.css` 增加 `html { font-size: 90% }`：Tailwind 的字号/间距/圆角全走 rem，
+  改一处即整体缩小，字距与留白比例不变。
+- 布局里写死的 px 也换成 rem，避免「字小了、容器没小」：`--spacing-rail` 220px→13.75rem、
+  `--spacing-panel` 320px→20rem，以及会话流/输入区/空状态/导航/快捷气泡的
+  `max-w-[780px]`、`max-w-[820px]`、`max-w-[460px]`、`min-h-[44px]`、`w-[128px]` 等。
+- 右栏「窄面板转下拉」阈值随之从 300px 调到 270px，否则默认宽度（288px）会被误判成窄面板、
+  把三个区块收进下拉。
+
+**空状态首屏不再被裁切**
+
+- 垂直节奏改为随视口高度伸缩（`clamp(...vh...)`）：矮窗口自动压缩，高窗口保持原留白。
+- `max-height: 700px` 时图标与标题并排、隐藏与输入区重复的底部说明，省下约 60px。
+- 空状态不再自动滚到底（原先 `scrollTop = scrollHeight` 会把图标和标题顶出可视区）；
+  内容用 `my-auto` 居中——空间富余时居中，空间不足时自动退化为顶部对齐。
+- 实测 1080×545：内容 319px / 可视 319px（改前 463/309，溢出 154px）；
+  1280×860：上下各余 104px。
+
 ### 变更（2026-10-24 第二轮：下线发邮件能力，审批前移到写盘）
 
 邮件在本产品里始终只是「演示高风险动作」的载体：既没有真实投递价值，又拖着一整套

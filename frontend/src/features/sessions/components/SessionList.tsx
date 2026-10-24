@@ -120,7 +120,7 @@ function SessionRowMenu({
       {open ? (
         <div
           role="menu"
-          className="absolute top-7 right-0 z-20 w-[128px] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
+          className="absolute top-7 right-0 z-20 w-[8rem] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
         >
           <button
             type="button"
@@ -536,11 +536,11 @@ export function SessionList({
                 }
               >
                 <Icon size={14} />
-                <span className="w-full truncate text-center text-[10px] leading-tight">
+                <span className="w-full truncate text-center text-[0.625rem] leading-tight">
                   {item.label}
                 </span>
                 {!item.real ? (
-                  <span className="w-full truncate text-center text-[9px] leading-tight text-faint">
+                  <span className="w-full truncate text-center text-[0.5625rem] leading-tight text-faint">
                     即将上线
                   </span>
                 ) : null}

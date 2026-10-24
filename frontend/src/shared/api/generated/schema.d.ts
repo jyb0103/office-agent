@@ -1362,7 +1362,7 @@ export interface components {
             mode?: string | null;
             /**
              * Output Format
-             * @description 产物格式：docx | pdf | xlsx | md | txt | csv | html；缺省时与首个上传素材同格式，无素材时 docx
+             * @description 产物格式：docx | pdf | xlsx | md | txt；缺省时与首个上传素材同格式，无素材时 docx
              */
             output_format?: string | null;
             /**

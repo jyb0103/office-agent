@@ -166,7 +166,7 @@ export function WorkbenchPage() {
           />
 
           {state.usage ? (
-            <div className="mx-auto w-full max-w-[820px] shrink-0 px-gutter pt-1">
+            <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter pt-1">
               <RunSummaryCard
                 usage={state.usage}
                 artifactCount={state.artifacts.length}

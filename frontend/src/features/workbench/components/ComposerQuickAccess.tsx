@@ -32,7 +32,7 @@ export function ComposerQuickAccess({ model, isMock }: { model: string | null; i
   }, [openPanel]);
 
   const panelClass =
-    'absolute bottom-full right-0 z-20 mb-1 w-[232px] rounded-control border border-line bg-surface p-2.5 shadow-pop';
+    'absolute bottom-full right-0 z-20 mb-1 w-[14.5rem] rounded-control border border-line bg-surface p-2.5 shadow-pop';
 
   return (
     <div ref={rootRef} className="relative flex items-center">
@@ -101,7 +101,7 @@ function UsagePanel({ onNavigate }: { onNavigate: () => void }) {
   }, []);
 
   const panelClass =
-    'absolute bottom-full right-0 z-20 mb-1 w-[232px] rounded-control border border-line bg-surface p-2.5 shadow-pop';
+    'absolute bottom-full right-0 z-20 mb-1 w-[14.5rem] rounded-control border border-line bg-surface p-2.5 shadow-pop';
 
   return (
     <div className={panelClass}>

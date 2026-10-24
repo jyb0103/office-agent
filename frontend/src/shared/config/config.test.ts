@@ -118,7 +118,8 @@ describe('output-formats', () => {
 
   it('isOutputFormat 精确识别，拒绝大写与未知值', () => {
     expect(isOutputFormat('docx')).toBe(true);
-    expect(isOutputFormat('html')).toBe(true);
+    expect(isOutputFormat('md')).toBe(true);
+    expect(isOutputFormat('html')).toBe(false);
     expect(isOutputFormat('DOCX')).toBe(false);
     expect(isOutputFormat('pptx')).toBe(false);
     expect(isOutputFormat('')).toBe(false);
