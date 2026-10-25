@@ -44,10 +44,42 @@ class RunContext:
     prompt_extra: str = ""
     """本轮关联的项目（左栏「项目」里选中的文档文件夹），无项目时为 None。"""
     project: dict[str, Any] | None = None
+    """审批策略：always_ask（高风险一律问）/ risky（按配置规则，默认）/ all_allow（全放行）。"""
+    approval_mode: str = "risky"
 
     @property
     def tool_names(self) -> list[str]:
         return self.tools.names()
+
+
+APPROVAL_MODES = ("always_ask", "risky", "all_allow")
+
+
+def normalize_approval_mode(value: str | None) -> str:
+    """非法值一律回落到 risky：宁可多问一句，也不要静默放行高风险动作。"""
+    mode = (value or "").strip().lower()
+    return mode if mode in APPROVAL_MODES else "risky"
+
+
+def needs_approval(
+    *,
+    mode: str,
+    tool_name: str,
+    risk: str,
+    approval_tools: list[str],
+) -> bool:
+    """按审批策略判断某个工具要不要停下来问用户。
+
+    - always_ask：所有高风险工具都问（写盘、跑代码、删文件），只读工具照常；
+    - risky：只问配置里点名的那几个（默认 code.run_python / file.delete）；
+    - all_allow：全部放行，Agent 自己决定怎么干。
+    """
+    normalized = normalize_approval_mode(mode)
+    if normalized == "all_allow":
+        return False
+    if normalized == "always_ask":
+        return risk == "high" or tool_name in approval_tools
+    return tool_name in approval_tools
 
 
 @dataclass(frozen=True)

@@ -237,7 +237,7 @@ def test_multi_upload_xlsx_preview_and_delete(client: httpx.Client, data_dir: Pa
         f"{PREFIX}/threads/{thread_id}/files",
         files=[
             ("files", ("材料.txt", "本周完成登录联调。".encode(), "text/plain")),
-            ("files", ("明细.csv", "模块,进度\n登录,80%".encode(), "text/csv")),
+            ("files", ("明细.txt", "模块：登录，进度 80%".encode(), "text/plain")),
             (
                 "files",
                 (
@@ -252,7 +252,7 @@ def test_multi_upload_xlsx_preview_and_delete(client: httpx.Client, data_dir: Pa
     body = response.json()
     assert len(body["files"]) == 3
     types = {item["type"] for item in body["files"]}
-    assert types == {"txt", "csv", "xlsx"}
+    assert types == {"txt", "xlsx"}
     assert body["text_preview"]
     xlsx_item = next(item for item in body["files"] if item["type"] == "xlsx")
     assert xlsx_item["chars"] > 10
@@ -266,6 +266,11 @@ def test_multi_upload_xlsx_preview_and_delete(client: httpx.Client, data_dir: Pa
     assert deleted.json()["trashed"]
     assert (data_dir / "trash").exists()
     assert client.get(f"{PREFIX}/artifacts/{xlsx_item['file_id']}").status_code == 404
+    # 移除后要真的从会话素材里消失（重进会话不该再出现）
+    remaining = client.get(f"{PREFIX}/threads/{thread_id}/files").json()["files"]
+    assert all(item["file_id"] != xlsx_item["file_id"] for item in remaining)
+    detail = client.get(f"{PREFIX}/threads/{thread_id}").json()
+    assert all(item["artifact_id"] != xlsx_item["file_id"] for item in detail.get("artifacts", []))
 
 
 # ---------- 6. 产物中心 ----------

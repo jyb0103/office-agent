@@ -106,6 +106,7 @@ async def stream_run(
             output_format=body.output_format,
             project_id=body.project_id,
             project_files=body.project_files,
+            approval_mode=body.approval_mode,
         ),
         request.state.trace_id,
     )

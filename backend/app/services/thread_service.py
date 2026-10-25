@@ -108,16 +108,34 @@ class ThreadService:
         self.get(thread_id)
         self.threads.soft_delete(thread_id, now_iso())
 
-    def ensure_title(self, thread_id: str, message: str) -> None:
-        """默认标题时用首条消息回填（不覆盖用户自定义标题）。"""
+    def ensure_title(self, thread_id: str, message: str) -> bool:
+        """默认标题时用首条消息回填（不覆盖用户自定义标题）。
+
+        返回 True 表示标题是这次「自动」取出来的——调用方可以据此在跑完之后
+        用更贴题的短标题覆盖它；用户手动改过名的会话永远返回 False。
+        """
         thread = self.get(thread_id)
         if not is_default_thread_title(thread.title):
-            return
+            return False
         derived = derive_thread_title(message)
         if derived and derived != thread.title:
             thread.title = derived
             thread.updated_at = now_iso()
             self.threads.update(thread)
+        return True
+
+    def apply_auto_title(self, thread_id: str, title: str) -> str:
+        """把自动标题换成更贴题的名字（只在标题仍是自动生成的时候生效）。"""
+        cleaned = (title or "").strip().strip("「」《》\"'。，,.")
+        if not cleaned:
+            return ""
+        thread = self.get(thread_id)
+        if not cleaned or cleaned == thread.title:
+            return thread.title
+        thread.title = cleaned[:40]
+        thread.updated_at = now_iso()
+        self.threads.update(thread)
+        return thread.title
 
     def touch(self, thread_id: str) -> None:
         thread = self.threads.get(thread_id)

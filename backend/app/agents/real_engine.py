@@ -46,7 +46,12 @@ from ..core.utils import now_iso, week_label
 from ..domain.entities import Message
 from ..domain.enums import Decision, MessageRole, Risk, RunStatus
 from ..tools.registry import ToolContext, ToolSpec
-from .engine_protocol import EngineEvent, RunContext
+from .engine_protocol import (
+    EngineEvent,
+    RunContext,
+    needs_approval,
+    normalize_approval_mode,
+)
 from .mock_engine import MockEngine
 from .model_router import ChatResult, ModelRouter, ModelUnavailableError
 
@@ -58,6 +63,10 @@ OBSERVATION_LIMIT_CHARS = 1800
 MATERIAL_OBSERVATION_LIMIT = 7000
 RESPONSE_CHUNK_CHARS = 12
 THINKING_CHUNK_CHARS = 12
+# 思考内容按字数分片下发，片间留一点间隔：模型真在推理时用户才看得到「在想」，
+# 一次性刷完会显得比人还快、反而不可信（第十二轮反馈）。
+THINKING_CHUNK_DELAY_SECONDS = 0.035
+THINK_THOUGHT_MAX_TOKENS = 360
 TOKEN_BUDGET_PER_RUN = 200_000
 
 # 任务意图识别（仅用于"模型漏做时内核兜底"，不改变模型自主决策）
@@ -80,7 +89,7 @@ TOOL_RULES = """# 工具调用约定
 - 处理 .docx 时工作目录已预置 docx_utils.py：脚本开头写 `from docx_utils import *`，用 set_page / apply_body / apply_headings / set_para / add_table_simple / replace_text / backup / read_report，不要自己拼 w:eastAsia、表框线这类 XML。
 - 处理表格用 xlsx_utils（read_report 先体检、sheet_records 读成记录、write_table/append_records 写、group_sum 分组汇总、add_total_row 加合计），不要现场拼 openpyxl 样式对象。
 - 处理 PDF 用 pdf_utils（read_report 先看页数/加密/是否扫描件、extract_pages 取文本、make_pdf 生成中文 PDF、merge_pdfs/split_pdf/watermark 做拼接），扫描件不要假装读到了文本。
-- 处理 .md/.txt 用 text_utils（read_text 自动识别 UTF-8/GBK/UTF-16、normalize_markdown 修标题与表格、heading_tree 看结构、md_table 生成表格、md_to_docx 重排成 Word）。
+- 处理纯文本（.txt / 粘贴进来的内容）用 text_utils（read_text 自动识别 UTF-8/GBK/UTF-16、heading_tree 看结构、md_table 生成表格、md_to_docx 重排成 Word）。
 - 改既有文档遵守四条：先 read_report 看现状、backup 出备份、只动用户点名的范围（未点名的段落/样式/页眉页脚不动）、保存后打印改动摘要（改了哪些段落/样式/表格与替换次数）。
 - 每次先看上一次工具返回结果再决定下一步，不要假设工具成功；工具失败时按错误信息调整，不要编造。
 - 回复使用中文，简洁，先结论后依据；引用素材时标注文件名。"""
@@ -121,11 +130,13 @@ class RealEngine:
         self._approval_rejected = False
         self._called_tools: set[str] = set()
         self._fallback_actions: list[str] = []
+        self._approval_mode = "risky"
 
     # ================= 主入口 =================
     async def run(self, ctx: RunContext) -> AsyncIterator[EngineEvent]:
         started = time.perf_counter()
         self._reset()
+        self._approval_mode = normalize_approval_mode(ctx.approval_mode)
         tool_ctx = self._tool_context(ctx)
         router = self.router
         router.begin_run()
@@ -163,11 +174,9 @@ class RealEngine:
         initial_plan = self._kernel_plan({"t1": "in_progress"})
         yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=initial_plan))
 
-        # v1.2：先输出思考过程（执行规划），再进入工具循环，与对话产品「先想后答」一致
-        plan_thought = (
-            "收到任务，正在规划执行步骤：读取素材 → 提炼要点 → 生成报告 → 邮件草稿待确认。"
-            f"可用素材 {len(ctx.uploads)} 份，目标产物格式 {ctx.output_format}。"
-        )
+        # v1.2：先输出思考过程（执行规划），再进入工具循环，与对话产品「先想后答」一致。
+        # 思考内容由模型现场写（不是写死的模板），拿不到模型时才退回一句兜底。
+        plan_thought = await self._compose_thought(ctx)
         async for think_event in self._stream_thinking(ctx, event, plan_thought):
             yield think_event
 
@@ -425,7 +434,7 @@ class RealEngine:
             messages.append(self._tool_message(call_id, observation))
             return
 
-        if spec.name in self.approval_tools:
+        if self._needs_approval(spec):
             async for engine_event in self._approval_flow(ctx, spec, args, step, event):
                 yield engine_event
             if self._abort:
@@ -584,6 +593,14 @@ class RealEngine:
                 actions,
                 extra={"event": "kernel_fallback"},
             )
+
+    def _needs_approval(self, spec: Any) -> bool:
+        return needs_approval(
+            mode=self._approval_mode,
+            tool_name=spec.name,
+            risk=spec.risk.value,
+            approval_tools=self.approval_tools,
+        )
 
     async def _approval_flow(
         self,
@@ -771,6 +788,7 @@ class RealEngine:
         text = (text or "").strip()
         if not text:
             return
+        started = time.perf_counter()
         for index, start in enumerate(range(0, len(text), THINKING_CHUNK_CHARS)):
             yield EngineEvent(
                 THINKING_DELTA,
@@ -781,11 +799,59 @@ class RealEngine:
                     index=index,
                 ),
             )
-            await asyncio.sleep(0)
+            await asyncio.sleep(THINKING_CHUNK_DELAY_SECONDS)
         yield EngineEvent(
             THINKING_COMPLETED,
-            event(THINKING_COMPLETED, message_id=message_id, content=text),
+            event(
+                THINKING_COMPLETED,
+                message_id=message_id,
+                content=text,
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            ),
         )
+
+    async def _compose_thought(self, ctx: RunContext) -> str:
+        """让模型先写一段真正的「想」：看什么、抓什么、怎么组织、注意什么。
+
+        这一段会以 thinking.* 事件流式展示，内容是真的推理，而不是固定模板；
+        模型不可用时退回一句可读的兜底，保证界面不空着。
+        """
+        materials = "、".join(upload.filename for upload in ctx.uploads[:6]) or "（无素材）"
+        prompt = (
+            "现在还没开始干活，先独立思考 4-6 行：\n"
+            "1) 这个任务真正要交付什么；2) 素材里该抓哪些信息、可能缺什么；"
+            "3) 用什么顺序做更稳；4) 有哪些坑要注意。\n"
+            "直接写思考过程，不要寒暄、不要输出成品、不要重复用户原话。\n\n"
+            f"用户需求：{ctx.message[:600]}\n"
+            f"可用素材：{materials}\n"
+            f"目标产物格式：{ctx.output_format}"
+        )
+        fallback = (
+            f"先把需求拆开看：{ctx.message[:80]}。"
+            f"手上有 {len(ctx.uploads)} 份素材、目标产物是 {ctx.output_format}；"
+            "计划是读素材 → 提炼要点 → 按结构成文 → 自检一遍再交付。"
+        )
+        try:
+            result = await self.router.chat_with_tools(
+                [
+                    {
+                        "role": "system",
+                        "content": "你是文档 Agent 的思考阶段，只输出简短的推理与计划。",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                tools=None,
+                temperature=0.4,
+                max_tokens=THINK_THOUGHT_MAX_TOKENS,
+            )
+        except ModelUnavailableError:
+            return fallback
+        except Exception as exc:  # 思考阶段失败不该挡住主流程
+            logger.warning("思考阶段调用失败，改用兜底文案：%s", exc)
+            return fallback
+        text = (result.text or "").strip()
+        self._last_provider = result.provider
+        return text or fallback
 
     async def _stream_text(
         self,
@@ -838,6 +904,7 @@ class RealEngine:
         self._approval_rejected = False
         self._called_tools = set()
         self._fallback_actions = []
+        self._approval_mode = "risky"
 
     @staticmethod
     def _tool_context(ctx: RunContext) -> ToolContext:

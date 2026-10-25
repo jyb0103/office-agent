@@ -10,9 +10,11 @@ from app.infra.parsing import LocalFileParser, ParseFailure, parse_bytes
 from app.infra.storage import LocalFileStorage
 
 
-def test_parse_txt_csv_and_errors():
+def test_parse_txt_and_errors():
     assert parse_bytes("本周完成 3 项。".encode("gb18030"), ".txt") == "本周完成 3 项。"
-    assert "姓名 | 进度" in parse_bytes("姓名,进度\n张三,80%".encode(), ".csv")
+    # csv / md 已从支持列表下线：开发者格式不再当素材解析
+    with pytest.raises(ParseFailure):
+        parse_bytes("姓名,进度\n张三,80%".encode(), ".csv")
     with pytest.raises(ParseFailure):
         parse_bytes(b"x", ".exe")
     with pytest.raises(ParseFailure):
@@ -40,7 +42,8 @@ def test_local_storage_paths(tmp_path: Path):
 
 
 def test_parser_supported_exts():
-    assert {".docx", ".txt", ".md", ".csv", ".pdf", ".xlsx"} == LocalFileParser().supported_exts
+    # md / csv 已下线：只保留普通用户会用的四类
+    assert {".docx", ".txt", ".pdf", ".xlsx"} == LocalFileParser().supported_exts
 
 
 def test_model_router_providers_without_network(tmp_path: Path):

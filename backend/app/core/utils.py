@@ -65,8 +65,34 @@ def is_default_thread_title(title: str | None) -> bool:
     return (title or "").strip().lower() in DEFAULT_THREAD_TITLES
 
 
+_POLITE_PREFIXES = (
+    "麻烦你帮我",
+    "麻烦帮我",
+    "帮我一下",
+    "请帮我",
+    "能不能帮我",
+    "可以帮我",
+    "帮我",
+    "麻烦",
+    "请你",
+    "请",
+    "我想让你",
+    "我想",
+    "帮忙",
+)
+
+
 def derive_thread_title(message: str, limit: int = 24) -> str:
+    """规则式标题：去掉客套前缀与结尾标点，压成一行（模型可用时会再优化）。"""
     text = re.sub(r"\s+", " ", message or "").strip()
+    if not text:
+        return ""
+    for prefix in _POLITE_PREFIXES:
+        if text.startswith(prefix):
+            text = text[len(prefix) :].lstrip("，,、 ")
+            break
+    # 先削标点再去空白：中文句末常常是「空格 + 感叹号」，只削一次会留下尾空格
+    text = text.strip().strip("。！？!?，,；;：:").strip()
     if not text:
         return ""
     return text if len(text) <= limit else text[:limit] + "…"

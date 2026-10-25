@@ -173,12 +173,14 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return metadata, parts[2].strip()
 
 
-def load_skills() -> dict[str, SkillInfo]:
+def load_skills(directory: Path | None = None) -> dict[str, SkillInfo]:
+    """扫描技能目录（默认 app/skills）；传目录便于测试或指向自定义技能库。"""
     skills: dict[str, SkillInfo] = {}
-    if not SKILLS_DIR.exists():
-        logger.warning("技能目录不存在：%s", SKILLS_DIR)
+    root = directory or SKILLS_DIR
+    if not root.exists():
+        logger.warning("技能目录不存在：%s", root)
         return skills
-    for path in sorted(SKILLS_DIR.glob("*/SKILL.md")):
+    for path in sorted(root.glob("*/SKILL.md")):
         raw = path.read_text(encoding="utf-8")
         metadata, content = _parse_frontmatter(raw)
         name = metadata.get("name") or path.parent.name

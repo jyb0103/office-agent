@@ -210,7 +210,7 @@ class RunRequestIn(BaseModel):
     output_format: str | None = Field(
         default=None,
         description=(
-            "产物格式：docx | pdf | xlsx | md | txt；缺省时与首个上传素材同格式，无素材时 docx"
+            "产物格式：docx | pdf | xlsx | txt；缺省时与首个上传素材同格式，无素材时 docx"
         ),
     )
     run_id: str | None = Field(
@@ -221,6 +221,13 @@ class RunRequestIn(BaseModel):
     )
     project_files: list[str] | None = Field(
         default=None, description="只带项目里的这些文件（相对路径）；缺省带最近修改的若干文档"
+    )
+    approval_mode: str | None = Field(
+        default=None,
+        description=(
+            "审批策略：always_ask（高风险一律问）| risky（按设置的规则，默认）| "
+            "all_allow（全权交给 Agent，不再打断）"
+        ),
     )
 
 

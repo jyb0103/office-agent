@@ -15,7 +15,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from ..agents.engine_protocol import EngineEvent, RunContext
+from ..agents.engine_protocol import EngineEvent, RunContext, normalize_approval_mode
 from ..agents.runtime import AgentRuntime
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
@@ -43,6 +43,7 @@ from .project_service import MAX_STAGE_BYTES, ProjectService
 from .prompt_packs import PromptPackService
 from .settings_service import SettingsService
 from .thread_service import ThreadService
+from .title_suggester import suggest_title
 
 logger = get_logger("app.services.run")
 
@@ -87,6 +88,8 @@ class RunService:
         self.prompt_packs = prompt_packs or PromptPackService()
         self._broker: dict[str, set[asyncio.Queue[RunChunk | None]]] = {}
         self._active: dict[str, asyncio.Task[None]] = {}
+        # 标题还是自动生成、可以再优化的会话（用户手动改过名的不在此列）
+        self._auto_title_threads: set[str] = set()
 
     # ---------- 发起运行（SSE） ----------
     async def start(
@@ -99,9 +102,11 @@ class RunService:
         output_format: str | None = None,
         project_id: str | None = None,
         project_files: list[str] | None = None,
+        approval_mode: str | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
-        self.threads.ensure_title(thread_id, message)
+        if self.threads.ensure_title(thread_id, message):
+            self._auto_title_threads.add(thread_id)
         approval_rules = self.settings_service.approval_rules()
         engine_pref = self.settings.engine_kind
         selection = await self.runtime.prepare_engine(
@@ -160,6 +165,7 @@ class RunService:
             output_format=effective_format,
             prompt_extra=prompt_extra,
             project=project,
+            approval_mode=normalize_approval_mode(approval_mode),
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -215,6 +221,9 @@ class RunService:
                 queue.put_nowait(chunk)
                 if engine_event.event in TERMINAL_EVENTS:
                     terminal = True
+                    if engine_event.event == RUN_COMPLETED:
+                        # 跑完再定标题：此时素材已解析、主题已明确，取出来的名字比截断首句贴题
+                        await self._retitle_if_auto(ctx)
                     self._finish_run(run, engine_event, selection.mode)
             if not terminal:
                 failed = self._internal_failure(run, "运行意外结束")
@@ -256,6 +265,29 @@ class RunService:
             queue.put_nowait(None)
             self._close_broker(run.id)
             self._active.pop(run.id, None)
+
+    async def _retitle_if_auto(self, ctx: RunContext) -> None:
+        """首轮结束后用模型把自动标题换成更贴题的名字（失败就保留原样）。"""
+        thread_id = ctx.thread_id
+        if thread_id not in self._auto_title_threads:
+            return
+        self._auto_title_threads.discard(thread_id)
+        try:
+            title = await suggest_title(
+                self.runtime.router, ctx.message, [upload.filename for upload in ctx.uploads]
+            )
+            if not title:
+                return
+            applied = self.threads.apply_auto_title(thread_id, title)
+            if applied:
+                logger.info(
+                    "会话自动命名 thread=%s title=%s",
+                    thread_id,
+                    applied,
+                    extra={"event": "thread_auto_renamed"},
+                )
+        except Exception:  # 命名失败不影响运行结果
+            logger.warning("会话自动命名异常 thread=%s", thread_id, exc_info=True)
 
     # ---------- 取消 / 重试 ----------
     async def cancel(self, run_id: str, *, reason: str = "cancelled_by_user") -> dict[str, Any]:

@@ -138,6 +138,16 @@ class FakeRouter:
         return "deepseek-chat"
 
     async def chat_with_tools(self, messages: list[dict[str, Any]], **kwargs: Any) -> ChatResult:
+        # 不开工具的调用是「思考阶段」：直接给一段固定推理，既不消耗脚本也不计用量，
+        # 这样各用例仍然只关心 ReAct 循环里的那几次工具型调用。
+        if kwargs.get("tools") is None:
+            return ChatResult(
+                text="先确认交付物：一份周报；再读素材、抓要点、按结构成文，最后自检一遍。",
+                provider="deepseek",
+                model="deepseek-chat",
+                prompt_tokens=0,
+                completion_tokens=0,
+            )
         self.requests.append([dict(item) for item in messages])
         item = self.script.pop(0)
         if isinstance(item, Exception):

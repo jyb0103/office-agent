@@ -19,7 +19,7 @@ from app.api.v1 import projects as projects_module
 def _make_project_dir(root: Path) -> Path:
     folder = root / "我的合同"
     (folder / "2026").mkdir(parents=True)
-    (folder / "合同A.md").write_text("# 合同 A\n甲方：甲公司\n", encoding="utf-8")
+    (folder / "合同A.txt").write_text("合同 A\n甲方：甲公司\n", encoding="utf-8")
     (folder / "2026" / "补充协议.txt").write_text("补充条款", encoding="utf-8")
     # 非文档文件不该出现在项目文件列表里
     (folder / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n")
@@ -47,7 +47,7 @@ def test_add_lists_and_removes_project(client: httpx.Client, tmp_path: Path) -> 
         assert removed.json()["removed"] is True
 
     # 只取消登记，用户目录与文件必须还在
-    assert (folder / "合同A.md").is_file()
+    assert (folder / "合同A.txt").is_file()
     remaining = client.get("/api/v1/projects").json()["projects"]
     assert all(item["id"] != project["id"] for item in remaining)
 
@@ -80,13 +80,13 @@ def test_project_files_are_documents_only(client: httpx.Client, tmp_path: Path) 
     try:
         body = client.get(f"/api/v1/projects/{project['id']}/files").json()
         names = [item["name"] for item in body["files"]]
-        assert "合同A.md" in names
+        assert "合同A.txt" in names
         assert "补充协议.txt" in names
         assert "logo.png" not in names
-        item = next(item for item in body["files"] if item["name"] == "合同A.md")
-        assert item["rel_path"] == "合同A.md"
-        assert item["ext"] == "md"
-        assert item["path"].endswith("合同A.md")
+        item = next(item for item in body["files"] if item["name"] == "合同A.txt")
+        assert item["rel_path"] == "合同A.txt"
+        assert item["ext"] == "txt"
+        assert item["path"].endswith("合同A.txt")
         assert body["project"]["id"] == project["id"]
     finally:
         client.delete(f"/api/v1/projects/{project['id']}")
@@ -146,7 +146,7 @@ def test_project_file_goes_into_run_materials(client: httpx.Client, tmp_path: Pa
 
         files = client.get(f"/api/v1/threads/{thread_id}/files").json()["files"]
         names = {item["filename"] for item in files}
-        assert {"合同A.md", "补充协议.txt"} <= names
+        assert {"合同A.txt", "补充协议.txt"} <= names
     finally:
         client.delete(f"/api/v1/projects/{project['id']}")
 
@@ -165,13 +165,13 @@ def test_project_scan_skips_hidden_dirs(client: httpx.Client, tmp_path: Path) ->
     folder = tmp_path / "资料库"
     (folder / ".git").mkdir(parents=True)
     (folder / ".git" / "config.txt").write_text("secret", encoding="utf-8")
-    (folder / "说明.md").write_text("# 说明", encoding="utf-8")
+    (folder / "说明.txt").write_text("说明", encoding="utf-8")
     project = _add(client, folder)
     try:
         names = [
             item["name"]
             for item in client.get(f"/api/v1/projects/{project['id']}/files").json()["files"]
         ]
-        assert names == ["说明.md"]
+        assert names == ["说明.txt"]
     finally:
         client.delete(f"/api/v1/projects/{project['id']}")

@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-SUPPORTED_UPLOAD_EXTS = {".docx", ".txt", ".md", ".csv", ".pdf", ".xlsx"}
+# 只保留普通用户真会用的四类：Word / Excel / PDF / 纯文本。
+# md、csv 属于开发者格式，普通用户既不会主动上传、也很难理解产物是「Markdown」，
+# 所以从上传白名单里摘掉（历史素材仍能打开，解析器保留）。
+SUPPORTED_UPLOAD_EXTS = {".docx", ".txt", ".pdf", ".xlsx"}
 
 # 扩展名 -> 允许的 MIME（application/octet-stream 与空值按浏览器兼容放行）
 ALLOWED_MIME: dict[str, set[str]] = {
@@ -27,16 +30,7 @@ ALLOWED_MIME: dict[str, set[str]] = {
         "",
     },
     ".pdf": {"application/pdf", "application/octet-stream", ""},
-    ".csv": {
-        "text/csv",
-        "application/csv",
-        "text/plain",
-        "application/vnd.ms-excel",
-        "application/octet-stream",
-        "",
-    },
     ".txt": {"text/plain", "application/octet-stream", ""},
-    ".md": {"text/markdown", "text/plain", "application/octet-stream", ""},
 }
 
 

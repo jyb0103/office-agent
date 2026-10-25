@@ -39,7 +39,7 @@ from ..core.utils import count_chars, new_id, now_iso, week_label
 from ..domain.entities import Message
 from ..domain.enums import Decision, MessageRole, Risk, RunStatus
 from ..tools.registry import ToolContext, ToolSpec
-from .engine_protocol import EngineEvent, RunContext
+from .engine_protocol import EngineEvent, RunContext, needs_approval
 
 logger = get_logger("app.agents.mock_engine")
 
@@ -57,10 +57,10 @@ SUBAGENT_DOC = {
 
 # 思考过程模板（v1.2 thinking.* 事件）：按素材数与产物格式生成一段「怎么想」
 THINKING_TEMPLATE = (
-    "我先理解任务目标与约束；"
-    "检测到 {uploads} 份上传素材，先读取并提炼关键信息；"
-    "再按周报结构（摘要/进展/数据/风险/计划）组织内容；"
-    "最后生成 {fmt} 文件，写入产物目录前会停下来等你确认。"
+    "先确认要交付的东西：{uploads} 份素材 → 一份 {fmt} 周报。\n"
+    "读素材时先看结构和口径，数字与结论优先，缺的部分不能凭空补。\n"
+    "写作顺序按周报骨架走：摘要 → 本周进展 → 关键数据 → 风险 → 下周计划。\n"
+    "落盘前过一遍：标题层级、表格列宽、字数是否贴近 600 字；写入产物目录前会等你确认。"
 )
 
 
@@ -180,8 +180,7 @@ class MockEngine:
         )
 
         doc_args = {"title": title, "template": "weekly", "format": ctx.output_format}
-        doc_args = {"title": title, "template": "weekly", "format": ctx.output_format}
-        if "doc.generate_report" in self.approval_tools:
+        if self._needs_approval(ctx, "doc.generate_report"):
             # ---- 生成前审批：写盘是有副作用的动作，命中审批规则时先暂停等人工确认 ----
             preview = {
                 "title": title,
@@ -393,6 +392,7 @@ class MockEngine:
                 uploads=len(ctx.uploads),
                 fmt=format_label(ctx.output_format),
             )
+        started = time.perf_counter()
         step = 4
         for index, start in enumerate(range(0, len(thought), step)):
             yield EngineEvent(
@@ -408,7 +408,13 @@ class MockEngine:
             if speed > 0:
                 await asyncio.sleep(speed * 1.2)
         yield EngineEvent(
-            THINKING_COMPLETED, event(THINKING_COMPLETED, message_id=message_id, content=thought)
+            THINKING_COMPLETED,
+            event(
+                THINKING_COMPLETED,
+                message_id=message_id,
+                content=thought,
+                elapsed_ms=int((time.perf_counter() - started) * 1000),
+            ),
         )
 
     async def _stream_message(
@@ -500,6 +506,15 @@ class MockEngine:
         if subagent_status:
             data["subagent"] = {**SUBAGENT_DOC, "status": subagent_status}
         return data, result
+
+    def _needs_approval(self, ctx: RunContext, tool_name: str) -> bool:
+        """按本轮审批策略判断：mock 只催化生成动作，但仍要尊重 always_ask / all_allow。"""
+        return needs_approval(
+            mode=ctx.approval_mode,
+            tool_name=tool_name,
+            risk="high",
+            approval_tools=self.approval_tools,
+        )
 
     async def _wait_for_approval(
         self, ctx: RunContext, approval_id: str

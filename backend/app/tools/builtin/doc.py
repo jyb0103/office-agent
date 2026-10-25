@@ -57,11 +57,6 @@ OUTPUT_FORMATS: dict[str, dict[str, str]] = {
         "artifact_type": ArtifactType.TXT.value,
         "content_type": "text/plain; charset=utf-8",
     },
-    "md": {
-        "label": "Markdown",
-        "artifact_type": ArtifactType.TXT.value,
-        "content_type": "text/markdown; charset=utf-8",
-    },
 }
 
 _SOURCE_TO_HEADING = {
