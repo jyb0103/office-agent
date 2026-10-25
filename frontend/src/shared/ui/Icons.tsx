@@ -315,6 +315,25 @@ export function IconBook(props: IconProps) {
   );
 }
 
+/** 插件（拼图）：扩展页「插件」tab 的图标。 */
+export function IconPuzzle(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M10 4.5a2 2 0 0 1 4 0V6h3.5A1.5 1.5 0 0 1 19 7.5V11h-1.5a2 2 0 0 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 0 0-4 0V20H6.5A1.5 1.5 0 0 1 5 18.5V15h1.5a2 2 0 0 0 0-4H5V7.5A1.5 1.5 0 0 1 6.5 6H10V4.5Z" />
+    </svg>
+  );
+}
+
+/** 电源：技能卡片上的「启用 / 停用」。 */
+export function IconPower(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 3.5v8" />
+      <path d="M7.2 6.6a7 7 0 1 0 9.6 0" />
+    </svg>
+  );
+}
+
 export function IconInbox(props: IconProps) {
   return (
     <svg {...base(props)}>

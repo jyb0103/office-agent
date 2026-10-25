@@ -60,7 +60,6 @@ function renderPanel(
       toolCalls={null}
       canAudit={false}
       onOpenAudit={() => {}}
-      onUseSuggestion={() => {}}
       onOpenAllArtifacts={() => {}}
       {...props}
     />,
@@ -77,24 +76,14 @@ describe('RightPanel', () => {
     expect(screen.queryByText('当前无待审批动作')).toBeNull();
   });
 
-  it('无产物时是一行灰字 + 起步示例，不铺空态大框', () => {
+  it('无产物时只留一行灰字，不再挂起步示例（示例属于输入框的活儿）', () => {
     renderPanel();
     const empty = screen.getByText(/暂无产物/);
     expect(empty.tagName).toBe('P');
     expect(empty.className).toContain('text-faint');
     expect(screen.queryByText(/border-dashed/)).toBeNull();
-    // 三条示例都在，点了只是回填（回调里做），这里断言回调与文案
-    expect(screen.getByText(/整理成 600 字周报/)).toBeTruthy();
-    expect(screen.getByText(/台账表格/)).toBeTruthy();
-    expect(screen.getByText(/一页汇报/)).toBeTruthy();
-  });
-
-  it('点示例把文案交给外层（由它填进输入框）', () => {
-    const onUseSuggestion = vi.fn();
-    renderPanel({ onUseSuggestion });
-
-    fireEvent.click(screen.getByText(/整理成 600 字周报/));
-    expect(onUseSuggestion).toHaveBeenCalledWith('把这份会议记录整理成 600 字周报（DOCX）');
+    expect(screen.queryByText('可以先让我做这些')).toBeNull();
+    expect(screen.queryByRole('button', { name: /整理成 600 字周报/ })).toBeNull();
   });
 
   it('有产物时渲染卡片与计数徽标，并给「查看全部产物」入口', () => {

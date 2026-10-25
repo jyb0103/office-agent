@@ -134,15 +134,6 @@ export function WorkbenchPage() {
     void controller.openAudit();
   };
 
-  /** 右栏空态的示例：只填不发，填完把焦点放回输入框，用户还能改。 */
-  const useSuggestion = (text: string) => {
-    setDraft(text);
-    const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="任务输入框"]');
-    input?.focus();
-    // 光标落到末尾，接着打字就是往后追加
-    input?.setSelectionRange(text.length, text.length);
-  };
-
   const rightPanel = (
     <RightPanel
       artifacts={state.artifacts}
@@ -154,7 +145,6 @@ export function WorkbenchPage() {
       toolCalls={state.usage ? state.timeline.filter((item) => item.kind === 'tool').length : null}
       canAudit={canAudit}
       onOpenAudit={openAudit}
-      onUseSuggestion={useSuggestion}
       onOpenAllArtifacts={() => navigate('/artifacts')}
     />
   );

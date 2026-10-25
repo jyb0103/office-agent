@@ -1,10 +1,15 @@
 /**
- * 技能页：技能商店形态——分类筛选 + 精选位 + 已添加 + 技能库。
- * 关键约束：技能库里的技能没添加前不占提示词；添加/启用/停用都是按钮，不是复选框。
+ * 扩展页（/skills）：插件 / 技能两个 tab，同一套商店列表。
+ *
+ * 关键约束：
+ * - 已添加的技能不再单开一片区域，就地显示「已添加」，省下来的高度给列表；
+ * - 添加按钮自己说结果：点完变成「已添加」，不用去页头找横幅；
+ * - 规范包入口在顶部工具条上（之前缩在列表末尾，用户找不到）；
+ * - 插件 tab 读的是 runtime 真实注册的工具，按分组展示，只读。
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { promptPacksApi, skillsApi } from './api';
 import { SkillsPage } from './SkillsPage';
 
@@ -23,6 +28,21 @@ vi.mock('./api', async () => {
     promptPacksApi: { list: vi.fn() },
   };
 });
+
+/** 后端 /tools 的真实工具（描述截断）：插件 tab 按这些分组成插件。 */
+const TOOLS = [
+  {
+    name: 'code.run_python',
+    description: '在本机受控目录执行 Python 脚本，用于复杂的文档加工。',
+    risk: 'high',
+  },
+  { name: 'doc.generate_report', description: '根据会话素材与模板生成报告文件。', risk: 'high' },
+  { name: 'file.delete', description: '删除当前会话的产物文件（软删）。', risk: 'high' },
+  { name: 'file.list', description: '列出当前会话已上传的素材文件。', risk: 'low' },
+  { name: 'file.read', description: '读取当前会话素材正文。', risk: 'low' },
+  { name: 'todo.list', description: '读取当前任务计划。', risk: 'low' },
+  { name: 'todo.write', description: '写入/更新任务计划。', risk: 'low' },
+];
 
 function mockSkill(patch: Record<string, unknown> = {}) {
   return {
@@ -56,6 +76,17 @@ function mockCatalog(patch: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ trace_id: 'tr_test', tools: TOOLS }),
+      } as unknown as Response;
+    }),
+  );
+
   vi.mocked(skillsApi.list).mockResolvedValue({
     data: { skills: [mockSkill()], prompt_chars: 1360 },
     traceId: null,
@@ -118,6 +149,10 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -127,64 +162,67 @@ function renderPage() {
 }
 
 describe('SkillsPage', () => {
-  it('已添加与技能库分成两片网格；规范包只是一行文字，不占卡片位', async () => {
+  it('两个 tab：默认在技能，一片网格，添加过的就地标「已添加」', async () => {
     renderPage();
-    await screen.findByText('weekly-report');
+    const grid = await screen.findByTestId('skills-grid');
 
-    const installed = screen.getByTestId('skills-grid');
-    const catalog = await screen.findByTestId('skills-catalog');
-    expect(installed.className).toContain('auto-fill');
-    expect(catalog.className).toContain('auto-fill');
-    // 已添加里只有已安装的那个，技能库里的技能不混进来
-    expect(within(installed).getByText('周报写作')).toBeInTheDocument();
-    expect(within(installed).queryByText('会议纪要')).toBeNull();
-    expect(within(catalog).getByText('会议纪要')).toBeInTheDocument();
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
+    expect(tabs).toEqual(['插件', '技能']);
+    expect(screen.getByRole('tab', { name: '技能' })).toHaveAttribute('aria-selected', 'true');
 
-    const packsEntry = screen.getByRole('button', { name: /内置规范包/ });
-    expect(installed.contains(packsEntry)).toBe(false);
-    expect(packsEntry.closest('article')).toBeNull();
+    // 不再单开一片「已添加」区域：已添加的混在技能库里，用行内状态区分
+    expect(screen.queryByRole('heading', { name: '已添加' })).toBeNull();
+    expect(grid.className).toContain('auto-fill');
+
+    expect(within(grid).getByText('周报写作')).toBeInTheDocument();
+    expect(within(grid).getByText('已添加')).toBeInTheDocument();
+    expect(within(grid).getByText('已进提示词')).toBeInTheDocument();
+    expect(screen.getByText(/已添加 1 · 可添加 3/)).toBeInTheDocument();
     expect(screen.getByText(/系统提示词共 1360 字/)).toBeInTheDocument();
   });
 
-  it('技能库里点「添加」走安装接口', async () => {
+  it('技能库里点「添加」走安装接口（精选位上的那两条不重复出现在列表里）', async () => {
     renderPage();
-    const catalog = await screen.findByTestId('skills-catalog');
-    const card = within(catalog).getByText('会议纪要').closest('article');
-    expect(card).not.toBeNull();
+    const grid = await screen.findByTestId('skills-grid');
+    expect(within(grid).queryByText('会议纪要')).toBeNull();
 
-    fireEvent.click(within(card as HTMLElement).getByRole('button', { name: '添加' }));
-    await waitFor(() => expect(skillsApi.install).toHaveBeenCalledWith('meeting-minutes'));
+    const row = within(grid).getByText('文档质检').closest('article');
+    expect(row).not.toBeNull();
+
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: '添加' }));
+    await waitFor(() => expect(skillsApi.install).toHaveBeenCalledWith('doc-qc'));
   });
 
-  it('分类筛选只留下对应类别的技能', async () => {
+  it('分类筛选只留下对应类别，不出现空的「已添加」区块', async () => {
     renderPage();
-    await screen.findByText('weekly-report');
+    const grid = await screen.findByTestId('skills-grid');
 
     fireEvent.click(screen.getByRole('button', { name: '表格数据' }));
-    const catalog = screen.getByTestId('skills-catalog');
-    expect(within(catalog).getByText('数据速览')).toBeInTheDocument();
-    expect(within(catalog).queryByText('会议纪要')).toBeNull();
-    // 已添加里没有表格类技能，给一句空态而不是空白
-    expect(screen.getByText('没有匹配的已添加技能')).toBeInTheDocument();
+    expect(within(grid).getByText('数据速览')).toBeInTheDocument();
+    expect(within(grid).queryByText('会议纪要')).toBeNull();
+    expect(screen.queryByText('没有匹配的已添加技能')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '全部' }));
-    expect(within(catalog).getByText('会议纪要')).toBeInTheDocument();
+    expect(within(grid).getByText('文档质检')).toBeInTheDocument();
   });
 
   it('搜索按名称/描述/触发词过滤', async () => {
     renderPage();
-    await screen.findByText('weekly-report');
+    await screen.findByTestId('skills-grid');
     const search = screen.getByLabelText('搜索技能');
 
     // 触发词也参与匹配：文档质检的名字/描述里没有「校对」
     fireEvent.change(search, { target: { value: '校对' } });
-    const catalog = screen.getByTestId('skills-catalog');
-    expect(within(catalog).getByText('文档质检')).toBeInTheDocument();
-    expect(within(catalog).queryByText('会议纪要')).toBeNull();
+    const grid = screen.getByTestId('skills-grid');
+    expect(within(grid).getByText('文档质检')).toBeInTheDocument();
+    expect(within(grid).queryByText('会议纪要')).toBeNull();
 
     fireEvent.change(search, { target: { value: '表格' } });
-    expect(within(catalog).getByText('数据速览')).toBeInTheDocument();
-    expect(within(catalog).queryByText('文档质检')).toBeNull();
+    expect(within(grid).getByText('数据速览')).toBeInTheDocument();
+    expect(within(grid).queryByText('文档质检')).toBeNull();
+
+    fireEvent.change(search, { target: { value: 'zzz-不存在' } });
+    expect(screen.getByText(/没有匹配的技能/)).toBeInTheDocument();
   });
 
   it('精选位只在没筛选时出现，带角标文案', async () => {
@@ -197,32 +235,64 @@ describe('SkillsPage', () => {
     expect(screen.queryByTestId('skills-featured')).toBeNull();
   });
 
-  it('启用/停用是按钮：已启用的技能给「停用」，点了就停用', async () => {
+  it('已添加的技能用电源按钮启停', async () => {
     renderPage();
-    const button = await screen.findByRole('button', { name: '停用' });
-    expect(button).toHaveAttribute('aria-pressed', 'true');
+    const button = await screen.findByRole('button', { name: '停用技能 周报写作' });
 
     fireEvent.click(button);
     await waitFor(() => expect(skillsApi.setEnabled).toHaveBeenCalledWith('weekly-report', false));
   });
 
-  it('停用后的技能给「启用」按钮', async () => {
+  it('停用后的技能给「启用」', async () => {
     vi.mocked(skillsApi.list).mockResolvedValue({
       data: { skills: [mockSkill({ enabled: false })], prompt_chars: 660 },
       traceId: null,
     });
     renderPage();
 
-    const button = await screen.findByRole('button', { name: '启用' });
-    expect(button).toHaveAttribute('aria-pressed', 'false');
+    const button = await screen.findByRole('button', { name: '启用技能 周报写作' });
     fireEvent.click(button);
     await waitFor(() => expect(skillsApi.setEnabled).toHaveBeenCalledWith('weekly-report', true));
   });
 
-  it('规范包点开是弹窗阅读器：目录 + 正文，不把明细铺在页面上', async () => {
+  it('插件 tab：读真实工具，按分组展示，只读且全部启用', async () => {
     renderPage();
+    await screen.findByTestId('skills-grid');
+
+    fireEvent.click(screen.getByRole('tab', { name: '插件' }));
+    const catalog = await screen.findByTestId('skills-catalog');
+
+    // 7 个工具归成 5 个插件
+    for (const title of ['文档生成', '脚本加工', '素材读取', '产物清理', '任务计划']) {
+      expect(within(catalog).getByText(title)).toBeInTheDocument();
+    }
+    expect(within(catalog).getAllByText('2 个工具')).toHaveLength(2);
+    expect(within(catalog).getAllByText('1 个工具')).toHaveLength(3);
+    expect(within(catalog).getAllByText('已启用').length).toBeGreaterThanOrEqual(5);
+    // 插件不提供「添加」：随应用发布，常驻
+    expect(within(catalog).queryByRole('button', { name: '添加' })).toBeNull();
+    expect(screen.getByText(/内置 5 个插件 · 7 个工具全部启用/)).toBeInTheDocument();
+  });
+
+  it('插件 tab 的搜索按插件名与工具名过滤', async () => {
+    renderPage();
+    await screen.findByTestId('skills-grid');
+    fireEvent.click(screen.getByRole('tab', { name: '插件' }));
+    const catalog = await screen.findByTestId('skills-catalog');
+
+    fireEvent.change(screen.getByLabelText('搜索插件'), { target: { value: 'file.read' } });
+    expect(within(catalog).getByText('素材读取')).toBeInTheDocument();
+    expect(within(catalog).queryByText('文档生成')).toBeNull();
+  });
+
+  it('规范包入口在顶部工具条上，点开是弹窗阅读器', async () => {
+    renderPage();
+    const grid = await screen.findByTestId('skills-grid');
     const entry = await screen.findByRole('button', { name: /内置规范包/ });
-    // 收起态页面上没有明细
+
+    // 不再缩在列表最末尾：不在技能网格里，也不在卡片里
+    expect(grid.contains(entry)).toBe(false);
+    expect(entry.closest('article')).toBeNull();
     expect(screen.queryByText('文档排版规范')).toBeNull();
 
     fireEvent.click(entry);

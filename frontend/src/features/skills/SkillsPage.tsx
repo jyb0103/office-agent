@@ -1,35 +1,40 @@
 /**
- * 技能页：按「技能商店」的形态组织——分类筛选 + 精选推荐 + 已添加 + 技能库。
+ * 扩展页（/skills）：上面是「插件 / 技能」两个 tab，下面是同一套商店式列表。
  *
- * 三类东西的关系（页面上也要说清）：
- * - 已添加技能 = 已经装进 app/skills 的做法包，启用后写进 system prompt 常驻；
- * - 技能库 = 内置但还没装的技能：可以一键添加，**添加前不占提示词**，
- *   所以技能数量变多也不会把上下文撑爆；
- * - 内置规范包 = 按本轮需求自动挑 1–2 段的专业规范，不常驻；入口是列表下面一行字，
- *   点开在弹窗里读原文（目录 + 正文），不把明细铺在页面上。
+ * 两类东西的关系（页面上也要说清）：
+ * - 插件 = 随应用发布的工具能力（文档生成、脚本加工、素材读取…），常驻，不能卸；
+ *   卡片上把风险写出来，高风险工具调用前会弹审批；
+ * - 技能 = 可复用的做法包：技能库里的技能点「添加」才进 app/skills、才写进系统提示词，
+ *   **添加前不占提示词**，所以技能变多也不会把上下文撑爆；
+ * - 内置规范包 = 按本轮需求自动挑 1–2 段的专业规范，不常驻；入口放在顶部工具条上，
+ *   点开在弹窗里读原文（目录 + 正文）。
  *
  * 布局取舍（用户反馈）：
- * - 卡片宽度参照右栏产物条目（≈300px），auto-fill 铺开，技能变多只是往下排；
- * - 启用/停用是按钮不是复选框：复选框只说「现在是什么」，按钮直接说「点了会怎样」；
- * - 删除确认收在卡片底部的一对小图标里（✓ / ✕ + tooltip），不再写「删除这个技能？」；
- * - 规范包不占卡片：一行小字，点开是弹窗阅读器（左目录 / 右正文）。
+ * - 不再单开「已添加」一片区域：已添加的就地变成「已添加 ✓」，省下一整块高度；
+ * - 列表是「图标 + 标题 + 两行说明 + 右侧按钮」的商店条目，不带卡片边框，
+ *   auto-fill 三列铺开，窄屏自动降列；
+ * - 添加按钮自己说状态：点完直接变「已添加」，不再靠顶部横幅确认；
+ * - 启用/停用、移除收成行内小图标（移除是软删，技能库里还能再加回来）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   IconBook,
-  IconChevronRight,
+  IconCheck,
   IconClock,
   IconFile,
+  IconFolder,
   IconList,
   IconPlus,
+  IconPower,
+  IconPuzzle,
   IconRefresh,
   IconSearch,
   IconShield,
   IconSparkle,
   IconSpinner,
+  IconTerminal,
   IconTrash,
   IconX,
-  IconCheck,
 } from '../../shared/ui/Icons';
 import { Markdown } from '../../shared/ui/Markdown';
 import { PageShell } from '../../shared/ui/PageShell';
@@ -43,13 +48,16 @@ import {
   Modal,
 } from '../../shared/ui/primitives';
 import { promptPacksApi } from './api';
+import { usePlugins } from './usePlugins';
 import { useSkills } from './useSkills';
 import type { CatalogSkill, PromptPack, SkillItem } from './api';
+import type { PluginInfo } from './usePlugins';
+import type { ReactNode } from 'react';
 
-// 300px 起：1280 宽下是三列（和参考的商品网格一致），再窄自动降到两列/一列
-const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2.5';
+// 340px 起：1280 宽下排三列（和参考的商店列表一致），再窄自动降到两列/一列
+const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-x-3';
 
-/** 技能图标：SKILL.md 里写 `icon: doc` 这类键，映射到项目里已有的图标组件。 */
+/** 图标键 → 图标组件（SKILL.md 里写 `icon: doc` 这种）。 */
 const GLYPHS: Record<string, typeof IconFile> = {
   doc: IconFile,
   sheet: IconList,
@@ -57,6 +65,11 @@ const GLYPHS: Record<string, typeof IconFile> = {
   retro: IconRefresh,
   shield: IconShield,
   book: IconBook,
+  terminal: IconTerminal,
+  folder: IconFolder,
+  trash: IconTrash,
+  list: IconList,
+  puzzle: IconPuzzle,
 };
 
 /** 分类配色：同一类技能在整页里颜色一致，扫一眼就知道是哪一类。 */
@@ -76,219 +89,177 @@ function toneOf(category: string): { tile: string; badge: 'brand' | 'ok' | 'acce
   return CATEGORY_TONES[category] ?? DEFAULT_TONE;
 }
 
-function SkillGlyph({
-  icon,
-  category,
-  size = 'md',
-}: {
-  icon: string;
-  category: string;
-  size?: 'md' | 'lg';
-}) {
-  const Glyph = GLYPHS[icon] ?? IconSparkle;
+const ALL = '全部';
+/** 分类的展示顺序：从「最常用」到「专项」，只看名字就能排 */
+const CATEGORY_ORDER = ['办公文档', '表格数据', '会议协作', '内容写作', '文件处理'];
+
+type StoreTab = 'plugins' | 'skills';
+
+function Glyph({ icon, tone, size = 'md' }: { icon: string; tone: string; size?: 'md' | 'lg' }) {
+  const GlyphIcon = GLYPHS[icon] ?? IconSparkle;
   // 圆形色块：和参考里的应用图标一个观感，比圆角方块更像「插件」
-  const box = size === 'lg' ? 'h-12 w-12' : 'h-11 w-11';
-  const glyphSize = size === 'lg' ? 22 : 19;
+  const box = size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
+  const glyphSize = size === 'lg' ? 22 : 18;
   return (
-    <span
-      className={`grid shrink-0 place-items-center rounded-full ${box} ${toneOf(category).tile}`}
-    >
-      <Glyph size={glyphSize} />
+    <span className={`grid shrink-0 place-items-center rounded-full ${box} ${toneOf(tone).tile}`}>
+      <GlyphIcon size={glyphSize} />
     </span>
   );
 }
 
-function TriggerChips({ triggers }: { triggers: string[] }) {
-  if (triggers.length === 0) {
-    return <span className="text-[10px] text-faint">没写触发词</span>;
-  }
-  return (
-    <>
-      {triggers.slice(0, 3).map((trigger) => (
-        <span
-          key={trigger}
-          className="rounded-full bg-surface-sunken px-1.5 py-px text-[10px] text-muted"
-        >
-          {trigger}
-        </span>
-      ))}
-      {triggers.length > 3 ? (
-        <span className="px-0.5 py-px text-[10px] text-faint">+{triggers.length - 3}</span>
-      ) : null}
-    </>
-  );
-}
-
-/** 已添加的技能：启用/停用 + 移除（移除只是从 app/skills 挪走，技能库里还能再加回来）。 */
-function InstalledCard({
-  skill,
-  busy,
-  onToggle,
-  onRemove,
+/**
+ * 商店条目：图标 / 标题 + 右侧动作 / 两行说明 / 一行元信息。
+ * 不带边框、不带卡片底色——一列一列排下来更像商店列表，也比卡片省一半高度。
+ */
+function StoreRow({
+  icon,
+  tone,
+  title,
+  description,
+  meta,
+  action,
+  hint,
 }: {
-  skill: SkillItem;
-  busy: boolean;
-  onToggle: (enabled: boolean) => void;
-  onRemove: () => void;
+  icon: string;
+  tone: string;
+  title: string;
+  description: string;
+  meta: ReactNode;
+  action: ReactNode;
+  hint?: string;
 }) {
-  const [confirming, setConfirming] = useState(false);
-
   return (
-    <Card
-      as="article"
-      className="flex flex-col gap-2 p-3 transition-colors hover:border-line-strong"
+    <article
+      className="group flex items-start gap-2.5 rounded-control px-2.5 py-2.5 transition-colors hover:bg-surface-hover"
+      title={hint}
     >
-      <div className="flex items-start gap-2.5">
-        <SkillGlyph icon={skill.icon} category={skill.category} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h3
-              className="min-w-0 flex-1 truncate text-mini font-semibold text-ink"
-              title={skill.title}
-            >
-              {skill.title}
-            </h3>
-            <Badge tone={skill.enabled ? 'ok' : 'neutral'} className="shrink-0">
-              {skill.enabled ? '已启用' : '已停用'}
-            </Badge>
-          </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-faint">{skill.name}</p>
+      <Glyph icon={icon} tone={tone} />
+      <div className="min-w-0 flex-1">
+        <div className="flex min-h-6 items-center gap-2">
+          <h3 className="min-w-0 flex-1 truncate text-mini font-semibold text-ink" title={title}>
+            {title}
+          </h3>
+          {action}
         </div>
-        {confirming ? null : (
-          <IconButton
-            label={`移除技能 ${skill.title}`}
-            className="h-6 w-6 shrink-0"
-            disabled={busy}
-            onClick={() => setConfirming(true)}
-          >
-            <IconTrash size={12} />
-          </IconButton>
-        )}
+        {/* 固定两行高度：同一行里有人一行说明、有人两行，对齐后栅格才不犬牙交错 */}
+        <p className="mt-0.5 line-clamp-2 min-h-[2.6em] text-caption leading-snug text-muted">
+          {description}
+        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-faint">
+          {meta}
+        </div>
       </div>
-
-      <p className="line-clamp-2 min-h-[2.5em] text-caption leading-snug text-muted">
-        {skill.description || '这个技能没有写说明。'}
-      </p>
-
-      <div className="flex flex-wrap items-center gap-1">
-        <TriggerChips triggers={skill.triggers} />
-      </div>
-
-      <div className="mt-auto flex items-center gap-1.5 border-t border-line pt-2">
-        {confirming ? (
-          <>
-            <span className="text-[10px] text-muted">从已添加里移除？</span>
-            <span className="ml-auto flex items-center gap-0.5">
-              <IconButton
-                label="确认移除技能"
-                tone="danger"
-                className="h-6 w-6"
-                onClick={() => {
-                  setConfirming(false);
-                  onRemove();
-                }}
-              >
-                <IconCheck size={12} />
-              </IconButton>
-              <IconButton label="取消移除" className="h-6 w-6" onClick={() => setConfirming(false)}>
-                <IconX size={12} />
-              </IconButton>
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="text-[10px] tabular-nums text-faint">
-              {skill.category || '未分类'} · {skill.content_chars} 字
-            </span>
-            <span className="ml-auto">
-              {busy ? (
-                <IconSpinner size={13} className="text-muted" />
-              ) : (
-                <Button
-                  size="sm"
-                  variant={skill.enabled ? 'secondary' : 'primary'}
-                  className="h-7 px-2 text-caption"
-                  aria-pressed={skill.enabled}
-                  onClick={() => onToggle(!skill.enabled)}
-                >
-                  {skill.enabled ? '停用' : '启用'}
-                </Button>
-              )}
-            </span>
-          </>
-        )}
-      </div>
-    </Card>
+    </article>
   );
 }
 
-/** 技能库里的技能：还没进 app/skills，点「添加」才装进来。 */
-function CatalogCard({
+/** 技能行：没添加的给「添加」，添加过的就地变成「已添加 ✓」+ 启停 / 移除。 */
+function SkillRow({
   skill,
   busy,
   onInstall,
+  onToggle,
+  onRemove,
 }: {
   skill: CatalogSkill;
   busy: boolean;
   onInstall: () => void;
+  onToggle: (enabled: boolean) => void;
+  onRemove: () => void;
 }) {
+  const enabled = skill.enabled;
   return (
-    <Card
-      as="article"
-      className="flex flex-col gap-2 p-3 transition-colors hover:border-line-strong"
-    >
-      <div className="flex items-start gap-2.5">
-        <SkillGlyph icon={skill.icon} category={skill.category} />
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h3
-              className="min-w-0 flex-1 truncate text-mini font-semibold text-ink"
-              title={skill.title}
+    <StoreRow
+      icon={skill.icon}
+      tone={skill.category}
+      title={skill.title}
+      description={skill.description}
+      hint={skill.triggers.join('、')}
+      meta={
+        <>
+          <span className="truncate">
+            {skill.triggers.length > 0
+              ? `触发 ${skill.triggers.slice(0, 2).join(' / ')}`
+              : '没写触发词'}
+          </span>
+          <span aria-hidden>·</span>
+          <span className="tabular-nums">{skill.content_chars} 字</span>
+          {skill.installed ? (
+            <>
+              <span aria-hidden>·</span>
+              <span className={enabled ? 'text-ok' : 'text-warn'}>
+                {enabled ? '已进提示词' : '已停用'}
+              </span>
+            </>
+          ) : null}
+        </>
+      }
+      action={
+        busy ? (
+          <IconSpinner size={14} className="shrink-0 text-muted" />
+        ) : skill.installed ? (
+          <span className="flex shrink-0 items-center gap-0.5">
+            <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-ok">
+              <IconCheck size={11} />
+              已添加
+            </span>
+            <IconButton
+              label={enabled ? `停用技能 ${skill.title}` : `启用技能 ${skill.title}`}
+              className="h-6 w-6"
+              onClick={() => onToggle(!enabled)}
             >
-              {skill.title}
-            </h3>
-            {skill.badge ? (
-              <Badge tone={toneOf(skill.category).badge} className="shrink-0">
-                {skill.badge}
-              </Badge>
-            ) : null}
-          </div>
-          <p className="mt-0.5 truncate font-mono text-[10px] text-faint">{skill.name}</p>
-        </div>
-      </div>
-
-      <p className="line-clamp-2 min-h-[2.5em] text-caption leading-snug text-muted">
-        {skill.description}
-      </p>
-
-      <div className="flex flex-wrap items-center gap-1">
-        <TriggerChips triggers={skill.triggers} />
-      </div>
-
-      <div className="mt-auto flex items-center gap-1.5 border-t border-line pt-2">
-        <span className="text-[10px] tabular-nums text-faint">
-          {skill.category || '未分类'} · {skill.content_chars} 字
-        </span>
-        <span className="ml-auto">
-          {busy ? (
-            <IconSpinner size={13} className="text-muted" />
-          ) : (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="h-7 px-2.5 text-caption"
-              onClick={onInstall}
-            >
-              添加
-            </Button>
-          )}
-        </span>
-      </div>
-    </Card>
+              <IconPower size={12} />
+            </IconButton>
+            <span className="flex opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+              <IconButton label={`移除技能 ${skill.title}`} className="h-6 w-6" onClick={onRemove}>
+                <IconTrash size={12} />
+              </IconButton>
+            </span>
+          </span>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 shrink-0 px-2.5 text-caption"
+            onClick={onInstall}
+          >
+            添加
+          </Button>
+        )
+      }
+    />
   );
 }
 
-/** 精选位：技能库里带 badge 的两条，横着两张，和参考里的「必备精选 / 新功能推荐」对应。 */
+/** 插件行：随应用发布、常驻启用，所以按钮位只放一个「已启用」状态。 */
+function PluginRow({ plugin }: { plugin: PluginInfo }) {
+  return (
+    <StoreRow
+      icon={plugin.icon}
+      tone={plugin.tone}
+      title={plugin.title}
+      description={plugin.summary}
+      hint={plugin.tools.join('、')}
+      meta={
+        <>
+          <span className="tabular-nums">{plugin.tools.length} 个工具</span>
+          <span aria-hidden>·</span>
+          <span className={plugin.highRisk ? 'text-warn' : ''}>
+            {plugin.highRisk ? '含高风险工具，执行前需确认' : '低风险，直接执行'}
+          </span>
+        </>
+      }
+      action={
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-ok">
+          <IconCheck size={11} />
+          已启用
+        </span>
+      }
+    />
+  );
+}
+
+/** 精选位：两张横排的大卡，和参考里的「必备精选 / 新功能推荐」对应。 */
 function FeaturedCard({
   skill,
   busy,
@@ -309,7 +280,7 @@ function FeaturedCard({
         className={`pointer-events-none absolute -right-10 -bottom-12 h-36 w-36 rounded-full opacity-60 blur-[2px] ${tone.tile}`}
       />
       <div className="relative flex items-start gap-3">
-        <SkillGlyph icon={skill.icon} category={skill.category} size="lg" />
+        <Glyph icon={skill.icon} tone={skill.category} size="lg" />
         <div className="min-w-0 flex-1">
           <Badge tone={tone.badge}>{skill.badge || '推荐'}</Badge>
           <h3 className="mt-1 text-title leading-tight font-semibold text-ink">{skill.title}</h3>
@@ -331,28 +302,6 @@ function FeaturedCard({
   );
 }
 
-/** 规范包入口：一行小字，点开在弹窗里读，不再把明细铺在页面上。 */
-function PacksEntry({ packs, onOpen }: { packs: PromptPack[]; onOpen: () => void }) {
-  return (
-    <div className="mt-3">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-haspopup="dialog"
-        className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink"
-      >
-        <IconBook size={12} className="shrink-0 text-faint" />
-        <span className="shrink-0">内置规范包</span>
-        <span className="shrink-0 tabular-nums text-faint">{packs.length} 段</span>
-        <span className="hidden truncate text-faint sm:inline">
-          · 每轮按需求自动匹配 1–2 段，不常驻
-        </span>
-        <IconChevronRight size={11} className="shrink-0 text-faint" />
-      </button>
-    </div>
-  );
-}
-
 /**
  * 规范包正文去重：文件开头一般就是 `## 同名标题`，弹窗里已经有标题了，
  * 直接渲染会连着出现两行一样的大标题。
@@ -367,11 +316,7 @@ function packBody(pack: PromptPack): string {
   return text;
 }
 
-/**
- * 规范包阅读器：左边目录、右边原文。
- * 之前是把明细两列铺在技能列表下面——7 段一起展开，页面上多出一大片细碎文字，
- * 既看不清内容也把技能列表挤下去了；收进弹窗后页面保持干净，想看原文点一下就有。
- */
+/** 规范包阅读器：左边目录、右边原文。 */
 function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => void }) {
   const [activeId, setActiveId] = useState(packs[0]?.id ?? '');
   const active = packs.find((pack) => pack.id === activeId) ?? packs[0];
@@ -436,7 +381,7 @@ function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => vo
           </ul>
 
           {active ? (
-            <div className="min-w-0 max-h-[54vh] overflow-y-auto rounded-control border border-line bg-surface-sunken/30 px-4 py-3">
+            <div className="min-h-0 max-h-[54vh] overflow-y-auto rounded-control border border-line bg-surface-sunken/30 px-4 py-3">
               <div className="flex items-baseline gap-2">
                 <h3 className="min-w-0 flex-1 text-mini font-semibold text-ink">{active.title}</h3>
                 <span className="shrink-0 text-[10px] tabular-nums text-faint">
@@ -472,14 +417,37 @@ function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => vo
   );
 }
 
-const ALL = '全部';
-/** 分类的展示顺序：从「最常用」到「专项」，只看名字就能排 */
-const CATEGORY_ORDER = ['办公文档', '表格数据', '会议协作', '内容写作', '文件处理'];
+/**
+ * 技能行数据：技能库（catalog）里的全部技能 + 本地导入的技能。
+ * catalog 的 installed 标记只作参考——以「已安装列表里有没有这个名字」为准，
+ * 这样添加/移除之后不用等接口刷新也不会出现两边状态打架。
+ */
+interface StoreSkill extends CatalogSkill {
+  enabled: boolean;
+}
+
+function buildSkillRows(items: SkillItem[], catalog: CatalogSkill[]): StoreSkill[] {
+  const installedByName = new Map(items.map((item) => [item.name, item]));
+  const rows: StoreSkill[] = catalog.map((entry) => ({
+    ...entry,
+    installed: installedByName.has(entry.name),
+    enabled: installedByName.get(entry.name)?.enabled ?? false,
+  }));
+  const known = new Set(rows.map((row) => row.name));
+  for (const item of items) {
+    if (known.has(item.name)) continue;
+    // 用户自己导入的技能：技能库里没有它，但已经装好、可以启停/移除
+    rows.push({ ...item, slug: item.name, installed: true });
+  }
+  return rows;
+}
 
 export function SkillsPage() {
   const skills = useSkills();
+  const plugins = usePlugins();
   const [packs, setPacks] = useState<PromptPack[]>([]);
   const [packsOpen, setPacksOpen] = useState(false);
+  const [tab, setTab] = useState<StoreTab>('skills');
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState(ALL);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -498,59 +466,93 @@ export function SkillsPage() {
     void loadPacks();
   }, [loadPacks]);
 
-  const enabledCount = skills.items.filter((item) => item.enabled).length;
+  const rows = useMemo(
+    () => buildSkillRows(skills.items, skills.catalog),
+    [skills.items, skills.catalog],
+  );
 
   /**
    * 分类筛选项：按固定的办公场景顺序排（后端给的是目录名字母序，读起来跳），
    * 没列进顺序表的新分类排在后面，避免以后加技能时被吞掉。
    */
   const categories = useMemo(() => {
-    const merged = [...skills.categories];
-    for (const item of skills.items) {
-      if (item.category && !merged.includes(item.category)) merged.push(item.category);
+    const merged: string[] = [];
+    for (const row of rows) {
+      if (row.category && !merged.includes(row.category)) merged.push(row.category);
     }
-    const ordered = [...merged].sort((a, b) => {
+    const ordered = merged.sort((a, b) => {
       const left = CATEGORY_ORDER.indexOf(a);
       const right = CATEGORY_ORDER.indexOf(b);
       return (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
     });
     return [ALL, ...ordered];
-  }, [skills.categories, skills.items]);
+  }, [rows]);
 
   const query = keyword.trim().toLowerCase();
-  const matches = useCallback(
-    (item: {
-      title: string;
-      name: string;
-      description: string;
-      triggers: string[];
-      category: string;
-    }) => {
-      if (category !== ALL && item.category !== category) return false;
-      if (!query) return true;
-      return [item.title, item.name, item.description, ...item.triggers].some((text) =>
-        text.toLowerCase().includes(query),
-      );
-    },
-    [category, query],
-  );
 
-  const installed = skills.items.filter(matches);
-  const available = skills.catalog.filter((item) => !item.installed && matches(item));
+  const visibleSkills = rows.filter((row) => {
+    if (category !== ALL && row.category !== category) return false;
+    if (!query) return true;
+    return [row.title, row.name, row.description, ...row.triggers].some((text) =>
+      text.toLowerCase().includes(query),
+    );
+  });
+
+  const visiblePlugins = plugins.plugins.filter((plugin) => {
+    if (category !== ALL && plugin.title !== category) return false;
+    if (!query) return true;
+    return [plugin.title, plugin.summary, ...plugin.tools].some((text) =>
+      text.toLowerCase().includes(query),
+    );
+  });
+
   // 精选位：带角标的优先，且「必备精选」要排在「新功能推荐」前面（参考图也是这个顺序）
-  const featured = skills.catalog
-    .filter((item) => Boolean(item.badge) && !item.installed)
+  const featured = rows
+    .filter((row) => row.badge && !row.installed)
     .sort((a, b) => Number(a.badge !== '必备精选') - Number(b.badge !== '必备精选'))
     .slice(0, 2);
-  const filtering = category !== ALL || query.length > 0;
 
-  const loading = skills.status === 'loading' && skills.catalogStatus === 'loading';
-  const failed = skills.status === 'error' && skills.catalogStatus === 'error';
+  const filtering = category !== ALL || query.length > 0;
+  const installedCount = rows.filter((row) => row.installed).length;
+  const availableCount = rows.length - installedCount;
+  const allCategories = categories;
+
+  const loading =
+    tab === 'skills'
+      ? skills.status === 'loading' && skills.catalogStatus === 'loading'
+      : plugins.status === 'loading';
+  const failed =
+    tab === 'skills'
+      ? skills.status === 'error' && skills.catalogStatus === 'error'
+      : plugins.status === 'error';
+
+  const switchTab = (next: StoreTab) => {
+    setTab(next);
+    // 两个 tab 的筛选不是一套（分类不同、搜索对象也不同），切过去就回到干净状态，
+    // 免得带着上一个 tab 的关键词进来看到一片空
+    setCategory(ALL);
+    setKeyword('');
+  };
+
+  /**
+   * 技能按分类顺序排（办公文档 → 表格数据 → …），同类里按名字；
+   * 只有 6 个技能时不再插分类小标题——一片网格更紧凑，分类靠上面的 chip 筛。
+   * 已经占了精选位的两条不再在下面重复出现（参考图里精选和列表也是不重样的）。
+   */
+  const featuredNames = new Set(featured.map((item) => item.name));
+  const sortedSkills = [...visibleSkills]
+    .filter((row) => filtering || !featuredNames.has(row.name))
+    .sort((a, b) => {
+      const left = CATEGORY_ORDER.indexOf(a.category);
+      const right = CATEGORY_ORDER.indexOf(b.category);
+      const diff = (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
+      return diff !== 0 ? diff : a.title.localeCompare(b.title, 'zh-Hans-CN');
+    });
 
   return (
     <PageShell
-      title="技能"
-      description="技能是可复用的做法包：添加后默认启用，写进系统提示词，Agent 按需参考。技能库里没添加的技能不占提示词，用到再加。"
+      title="插件与技能"
+      description="插件是 Agent 的工具能力，随应用发布、常驻启用；技能是可复用的做法包，添加后才写进系统提示词——不添加就不占上下文。"
       actions={
         <span className="flex items-center gap-2">
           <input
@@ -575,7 +577,11 @@ export function SkillsPage() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={skills.reload}
+            onClick={() => {
+              skills.reload();
+              plugins.reload();
+              void loadPacks();
+            }}
             leading={<IconRefresh size={13} />}
           >
             刷新
@@ -589,31 +595,73 @@ export function SkillsPage() {
         </p>
       ) : null}
 
-      {/* 工具条：搜索 + 分类筛选，数字放右边当「库存」提示 */}
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <label className="flex h-8 w-full items-center gap-1.5 rounded-control border border-line bg-surface px-2 sm:w-56">
-          <IconSearch size={13} className="shrink-0 text-faint" />
-          <input
-            value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
-            placeholder="搜索技能、触发词"
-            aria-label="搜索技能"
-            className="min-w-0 flex-1 bg-transparent text-caption text-ink placeholder:text-faint focus:outline-none"
-          />
-          {keyword ? (
-            <IconButton
-              label="清空搜索"
-              className="h-5 w-5"
-              tip={false}
-              onClick={() => setKeyword('')}
-            >
-              <IconX size={11} />
-            </IconButton>
-          ) : null}
-        </label>
+      {/* 一级切换：插件 / 技能（下划线 tab，右边放搜索与规范包入口） */}
+      <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2 border-b border-line">
+        <div role="tablist" aria-label="扩展分类" className="-mb-px flex items-center gap-4">
+          {(
+            [
+              { key: 'plugins', label: '插件' },
+              { key: 'skills', label: '技能' },
+            ] as { key: StoreTab; label: string }[]
+          ).map((entry) => {
+            const on = tab === entry.key;
+            return (
+              <button
+                key={entry.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => switchTab(entry.key)}
+                className={`border-b-2 px-0.5 pb-2 text-regular font-semibold transition-colors ${
+                  on ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
+                }`}
+              >
+                {entry.label}
+              </button>
+            );
+          })}
+        </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          {categories.map((name) => (
+        <div className="mb-1.5 ml-auto flex items-center gap-2">
+          <label className="flex h-8 w-full items-center gap-1.5 rounded-control border border-line bg-surface px-2 sm:w-52">
+            <IconSearch size={13} className="shrink-0 text-faint" />
+            <input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder={tab === 'skills' ? '搜索技能、触发词' : '搜索插件、工具'}
+              aria-label={tab === 'skills' ? '搜索技能' : '搜索插件'}
+              className="min-w-0 flex-1 bg-transparent text-caption text-ink placeholder:text-faint focus:outline-none"
+            />
+            {keyword ? (
+              <IconButton
+                label="清空搜索"
+                className="h-5 w-5"
+                tip={false}
+                onClick={() => setKeyword('')}
+              >
+                <IconX size={11} />
+              </IconButton>
+            ) : null}
+          </label>
+
+          {/* 规范包入口放在工具条上：之前缩在列表最末尾，用户根本注意不到 */}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setPacksOpen(true)}
+            leading={<IconBook size={13} />}
+            className="shrink-0"
+          >
+            内置规范包
+            <span className="ml-1 tabular-nums text-faint">{packs.length}</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* 技能：分类筛选 + 库存数字；插件只有 5 个，筛选项反而添乱，只给一行标题 */}
+      {tab === 'skills' ? (
+        <div className="mb-2 flex flex-wrap items-center gap-1">
+          {allCategories.map((name) => (
             <button
               key={name}
               type="button"
@@ -628,22 +676,52 @@ export function SkillsPage() {
               {name}
             </button>
           ))}
-        </div>
 
-        <span className="ml-auto text-caption text-faint">
-          已添加 {skills.items.length} · 可添加 {skills.catalog.filter((i) => !i.installed).length}
-        </span>
-      </div>
+          <span className="ml-auto text-caption text-faint">
+            已添加 {installedCount} · 可添加 {availableCount} · 系统提示词共 {skills.promptChars} 字
+          </span>
+        </div>
+      ) : (
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <h2 className="text-mini font-semibold text-ink">内置插件</h2>
+          <span className="text-[11px] tabular-nums text-faint">{visiblePlugins.length}</span>
+          <span className="ml-auto text-caption text-faint">
+            内置 {plugins.plugins.length} 个插件 · {plugins.toolCount} 个工具全部启用
+          </span>
+        </div>
+      )}
 
       {loading ? (
-        <CardLoading label="正在读取技能…" />
+        <CardLoading label={tab === 'skills' ? '正在读取技能…' : '正在读取插件…'} />
       ) : failed ? (
-        <CardError message={skills.error ?? '读取失败'} onRetry={skills.reload} />
+        <CardError
+          message={
+            (tab === 'skills' ? skills.error : plugins.error) ??
+            (tab === 'skills' ? '技能读取失败' : '插件读取失败')
+          }
+          onRetry={tab === 'skills' ? skills.reload : plugins.reload}
+        />
+      ) : tab === 'plugins' ? (
+        plugins.plugins.length === 0 ? (
+          <p className="px-1 py-6 text-center text-caption text-faint">
+            后端没有注册工具（检查 app/tools/builtin）。
+          </p>
+        ) : visiblePlugins.length === 0 ? (
+          <p className="px-2 py-4 text-center text-caption text-faint">
+            没有匹配的插件，换个关键词试试。
+          </p>
+        ) : (
+          <div className={GRID_CLASS} data-testid="skills-catalog">
+            {visiblePlugins.map((plugin) => (
+              <PluginRow key={plugin.id} plugin={plugin} />
+            ))}
+          </div>
+        )
       ) : (
         <>
-          {featured.length > 0 && !filtering ? (
+          {!filtering && featured.length > 0 ? (
             <div
-              className={`mb-4 grid gap-2.5 ${featured.length === 2 ? 'md:grid-cols-2' : ''}`}
+              className={`mb-3 grid gap-2.5 ${featured.length === 2 ? 'md:grid-cols-2' : ''}`}
               data-testid="skills-featured"
             >
               {featured.map((item) => (
@@ -657,86 +735,28 @@ export function SkillsPage() {
             </div>
           ) : null}
 
-          <section>
-            <div className="mb-2 flex items-center gap-2">
-              <h2 className="text-mini font-semibold text-ink">已添加</h2>
-              <Badge tone="neutral">
-                {enabledCount} / {skills.items.length} 启用
-              </Badge>
-              <span className="ml-auto text-caption text-faint">
-                系统提示词共 {skills.promptChars} 字
-              </span>
-            </div>
-
+          {visibleSkills.length === 0 ? (
+            <p className="px-2 py-6 text-center text-caption text-faint">
+              没有匹配的技能，换个关键词或切回「全部」。
+            </p>
+          ) : (
             <div className={GRID_CLASS} data-testid="skills-grid">
-              {installed.length === 0 ? (
-                <Card className="[grid-column:1/-1] px-4 py-5 text-center">
-                  <p className="text-mini font-medium text-ink">
-                    {filtering ? '没有匹配的已添加技能' : '还没有添加技能'}
-                  </p>
-                  <p className="mt-1 text-caption text-muted">
-                    {filtering
-                      ? '换个关键词，或把分类切回「全部」。'
-                      : '从下面的技能库里点「添加」，或右上角「导入技能」上传自己的 SKILL.md。'}
-                  </p>
-                </Card>
-              ) : (
-                installed.map((skill) => (
-                  <InstalledCard
-                    key={skill.name}
-                    skill={skill}
-                    busy={skills.busyName === skill.name}
-                    onToggle={(enabled) => void skills.toggle(skill.name, enabled)}
-                    onRemove={() => void skills.remove(skill.name)}
-                  />
-                ))
-              )}
+              {sortedSkills.map((skill) => (
+                <SkillRow
+                  key={skill.name}
+                  skill={skill}
+                  busy={skills.busyName === skill.name}
+                  onInstall={() => void skills.install(skill.slug || skill.name)}
+                  onToggle={(enabled) => void skills.toggle(skill.name, enabled)}
+                  onRemove={() => void skills.remove(skill.name)}
+                />
+              ))}
             </div>
-          </section>
-
-          <section className="mt-5">
-            <div className="mb-2 flex items-center gap-2">
-              <h2 className="text-mini font-semibold text-ink">技能库</h2>
-              <Badge tone="brand">
-                {skills.catalog.filter((i) => !i.installed).length} 个可添加
-              </Badge>
-              <span className="ml-auto text-caption text-faint">添加后才进系统提示词</span>
-            </div>
-
-            <div className={GRID_CLASS} data-testid="skills-catalog">
-              {skills.catalogStatus === 'error' ? (
-                <Card className="[grid-column:1/-1] px-4 py-4">
-                  <p className="text-caption text-danger">
-                    技能库读取失败：{skills.catalogError ?? '未知原因'}
-                  </p>
-                  <Button variant="secondary" size="sm" className="mt-2" onClick={skills.reload}>
-                    重试
-                  </Button>
-                </Card>
-              ) : available.length === 0 ? (
-                <p className="[grid-column:1/-1] px-1 py-2 text-caption text-faint">
-                  {filtering
-                    ? '没有匹配的技能。'
-                    : '技能库里的技能都已经添加了；想加自定义做法就用右上角「导入技能」。'}
-                </p>
-              ) : (
-                available.map((skill) => (
-                  <CatalogCard
-                    key={skill.name}
-                    skill={skill}
-                    busy={skills.busyName === skill.name}
-                    onInstall={() => void skills.install(skill.name)}
-                  />
-                ))
-              )}
-            </div>
-          </section>
-
-          <PacksEntry packs={packs} onOpen={() => setPacksOpen(true)} />
-
-          {packsOpen ? <PacksModal packs={packs} onClose={() => setPacksOpen(false)} /> : null}
+          )}
         </>
       )}
+
+      {packsOpen ? <PacksModal packs={packs} onClose={() => setPacksOpen(false)} /> : null}
     </PageShell>
   );
 }

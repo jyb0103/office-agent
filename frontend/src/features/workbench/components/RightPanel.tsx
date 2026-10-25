@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { formatCost, formatDuration, formatNumber } from '../../../shared/lib/format';
 import {
-  IconArrowRight,
   IconChevronDown,
   IconFile,
   IconGauge,
@@ -37,13 +36,6 @@ const STATUS_META: Record<RunDockStatus, { label: string; tone: BadgeTone }> = {
   cancelled: { label: '已停止', tone: 'neutral' },
 };
 
-/** 空态里给的三个起步示例：点了直接填进输入框，省得对着空白框想措辞。 */
-const SUGGESTIONS = [
-  '把这份会议记录整理成 600 字周报（DOCX）',
-  '把这批数据做成一张台账表格（XLSX）',
-  '按要点写成一页汇报（PDF）',
-];
-
 export function RightPanel({
   artifacts,
   status,
@@ -53,7 +45,6 @@ export function RightPanel({
   toolCalls,
   canAudit,
   onOpenAudit,
-  onUseSuggestion,
   onOpenAllArtifacts,
 }: {
   artifacts: ArtifactItem[];
@@ -69,8 +60,6 @@ export function RightPanel({
   /** 有可审计的运行时才给入口（没有就灰掉，避免点了没反应）。 */
   canAudit: boolean;
   onOpenAudit: () => void;
-  /** 点示例 → 填进输入框（只填不发，用户还能改）。 */
-  onUseSuggestion: (text: string) => void;
   onOpenAllArtifacts: () => void;
 }) {
   const [runOpen, setRunOpen] = useState(true);
@@ -105,9 +94,8 @@ export function RightPanel({
 
       {/*
         产物区：只吃掉「剩下的高度」，下面还有运行用量那一条。
-        空态不铺虚线大框——垂直居中的一小块说明 + 三个起步示例：
-        既说明「这里会有文件」，又顺手解决「不知道第一句该说什么」，
-        也不会像之前那样顶上飘一行字、下面空一大片。
+        空态只要一句话说明这里会出现什么——之前挂的三条起步示例属于输入框的活儿，
+        放在产物栏里既占高度又抢注意力，已经撤掉。
       */}
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto overscroll-contain px-1.5 py-1.5 [&>*]:shrink-0">
         {artifacts.length === 0 ? (
@@ -119,26 +107,6 @@ export function RightPanel({
               <p className="mt-2.5 text-caption leading-snug text-faint">
                 暂无产物，文档生成完成后会出现在这里
               </p>
-              <p className="mt-4 text-[11px] font-medium tracking-wide text-muted">
-                可以先让我做这些
-              </p>
-              <ul className="mt-1 -ml-1 space-y-0.5">
-                {SUGGESTIONS.map((text) => (
-                  <li key={text}>
-                    <button
-                      type="button"
-                      onClick={() => onUseSuggestion(text)}
-                      className="group flex w-full items-start gap-1 rounded-control px-1 py-1 text-left text-caption leading-snug text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink"
-                    >
-                      <span className="min-w-0 flex-1">{text}</span>
-                      <IconArrowRight
-                        size={11}
-                        className="mt-0.5 shrink-0 text-faint opacity-0 transition-opacity group-hover:opacity-100"
-                      />
-                    </button>
-                  </li>
-                ))}
-              </ul>
             </div>
           </div>
         ) : (

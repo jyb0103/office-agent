@@ -229,7 +229,8 @@ def test_settings_models_and_extensions(client: httpx.Client):
     subagents = client.get("/api/v1/subagents").json()["subagents"]
     assert {item["name"] for item in subagents} == {"doc_agent", "sheet_agent", "research_agent"}
     skills = client.get("/api/v1/skills").json()["skills"]
-    assert skills[0]["name"] == "weekly-report"
+    # 技能目录就是运行时真实目录，用户可能在界面上装/卸技能，别把顺序和数量写死
+    assert "weekly-report" in {item["name"] for item in skills}
 
     usage = client.get("/api/v1/usage/summary").json()
     for key in ("runs", "tokens", "cost_cny", "avg_elapsed_ms", "by_day"):

@@ -75,18 +75,16 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('button', { name: '充值', exact: true })).toHaveCount(0);
   });
 
-  test('右栏：空态给起步示例（点了回填），底部固定「本次运行」', async ({ page }) => {
+  test('右栏：空态只留一句说明，底部固定「本次运行」', async ({ page }) => {
     await page.goto('/?mock=1');
     const rail = page.locator('aside').last();
 
-    // 产物空态：一行说明 + 三条示例，不再是顶上飘一行字、下面空一大片
+    // 产物空态：一行说明就够，起步示例已经撤掉（那是输入框的活儿）
     await expect(rail.getByText(/暂无产物/)).toBeVisible();
+    await expect(rail.getByText('可以先让我做这些')).toHaveCount(0);
     // 底部「本次运行」常驻：没有跑过时给「未开始」，产物再多也挤不掉它
     await expect(rail.getByRole('button', { name: /本次运行/ })).toBeVisible();
     await expect(rail.getByText('未开始')).toBeVisible();
-
-    await rail.getByRole('button', { name: /整理成 600 字周报/ }).click();
-    await expect(page.locator('textarea[aria-label="任务输入框"]')).toHaveValue(/600 字周报/);
   });
 
   test('顶栏太阳/月亮切换整页配色', async ({ page }) => {
@@ -341,19 +339,30 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByText('设置已保存并生效')).toBeVisible({ timeout: 15_000 });
   });
 
-  test('技能页：已添加 / 技能库两片分区，搜索能过滤到空态', async ({ page, request }) => {
+  test('扩展页：插件 / 技能两个 tab，技能就地标记已添加，规范包入口在工具条', async ({
+    page,
+    request,
+  }) => {
     test.skip(!(await backendReady(request)), '后端未启动');
 
     await page.goto('/skills');
-    await expect(page.getByRole('heading', { name: '已添加' })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('heading', { name: '技能库' })).toBeVisible();
-    // 规范包仍然只是列表下面一行字，不占卡片位
+    await expect(page.getByRole('tab', { name: '技能' })).toHaveAttribute('aria-selected', 'true', {
+      timeout: 15_000,
+    });
+    await expect(page.getByRole('tab', { name: '插件' })).toBeVisible();
+    // 规范包入口在顶部工具条上，不再缩在列表末尾
     await expect(page.getByRole('button', { name: /内置规范包/ })).toBeVisible();
+    // 已添加的技能不再单开一片区域，行内就能看到状态
+    await expect(page.getByRole('heading', { name: '已添加' })).toHaveCount(0);
 
     // 搜索只影响展示，不改任何后端状态
     await page.getByLabel('搜索技能').fill('zzz-不存在的技能');
-    await expect(page.getByText('没有匹配的已添加技能')).toBeVisible();
-    await expect(page.getByText('没有匹配的技能。')).toBeVisible();
+    await expect(page.getByText(/没有匹配的技能/)).toBeVisible();
+
+    // 插件 tab 读的是 runtime 真实注册的工具
+    await page.getByRole('tab', { name: '插件' }).click();
+    await expect(page.getByRole('heading', { name: '内置插件' })).toBeVisible();
+    await expect(page.getByTestId('skills-catalog').getByText('文档生成')).toBeVisible();
   });
 
   test('产物中心：列表、类型标注与分页可达', async ({ page, request }) => {
