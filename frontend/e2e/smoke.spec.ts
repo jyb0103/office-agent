@@ -117,6 +117,33 @@ test.describe('Mock 模式：新交互', () => {
     await expect(rail.getByRole('menuitem', { name: /知识库/ })).toBeVisible();
   });
 
+  test('会话 ⋮ 菜单一次显示全（不被列表容器裁切）', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 先发一条任务建出会话（空列表没有 ⋮ 可点）
+    const box = page.locator('textarea').first();
+    await box.fill('把这份材料整理成 600 字周报');
+    await box.press('Enter');
+
+    await page.getByRole('button', { name: '更多操作' }).first().click();
+    const menu = page.getByRole('menu', { name: '会话操作' });
+    await expect(menu).toBeVisible();
+
+    // 四个动作全在，且整块在视口内 —— 之前贴着列表底部就被 overflow 裁掉半截
+    for (const label of [/置顶/, /重命名/, /复制标题/, /删除/]) {
+      await expect(menu.getByRole('menuitem', { name: label })).toBeVisible();
+    }
+    const menuBox = await menu.boundingBox();
+    const viewport = page.viewportSize();
+    expect(menuBox).not.toBeNull();
+    if (menuBox && viewport) {
+      expect(menuBox.y).toBeGreaterThanOrEqual(0);
+      expect(menuBox.y + menuBox.height).toBeLessThanOrEqual(viewport.height);
+    }
+    // 菜单打开时按钮不再弹 hover 气泡（否则两条浮层叠在一起）
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+  });
+
   test('输入框：技能弹层（勾选 / 删除 / 导入）与审批策略', async ({ page }) => {
     await page.goto('/?mock=1');
 

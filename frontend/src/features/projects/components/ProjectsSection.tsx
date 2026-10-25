@@ -5,8 +5,9 @@
  * 项目区固定高度、最多滚动展示，最近会话区自己滚动，技能区常驻一行 —— 三段各占一块，
  * 谁也不会把别人挤没。
  */
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { timeAgo } from '../../../shared/lib/format';
+import { FloatingMenu } from '../../../shared/ui/FloatingMenu';
 import {
   IconChevronRight,
   IconDots,
@@ -31,75 +32,63 @@ function ProjectRowMenu({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  const anchorRef = useRef<HTMLSpanElement>(null);
 
   const itemClass =
     'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-hover';
 
   return (
-    <div ref={rootRef} className="relative">
-      <IconButton
-        label="项目操作"
-        className={`h-6 w-6 ${open ? 'bg-surface-sunken text-ink' : ''}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <IconDots size={13} />
-      </IconButton>
-      {open ? (
-        <div
-          role="menu"
-          className="absolute top-7 right-0 z-20 w-[9.5rem] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
+    <>
+      <span ref={anchorRef} className="inline-flex">
+        <IconButton
+          label="项目操作"
+          tip={!open}
+          className={`h-6 w-6 ${open ? 'bg-surface-sunken text-ink' : ''}`}
+          onClick={() => setOpen((value) => !value)}
         >
-          {[
-            { label: '打开项目', run: onOpenPage },
-            { label: '在文件夹中显示', run: onReveal },
-            { label: '重命名', run: onRename },
-          ].map((item) => (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              className={itemClass}
-              onClick={() => {
-                setOpen(false);
-                item.run();
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-          <div className="my-1 border-t border-line" />
+          <IconDots size={13} />
+        </IconButton>
+      </span>
+      <FloatingMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchorRef}
+        width={152}
+        label="项目操作"
+      >
+        {[
+          { label: '打开项目', run: onOpenPage },
+          { label: '在文件夹中显示', run: onReveal },
+          { label: '重命名', run: onRename },
+        ].map((item) => (
           <button
+            key={item.label}
             type="button"
             role="menuitem"
-            className={`${itemClass} text-danger hover:bg-danger-soft`}
+            className={itemClass}
             onClick={() => {
               setOpen(false);
-              onRemove();
+              item.run();
             }}
           >
-            <IconTrash size={12} />
-            移除（不删文件）
+            {item.label}
           </button>
-        </div>
-      ) : null}
-    </div>
+        ))}
+        <div className="my-1 border-t border-line" />
+        <button
+          type="button"
+          role="menuitem"
+          className={`${itemClass} text-danger hover:bg-danger-soft`}
+          onClick={() => {
+            setOpen(false);
+            onRemove();
+          }}
+        >
+          <IconTrash size={12} />
+          移除（不删文件）
+        </button>
+      </FloatingMenu>
+    </>
   );
 }
 

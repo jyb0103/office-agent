@@ -377,19 +377,28 @@ export function IconButton({
   label,
   className = '',
   children,
+  tip = true,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  label: string;
+  /** 是否带 hover 气泡。菜单打开时传 false：气泡会压在刚展开的菜单上，看着像两条提示打架。 */
+  tip?: boolean;
+}) {
+  const button = (
+    <button
+      type="button"
+      aria-label={label}
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40 ${className}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
   // 统一 hover 提示：所有图标按钮自带深色气泡 tooltip（label 即提示文案）
+  if (!tip) return button;
   return (
     <Tooltip label={label} side="top">
-      <button
-        type="button"
-        aria-label={label}
-        className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40 ${className}`}
-        {...rest}
-      >
-        {children}
-      </button>
+      {button}
     </Tooltip>
   );
 }

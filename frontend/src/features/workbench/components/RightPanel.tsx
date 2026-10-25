@@ -1,4 +1,4 @@
-import { IconFile, IconShield, IconSparkle } from '../../../shared/ui/Icons';
+import { IconFile, IconShield } from '../../../shared/ui/Icons';
 import { Badge, IconButton } from '../../../shared/ui/primitives';
 import { ArtifactCard } from '../../artifacts';
 import type { ArtifactItem } from '../state/workbench';
@@ -40,12 +40,7 @@ export function RightPanel({
       </div>
 
       {/* 分区标题：与「审计用量」抽屉分工写清楚，避免用户以为产物就是全部记录 */}
-      <div className="flex shrink-0 items-center gap-1.5 px-4 pt-2.5 pb-1.5 text-caption text-faint">
-        <IconSparkle size={11} className="shrink-0" />
-        <span>生成的文件按时间倒序排列，点卡片可预览</span>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2.5 pb-2.5 [&>*]:shrink-0">
+      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto overscroll-contain px-1.5 py-1.5 [&>*]:shrink-0">
         {artifacts.length === 0 ? (
           <div className="flex min-h-[7rem] flex-1 flex-col items-center justify-center rounded-control border border-dashed border-line px-3 py-4 text-center transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover">
             <div className="text-caption font-medium text-muted">暂无产物</div>

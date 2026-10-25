@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { timeAgo } from '../../../shared/lib/format';
+import { FloatingMenu } from '../../../shared/ui/FloatingMenu';
 import {
   IconBook,
   IconCheck,
@@ -59,7 +60,7 @@ export interface SessionListProps {
   /** 技能摘要插槽：放在会话列表与底部导航之间。 */
 }
 
-/** 会话条目操作菜单（⋮）：置顶 / 重命名 / 删除，点面板外自动收起。 */
+/** 会话条目操作菜单（⋮）：置顶 / 重命名 / 复制标题 / 删除，portal 浮层，点面板外自动收起。 */
 function SessionRowMenu({
   title,
   pinned,
@@ -74,98 +75,85 @@ function SessionRowMenu({
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    // 捕获阶段监听：面板内任何点击（含其它条目）都先关菜单
-    document.addEventListener('mousedown', onPointerDown, true);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown, true);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
+  const anchorRef = useRef<HTMLSpanElement>(null);
 
   const itemClass =
     'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-hover';
   const shortcutClass = 'ml-auto shrink-0 font-mono text-[10px] text-faint';
 
   return (
-    <div ref={rootRef} className="relative">
-      <IconButton
-        label="更多操作"
-        className={`h-6 w-6 ${open ? 'bg-surface-sunken text-ink' : ''}`}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <IconDots size={13} />
-      </IconButton>
-      {open ? (
-        <div
-          role="menu"
-          className="absolute top-7 right-0 z-20 w-[10.5rem] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
+    <>
+      <span ref={anchorRef} className="inline-flex">
+        <IconButton
+          label="更多操作"
+          tip={!open}
+          className={`h-6 w-6 ${open ? 'bg-surface-sunken text-ink' : ''}`}
+          onClick={() => setOpen((value) => !value)}
         >
-          <button
-            type="button"
-            role="menuitem"
-            className={itemClass}
-            onClick={() => {
-              setOpen(false);
-              onTogglePin();
-            }}
-          >
-            <IconPin size={12} className={pinned ? 'text-warn' : 'text-muted'} />
-            {pinned ? '取消置顶' : '置顶'}
-            <span className={shortcutClass}>Ctrl+Shift+P</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={itemClass}
-            onClick={() => {
-              setOpen(false);
-              onRename();
-            }}
-          >
-            <IconPencil size={12} className="text-muted" />
-            重命名
-            <span className={shortcutClass}>Ctrl+Shift+R</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className={itemClass}
-            onClick={() => {
-              setOpen(false);
-              void navigator.clipboard?.writeText(title).catch(() => undefined);
-            }}
-          >
-            <IconFile size={12} className="text-muted" />
-            复制标题
-          </button>
-          <div className="my-1 border-t border-line" />
-          <button
-            type="button"
-            role="menuitem"
-            className={`${itemClass} text-danger hover:bg-danger-soft`}
-            onClick={() => {
-              setOpen(false);
-              onDelete();
-            }}
-          >
-            <IconTrash size={12} />
-            删除
-            <span className={shortcutClass}>Ctrl+D</span>
-          </button>
-        </div>
-      ) : null}
-    </div>
+          <IconDots size={13} />
+        </IconButton>
+      </span>
+      <FloatingMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchorRef={anchorRef}
+        width={168}
+        label="会话操作"
+      >
+        <button
+          type="button"
+          role="menuitem"
+          className={itemClass}
+          onClick={() => {
+            setOpen(false);
+            onTogglePin();
+          }}
+        >
+          <IconPin size={12} className={pinned ? 'text-warn' : 'text-muted'} />
+          {pinned ? '取消置顶' : '置顶'}
+          <span className={shortcutClass}>Ctrl+Shift+P</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className={itemClass}
+          onClick={() => {
+            setOpen(false);
+            onRename();
+          }}
+        >
+          <IconPencil size={12} className="text-muted" />
+          重命名
+          <span className={shortcutClass}>Ctrl+Shift+R</span>
+        </button>
+        <button
+          type="button"
+          role="menuitem"
+          className={itemClass}
+          onClick={() => {
+            setOpen(false);
+            void navigator.clipboard?.writeText(title).catch(() => undefined);
+          }}
+        >
+          <IconFile size={12} className="text-muted" />
+          复制标题
+        </button>
+        <div className="my-1 border-t border-line" />
+        <button
+          type="button"
+          role="menuitem"
+          className={`${itemClass} text-danger hover:bg-danger-soft`}
+          onClick={() => {
+            setOpen(false);
+            onDelete();
+          }}
+        >
+          <IconTrash size={12} />
+          删除
+          <span className={shortcutClass}>Ctrl+D</span>
+        </button>
+      </FloatingMenu>
+    </>
   );
 }
 
@@ -213,8 +201,11 @@ export function SessionList({
 
   /**
    * 会话快捷键（菜单里标了就得真的能用）：
-   * Ctrl+Shift+P 置顶 / Ctrl+Shift+R 重命名 / Ctrl+D 删除确认。
+   * Ctrl+Shift+P 置顶 / Ctrl+Shift+R 重命名 / Ctrl+D 直接删除。
    * 焦点在输入框里时一律不拦，否则会抢掉用户打字时的按键。
+   *
+   * Ctrl+D 不再弹「删除？✓✕」：用户按快捷键就是为了「快」，中间再插一道确认等于按了没用；
+   * 鼠标走菜单点「删除」才需要确认（那条路径容易误点）。
    */
   useEffect(() => {
     if (!activeSession) return;
@@ -238,12 +229,13 @@ export function SessionList({
       }
       if (!event.shiftKey && key === 'd') {
         event.preventDefault();
-        setConfirmDeleteId(activeSession.thread_id);
+        setConfirmDeleteId(null);
+        onDelete(activeSession.thread_id);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSession, onTogglePin]);
+  }, [activeSession, onTogglePin, onDelete]);
 
   const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
   // 常用三项留在坞里，其余收进「更多」：与参考软件的「更多」分级一致
