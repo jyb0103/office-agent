@@ -63,6 +63,8 @@ export interface ThinkingCompletedEvent {
   run_id: string;
   message_id: string;
   content: string;
+  /** 这次思考实际花的时间（毫秒），用于在折叠行上显示「思考 3.2 秒」 */
+  elapsed_ms?: number;
 }
 
 /* ------------------------------------------------------------------ */

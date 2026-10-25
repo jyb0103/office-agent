@@ -5,6 +5,49 @@
 
 ## [Unreleased]
 
+### 新增（2026-10-25 第十二轮：审批内联 + 三档权限、技能搬输入框、会话自动命名、真思考过程）
+
+- **审批搬进对话流，右栏只留产物**：原先审批卡挂在右栏，与产物混在一块，分不清哪块是产物、哪块是审批。
+  现在 pending 审批以警示色区块内联渲染在对话流里（`InlineApproval`，标题「需要你确认 N 项」），
+  下方跟折叠的已处理摘要（`ApprovalHistory`）；右栏重写为纯「产物」区（标题 + 计数 Badge + 审计入口，
+  无运行记录时审计按钮禁用）。产物与审计两部分在视觉上一眼可分。
+- **审批策略三档**：`always_ask`（始终询问）/ `risky`（按需确认，默认）/ `all_allow`（全部允许）。
+  判定统一收敛到 `engine_protocol.needs_approval(mode, tool_name, risk, approval_tools)`，真引擎与
+  mock 引擎共用；非法值一律回落到 `risky`（宁可多问一句，不会静默放行）。
+  输入框工具条新增「审批策略」下拉（带盾牌图标），选择持久化到 localStorage，随运行请求
+  `approval_mode` 一起发出。
+- **技能从左栏搬到输入框，且可增删改**：左栏不再显示技能摘要（`SkillsRail` / `useSkillSummary` 删除），
+  改为输入框左侧的「技能」圆角按钮，点开是 `w-22rem` 的柔和圆角弹层（`rounded-2xl`、无锐角）：
+  复选框启停、hover 显示删除（二次确认）、底部「导入 SKILL.md」。技能页同步升级为
+  卡片式启停 + 删除 + 顶部导入，「内置规范包」默认折叠（对用户用处不大，但保留可查）。
+- **技能后端补齐导入/删除**：新增 `POST /api/v1/skills/import`（multipart，201，同名 409）与
+  `DELETE /api/v1/skills/{skill_id}`（文件挪进 `app/skills/.trash/` 可恢复）；导入做 200KB / UTF-8 /
+  frontmatter name 校验与 slug 防路径逃逸，删除后即时重建提示词。
+- **会话自动命名**：新会话先用规则式 `derive_thread_title`（去掉「麻烦你帮我 / 请帮我 / 帮我」等客套前缀
+  并削掉句末标点，避免尾空格），运行结束后再由模型 `suggest_title` 优化（24 字以内、3 秒超时、
+  拒绝解释性回复与引号序号前缀），失败就保留规则标题；只对「自动标题」生效，用户手改过的不覆盖。
+- **真实思考过程**：真引擎开场先调模型写 4–6 行推理（`_compose_thought`，带素材名与目标格式，
+  `ModelUnavailableError` 或异常回退到固定模板），再分片下发 `thinking.delta`
+  （分片间隔 35ms，像真在想，不再一闪而过）；`thinking.completed` 新增 `elapsed_ms`，
+  前端折叠行显示「已思考 X.X 秒」。mock 引擎的思考文本同步改成 4 行结构化 + 耗时。
+- **md / csv 整体下线**：产物格式与上传白名单收敛为 `docx / pdf / xlsx / txt` 四类
+  （`SUPPORTED_UPLOAD_EXTS`、MIME 表、`OUTPUT_FORMATS`、`ACCEPT`、类型筛选下拉、项目扫描
+  `DOC_EXTS`、工具提示词全部同步），`docs/markdown-knowledge-base-2026-10-25.md` 一并删除。
+- **素材移除真正落库**：此前点「移除」只清前端状态，重进会话服务端又读回来。现在 `removeUpload`
+  先调 `DELETE /api/v1/files/{id}`（软删进 `data/trash`），失败提示并保留素材，成功才清本地。
+- **输入框交互收口**：外层容器加 hover 边框高亮；文件卡片去掉多余的 `cursor-help` 与文件名悬浮提示
+  （只在真正出错时挂 Tooltip）。
+- **测试**：后端新增 `test_approval_modes.py`（判定矩阵 5 条）、`test_skills_manage.py`（导入/重名/
+  坏载荷/slug 逃逸/删除进 trash/越权路径/启停 7 条）、`test_title_suggester.py`（8 条）、
+  `test_approval_mode_api.py`（all_allow 不问、默认问、非法值回落 3 条）；前端新增
+  `approval-modes.test.ts`（4 条）、`SkillsMenu.test.tsx`（7 条），重写 `RightPanel.test.tsx`（4 条），
+  并补充审批内联、审批策略下拉、素材删除落库等用例。
+- **文档/契约**：`docs/api.md` 同步支持格式四类、`/skills` 增补导入删除、`waiting_approval` 改
+  「对话流内联审批卡」；`docs/events.md` 补 `thinking.completed.elapsed_ms`；
+  重新导出 `contracts/openapi.v1.json`，**补回第十/十一轮漏同步的路径**
+  （`/projects*`、`/artifacts/trash`、`/artifacts/{id}/{open,purge,restore}`、`/storage/*`、
+  `/prompt-packs`、`/skills/import`），快照由 34 paths/42 ops 更新为 48 paths/60 ops。
+
 ### 新增（2026-10-25 第十一轮：pdf / xlsx / md / txt 知识库与四套工具库）
 
 - 新增 `pdf_utils.py`：`read_report`（页数/加密/元数据/每页文本量/扫描件判定）、`extract_pages`、
@@ -22,10 +65,10 @@
   按扩展名给出对应库的函数名，并要求「扫描件不要假装读到文本」「合计用 SUM 公式可复算」。
 - `doc.generate_report` 的 pdf / xlsx 产物改用上面两套库：PDF 有页码与统一版式，xlsx 表头加粗、
   冻结首行、筛选与列宽一步到位（原来是一列文本灌进去）。
-- 参照 docx 知识库补齐四份文档：`docs/pdf-knowledge-base-2026-10-25.md`、
-  `xlsx-knowledge-base-2026-10-25.md`、`markdown-knowledge-base-2026-10-25.md`、
-  `txt-knowledge-base-2026-10-25.md`——能力边界（不能做的写明）、版式/格式预设、场景库、
-  函数表、Agent 提示词、常见坑、交付校验清单。
+- 参照 docx 知识库补齐三份文档：`docs/pdf-knowledge-base-2026-10-25.md`、
+  `xlsx-knowledge-base-2026-10-25.md`、`txt-knowledge-base-2026-10-25.md`——能力边界（不能做的写明）、
+  版式/格式预设、场景库、函数表、Agent 提示词、常见坑、交付校验清单。Markdown 那份已随
+  「md/csv 下线」一并删除（见「第十二轮」）。
 - 新增 24 条测试：`test_pdf_utils.py`（真实 pypdf 读回页数/旋转角/页脚，扫描件与空文档判定）、
   `test_xlsx_utils.py`（断言落在 openpyxl 对象：加粗、冻结、筛选、数字格式、SUM 公式）、
   `test_text_utils.py`（三种编码、CRLF 归一、Markdown 规范化、md→docx 结构）。

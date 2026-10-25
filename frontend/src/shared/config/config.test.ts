@@ -118,7 +118,7 @@ describe('output-formats', () => {
 
   it('isOutputFormat 精确识别，拒绝大写与未知值', () => {
     expect(isOutputFormat('docx')).toBe(true);
-    expect(isOutputFormat('md')).toBe(true);
+    expect(isOutputFormat('md')).toBe(false);
     expect(isOutputFormat('html')).toBe(false);
     expect(isOutputFormat('DOCX')).toBe(false);
     expect(isOutputFormat('pptx')).toBe(false);
@@ -136,7 +136,8 @@ describe('output-formats', () => {
 
   it('defaultFormatForUploads 跟随首个可识别素材，否则回退 docx', () => {
     expect(defaultFormatForUploads([{ filename: 'x.pdf' }])).toBe('pdf');
-    expect(defaultFormatForUploads([{ filename: 'a.pptx' }, { filename: 'b.md' }])).toBe('md');
+    // md / csv 已下线：素材格式不在可选范围时统一回退 docx
+    expect(defaultFormatForUploads([{ filename: 'a.pptx' }, { filename: 'b.md' }])).toBe('docx');
     expect(defaultFormatForUploads([{ filename: 'notes' }])).toBe('docx');
     expect(defaultFormatForUploads([])).toBe(DEFAULT_OUTPUT_FORMAT);
   });

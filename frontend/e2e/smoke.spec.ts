@@ -28,11 +28,12 @@ test.describe('冒烟：页面可达', () => {
     await expect(page.getByRole('link', { name: /返回首页/ }).first()).toBeVisible();
   });
 
-  test('右栏只保留审批与产物（素材框已移除）', async ({ page }) => {
+  test('右栏只保留产物（素材框与审批区都已移除）', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    await expect(page.getByText('审批', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('产物', { exact: true }).first()).toBeVisible();
+    // 审批已内联进对话流，右栏不再有独立审批区
+    await expect(page.getByText('审批', { exact: true })).toHaveCount(0);
     // 素材区已按需求删除，不应再渲染空态框
     await expect(page.getByText('暂无素材')).toBeHidden();
     await expect(page.getByText('点击输入区回形针上传会议记录或素材')).toBeHidden();
@@ -62,12 +63,14 @@ test.describe('冒烟：页面可达', () => {
 });
 
 test.describe('Mock 模式：新交互', () => {
-  test('右栏不再放用量与额度（只留审批与产物）', async ({ page }) => {
+  test('右栏只放产物（审批已搬进对话流）', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    await expect(page.getByText('审批', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('产物', { exact: true }).first()).toBeVisible();
-    // 用量与额度已按需求从右栏移除，充值入口一并下线
+    // 审批独立面板与「无待办」徽标都从右栏撤掉，审批卡只在对话流里出现
+    await expect(page.getByText('审批', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('当前无待审批动作')).toHaveCount(0);
+    // 用量与额度早已下线，充值入口也一并移除
     await expect(page.getByText('用量与额度')).toBeHidden();
     await expect(page.getByRole('button', { name: '充值', exact: true })).toHaveCount(0);
   });
@@ -90,7 +93,7 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByText(/当前还没有可审计的运行/)).toBeVisible();
   });
 
-  test('左栏分四段：项目 / 最近会话 / 技能 / 三个常用入口 + 更多', async ({ page }) => {
+  test('左栏只留项目 + 最近会话 + 常用入口（技能已搬到输入框）', async ({ page }) => {
     await page.goto('/?mock=1');
 
     await expect(page.getByRole('button', { name: '新建会话' })).toBeVisible();
@@ -99,18 +102,40 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByText('模板', { exact: true })).toHaveCount(0);
 
     const rail = page.locator('aside').first();
-    // 项目区与技能区常驻，不再让最近会话占满整栏
+    // 项目区常驻，不再让最近会话占满整栏
     await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
-    await expect(rail.getByRole('link', { name: '管理' })).toBeVisible();
     for (const label of ['产物', '技能', '设置']) {
       await expect(rail.getByRole('link', { name: label })).toBeVisible();
     }
+    // 技能区已从左栏撤掉：左栏不再有「技能 1/1 启用」那行摘要
+    await expect(rail.getByText(/启用 · 提示词/)).toHaveCount(0);
 
     // 用量与知识库收进「更多」，点开才出现
     await rail.getByRole('button', { name: '更多', exact: true }).click();
     // 菜单项是带 role=menuitem 的链接，按菜单语义断言
     await expect(rail.getByRole('menuitem', { name: '审计用量' })).toBeVisible();
     await expect(rail.getByRole('menuitem', { name: /知识库/ })).toBeVisible();
+  });
+
+  test('输入框：技能弹层（勾选 / 删除 / 导入）与审批策略', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 技能入口在输入框工具条里
+    await page.getByRole('button', { name: /技能/ }).filter({ hasNotText: '插件' }).first().click();
+    const panel = page.getByRole('dialog', { name: '技能' });
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText(/启用 · 提示词/)).toBeVisible();
+    await expect(panel.getByRole('button', { name: /导入 SKILL.md/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+
+    // 审批策略：始终询问 / 按需确认 / 全部允许
+    await page.getByLabel('审批策略').click();
+    const options = await page.getByRole('option').allTextContents();
+    expect(options.join(' ')).toContain('始终询问');
+    expect(options.join(' ')).toContain('按需确认');
+    expect(options.join(' ')).toContain('全部允许');
+    await page.getByRole('option', { name: /全部允许/ }).click();
   });
 
   test('输入框：用量 / 模型快捷气泡', async ({ page }) => {
@@ -251,12 +276,12 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByText('产物中心').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByLabel('按类型筛选')).toBeVisible();
 
-    // 类型下拉覆盖全部类型（含 md / csv / html）：自绘下拉要先展开才拿得到 option
+    // 类型下拉覆盖全部在售类型：自绘下拉要先展开才拿得到 option（md / csv 已下线）
     await page.getByLabel('按类型筛选').click();
     const options = await page.getByRole('option').allTextContents();
     await page.keyboard.press('Escape');
     expect(options).toEqual(
-      expect.arrayContaining(['全部类型', 'Word 文档', 'Excel 表格', 'Markdown', 'CSV 表格']),
+      expect.arrayContaining(['全部类型', 'Word 文档', 'Excel 表格', 'PDF', '文本']),
     );
 
     // 有产物时卡片带类型徽标；分页控件在多页时出现

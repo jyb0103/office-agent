@@ -12,7 +12,13 @@ import { Markdown } from './Markdown';
 import { MessageBubble } from './MessageBubble';
 import { StatusBar } from './StatusBar';
 import { ThinkingBlock } from './ThinkingBlock';
-import type { ChatMessage, HealthState, ThinkingItem, TimelineItem } from '../state/workbench';
+import type {
+  ApprovalItem,
+  ChatMessage,
+  HealthState,
+  ThinkingItem,
+  TimelineItem,
+} from '../state/workbench';
 
 const AT = '2026-10-24T12:00:00.000Z';
 
@@ -271,9 +277,35 @@ describe('ChatStream', () => {
     expect(screen.getByText('文档智能体')).toBeInTheDocument();
   });
 
-  it('等待审批时给出「运行已暂停」提示', () => {
+  it('等待审批时提示「确认上方审批后自动继续」', () => {
     render(<ChatStream items={items} status="waiting_approval" emptyState={null} />);
-    expect(screen.getByText('运行已暂停，等待在右侧完成审批')).toBeInTheDocument();
+    expect(screen.getByText('运行已暂停，确认上方审批后自动继续')).toBeInTheDocument();
+  });
+
+  it('审批卡内联在对话流里（不再依赖右栏）', () => {
+    const approval: ApprovalItem = {
+      approval_id: 'ap_1',
+      run_id: 'r1',
+      tool: 'doc.generate_report',
+      risk: 'high',
+      message: '是否生成报告？',
+      preview: {},
+      created_at: AT,
+      decision: null,
+      submitting: false,
+      error: null,
+    };
+    render(
+      <ChatStream
+        items={items}
+        status="waiting_approval"
+        emptyState={null}
+        approvals={[approval]}
+        onDecision={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('待确认的审批')).toBeInTheDocument();
+    expect(screen.getByText('需要你确认 1 项')).toBeInTheDocument();
   });
 
   it('用户向上翻阅时出现「回到底部」，点击后收起', () => {

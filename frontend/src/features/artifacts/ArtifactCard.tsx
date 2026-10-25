@@ -59,7 +59,7 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
             }`}
             side="top"
           >
-            <span className="ml-auto cursor-help truncate text-mini text-faint">
+            <span className="ml-auto truncate text-mini text-faint">
               {formatNumber(tokens)} tokens
             </span>
           </Tooltip>

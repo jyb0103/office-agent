@@ -57,7 +57,6 @@ export interface SessionListProps {
   /** 项目区插槽：放在「新建会话」与「最近会话」之间，由工作台注入。 */
   projectsSlot?: ReactNode;
   /** 技能摘要插槽：放在会话列表与底部导航之间。 */
-  skillsSlot?: ReactNode;
 }
 
 /** 会话条目操作菜单（⋮）：置顶 / 重命名 / 删除，点面板外自动收起。 */
@@ -186,7 +185,6 @@ export function SessionList({
   onDelete,
   onPage,
   projectsSlot,
-  skillsSlot,
 }: SessionListProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -445,8 +443,6 @@ export function SessionList({
           </div>
         ) : null}
       </div>
-
-      {skillsSlot}
 
       {/* 底部导航：三个常用入口 + 「更多」弹出菜单。
           以前是 5 格平铺，设置/知识库/用量挤在一行把字压得很小；现在按使用频率分级。 */}

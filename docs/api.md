@@ -48,7 +48,7 @@
 | GET | `/threads/{thread_id}/files` | 当前会话素材列表（含解析字数/预览） |
 | DELETE | `/files/{file_id}` | 软删素材（移入 `data/trash`） |
 
-- 支持格式：**`.docx .xlsx .pdf .txt .md .csv`**（6 种）。
+- 支持格式：**`.docx .xlsx .pdf .txt`**（4 种；`.md` / `.csv` 已下线——普通用户用不到）。
 - 校验：扩展名 + MIME + magic bytes 三重校验；文件名 sanitize；大小上限 `MAX_UPLOAD_MB`。
 - 失败：`415 UNSUPPORTED_FILE_TYPE`（`details.reason ∈ unsupported_type | mime_mismatch | magic_mismatch`）、
   `422 FILE_PARSE_ERROR`、`413 PAYLOAD_TOO_LARGE`。
@@ -57,7 +57,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real`、`output_format: docx|pdf|xlsx|md|txt` |
+| POST | `/threads/{thread_id}/runs/stream` | 发起任务，**SSE** 返回（见 `docs/events.md`）；body 可带 `mode: mock|real`、`output_format: docx|pdf|xlsx|txt`、`approval_mode: always_ask\|risky\|all_allow` |
 | GET | `/runs` | 运行列表（`thread_id`、`status` 过滤 + 分页） |
 | GET | `/threads/{thread_id}/runs` | 会话运行列表 |
 | GET | `/runs/{run_id}` | 运行详情（status/mode/engine/provider/model/tokens/cost/耗时） |
@@ -161,6 +161,8 @@
 | POST | `/templates/{template_id}/render?thread_id=` | 用模板同步生成 DOCX 产物 |
 | GET | `/skills` | 已加载技能、启用状态、当前提示词长度 |
 | PATCH | `/skills/{skill_id}` | 启用/停用（立即影响运行时提示词） |
+| POST | `/skills/import` | 导入 SKILL.md（multipart 字段 `file`）→ 201；同名已存在 → 409 |
+| DELETE | `/skills/{skill_id}` | 删除技能：文件挪进 `app/skills/.trash/`（可恢复），立即影响提示词 |
 | GET | `/tools` | 工具注册表（含 JSON Schema 与 risk） |
 | GET | `/subagents` | 子智能体（1 实现 + 2 占位） |
 
@@ -283,7 +285,7 @@
 |------|----------|------|----------|
 | `idle` | 新建/选中会话 | 空状态 + 输入可用 | 用户提交 |
 | `streaming` | `run.started` | 输入变「停止」，流式追加 | 终态事件 |
-| `waiting_approval` | `approval.required` | 右栏审批卡，输入禁用 | 审批决议 |
+| `waiting_approval` | `approval.required` | 对话流内联审批卡（右栏只放产物），输入禁用 | 审批决议 |
 | `done` | `run.completed` | 产物卡 + 用量 | 用户继续输入 |
 | `cancelling` | 用户点「停止」 | 停止按钮 loading | `run.cancelled` |
 | `reconnecting` | SSE 断开且 run 未结束 | 「重连中」提示 | 携带 `Last-Event-ID` 续传成功 |

@@ -30,10 +30,10 @@
 ## 这个项目是什么
 
 一个**单用户、桌面优先**的办公 Agent 工作台：从上传素材 → 计划 → 工具调用 → 高风险审批 →
-产物文件（默认与素材同格式：docx/pdf/xlsx/md/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
+产物文件（默认与素材同格式：docx/pdf/xlsx/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
-- **契约可校验**：`contracts/openapi.v1.json`（32 paths / 40 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
+- **契约可校验**：`contracts/openapi.v1.json`（48 paths / 60 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
 - **真实模型**：DeepSeek 默认（OpenAI 兼容），千问/GLM 可切换，fallback 链 + 降级；无 Key 自动 mock。
 - **代码执行**：`code.run_python` 在受控目录跑 Python 脚本（`$OA_INPUTS` 读素材、`$OA_OUTPUT_DIR` 写产物），
   执行完自动登记为产物，适合「用 python-docx 改既有文档 / 用 pandas 汇总表格」这类模板做不了的加工；
@@ -367,7 +367,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 
 | 文档 | 内容 |
 |------|------|
-| [docs/api.md](docs/api.md) | API v1 契约（32 paths / 40 ops；旧 /api 兼容） |
+| [docs/api.md](docs/api.md) | API v1 契约（48 paths / 60 ops；旧 /api 兼容） |
 | [docs/events.md](docs/events.md) | SSE 事件 v1.1（12 类；重放/心跳/扩展字段） |
 | [docs/demo.md](docs/demo.md) | 8 分钟 Demo 脚本 + 演示前检查清单 |
 | [docs/acceptance.md](docs/acceptance.md) | DoD 30 条逐条勾选 + 证据 |

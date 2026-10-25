@@ -1,5 +1,6 @@
-/** 技能接口（feature: skills，正式 /api/v1）：列表 + 启停。 */
-import { asRecord, encodeId, requestV1 } from '../../shared/lib/api';
+/** 技能接口（feature: skills，正式 /api/v1）：列表 + 启停 + 删除 + 导入。 */
+import { API_V1_BASE } from '../../shared/config/runtime';
+import { asRecord, encodeId, requestV1, requestWithBase } from '../../shared/lib/api';
 import type { ApiResponse } from '../../shared/types/api';
 
 export interface SkillItem {
@@ -47,6 +48,43 @@ export const skillsApi = {
     };
   },
 
+  /** 删除技能目录（后端挪进 .trash，可人工恢复）；删除后列表与提示词一起刷新。 */
+  async deleteSkill(skillId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
+    return requestV1<unknown>(`/skills/${encodeId(skillId)}`, 'DELETE', { signal });
+  },
+
+  /** 导入一个 SKILL.md（multipart）：同名会 409，文件最大 200KB。 */
+  async importSkill(file: File, signal?: AbortSignal): Promise<ApiResponse<ImportedSkill>> {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await requestWithBase<unknown>(API_V1_BASE, '/skills/import', 'POST', {
+      body: form,
+      signal,
+    });
+    const record = asRecord(response.data) ?? {};
+    const raw = asRecord(record.skill);
+    const skill: SkillItem | null =
+      raw && typeof raw.name === 'string'
+        ? {
+            name: raw.name,
+            description: typeof raw.description === 'string' ? raw.description : '',
+            triggers: Array.isArray(raw.triggers)
+              ? raw.triggers.filter((item): item is string => typeof item === 'string')
+              : [],
+            enabled: raw.enabled !== false,
+            content_chars: typeof raw.content_chars === 'number' ? raw.content_chars : 0,
+          }
+        : null;
+    return {
+      data: {
+        name: typeof record.name === 'string' ? record.name : file.name,
+        slug: typeof record.slug === 'string' ? record.slug : '',
+        skill,
+      },
+      traceId: response.traceId,
+    };
+  },
+
   /** 启停只回单个技能的状态（后端立即重建运行时提示词），列表状态由界面本地更新。 */
   async setEnabled(
     skillId: string,
@@ -66,6 +104,12 @@ export const skillsApi = {
     };
   },
 };
+
+export interface ImportedSkill {
+  name: string;
+  slug: string;
+  skill: SkillItem | null;
+}
 
 export interface PromptPack {
   id: string;

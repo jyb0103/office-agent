@@ -461,6 +461,7 @@ export function useWorkbench() {
       message: string,
       outputFormat?: string,
       project?: { id: string; files?: string[] } | null,
+      approvalMode?: string,
     ) => {
       const key = `stream_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const controller = new AbortController();
@@ -577,6 +578,7 @@ export function useWorkbench() {
             outputFormat,
             signal: controller.signal,
             ...(project ? { projectId: project.id, projectFiles: project.files } : {}),
+            ...(approvalMode ? { approvalMode } : {}),
             ...(RUN_MODE_OVERRIDE ? { mode: RUN_MODE_OVERRIDE } : {}),
           },
           handlers,
@@ -638,6 +640,7 @@ export function useWorkbench() {
       rawMessage: string,
       outputFormat?: string,
       project?: { id: string; files?: string[] } | null,
+      approvalMode?: string,
     ) => {
       const message = rawMessage.trim();
       if (!message) return;
@@ -654,7 +657,7 @@ export function useWorkbench() {
         return;
       }
       dispatch({ type: 'run/begin', threadId, message, at: new Date().toISOString() });
-      await runStream(threadId, message, outputFormat, project ?? null);
+      await runStream(threadId, message, outputFormat, project ?? null, approvalMode);
     },
     [ensureThread, flushStagedUploads, notify, runStream, state],
   );
@@ -801,9 +804,26 @@ export function useWorkbench() {
     [uploadOne],
   );
 
-  const removeUpload = useCallback((localId: string) => {
-    dispatch({ type: 'upload/remove', localId });
-  }, []);
+  /**
+   * 移除素材：已经上传成功的要在服务端一起删掉（软删进回收站），
+   * 否则只是清了本地列表，重进会话又会从 /threads/{id} 读回来。
+   */
+  const removeUpload = useCallback(
+    async (localId: string) => {
+      const upload = stateRef.current.uploads.find((item) => item.local_id === localId);
+      if (!upload) return;
+      if (upload.file_id) {
+        try {
+          await artifactsApi.deleteFile(upload.file_id);
+        } catch (error) {
+          notify('error', `移除素材失败：${errorMessage(error)}`);
+          return;
+        }
+      }
+      dispatch({ type: 'upload/remove', localId });
+    },
+    [notify],
+  );
 
   /* ---------------------------------------------------------------- */
   /* 产物元数据 / 审计                                                 */

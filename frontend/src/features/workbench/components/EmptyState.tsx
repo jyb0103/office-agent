@@ -29,7 +29,7 @@ export function EmptyState({ onUploadRequest }: { onUploadRequest: () => void })
             上传素材
           </span>
           <span className="text-caption text-faint transition-colors group-hover:text-ink-soft">
-            docx / txt / md / pdf / xlsx / csv（素材会解析成文本，产物格式可在输入区改选）
+            docx / pdf / xlsx / txt（素材会解析成文本，产物格式可在输入区改选）
           </span>
         </button>
       </div>

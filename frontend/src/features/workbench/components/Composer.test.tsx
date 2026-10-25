@@ -122,3 +122,57 @@ describe('Composer 发送按钮', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* 审批策略与技能入口（第十二轮：两样都放进了输入框工具条）              */
+/* ------------------------------------------------------------------ */
+
+describe('Composer 审批策略与技能', () => {
+  function renderWithToolbar(onApprovalModeChange = vi.fn()) {
+    render(
+      <MemoryRouter>
+        <Composer
+          value=""
+          onChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onStop={vi.fn()}
+          onUploadFiles={vi.fn()}
+          uploads={[]}
+          onRemoveUpload={vi.fn()}
+          disabled={false}
+          isStreaming={false}
+          waitingApproval={false}
+          onOpenApproval={vi.fn()}
+          outputFormat={'docx' as OutputFormat}
+          onOutputFormatChange={vi.fn()}
+          approvalMode="risky"
+          onApprovalModeChange={onApprovalModeChange}
+          skillsSlot={<span data-testid="skills-slot">技能</span>}
+        />
+      </MemoryRouter>,
+    );
+    return onApprovalModeChange;
+  }
+
+  it('审批策略显示当前档位，改选后回调', () => {
+    const onApprovalModeChange = renderWithToolbar();
+    const trigger = screen.getByLabelText('审批策略');
+    expect(trigger).toHaveTextContent('按需确认');
+
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('option', { name: /全部允许/ }));
+    expect(onApprovalModeChange).toHaveBeenCalledWith('all_allow');
+  });
+
+  it('技能入口渲染在输入框工具条里', () => {
+    renderWithToolbar();
+    expect(screen.getByTestId('skills-slot')).toBeInTheDocument();
+  });
+
+  it('文件名不再挂跟随鼠标的提示（只有失败原因才有）', () => {
+    renderComposer({ uploads: [upload()] });
+    // 正常素材卡片只显示文件名，不渲染 tooltip 文本节点
+    expect(screen.getByText('周会记录.txt')).toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+});

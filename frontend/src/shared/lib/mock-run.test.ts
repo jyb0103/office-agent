@@ -249,7 +249,6 @@ describe('runMockStream', () => {
     const cases: Array<[string, string]> = [
       ['pdf', 'pdf'],
       ['xlsx', 'xlsx'],
-      ['md', 'txt'],
       ['txt', 'txt'],
     ];
     for (const [format, expectedType] of cases) {

@@ -201,8 +201,8 @@ describe('artifactsApi（mock 模式）', () => {
 
   it('uploadFile 走 mock 通道，返回文件元信息', async () => {
     const api = await freshArtifactsApi();
-    const result = await api.uploadFile('t1', makeFile('笔记.md', '# 标题'));
-    expect(result.data).toMatchObject({ filename: '笔记.md', type: 'md', parsed: true });
+    const result = await api.uploadFile('t1', makeFile('笔记.txt', '标题：周报'));
+    expect(result.data).toMatchObject({ filename: '笔记.txt', type: 'txt', parsed: true });
     expect(result.data.chars ?? 0).toBeGreaterThan(0);
   });
 

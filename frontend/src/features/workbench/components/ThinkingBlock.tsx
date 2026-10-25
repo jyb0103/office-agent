@@ -39,7 +39,12 @@ export function ThinkingBlock({ thinking }: { thinking: ThinkingItem }) {
         className="flex w-full items-center gap-1.5 px-3.5 py-2 text-left"
       >
         <IconSparkle size={12} className="shrink-0 text-muted" />
-        <span className="text-caption text-muted">已思考</span>
+        <span className="shrink-0 text-caption text-muted">
+          已思考
+          {typeof thinking.elapsed_ms === 'number' && thinking.elapsed_ms > 0
+            ? ` ${(thinking.elapsed_ms / 1000).toFixed(1)} 秒`
+            : ''}
+        </span>
         <span className="truncate text-caption text-faint">
           {thinking.content.slice(0, 40)}
           {thinking.content.length > 40 ? '…' : ''}

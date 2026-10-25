@@ -5,9 +5,11 @@ import { PlanCard } from '../../runs';
 import { ToolCard } from '../../runs';
 import { SubagentCard } from '../../runs';
 import { ExecutionTrace } from './ExecutionTrace';
+import { InlineApproval } from './InlineApproval';
 import { MessageBubble } from './MessageBubble';
 import { ThinkingBlock } from './ThinkingBlock';
-import type { TimelineItem, WorkbenchStatus } from '../state/workbench';
+import type { ApprovalDecision } from '../../../shared/types/events';
+import type { ApprovalItem, TimelineItem, WorkbenchStatus } from '../state/workbench';
 import type { ReactNode } from 'react';
 
 const PIN_THRESHOLD_PX = 140;
@@ -59,10 +61,15 @@ export function ChatStream({
   items,
   status,
   emptyState,
+  approvals = [],
+  onDecision = () => {},
 }: {
   items: TimelineItem[];
   status: WorkbenchStatus;
   emptyState: ReactNode;
+  /** 审批卡内联在对话流里（右栏不再放审批）。 */
+  approvals?: ApprovalItem[];
+  onDecision?: (approvalId: string, decision: ApprovalDecision) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
@@ -119,11 +126,13 @@ export function ChatStream({
               renderTraceItem(only)
             );
           })}
+          <InlineApproval approvals={approvals} onDecision={onDecision} />
+
           {status === 'waiting_approval' ? (
             <div className="flex justify-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-warn-line bg-warn-soft px-3 py-1.5 text-mini text-warn">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warn" />
-                运行已暂停，等待在右侧完成审批
+                运行已暂停，确认上方审批后自动继续
               </div>
             </div>
           ) : null}

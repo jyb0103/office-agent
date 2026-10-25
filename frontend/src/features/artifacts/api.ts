@@ -62,30 +62,14 @@ export interface OpenFileResult {
   error: string | null;
 }
 
-/** 支持的上传扩展名（与后端 files 校验一致）。 */
-export const ACCEPTED_UPLOAD_EXTENSIONS = [
-  '.docx',
-  '.txt',
-  '.md',
-  '.csv',
-  '.pdf',
-  '.xlsx',
-] as const;
+/** 支持的上传扩展名（与后端 files 校验一致；md/csv 属于开发者格式，已从白名单摘掉）。 */
+export const ACCEPTED_UPLOAD_EXTENSIONS = ['.docx', '.txt', '.pdf', '.xlsx'] as const;
 
 /** 单文件大小上限 20MB（与后端 max_upload_mb 默认值一致）。 */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
-/** 产物/素材类型全集：生成产物（docx/xlsx/pdf/txt）+ 上传扩展名（md/csv/html）。 */
-export const ARTIFACT_TYPES = [
-  'docx',
-  'xlsx',
-  'pdf',
-  'txt',
-  'md',
-  'csv',
-  'html',
-  'upload',
-] as const;
+/** 产物/素材类型全集：只列普通用户会遇到的类型（md/csv 已下线，历史记录仍按下表兜底显示）。 */
+export const ARTIFACT_TYPES = ['docx', 'xlsx', 'pdf', 'txt', 'upload'] as const;
 
 /** 每个类型都要有中文标明，缺失时回退为类型名本身。 */
 export const ARTIFACT_TYPE_LABELS: Record<string, string> = {
@@ -281,6 +265,15 @@ export const artifactsApi = {
 
   async deleteArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
     return requestV1<unknown>(`/artifacts/${encodeId(artifactId)}`, 'DELETE', { signal });
+  },
+
+  /**
+   * 删除会话素材（软删 + 移入回收站）。
+   * 移除按钮如果只清本地状态，重进会话时素材会从服务端再读回来——所以必须落库。
+   */
+  async deleteFile(fileId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
+    if (isMockMode()) return { data: { deleted: true }, traceId: null };
+    return requestV1<unknown>(`/files/${encodeId(fileId)}`, 'DELETE', { signal });
   },
 
   /** 回收站列表（已软删的产物，按删除时间倒序）。 */

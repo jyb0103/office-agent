@@ -62,6 +62,8 @@ export interface ThinkingItem {
   streaming: boolean;
   /** 完成后折叠，用户可手动展开 */
   collapsed: boolean;
+  /** 思考耗时（毫秒）：让用户看到「它真的想了一会儿」 */
+  elapsed_ms?: number;
   created_at: string;
 }
 

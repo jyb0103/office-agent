@@ -34,6 +34,8 @@ export interface RunStreamInput {
   projectId?: string;
   /** 只带项目里的这些文件（相对路径）；不传则按最近修改取若干文档。 */
   projectFiles?: string[];
+  /** 本轮审批策略：always_ask / risky / all_allow；缺省由后端按设置决定。 */
+  approvalMode?: string;
   signal?: AbortSignal;
 }
 
@@ -268,6 +270,7 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
           ...(input.mode ? { mode: input.mode } : {}),
           ...(input.outputFormat ? { output_format: input.outputFormat } : {}),
           ...(input.projectId ? { project_id: input.projectId } : {}),
+          ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
           ...(input.projectFiles && input.projectFiles.length > 0
             ? { project_files: input.projectFiles }
             : {}),

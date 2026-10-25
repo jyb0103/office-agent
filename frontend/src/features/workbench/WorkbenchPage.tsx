@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { readApprovalMode, writeApprovalMode } from '../../shared/config/approval-modes';
 import { FEATURE_FLAGS } from '../../shared/config/feature-flags';
 import { defaultFormatForUploads } from '../../shared/config/output-formats';
 import { isMockMode } from '../../shared/config/runtime';
 import { AuditDrawer } from '../audit';
 import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
-import { SkillsRail, useSkillSummary } from '../skills';
+import { SkillsMenu, useSkills } from '../skills';
 import { BackgroundTasksBar } from './components/BackgroundTasksBar';
 import { ChatStream } from './components/ChatStream';
 import { Composer } from './components/Composer';
@@ -15,6 +16,7 @@ import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
 import { useWorkbench } from './state/useWorkbench';
+import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { OutputFormat } from '../../shared/config/output-formats';
 import type { ProjectSummary } from '../projects';
 import type { ChangeEvent } from 'react';
@@ -32,7 +34,8 @@ export function WorkbenchPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const projects = useProjects();
-  const skills = useSkillSummary();
+  const skills = useSkills();
+  const [approvalMode, setApprovalMode] = useState<ApprovalMode>(() => readApprovalMode());
   // 本次任务关联的项目：左栏点选，或项目页「用这些文件开始」
   const [activeProject, setActiveProject] = useState<ProjectSummary | null>(null);
   const [projectFiles, setProjectFiles] = useState<string[] | null>(null);
@@ -105,6 +108,7 @@ export function WorkbenchPage() {
       text,
       outputFormat,
       activeProject ? { id: activeProject.id, files: projectFiles ?? undefined } : null,
+      approvalMode,
     );
   };
 
@@ -128,11 +132,7 @@ export function WorkbenchPage() {
   };
 
   const rightPanel = (
-    <RightPanel
-      approvals={state.approvals}
-      artifacts={state.artifacts}
-      onDecision={(approvalId, decision) => void controller.submitApproval(approvalId, decision)}
-    />
+    <RightPanel artifacts={state.artifacts} canAudit={canAudit} onOpenAudit={openAudit} />
   );
 
   return (
@@ -190,7 +190,6 @@ export function WorkbenchPage() {
                 onNotice={controller.notify}
               />
             }
-            skillsSlot={<SkillsRail summary={skills} />}
           />
         </div>
 
@@ -198,6 +197,10 @@ export function WorkbenchPage() {
           <ChatStream
             items={state.timeline}
             status={state.status}
+            approvals={state.approvals}
+            onDecision={(approvalId, decision) =>
+              void controller.submitApproval(approvalId, decision)
+            }
             emptyState={<EmptyState onUploadRequest={() => uploadInputRef.current?.click()} />}
           />
 
@@ -232,7 +235,12 @@ export function WorkbenchPage() {
             disabled={controller.inputDisabled}
             isStreaming={controller.isStreaming}
             waitingApproval={state.status === 'waiting_approval'}
-            onOpenApproval={() => setRightOpen(true)}
+            onOpenApproval={() => {
+              // 审批卡在对话流里：滚到底部就能看到（对话区自己跟随，这里只兜底一次）
+              document
+                .querySelector('[data-testid="chat-stream"]')
+                ?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: 'smooth' });
+            }}
             outputFormat={outputFormat}
             onOutputFormatChange={(format) => {
               setFormatTouched(true);
@@ -247,6 +255,24 @@ export function WorkbenchPage() {
               setActiveProject(null);
               setProjectFiles(null);
             }}
+            approvalMode={approvalMode}
+            onApprovalModeChange={(mode) => {
+              setApprovalMode(mode);
+              writeApprovalMode(mode);
+            }}
+            skillsSlot={
+              <SkillsMenu
+                items={skills.items}
+                status={skills.status}
+                promptChars={skills.promptChars}
+                busyName={skills.busyName}
+                notice={skills.notice}
+                onToggle={(name, enabled) => void skills.toggle(name, enabled)}
+                onRemove={(name) => void skills.remove(name)}
+                onImport={(file) => void skills.importFile(file)}
+                disabled={controller.inputDisabled}
+              />
+            }
           />
         </main>
 
@@ -282,7 +308,7 @@ export function WorkbenchPage() {
       <input
         ref={uploadInputRef}
         type="file"
-        accept=".docx,.txt,.md,.csv,.pdf,.xlsx"
+        accept=".docx,.txt,.pdf,.xlsx"
         multiple
         className="hidden"
         onChange={onUploadInput}

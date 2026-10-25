@@ -7,7 +7,7 @@
  * - 无上传素材时默认 docx。
  */
 
-export const OUTPUT_FORMATS = ['docx', 'pdf', 'xlsx', 'md', 'txt'] as const;
+export const OUTPUT_FORMATS = ['docx', 'pdf', 'xlsx', 'txt'] as const;
 
 export type OutputFormat = (typeof OUTPUT_FORMATS)[number];
 
@@ -17,7 +17,6 @@ export const OUTPUT_FORMAT_LABELS: Record<OutputFormat, string> = {
   docx: 'Word 文档（docx）',
   pdf: 'PDF 文档（pdf）',
   xlsx: 'Excel 表格（xlsx）',
-  md: 'Markdown（md）',
   txt: '纯文本（txt）',
 };
 
@@ -26,7 +25,6 @@ export const OUTPUT_FORMAT_SHORT: Record<OutputFormat, string> = {
   docx: 'docx',
   pdf: 'pdf',
   xlsx: 'xlsx',
-  md: 'md',
   txt: 'txt',
 };
 

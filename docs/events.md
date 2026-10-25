@@ -206,8 +206,11 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 
 ```json
 {"version":1,"run_id":"r_x","message_id":"m_think","delta":"我先理解任务目标与约束；","index":0}
-{"version":1,"run_id":"r_x","message_id":"m_think","content":"我先理解任务目标与约束；…"}
+{"version":1,"run_id":"r_x","message_id":"m_think","content":"我先理解任务目标与约束；…","elapsed_ms":1840}
 ```
+
+- `thinking.completed.elapsed_ms`（v1.2 追加，可选）：该段思考的**实际耗时**（毫秒），前端折叠行展示为
+  「已思考 1.8 秒」。真实引擎为真模型推理耗时，mock 引擎按分片节奏累计；旧前端忽略该字段即可。
 
 - 语义：智能体的**思考过程**，与 `message.*`（对外回答）分开，前端渲染为独立的「正在思考」区块，
   完成后自动折叠成「已思考」一行摘要，可点击展开。

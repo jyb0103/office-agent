@@ -3,6 +3,7 @@ export { PlanCard } from './components/PlanCard';
 export { ToolCard } from './components/ToolCard';
 export { SubagentCard } from './components/SubagentCard';
 export { ApprovalCard } from './components/ApprovalCard';
+export { ApprovalHistory } from './components/ApprovalHistory';
 export { resumeRunEvents, runsApi, streamRun } from './api';
 export type {
   ResumeRunInput,

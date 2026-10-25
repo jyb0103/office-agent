@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  APPROVAL_MODES,
+  APPROVAL_MODE_HINTS,
+  APPROVAL_MODE_LABELS,
+} from '../../../shared/config/approval-modes';
+import {
   OUTPUT_FORMAT_LABELS,
   extOfFilename,
   orderedFormats,
@@ -21,11 +26,12 @@ import { Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { Select } from '../../../shared/ui/Select';
 import { uploadTypeLabel } from '../../artifacts';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
+import type { ApprovalMode } from '../../../shared/config/approval-modes';
 import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { UploadItem } from '../state/workbench';
-import type { ChangeEvent, DragEvent, KeyboardEvent, RefObject } from 'react';
+import type { ChangeEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 
-const ACCEPT = '.docx,.txt,.md,.csv,.pdf,.xlsx';
+const ACCEPT = '.docx,.txt,.pdf,.xlsx';
 
 function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => void }) {
   const isError = upload.status === 'error';
@@ -33,77 +39,75 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
   /** 还没开会话：文件在本地排队，等发送任务时才上传 */
   const isStaged = upload.status === 'staged';
 
-  return (
-    <Tooltip
-      label={upload.error ?? (isStaged ? `${upload.filename}（发送任务时上传）` : upload.filename)}
-      side="top"
+  const chip = (
+    <div
+      className={`flex max-w-full items-center gap-2 rounded-control border py-1 pr-1 pl-1.5 text-caption shadow-card transition-colors ${
+        isError
+          ? 'border-danger-line bg-danger-soft text-danger'
+          : isStaged
+            ? 'border-line-strong bg-surface-sunken text-ink-soft hover:border-brand-line hover:bg-surface-hover'
+            : isUploading
+              ? 'border-brand-line bg-brand-soft text-ink-soft'
+              : 'border-line-strong bg-surface-sunken text-ink-soft hover:border-brand-line hover:bg-surface-hover'
+      }`}
     >
-      <div
-        className={`flex max-w-full items-center gap-2 rounded-control border py-1 pr-1 pl-1.5 text-caption shadow-card transition-colors ${
-          isError
-            ? 'border-danger-line bg-danger-soft text-danger'
-            : isStaged
-              ? 'border-line-strong bg-surface-sunken text-ink-soft hover:border-brand-line hover:bg-surface-hover'
-              : isUploading
-                ? 'border-brand-line bg-brand-soft text-ink-soft'
-                : 'border-line-strong bg-surface-sunken text-ink-soft hover:border-brand-line hover:bg-surface-hover'
+      {/* 状态灯：深一档的圆底把图标托起来，比裸图标更容易一眼扫到 */}
+      <span
+        className={`grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface ${
+          isError ? 'text-danger' : isUploading ? 'text-brand' : isStaged ? 'text-muted' : 'text-ok'
         }`}
       >
-        {/* 状态灯：深一档的圆底把图标托起来，比裸图标更容易一眼扫到 */}
-        <span
-          className={`grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface ${
-            isError
-              ? 'text-danger'
-              : isUploading
-                ? 'text-brand'
-                : isStaged
-                  ? 'text-muted'
-                  : 'text-ok'
-          }`}
-        >
-          {isError ? (
-            <IconAlertTriangle size={12} />
-          ) : isUploading ? (
-            <IconSpinner size={12} />
-          ) : isStaged ? (
-            <IconFile size={12} />
-          ) : (
-            <IconCheckCircle size={12} />
-          )}
+        {isError ? (
+          <IconAlertTriangle size={12} />
+        ) : isUploading ? (
+          <IconSpinner size={12} />
+        ) : isStaged ? (
+          <IconFile size={12} />
+        ) : (
+          <IconCheckCircle size={12} />
+        )}
+      </span>
+      <span className="shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[10px] font-semibold tracking-wide text-brand ring-1 ring-brand-line">
+        {uploadTypeLabel(upload.filename, upload.ext)}
+      </span>
+      <span className="max-w-[11.25rem] truncate font-medium text-ink">{upload.filename}</span>
+      <span className="shrink-0 tabular-nums text-faint">
+        {isUploading
+          ? `上传中 ${upload.progress ?? 0}%`
+          : isError
+            ? '失败'
+            : isStaged
+              ? '待发送'
+              : upload.chars != null
+                ? `${upload.chars} 字`
+                : formatBytes(upload.size)}
+      </span>
+      {isUploading ? (
+        <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-surface-hover">
+          <span
+            className="block h-full rounded-full bg-brand transition-all"
+            style={{ width: `${upload.progress ?? 0}%` }}
+          />
         </span>
-        <span className="shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[10px] font-semibold tracking-wide text-brand ring-1 ring-brand-line">
-          {uploadTypeLabel(upload.filename, upload.ext)}
-        </span>
-        <span className="max-w-[11.25rem] truncate font-medium text-ink">{upload.filename}</span>
-        <span className="shrink-0 tabular-nums text-faint">
-          {isUploading
-            ? `上传中 ${upload.progress ?? 0}%`
-            : isError
-              ? '失败'
-              : isStaged
-                ? '待发送'
-                : upload.chars != null
-                  ? `${upload.chars} 字`
-                  : formatBytes(upload.size)}
-        </span>
-        {isUploading ? (
-          <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-surface-hover">
-            <span
-              className="block h-full rounded-full bg-brand transition-all"
-              style={{ width: `${upload.progress ?? 0}%` }}
-            />
-          </span>
-        ) : null}
-        <IconButton
-          label="移除"
-          className="h-5 w-5 shrink-0 hover:bg-surface-hover"
-          onClick={onRemove}
-          disabled={isUploading}
-        >
-          <IconX size={11} />
-        </IconButton>
-      </div>
+      ) : null}
+      <IconButton
+        label="移除"
+        className="h-5 w-5 shrink-0 hover:bg-surface-hover"
+        onClick={onRemove}
+        disabled={isUploading}
+      >
+        <IconX size={11} />
+      </IconButton>
+    </div>
+  );
+
+  // 文件名本身就在卡上，再挂一个跟着鼠标的提示纯属噪音；只有失败原因值得用提示补充
+  return upload.error ? (
+    <Tooltip label={upload.error} side="top">
+      {chip}
     </Tooltip>
+  ) : (
+    chip
   );
 }
 
@@ -127,6 +131,9 @@ export function Composer({
   onModelChanged,
   project,
   onClearProject,
+  approvalMode,
+  onApprovalModeChange,
+  skillsSlot,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -152,6 +159,11 @@ export function Composer({
   /** 本次任务关联的项目（左栏选中的文档文件夹）。 */
   project?: { id: string; name: string; fileCount?: number } | null;
   onClearProject?: () => void;
+  /** 本轮审批策略：由外层持有并持久化，随任务一起发出去。 */
+  approvalMode?: ApprovalMode;
+  onApprovalModeChange?: (mode: ApprovalMode) => void;
+  /** 技能弹层（技能已从左栏搬到输入框）。 */
+  skillsSlot?: ReactNode;
 }) {
   const innerRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = externalTextareaRef ?? innerRef;
@@ -239,19 +251,19 @@ export function Composer({
               ? 'border-warn-line ring-4 ring-warn-soft'
               : waitingApproval
                 ? 'border-warn-line'
-                : 'border-line-strong focus-within:border-brand-line focus-within:shadow-pop'
+                : 'border-line-strong hover:border-brand-line focus-within:border-brand-line focus-within:shadow-pop'
         }`}
       >
         {waitingApproval ? (
           <div className="flex items-center gap-2 rounded-t-xl border-b border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
-            <IconShield size={13} />
-            <span>等待审批，输入已暂停：请在右侧确认或拒绝后继续</span>
+            <IconShield size={13} className="shrink-0" />
+            <span>运行暂停中：请在上方对话里确认或拒绝，确认后自动继续</span>
             <button
               type="button"
               onClick={onOpenApproval}
-              className="ml-auto font-medium underline underline-offset-2 hover:text-ink"
+              className="ml-auto shrink-0 font-medium underline underline-offset-2 hover:text-ink"
             >
-              查看审批
+              定位审批
             </button>
           </div>
         ) : null}
@@ -341,7 +353,7 @@ export function Composer({
             onChange={onPickFile}
           />
           <IconButton
-            label="上传素材（docx / txt / md / csv / pdf / xlsx）"
+            label="上传素材（docx / pdf / xlsx / txt）"
             onClick={() => fileInputRef.current?.click()}
             disabled={disabled}
             className="h-7 w-7"
@@ -365,6 +377,21 @@ export function Composer({
             leading={<IconFile size={11} />}
             hint="默认与素材同格式，可改选"
           />
+          <Select
+            value={approvalMode ?? 'risky'}
+            options={APPROVAL_MODES.map((mode) => ({
+              value: mode,
+              label: APPROVAL_MODE_LABELS[mode],
+              note: APPROVAL_MODE_HINTS[mode],
+            }))}
+            disabled={disabled}
+            onChange={(next) => onApprovalModeChange?.(next as ApprovalMode)}
+            ariaLabel="审批策略"
+            variant="pill"
+            leading={<IconShield size={11} />}
+            hint="Agent 能自己干到什么程度"
+          />
+          {skillsSlot}
           <ComposerQuickAccess
             model={model ?? null}
             isMock={Boolean(isMock)}

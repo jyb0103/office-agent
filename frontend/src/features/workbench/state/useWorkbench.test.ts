@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   deleteThread: vi.fn(),
   getAudit: vi.fn(),
   uploadFile: vi.fn(),
+  deleteFile: vi.fn(),
   fetchPreviewText: vi.fn(),
   getArtifact: vi.fn(),
   artifactDownloadUrl: vi.fn(),
@@ -71,12 +72,13 @@ vi.mock('../../audit', () => ({
 vi.mock('../../artifacts', () => ({
   artifactsApi: {
     uploadFile: mocks.uploadFile,
+    deleteFile: mocks.deleteFile,
     fetchPreviewText: mocks.fetchPreviewText,
     getArtifact: mocks.getArtifact,
     artifactDownloadUrl: mocks.artifactDownloadUrl,
     artifactPreviewUrl: mocks.artifactPreviewUrl,
   },
-  ACCEPTED_UPLOAD_EXTENSIONS: ['.docx', '.txt', '.md', '.csv', '.pdf', '.xlsx'],
+  ACCEPTED_UPLOAD_EXTENSIONS: ['.docx', '.txt', '.pdf', '.xlsx'],
   MAX_UPLOAD_BYTES: 20 * 1024 * 1024,
 }));
 
@@ -924,17 +926,39 @@ describe('上传', () => {
     expect(result.current.state.uploads).toHaveLength(2);
   });
 
-  it('可以移除单个上传项', async () => {
+  it('移除已上传的素材会同步删服务端记录', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
     // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
     await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
-    const localId = first(result.current.state.uploads).local_id;
+    const upload = first(result.current.state.uploads);
+    expect(upload.file_id).toBeTruthy();
 
-    act(() => result.current.removeUpload(localId));
+    // 只清本地列表的话，重进会话时素材会从 /threads/{id} 再读回来
+    await act(async () => {
+      await result.current.removeUpload(upload.local_id);
+    });
+
+    expect(mocks.deleteFile).toHaveBeenCalledWith(upload.file_id);
     expect(result.current.state.uploads).toHaveLength(0);
+  });
+
+  it('服务端删除失败时保留素材并提示', async () => {
+    mocks.deleteFile.mockRejectedValueOnce(new Error('后端挂了'));
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.selectThread('t1'));
+    await act(async () => result.current.uploadFile(docx()));
+    const upload = first(result.current.state.uploads);
+
+    await act(async () => {
+      await result.current.removeUpload(upload.local_id);
+    });
+
+    expect(result.current.state.uploads).toHaveLength(1);
+    expect(result.current.state.notice?.kind).toBe('error');
   });
 });
 
