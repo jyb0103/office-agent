@@ -8,7 +8,8 @@
  * 布局取舍（用户反馈）：
  * - 一个技能不再横着占满整行：改成和右栏产物同量级的卡片（约 270–300px），
  *   按 auto-fill 网格铺开——技能只会越来越多，一行一个的话列表会变得又长又空；
- * - 规范包跟技能在同一片网格里（同款卡片），不再单独拎成一节；展开时才横跨整行列明细；
+ * - 规范包不占卡片、不占网格一格：只是列表下面一行小字，点这行字展开看明细
+ *   （「不需要单独出一个框架，想看的时候点文字即可」），收起时就当一句元信息；
  * - 启用/停用从复选框改成按钮：复选框只能表达「当前是什么」，按钮直接表达「点了会怎样」。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -158,8 +159,12 @@ function SkillCard({
   );
 }
 
-/** 规范包：平时是网格里的一格（跟技能同款），展开后横跨整行列明细。 */
-function PacksCard({
+/**
+ * 规范包：不占卡片、不占网格一格——只是技能列表下方一行小字，
+ * 想看的时候点这行字展开，像「查看详情」；收起时它就是一句元信息。
+ * （用户反馈：7 段规范各占一张卡太浪费，而且空着半格更难看。）
+ */
+function PacksEntry({
   packs,
   open,
   onToggle,
@@ -169,61 +174,44 @@ function PacksCard({
   onToggle: () => void;
 }) {
   return (
-    <Card
-      as="article"
-      className={`overflow-hidden transition-colors hover:border-line-strong ${
-        open ? '[grid-column:1/-1]' : ''
-      }`}
-    >
+    <div className="mt-2">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-start gap-2 p-3 text-left"
+        className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink"
       >
-        <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-[6px] bg-surface-sunken text-muted">
-          <IconBook size={13} />
+        <IconBook size={12} className="shrink-0 text-faint" />
+        <span className="shrink-0">内置规范包</span>
+        <span className="shrink-0 tabular-nums text-faint">{packs.length} 段</span>
+        <span className="hidden truncate text-faint sm:inline">
+          · 每轮按需求自动匹配 1–2 段，不常驻
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h3 className="text-caption font-semibold text-ink">内置规范包</h3>
-            <Badge tone="brand">{packs.length} 段</Badge>
-          </div>
-          <p className="mt-1 text-caption leading-snug text-muted">
-            每轮按需求自动匹配 1–2 段，不常驻、不占上下文。
-          </p>
-        </div>
         <IconChevronRight
-          size={12}
-          className={`mt-1 shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`}
+          size={11}
+          className={`shrink-0 text-faint transition-transform ${open ? 'rotate-90' : ''}`}
         />
       </button>
 
       {open ? (
-        <ul className="grid border-t border-line bg-surface-sunken/40 sm:grid-cols-2">
+        <ul className="mt-1.5 grid gap-x-6 border-t border-line pt-1.5 sm:grid-cols-2">
           {packs.map((pack) => (
-            <li
-              key={pack.id}
-              className="flex items-start gap-2 border-t border-line px-3 py-2 first:border-t-0 sm:[&:nth-child(2)]:border-t-0"
-            >
-              <IconSparkle size={11} className="mt-1 shrink-0 text-brand" />
-              <div className="min-w-0 flex-1">
-                <p className="text-caption font-medium text-ink">{pack.title}</p>
-                <p className="mt-0.5 truncate text-[10px] text-faint">
-                  触发词：{pack.keywords.slice(0, 6).join('、') || '—'}
-                </p>
-              </div>
+            <li key={pack.id} className="flex items-baseline gap-2 py-1">
+              <span className="shrink-0 text-caption text-ink-soft">{pack.title}</span>
+              <span className="min-w-0 flex-1 truncate text-[10px] text-faint">
+                触发词：{pack.keywords.slice(0, 6).join('、') || '—'}
+              </span>
               <span className="shrink-0 text-[10px] tabular-nums text-faint">{pack.chars} 字</span>
             </li>
           ))}
           {packs.length === 0 ? (
-            <p className="px-3 py-4 text-caption text-faint">
+            <p className="py-2 text-caption text-faint">
               没有读到规范包（检查后端 prompts/packs 目录）。
             </p>
           ) : null}
         </ul>
       ) : null}
-    </Card>
+    </div>
   );
 }
 
@@ -252,7 +240,7 @@ export function SkillsPage() {
   return (
     <PageShell
       title="技能"
-      description="技能是可复用的做法包：点「启用」后写进系统提示词，Agent 按需参考。内置规范包在同一片列表里，由系统按需求自动匹配、不常驻。"
+      description="技能是可复用的做法包：点「启用」后写进系统提示词，Agent 按需参考。内置规范包在列表下方，点一下就能展开看明细，由系统按需求自动匹配、不常驻。"
       actions={
         <span className="flex items-center gap-2">
           <input
@@ -327,13 +315,14 @@ export function SkillsPage() {
                 />
               ))
             )}
-
-            <PacksCard
-              packs={packs}
-              open={packsOpen}
-              onToggle={() => setPacksOpen((value) => !value)}
-            />
           </div>
+
+          {/* 网格里只放技能卡；规范包是列表下面一行小字，点开才看明细 */}
+          <PacksEntry
+            packs={packs}
+            open={packsOpen}
+            onToggle={() => setPacksOpen((value) => !value)}
+          />
         </>
       )}
     </PageShell>

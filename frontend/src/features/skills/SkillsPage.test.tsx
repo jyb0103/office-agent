@@ -57,7 +57,7 @@ function renderPage() {
 }
 
 describe('SkillsPage', () => {
-  it('技能按网格卡片排布，一格一个，不再横着占满整行', async () => {
+  it('技能一格一卡；规范包只是列表下方一行文字入口，不占卡片位', async () => {
     renderPage();
     await screen.findByText('weekly-report');
 
@@ -65,8 +65,12 @@ describe('SkillsPage', () => {
     expect(grid.className).toContain('auto-fill');
     // 技能本身是网格里的一格（article 直属于网格）
     expect(screen.getByText('weekly-report').closest('article')?.parentElement).toBe(grid);
-    // 规范包跟技能在同一片网格里，不再单独拎一节
-    expect(screen.getByText('内置规范包').closest('[data-testid="skills-grid"]')).toBe(grid);
+
+    // 规范包不在网格里，也没有卡片外壳，就是一句可点开的文字
+    const packsEntry = screen.getByRole('button', { name: /内置规范包/ });
+    expect(grid.contains(packsEntry)).toBe(false);
+    expect(packsEntry.closest('article')).toBeNull();
+
     // 顶部统计还在
     expect(screen.getByText(/系统提示词共 1360 字/)).toBeInTheDocument();
   });
