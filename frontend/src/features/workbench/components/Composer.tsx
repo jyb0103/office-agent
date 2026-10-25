@@ -350,7 +350,18 @@ export function Composer({
                     ? '已添加素材，说说想让我做什么？例如：按周报格式整理成 600 字'
                     : '今天帮你做些什么？例如：把这份材料整理成 600 字周报'
           }
-          className="block max-h-[11rem] min-h-[2.75rem] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
+          /*
+           * 输入框「半锁」时（任务在跑 / 等审批），placeholder 其实是一条状态说明，
+           * 用最淡的 faint 灰几乎看不见——按状态给品牌色 / 警示色，亮度抬一档；
+           * 空闲态也从 faint 提到 muted，提示语的对比度不低于正文的辅助信息。
+           */
+          className={`block max-h-[11rem] min-h-[2.75rem] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink focus:outline-none disabled:cursor-not-allowed ${
+            waitingApproval
+              ? 'placeholder:text-warn'
+              : isStreaming
+                ? 'placeholder:text-brand-strong'
+                : 'placeholder:text-muted'
+          }`}
           aria-label="任务输入框"
         />
 
@@ -442,9 +453,9 @@ export function Composer({
           </div>
         </div>
       </div>
-      <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-faint">
+      <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-muted">
         <span>演示环境：产物只写入本地目录，不外发</span>
-        <span>Office Agent MVP</span>
+        <span className="text-faint">Office Agent MVP</span>
       </div>
     </div>
   );
