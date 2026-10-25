@@ -31,3 +31,15 @@ async def patch_skill(
 ) -> dict[str, Any]:
     result = container.skills.set_enabled(skill_id, body.enabled)
     return {"trace_id": request.state.trace_id, **result}
+
+
+@router.get(
+    "/prompt-packs",
+    summary="内置提示词包（按需求自动匹配注入本轮 system prompt）",
+)
+async def list_prompt_packs(request: Request, container: ContainerDep) -> dict[str, Any]:
+    return {
+        "trace_id": request.state.trace_id,
+        "packs": container.prompt_packs.list_packs(),
+        "max_per_run": 2,
+    }

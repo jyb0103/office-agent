@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import html
+import os
+import platform
+import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,10 +26,65 @@ from ..domain.enums import ArtifactType
 from ..domain.ports import ArtifactRepository, FileParser, FileStorage, ThreadRepository
 from ..infra.parsing import ParseFailure
 
+# 预览页排版：以前只有一行 <h1> + 一整块 <pre>，字号巨大又没行距，看着很难读。
 _PREVIEW_STYLE = (
-    "font-family:-apple-system,'Microsoft YaHei',sans-serif;line-height:1.7;"
-    "color:#1f2937;padding:16px;max-width:780px;"
+    "font-family:-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;"
+    "line-height:1.75;color:#1f2937;padding:24px 28px;max-width:820px;margin:0 auto;"
+    "background:#fff;font-size:15px;"
 )
+_PREVIEW_HEADER_STYLE = "margin:0 0 18px;border-bottom:1px solid #eef0f4;padding-bottom:12px;"
+_PREVIEW_TITLE_STYLE = "margin:0;font-size:19px;font-weight:600;color:#111827;line-height:1.5;"
+_PREVIEW_META_STYLE = "margin:4px 0 0;font-size:12px;color:#98a2b3;letter-spacing:.02em;"
+_PREVIEW_BODY_STYLE = "white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.85;"
+_PREVIEW_SHEET_STYLE = "margin:18px 0 8px;font-size:14px;font-weight:600;color:#374151;"
+_CODE_STYLE = (
+    "background:#f7f8fa;border:1px solid #eef0f4;border-radius:6px;padding:10px 12px;"
+    "font-size:13px;overflow-x:auto;white-space:pre-wrap;"
+)
+_LIST_STYLE = "margin:6px 0;padding-left:20px;"
+_TABLE_STYLE = "border-collapse:collapse;font-size:13px;min-width:100%;"
+_CELL_STYLE = (
+    "border:1px solid #e5e7eb;padding:4px 8px;text-align:left;"
+    "white-space:nowrap;max-width:280px;overflow:hidden;text-overflow:ellipsis;"
+)
+
+
+def _format_size(size: int) -> str:
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB"
+    if size >= 1024:
+        return f"{size / 1024:.1f} KB"
+    return f"{size} B"
+
+
+def _inline_md(text: str) -> str:
+    """行内 Markdown：粗体 / 行内代码 / 链接，其余按纯文本转义。"""
+    escaped = html.escape(text)
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    escaped = re.sub(
+        r"\[([^\]]+)\]\((https?://[^)\s]+)\)",
+        r'<a href="\2" target="_blank" rel="noreferrer">\1</a>',
+        escaped,
+    )
+    return escaped
+
+
+def _open_with_system(path: Path) -> tuple[bool, str | None]:
+    """用系统文件关联打开文件：Windows 上由默认程序决定（装了 WPS 通常就是 WPS）。"""
+    try:
+        if platform.system() == "Windows":
+            startfile = getattr(os, "startfile", None)
+            if startfile is None:
+                return False, "当前运行环境不支持打开本地文件"
+            startfile(str(path))
+        elif platform.system() == "Darwin":
+            subprocess.Popen(["open", str(path)])  # noqa: S603, S607 - 固定命令 + 已校验路径
+        else:
+            subprocess.Popen(["xdg-open", str(path)])  # noqa: S603, S607
+    except Exception as exc:  # 任何失败都回给界面
+        return False, str(exc)
+    return True, None
 
 
 @dataclass(frozen=True)
@@ -234,6 +293,10 @@ class ArtifactService:
             if preview_path and self.storage.exists(str(preview_path)):
                 return self.storage.read_text(str(preview_path))
             return self._render_docx_preview(artifact)
+        if artifact.type == ArtifactType.XLSX.value:
+            return self._render_xlsx_preview(artifact)
+        if artifact.type == ArtifactType.PDF.value:
+            return self._render_pdf_preview(artifact)
         text_path = extra.get("text_path")
         if text_path and self.storage.exists(str(text_path)):
             text = self.storage.read_text(str(text_path))
@@ -241,11 +304,117 @@ class ArtifactService:
             text = self.storage.read_text(artifact.path)
         else:
             raise AppError(ErrorCode.NOT_FOUND, "产物预览不可用（文件缺失）")
+        body = (
+            self._render_markdown(text) if artifact.type == "md" else self._render_plain_text(text)
+        )
+        return f'<article style="{_PREVIEW_STYLE}">{self._preview_header(artifact)}{body}</article>'
+
+    def _preview_header(self, artifact: Artifact) -> str:
         return (
-            f'<article style="{_PREVIEW_STYLE}">'
-            f"<h1>{html.escape(artifact.filename)}</h1>"
-            '<pre style="white-space:pre-wrap;word-break:break-word;">'
-            f"{html.escape(text[:20000])}</pre></article>"
+            f'<header style="{_PREVIEW_HEADER_STYLE}">'
+            f'<h1 style="{_PREVIEW_TITLE_STYLE}">{html.escape(artifact.filename)}</h1>'
+            f'<p style="{_PREVIEW_META_STYLE}">{artifact.type.upper()} · '
+            f"{html.escape(_format_size(artifact.size))}</p></header>"
+        )
+
+    def _render_plain_text(self, text: str) -> str:
+        """纯文本：按段落排版，保留原始换行，比一整块 <pre> 好读。"""
+        return f'<div style="{_PREVIEW_BODY_STYLE}">{html.escape(text[:200_000])}</div>'
+
+    def _render_markdown(self, text: str) -> str:
+        """轻量 Markdown 渲染：标题 / 无序列表 / 粗体 / 代码块，够读文档就行。"""
+        lines = text[:200_000].splitlines()
+        parts: list[str] = [f'<div style="{_PREVIEW_BODY_STYLE}">']
+        in_code = False
+        in_list = False
+        for raw in lines:
+            line = raw.rstrip()
+            if line.startswith("```"):
+                if in_list:
+                    parts.append("</ul>")
+                    in_list = False
+                if in_code:
+                    parts.append("</code></pre>")
+                else:
+                    parts.append(f'<pre style="{_CODE_STYLE}"><code>')
+                in_code = not in_code
+                continue
+            if in_code:
+                parts.append(html.escape(line) + "\n")
+                continue
+            stripped = line.strip()
+            if not stripped:
+                if in_list:
+                    parts.append("</ul>")
+                    in_list = False
+                continue
+            heading = len(stripped) - len(stripped.lstrip("#"))
+            if 1 <= heading <= 4 and stripped[heading : heading + 1] == " ":
+                if in_list:
+                    parts.append("</ul>")
+                    in_list = False
+                level = min(heading + 1, 5)
+                parts.append(f"<h{level}>{html.escape(stripped[heading + 1 :])}</h{level}>")
+                continue
+            if stripped.startswith(("- ", "* ", "+ ")):
+                if not in_list:
+                    parts.append(f'<ul style="{_LIST_STYLE}">')
+                    in_list = True
+                parts.append(f"<li>{_inline_md(stripped[2:])}</li>")
+                continue
+            if in_list:
+                parts.append("</ul>")
+                in_list = False
+            parts.append(f"<p>{_inline_md(stripped)}</p>")
+        if in_list:
+            parts.append("</ul>")
+        if in_code:
+            parts.append("</code></pre>")
+        parts.append("</div>")
+        return "".join(parts)
+
+    def _render_xlsx_preview(self, artifact: Artifact) -> str:
+        """Excel 预览：用 openpyxl 读出前若干行，渲染成 HTML 表格（只读）。"""
+        path = Path(artifact.path)
+        if not path.exists():
+            raise AppError(ErrorCode.NOT_FOUND, "产物预览不可用（文件缺失）")
+        try:
+            from openpyxl import load_workbook
+
+            workbook = load_workbook(str(path), read_only=True, data_only=True)
+        except Exception as exc:
+            raise AppError(ErrorCode.FILE_PARSE_ERROR, f"Excel 预览失败：{exc}") from exc
+        blocks: list[str] = [f'<article style="{_PREVIEW_STYLE}">{self._preview_header(artifact)}']
+        try:
+            for sheet in workbook.worksheets[:5]:
+                rows = list(sheet.iter_rows(min_row=1, max_row=120, max_col=20, values_only=True))
+                if not rows:
+                    continue
+                blocks.append(
+                    f'<h2 style="{_PREVIEW_SHEET_STYLE}">{html.escape(sheet.title)}</h2>'
+                    f'<div style="overflow-x:auto"><table style="{_TABLE_STYLE}"><tbody>'
+                )
+                for index, row in enumerate(rows):
+                    tag = "th" if index == 0 else "td"
+                    cells = "".join(
+                        f'<{tag} style="{_CELL_STYLE}">{html.escape("" if value is None else str(value))}</{tag}>'
+                        for value in row
+                    )
+                    blocks.append(f"<tr>{cells}</tr>")
+                blocks.append("</tbody></table></div>")
+        finally:
+            workbook.close()
+        blocks.append("</article>")
+        return "".join(blocks)
+
+    def _render_pdf_preview(self, artifact: Artifact) -> str:
+        """PDF 预览：交给浏览器内置阅读器（iframe 指向原文件流）。"""
+        url = f"/api/v1/artifacts/{artifact.id}/download"
+        return (
+            f'<article style="{_PREVIEW_STYLE}">{self._preview_header(artifact)}'
+            f'<iframe src="{url}" title="{html.escape(artifact.filename)}" '
+            'style="width:100%;height:70vh;border:1px solid #e5e7eb;border-radius:8px;"></iframe>'
+            "</article>"
         )
 
     def _render_docx_preview(self, artifact: Artifact) -> str:
@@ -276,21 +445,91 @@ class ArtifactService:
         return "\n".join(parts)
 
     def delete(self, artifact_id: str) -> dict[str, Any]:
-        """软删：文件移入 data/trash/，下载/预览立即 404；原记录保留供审计。"""
+        """软删：文件移入 data/trash/，下载/预览立即 404；原记录保留供审计。
+
+        同时把「原路径 → 回收站路径」的对应关系写进 `extra["trash"]`，
+        这样回收站里的「恢复」才能把文件挪回原位（只靠文件名猜是不可靠的）。
+        """
         artifact = self.get(artifact_id)
-        extra = artifact.extra or {}
+        extra = dict(artifact.extra or {})
+        moves: list[dict[str, str]] = []
         trashed: list[str] = []
-        moved = self.storage.trash(artifact.path)
-        if moved:
-            trashed.append(moved)
+        candidates: list[str] = [artifact.path]
         for key in ("text_path", "preview_path"):
             candidate = extra.get(key)
-            if candidate and self.storage.exists(str(candidate)):
-                moved = self.storage.trash(str(candidate))
-                if moved:
-                    trashed.append(moved)
-        self.artifacts.soft_delete(artifact_id, now_iso())
+            if candidate:
+                candidates.append(str(candidate))
+        for candidate in candidates:
+            moved = self.storage.trash(candidate)
+            if moved:
+                trashed.append(moved)
+                moves.append({"from": str(candidate), "to": moved})
+        if moves:
+            extra["trash"] = moves
+        self.artifacts.soft_delete(artifact_id, now_iso(), extra)
         return {"artifact_id": artifact_id, "deleted": True, "trashed": trashed}
+
+    def list_trash(self, page: int = 1, page_size: int = 20) -> dict[str, Any]:
+        """回收站列表：只列已软删的记录，按删除时间倒序。"""
+        page = max(1, page)
+        page_size = max(1, min(page_size, 100))
+        total = self.artifacts.count(deleted_only=True)
+        selected = self.artifacts.list(
+            limit=page_size,
+            offset=(page - 1) * page_size,
+            deleted_only=True,
+        )
+        items = []
+        for artifact in selected:
+            meta = self.metadata(artifact)
+            meta["deleted_at"] = artifact.deleted_at
+            meta["restorable"] = bool((artifact.extra or {}).get("trash"))
+            items.append(meta)
+        return {"artifacts": items, "total": total, "page": page, "page_size": page_size}
+
+    def restore(self, artifact_id: str) -> dict[str, Any]:
+        """从回收站恢复：把文件挪回原路径，再清掉 deleted_at。"""
+        artifact = self.artifacts.get(artifact_id, include_deleted=True)
+        if artifact is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"产物不存在：{artifact_id}")
+        extra = dict(artifact.extra or {})
+        moves = extra.get("trash") or []
+        restored: list[str] = []
+        for move in moves:
+            if self.storage.restore_file(move.get("to", ""), move.get("from", "")):
+                restored.append(move.get("from", ""))
+        extra.pop("trash", None)
+        self.artifacts.restore(artifact_id, extra)
+        return {"artifact_id": artifact_id, "restored": True, "files": restored}
+
+    def purge(self, artifact_id: str) -> dict[str, Any]:
+        """彻底删除：清掉回收站里的实体文件并删除记录（不可恢复）。"""
+        artifact = self.artifacts.get(artifact_id, include_deleted=True)
+        if artifact is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"产物不存在：{artifact_id}")
+        extra = dict(artifact.extra or {})
+        for move in extra.get("trash") or []:
+            self.storage.delete_file(move.get("to", ""))
+        self.artifacts.hard_delete(artifact_id)
+        return {"artifact_id": artifact_id, "purged": True}
+
+    def open_file(self, artifact_id: str) -> dict[str, Any]:
+        """用系统默认程序打开产物（装了 WPS 就是 WPS，装了 Office 就是 Office）。
+
+        Web 端没法直接把本地文件交给桌面软件，这里由服务端调用系统文件关联：
+        Windows 用 os.startfile，macOS 用 open，Linux 用 xdg-open。
+        """
+        artifact = self.get(artifact_id)
+        path = Path(artifact.path)
+        if not path.exists():
+            raise AppError(ErrorCode.NOT_FOUND, "产物文件不存在（可能已被删除）")
+        opened, error = _open_with_system(path)
+        return {
+            "artifact_id": artifact_id,
+            "path": str(path),
+            "opened": opened,
+            "error": error,
+        }
 
     def delete_many(self, artifact_ids: list[str]) -> dict[str, Any]:
         """批量软删：逐条复用 delete()，单条失败不影响其余（部分成功语义）。

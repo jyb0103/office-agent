@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -73,11 +74,33 @@ def _clip(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     return text[:limit] + f"\n…（已截断，原始 {len(text)} 字符）"
 
 
+UTIL_MODULES = ("docx_utils", "pdf_utils", "xlsx_utils", "text_utils")
+"""工作目录预置的工具库：覆盖 docx / pdf / xlsx / md+txt 四类加工。"""
+
+
+def _install_utils(root: Path) -> None:
+    """把 *_utils.py 复制进工作目录，脚本可以直接 `from docx_utils import *`。
+
+    以前模型每写一次脚本都要现场拼 `w:eastAsia`、边框 XML、openpyxl 样式对象，
+    中文容易掉字体、格式容易写错；现在共用的预设与常用操作只有一份
+    （app/services/*_utils.py），每次运行复制进工作目录即可，脚本不用关心路径。
+    """
+    base = Path(__file__).resolve().parents[2] / "services"
+    for name in UTIL_MODULES:
+        source = base / f"{name}.py"
+        if not source.is_file():
+            continue
+        # 复制失败不影响脚本执行，脚本里自己 import 第三方库也能跑
+        with contextlib.suppress(OSError):
+            shutil.copy2(source, root / f"{name}.py")
+
+
 def _workspace(ctx: ToolContext) -> Path:
     """每次运行独立目录：<artifact_dir>/../workspace/<run_id>/{main.py,in,out}。"""
     root = ctx.settings.artifacts_path.parent / "workspace" / ctx.run_id
     (root / "in").mkdir(parents=True, exist_ok=True)
     (root / "out").mkdir(parents=True, exist_ok=True)
+    _install_utils(root)
     return root
 
 
@@ -173,8 +196,13 @@ def _register_outputs(
 @tool(
     "code.run_python",
     "在本机受控目录执行 Python 脚本，用于复杂的文档加工（如用 python-docx 改写段落、"
-    "用 pandas 汇总表格）。脚本可读 $OA_INPUTS 指向的素材，把结果写入 $OA_OUTPUT_DIR，"
-    "执行后自动登记为产物。高风险：执行前需用户确认",
+    "用 openpyxl 汇总表格、用 pypdf 合并拆分 PDF）。脚本可读 $OA_INPUTS 指向的素材，"
+    "把结果写入 $OA_OUTPUT_DIR，执行后自动登记为产物。工作目录已预置四个工具库："
+    "docx_utils（样式预设 + set_page/apply_body/apply_headings/add_table_simple/replace_text/backup/read_report）、"
+    "xlsx_utils（read_report/sheet_records/write_table/append_records/group_sum/add_total_row）、"
+    "pdf_utils（read_report/extract_pages/make_pdf/merge_pdfs/split_pdf/watermark）、"
+    "text_utils（read_text/normalize_markdown/heading_tree/md_table/md_to_docx）。"
+    "按扩展名优先 `from <格式>_utils import *`，不要现场拼 XML 或样式对象。高风险：执行前需用户确认",
     risk="high",
 )
 def run_python(

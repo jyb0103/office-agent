@@ -40,6 +40,10 @@ class RunContext:
     uploads: list[UploadInfo] = field(default_factory=list)
     llm_text: str = ""
     output_format: str = "docx"
+    """本轮追加的系统提示词（需求路由的规范包 + 项目说明）；为空表示不追加。"""
+    prompt_extra: str = ""
+    """本轮关联的项目（左栏「项目」里选中的文档文件夹），无项目时为 None。"""
+    project: dict[str, Any] | None = None
 
     @property
     def tool_names(self) -> list[str]:

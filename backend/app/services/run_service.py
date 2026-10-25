@@ -38,7 +38,9 @@ from ..domain.ports import (
     RunRepository,
 )
 from .approval_service import ApprovalService
-from .artifact_service import ArtifactService
+from .artifact_service import ArtifactService, UploadInput
+from .project_service import MAX_STAGE_BYTES, ProjectService
+from .prompt_packs import PromptPackService
 from .settings_service import SettingsService
 from .thread_service import ThreadService
 
@@ -67,6 +69,8 @@ class RunService:
         approval_service: ApprovalService,
         artifact_service: ArtifactService,
         settings_service: SettingsService,
+        projects: ProjectService | None = None,
+        prompt_packs: PromptPackService | None = None,
     ):
         self.settings = settings
         self.runtime = runtime
@@ -79,6 +83,8 @@ class RunService:
         self.approval_service = approval_service
         self.artifact_service = artifact_service
         self.settings_service = settings_service
+        self.projects = projects
+        self.prompt_packs = prompt_packs or PromptPackService()
         self._broker: dict[str, set[asyncio.Queue[RunChunk | None]]] = {}
         self._active: dict[str, asyncio.Task[None]] = {}
 
@@ -91,6 +97,8 @@ class RunService:
         trace_id: str = "",
         mode_override: str | None = None,
         output_format: str | None = None,
+        project_id: str | None = None,
+        project_files: list[str] | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
         self.threads.ensure_title(thread_id, message)
@@ -100,8 +108,12 @@ class RunService:
             force_mock=(mode_override == "mock") or engine_pref == "mock",
             approval_tools=self.runtime.tools.approval_tools(approval_rules),
         )
+        project, staged_note = self._stage_project(thread_id, project_id, project_files)
         uploads = self._uploads(thread_id)
         effective_format = self._resolve_output_format(output_format, uploads)
+        prompt_extra = self.prompt_packs.render(message)
+        if staged_note:
+            prompt_extra = f"{prompt_extra}\n\n{staged_note}".strip()
         run_id = new_id("r")
         ctx_tokens = bind_log_context(trace_id=trace_id, run_id=run_id)
         run = Run(
@@ -146,6 +158,8 @@ class RunService:
             approval_tools=selection_approval_tools(selection, self.runtime),
             uploads=uploads,
             output_format=effective_format,
+            prompt_extra=prompt_extra,
+            project=project,
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -574,6 +588,52 @@ class RunService:
             if ext in OUTPUT_FORMATS:
                 return ext
         return DEFAULT_OUTPUT_FORMAT
+
+    def _stage_project(
+        self, thread_id: str, project_id: str | None, project_files: list[str] | None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """把选中项目的文档加进本次运行的素材，并给出一段提示词说明。
+
+        为什么要暂存而不是让 Agent 直接读目录：file_read 只认会话素材（上传目录），
+        直接放开任意路径读写等于把用户整块磁盘交给模型。这里由服务端做白名单搬运，
+        Agent 仍然只看到「素材」，路径越界由 ProjectService 拦住。
+        """
+        if not project_id or self.projects is None:
+            return None, ""
+        project, paths = self.projects.staging_paths(project_id, project_files)
+        existing = {item.filename for item in self._uploads(thread_id)}
+        available: list[str] = []
+        for path in paths:
+            if path.name in existing:
+                available.append(path.name)
+                continue
+            try:
+                data = path.read_bytes()
+            except OSError:
+                continue
+            if len(data) > MAX_STAGE_BYTES:
+                logger.warning("项目文件过大，跳过 file=%s", path.name)
+                continue
+            try:
+                self.artifact_service.upload_many(
+                    thread_id, [UploadInput(filename=path.name, content_type=None, data=data)]
+                )
+            except AppError as exc:
+                # 单个文件解析失败（加密 PDF / 损坏 xlsx）不该拖垮整轮任务
+                logger.warning("项目文件加入素材失败 file=%s err=%s", path.name, exc.message)
+                continue
+            available.append(path.name)
+        if available:
+            detail = f"本轮已加入 {len(available)} 个文件作为素材：" + "、".join(available[:12])
+            if len(available) > 12:
+                detail += f" 等 {len(available)} 个"
+        else:
+            detail = "项目里暂时没有可用的文档素材。"
+        note = (
+            f"【当前项目】{project['name']}（{project['path']}）。{detail}。"
+            "需要项目里的其它文件时先告诉用户要读哪个，不要遍历项目目录以外的位置。"
+        )
+        return project, note
 
     def _finish_run(self, run: Run, engine_event: EngineEvent, mode: str = "") -> None:
         data = engine_event.data

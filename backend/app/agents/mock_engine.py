@@ -179,69 +179,76 @@ class MockEngine:
             ),
         )
 
-        # ---- 生成前审批：写盘是有副作用的动作，命中审批规则时先暂停等人工确认 ----
-        preview = {
-            "title": title,
-            "template": "weekly",
-            "format": format_label(ctx.output_format),
-            "impact": f"将生成 {format_label(ctx.output_format)} 文件并写入产物目录",
-        }
         doc_args = {"title": title, "template": "weekly", "format": ctx.output_format}
-        approval = await ctx.approval_gate.create(
-            ctx.thread_id, ctx.run_id, "doc.generate_report", preview, {"args": doc_args}
-        )
-        logger.info(
-            "审批挂起 approval_id=%s run_id=%s",
-            approval.id,
-            ctx.run_id,
-            extra={"event": "approval_required", "approval_id": approval.id},
-        )
-        yield EngineEvent(
-            APPROVAL_REQUIRED,
-            event(
-                APPROVAL_REQUIRED,
-                approval_id=approval.id,
-                tool="doc.generate_report",
-                risk=Risk.HIGH.value,
-                message="即将生成报告文件并写入产物目录，请确认",
-                preview=preview,
-            ),
-        )
-
-        decision: Decision | None = None
-        async for waited, is_heartbeat in self._wait_for_approval(ctx, approval.id):
-            if is_heartbeat:
-                yield EngineEvent(HEARTBEAT, event(HEARTBEAT, heartbeat=True), comment="ping")
-            else:
-                decision = waited
-
-        elapsed_ms = int((time.perf_counter() - started) * 1000)
-        if decision is None:
+        doc_args = {"title": title, "template": "weekly", "format": ctx.output_format}
+        if "doc.generate_report" in self.approval_tools:
+            # ---- 生成前审批：写盘是有副作用的动作，命中审批规则时先暂停等人工确认 ----
+            preview = {
+                "title": title,
+                "template": "weekly",
+                "format": format_label(ctx.output_format),
+                "impact": f"将生成 {format_label(ctx.output_format)} 文件并写入产物目录",
+            }
+            approval = await ctx.approval_gate.create(
+                ctx.thread_id, ctx.run_id, "doc.generate_report", preview, {"args": doc_args}
+            )
+            logger.info(
+                "审批挂起 approval_id=%s run_id=%s",
+                approval.id,
+                ctx.run_id,
+                extra={"event": "approval_required", "approval_id": approval.id},
+            )
             yield EngineEvent(
-                RUN_FAILED,
+                APPROVAL_REQUIRED,
                 event(
-                    RUN_FAILED,
-                    error={
-                        "code": "APPROVAL_TIMEOUT",
-                        "message": (
-                            f"审批超过 {int(ctx.settings.approval_timeout_seconds)} 秒未处理，"
-                            "运行已终止"
-                        ),
-                        "retryable": True,
-                    },
-                    degraded=ctx.degraded,
-                    elapsed_ms=elapsed_ms,
+                    APPROVAL_REQUIRED,
+                    approval_id=approval.id,
+                    tool="doc.generate_report",
+                    risk=Risk.HIGH.value,
+                    message="即将生成报告文件并写入产物目录，请确认",
+                    preview=preview,
                 ),
             )
-            return
 
-        approvals_record = [
-            {
-                "approval_id": approval.id,
-                "tool": "doc.generate_report",
-                "decision": decision.value,
-            }
-        ]
+            decision: Decision | None = None
+            async for waited, is_heartbeat in self._wait_for_approval(ctx, approval.id):
+                if is_heartbeat:
+                    yield EngineEvent(HEARTBEAT, event(HEARTBEAT, heartbeat=True), comment="ping")
+                else:
+                    decision = waited
+
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            if decision is None:
+                yield EngineEvent(
+                    RUN_FAILED,
+                    event(
+                        RUN_FAILED,
+                        error={
+                            "code": "APPROVAL_TIMEOUT",
+                            "message": (
+                                f"审批超过 {int(ctx.settings.approval_timeout_seconds)} 秒未处理，"
+                                "运行已终止"
+                            ),
+                            "retryable": True,
+                        },
+                        degraded=ctx.degraded,
+                        elapsed_ms=elapsed_ms,
+                    ),
+                )
+                return
+
+            approvals_record = [
+                {
+                    "approval_id": approval.id,
+                    "tool": "doc.generate_report",
+                    "decision": decision.value,
+                }
+            ]
+        else:
+            # 写产物目录属于常规动作：没被列进审批规则就直接执行，不再每次都拦一下
+            decision = Decision.APPROVED
+            approvals_record = []
+
         plan_statuses = {"t3": "completed"}
 
         if decision is Decision.APPROVED:

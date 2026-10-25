@@ -12,6 +12,8 @@ from ..core.config import Settings
 from ..services.approval_service import ApprovalService
 from ..services.artifact_service import ArtifactService
 from ..services.model_service import ModelService
+from ..services.project_service import ProjectService
+from ..services.prompt_packs import PromptPackService
 from ..services.run_service import RunService
 from ..services.settings_service import SettingsService
 from ..services.skill_service import SkillService
@@ -33,6 +35,8 @@ class AppContainer:
     models: ModelService
     templates: TemplateService
     skills: SkillService
+    projects: ProjectService
+    prompt_packs: PromptPackService
     database: Any
 
 

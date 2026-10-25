@@ -94,6 +94,9 @@ async def stream_run(
     message = (body.message or "").strip()
     if not message:
         raise AppError(ErrorCode.BAD_REQUEST, "message 不能为空")
+    if body.project_id:
+        # 先校验项目存在（目录被移走时给明确 404，而不是等运行到一半才失败）
+        container.projects.get(body.project_id)
     return _sse_response(
         container.runs.start(
             thread_id,
@@ -101,6 +104,8 @@ async def stream_run(
             trace_id=request.state.trace_id,
             mode_override=body.mode,
             output_format=body.output_format,
+            project_id=body.project_id,
+            project_files=body.project_files,
         ),
         request.state.trace_id,
     )

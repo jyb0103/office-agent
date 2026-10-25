@@ -60,3 +60,56 @@ def test_reveal_reports_failure_without_500(
 def test_reveal_rejects_unknown_kind(client: httpx.Client) -> None:
     response = client.post("/api/v1/storage/reveal", json={"kind": "../../etc"})
     assert response.status_code in {400, 422}  # 校验失败：不允许任意路径
+
+
+def test_browse_lists_subdirs_only(client: httpx.Client, tmp_path: Path) -> None:
+    (tmp_path / "报告").mkdir()
+    (tmp_path / "素材").mkdir()
+    (tmp_path / "a.txt").write_text("x", encoding="utf-8")
+
+    response = client.get("/api/v1/storage/browse", params={"path": str(tmp_path)})
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["path"] == str(tmp_path)
+    names = [item["name"] for item in body["dirs"]]
+    assert names == ["报告", "素材"]  # 只列目录，文件不出现
+    assert body["error"] is None
+    assert body["roots"]  # 起点列表不为空，界面上要能跳盘符/主目录
+
+
+def test_browse_missing_path_falls_back_to_existing_parent(
+    client: httpx.Client, tmp_path: Path
+) -> None:
+    """目录被删掉之后点进来，别报错，退到还在的上级目录。"""
+    gone = tmp_path / "已经不在了" / "子目录"
+    response = client.get("/api/v1/storage/browse", params={"path": str(gone)})
+    assert response.status_code == 200
+    assert response.json()["path"] == str(tmp_path)
+
+
+def test_browse_without_path_starts_at_home(client: httpx.Client) -> None:
+    response = client.get("/api/v1/storage/browse")
+    assert response.status_code == 200
+    assert Path(response.json()["path"]) == Path.home()
+
+
+def test_mkdir_creates_folder(client: httpx.Client, tmp_path: Path) -> None:
+    response = client.post(
+        "/api/v1/storage/browse/mkdir", json={"path": str(tmp_path), "name": "Agent 产物"}
+    )
+    body = response.json()
+    assert body["ok"] is True
+    assert (tmp_path / "Agent 产物").is_dir()
+
+
+def test_mkdir_rejects_separators_and_duplicates(client: httpx.Client, tmp_path: Path) -> None:
+    bad = client.post(
+        "/api/v1/storage/browse/mkdir", json={"path": str(tmp_path), "name": "../逃逸"}
+    )
+    assert bad.json()["ok"] is False
+
+    (tmp_path / "重名").mkdir()
+    dup = client.post("/api/v1/storage/browse/mkdir", json={"path": str(tmp_path), "name": "重名"})
+    assert dup.json()["ok"] is False
+    assert "同名" in dup.json()["error"]

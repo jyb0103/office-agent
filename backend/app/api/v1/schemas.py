@@ -187,6 +187,21 @@ class ArtifactBatchDeleteOut(BaseModel):
     trashed: list[str] = Field(default_factory=list, description="移入回收站的文件路径")
 
 
+class ArtifactTrashItem(ArtifactOut):
+    """回收站条目：多一个删除时间与「文件是否可挪回」标记。"""
+
+    deleted_at: str | None = Field(default=None, description="软删时间")
+    restorable: bool = Field(default=True, description="文件仍在回收站目录，可恢复")
+
+
+class ArtifactTrashListOut(BaseModel):
+    trace_id: str
+    artifacts: list[ArtifactTrashItem]
+    total: int
+    page: int
+    page_size: int
+
+
 # ---------- runs ----------
 class RunRequestIn(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -200,6 +215,12 @@ class RunRequestIn(BaseModel):
     )
     run_id: str | None = Field(
         default=None, description="断线续传：配合 Last-Event-ID / after 回放该运行事件"
+    )
+    project_id: str | None = Field(
+        default=None, description="左栏选中的项目 ID：本轮把项目里的文档作为素材一起交给 Agent"
+    )
+    project_files: list[str] | None = Field(
+        default=None, description="只带项目里的这些文件（相对路径）；缺省带最近修改的若干文档"
     )
 
 

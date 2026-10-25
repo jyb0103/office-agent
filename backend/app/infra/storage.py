@@ -12,12 +12,30 @@ from ..core.utils import new_id
 
 class LocalFileStorage:
     def __init__(self, settings: Settings):
-        self.uploads_root = settings.uploads_path
-        self.artifacts_root = settings.artifacts_path
-        self.trash_root = settings.trash_path
-        self.uploads_root.mkdir(parents=True, exist_ok=True)
-        self.artifacts_root.mkdir(parents=True, exist_ok=True)
-        self.trash_root.mkdir(parents=True, exist_ok=True)
+        self._settings = settings
+        self._ensure(self.uploads_root)
+        self._ensure(self.artifacts_root)
+        self._ensure(self.trash_root)
+
+    @staticmethod
+    def _ensure(path: Path) -> Path:
+        with contextlib.suppress(OSError):
+            path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    # 三个根目录都按 settings 实时解析（不是构造时烤死）：
+    # 用户在设置里改了产物目录后，后续新产物会直接落到新目录，无需重启。
+    @property
+    def uploads_root(self) -> Path:
+        return self._settings.uploads_path
+
+    @property
+    def artifacts_root(self) -> Path:
+        return self._ensure(self._settings.artifacts_path)
+
+    @property
+    def trash_root(self) -> Path:
+        return self._ensure(self._settings.trash_path)
 
     def save_upload(self, thread_id: str, filename: str, data: bytes) -> tuple[Path, str]:
         ext = Path(safe_filename(filename)).suffix.lower()
@@ -60,6 +78,23 @@ class LocalFileStorage:
             source.replace(target)
             return str(target)
         return ""
+
+    def restore_file(self, from_path: str, to_path: str) -> bool:
+        """回收站恢复：把文件从 trash 挪回原路径（原目录不存在时自动创建）。"""
+        source = Path(from_path)
+        if not source.exists():
+            return False
+        target = Path(to_path)
+        with contextlib.suppress(OSError):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source.replace(target)
+            return True
+        return False
+
+    def delete_file(self, path: str) -> None:
+        """彻底删除单个文件（回收站「永久删除」用，只接受 trash 内的路径）。"""
+        with contextlib.suppress(OSError):
+            Path(path).unlink(missing_ok=True)
 
     def delete(self, path: str) -> None:
         with contextlib.suppress(OSError):

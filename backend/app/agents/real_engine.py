@@ -77,6 +77,11 @@ TOOL_RULES = """# 工具调用约定
 - doc_generate_report 的 `format` 必须使用【产物格式】中指定的格式（用户已在界面选择，默认与素材同格式），用户明确要求其他格式时才改用用户格式。
 - doc_generate_report 属高风险动作：内核会先暂停等待用户审批，批准后才真正写盘，被拒绝时本轮不产生文件。
 - 需要改写既有文档、按表格汇总或做模板做不到的格式加工时，调用 code_run_python：脚本用 $OA_INPUTS 读素材、写入 $OA_OUTPUT_DIR，执行后自动登记为产物。该工具同样先审批。
+- 处理 .docx 时工作目录已预置 docx_utils.py：脚本开头写 `from docx_utils import *`，用 set_page / apply_body / apply_headings / set_para / add_table_simple / replace_text / backup / read_report，不要自己拼 w:eastAsia、表框线这类 XML。
+- 处理表格用 xlsx_utils（read_report 先体检、sheet_records 读成记录、write_table/append_records 写、group_sum 分组汇总、add_total_row 加合计），不要现场拼 openpyxl 样式对象。
+- 处理 PDF 用 pdf_utils（read_report 先看页数/加密/是否扫描件、extract_pages 取文本、make_pdf 生成中文 PDF、merge_pdfs/split_pdf/watermark 做拼接），扫描件不要假装读到了文本。
+- 处理 .md/.txt 用 text_utils（read_text 自动识别 UTF-8/GBK/UTF-16、normalize_markdown 修标题与表格、heading_tree 看结构、md_table 生成表格、md_to_docx 重排成 Word）。
+- 改既有文档遵守四条：先 read_report 看现状、backup 出备份、只动用户点名的范围（未点名的段落/样式/页眉页脚不动）、保存后打印改动摘要（改了哪些段落/样式/表格与替换次数）。
 - 每次先看上一次工具返回结果再决定下一步，不要假设工具成功；工具失败时按错误信息调整，不要编造。
 - 回复使用中文，简洁，先结论后依据；引用素材时标注文件名。"""
 
@@ -289,6 +294,9 @@ class RealEngine:
     def _initial_messages(self, ctx: RunContext) -> list[dict[str, Any]]:
         system = self.prompt.strip() or "你是办公助理，目标是把任务做完并交付文件。"
         system = f"{system}\n\n{TOOL_RULES}"
+        if ctx.prompt_extra.strip():
+            # 需求路由的专业规范（文档排版 / 表格清洗 / 比对 …）只在本轮注入
+            system = f"{system}\n\n{ctx.prompt_extra.strip()}"
         system += (
             f"\n\n【产物格式】{output_format_label(ctx.output_format)}"
             f"（format={ctx.output_format}）"

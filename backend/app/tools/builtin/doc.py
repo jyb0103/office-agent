@@ -455,53 +455,29 @@ def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) ->
 
 
 def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
-    from openpyxl import Workbook
+    """xlsx 产物：一张「内容」表，章节名单独成行并加粗，方便再加工。"""
+    from ...services import xlsx_utils
 
-    workbook = Workbook()
-    sheet = workbook.active
-    sheet.title = "报告"
-    sheet.append([title])
-    sheet.append([_meta_line(meta)])
-    sheet.append([])
+    rows: list[list[Any]] = [[_meta_line(meta)]]
     for section in sections:
-        sheet.append([section["heading"]])
+        rows.append([section["heading"]])
         for text in section.get("paragraphs") or [""]:
-            sheet.append([text])
-    sheet.column_dimensions["A"].width = 90
-    workbook.save(str(path))
+            rows.append([text])
+    xlsx_utils.write_table(path, rows, headers=["内容"], sheet="报告", widths={"A": 90})
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("XLSX 保存失败")
 
 
 def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
-    from reportlab.lib.styles import ParagraphStyle
-    from reportlab.lib.units import mm
-    from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
+    """pdf 产物：走 pdf_utils 的统一版式（中文字体、页码、转义都在那一层处理）。"""
+    from ...services import pdf_utils
 
-    # STSong-Light 为 PDF 内置 CID 中文字体，无需外部字体文件
-    pdfmetrics.registerFont(UnicodeCIDFont("STSong-Light"))
-    title_style = ParagraphStyle("TitleCN", fontName="STSong-Light", fontSize=18, leading=26)
-    heading_style = ParagraphStyle("HeadingCN", fontName="STSong-Light", fontSize=13, leading=20)
-    body_style = ParagraphStyle("BodyCN", fontName="STSong-Light", fontSize=10.5, leading=17)
-    meta_style = ParagraphStyle("MetaCN", fontName="STSong-Light", fontSize=8.5, leading=14)
-
-    story: list[Any] = [Paragraph(html.escape(title), title_style), Spacer(1, 4 * mm)]
-    story.append(Paragraph(html.escape(_meta_line(meta)), meta_style))
-    story.append(Spacer(1, 6 * mm))
+    blocks: list[dict[str, Any]] = [{"type": "p", "text": _meta_line(meta)}]
     for section in sections:
-        story.append(Paragraph(html.escape(section["heading"]), heading_style))
-        story.append(Spacer(1, 2 * mm))
+        blocks.append({"type": "h1", "text": section["heading"]})
         for text in section.get("paragraphs") or [""]:
-            story.append(Paragraph(html.escape(text), body_style))
-            story.append(Spacer(1, 1.5 * mm))
-    document = SimpleDocTemplate(
-        str(path),
-        title=title,
-        author="Office Agent",
-    )
-    document.build(story)
+            blocks.append({"type": "p", "text": text})
+    pdf_utils.make_pdf(path, title=title, blocks=blocks, footer_text="Office Agent 生成")
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PDF 保存失败")
 

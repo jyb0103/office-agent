@@ -19,7 +19,7 @@
 - **认证**：本版单用户，无鉴权；不要将服务暴露到公网。
 - **OpenAPI**：`/openapi.json`、`/docs`（40 个操作 / 32 条路径）。
 
-## 1. 接口清单（34 paths / 42 operations）
+## 1. 接口清单（40 paths / 49 operations）
 
 ### 1.1 健康检查
 
@@ -92,7 +92,19 @@
 | GET | `/artifacts/{artifact_id}/preview` | HTML 片段预览 |
 | DELETE | `/artifacts/{artifact_id}` | 软删（文件移入 `data/trash`；下载/预览 404） |
 | POST | `/artifacts/batch-delete` | 批量软删（body `{artifact_ids: []}`，单次上限 200；部分成功语义） |
+| GET | `/artifacts/trash` | 回收站列表（已软删，按删除时间倒序，带 `deleted_at` / `restorable`） |
+| POST | `/artifacts/{artifact_id}/restore` | 从回收站恢复（文件挪回原目录，记录恢复） |
+| DELETE | `/artifacts/{artifact_id}/purge` | 彻底删除（清回收站文件 + 记录，不可恢复） |
+| POST | `/artifacts/{artifact_id}/open` | 用系统默认程序打开产物（装了 WPS 即用 WPS） |
 | POST | `/artifacts/{artifact_id}/regenerate` | 基于原 run 任务消息**重新生成（返回 SSE）**，产生新 run/新产物 |
+
+回收站实现要点：
+
+- 删除只把文件挪到 `data/trash/`，并在产物 `extra.trash` 里记下「原路径 → 回收站路径」，
+  恢复时按这份映射挪回去；靠文件名猜是不可靠的（同名文件会冲突）。
+- `restore` 会清空 `deleted_at` 与 `extra.trash`；`purge` 才会真正删文件 + 删记录。
+- `open` 由服务端调用系统文件关联（Windows `os.startfile` / macOS `open` / Linux `xdg-open`），
+  失败不抛 5xx，而是 `opened=false` + `error`，由界面提示。
 
 - `type ∈ docx | pdf | txt | xlsx | upload`。
 - 批量软删是**部分成功**语义：`{ "artifact_ids": ["a1","a2"] }` →
@@ -119,6 +131,8 @@
 | POST | `/storage/reveal` | 在系统文件管理器中打开目录（body `{"kind":"uploads"\|"artifacts"}`） |
 
 - 只接受 `uploads` / `artifacts` 两个固定 kind，任意路径一律 400/422 —— 不做通用文件系统入口。
+- 改目录写到 `data/storage-overrides.json`，不改 `.env`；新目录对之后写入的文件生效，
+  已存在的文件不动（界面会明确告知这一点）。
 - 目录不存在时 `reveal` 会先创建；唤起文件管理器失败不返回 5xx，而是 `opened=false` + `error` 原因，由界面提示。
 - `GET /settings` 里的 `upload_dir` / `artifact_dir` 现在返回服务端解析后的绝对路径；
   `database_url` 仍然返回，但界面不再展示（对用户无意义）。

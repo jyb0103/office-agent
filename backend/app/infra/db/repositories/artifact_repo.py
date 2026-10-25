@@ -66,9 +66,16 @@ class SqlArtifactRepository:
         include_deleted: bool = False,
         limit: int = 200,
         offset: int = 0,
+        deleted_only: bool = False,
     ) -> list[Artifact]:
-        stmt = self._filtered(thread_id, run_id, type, include_deleted)
-        stmt = stmt.order_by(ArtifactModel.created_at.asc(), ArtifactModel.id.asc())
+        stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only)
+        # 回收站按「删除时间倒序」更有意义（最近删的在最上面），普通列表仍按创建升序
+        order = (
+            (ArtifactModel.deleted_at.desc(), ArtifactModel.id.desc())
+            if deleted_only
+            else (ArtifactModel.created_at.asc(), ArtifactModel.id.asc())
+        )
+        stmt = stmt.order_by(*order)
         stmt = stmt.limit(limit).offset(max(0, offset))
         with session_scope(self._sf) as session:
             return [_to_entity(row) for row in session.scalars(stmt)]
@@ -79,9 +86,10 @@ class SqlArtifactRepository:
         run_id: str | None = None,
         type: str | None = None,
         include_deleted: bool = False,
+        deleted_only: bool = False,
     ) -> int:
         """分页总数用 SQL COUNT，避免把整表读进内存再切片。"""
-        stmt = self._filtered(thread_id, run_id, type, include_deleted)
+        stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only)
         count_stmt = select(func.count()).select_from(stmt.subquery())
         with session_scope(self._sf) as session:
             return int(session.scalar(count_stmt) or 0)
@@ -92,6 +100,7 @@ class SqlArtifactRepository:
         run_id: str | None,
         type: str | None,
         include_deleted: bool,
+        deleted_only: bool = False,
     ) -> Select[Any]:
         stmt = select(ArtifactModel)
         if thread_id:
@@ -100,7 +109,9 @@ class SqlArtifactRepository:
             stmt = stmt.where(ArtifactModel.run_id == run_id)
         if type:
             stmt = stmt.where(ArtifactModel.type == type)
-        if not include_deleted:
+        if deleted_only:
+            stmt = stmt.where(ArtifactModel.deleted_at.is_not(None))
+        elif not include_deleted:
             stmt = stmt.where(ArtifactModel.deleted_at.is_(None))
         return stmt
 
@@ -114,8 +125,29 @@ class SqlArtifactRepository:
         with session_scope(self._sf) as session:
             return int(session.scalar(stmt) or 0)
 
-    def soft_delete(self, artifact_id: str, deleted_at: str) -> None:
+    def soft_delete(
+        self, artifact_id: str, deleted_at: str, extra: dict[str, Any] | None = None
+    ) -> None:
+        """软删：置 deleted_at；extra 传入时一并写回（回收站要记「文件被挪到哪」）。"""
         with session_scope(self._sf) as session:
             row = session.get(ArtifactModel, artifact_id)
             if row is not None:
                 row.deleted_at = deleted_at
+                if extra is not None:
+                    row.extra = dict(extra)
+
+    def restore(self, artifact_id: str, extra: dict[str, Any] | None = None) -> None:
+        """从回收站恢复：清空 deleted_at。"""
+        with session_scope(self._sf) as session:
+            row = session.get(ArtifactModel, artifact_id)
+            if row is not None:
+                row.deleted_at = None
+                if extra is not None:
+                    row.extra = dict(extra)
+
+    def hard_delete(self, artifact_id: str) -> None:
+        """彻底删除：连记录一起删掉（回收站里的「永久删除」）。"""
+        with session_scope(self._sf) as session:
+            row = session.get(ArtifactModel, artifact_id)
+            if row is not None:
+                session.delete(row)

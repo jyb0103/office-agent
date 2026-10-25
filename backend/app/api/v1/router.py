@@ -11,6 +11,7 @@ from . import (
     files,
     health,
     models,
+    projects,
     runs,
     settings,
     skills,
@@ -31,6 +32,7 @@ api_router.include_router(settings.router)
 api_router.include_router(models.router)
 api_router.include_router(templates.router)
 api_router.include_router(skills.router)
+api_router.include_router(projects.router)
 api_router.include_router(storage.router)
 api_router.include_router(extensions.router)
 api_router.include_router(usage.router)

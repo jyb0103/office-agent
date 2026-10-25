@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 from functools import lru_cache
@@ -87,7 +88,9 @@ class Settings(BaseSettings):
     templates_file: str = "./data/templates.json"
 
     # ---- 审批 / 业务 ----
-    approval_rules: str = "doc.generate_report,file.delete,code.run_python"
+    # 只有「不可逆 / 会动到用户文件」的动作才拦下来等确认：
+    # 生成文档写的是产物目录（可覆盖、可重跑），没必要每次都让人点一下。
+    approval_rules: str = "code.run_python,file.delete"
     approval_timeout_seconds: int = 180
 
     # ---- HTTP ----
@@ -129,12 +132,49 @@ class Settings(BaseSettings):
         return path if path.is_absolute() else PROJECT_ROOT / path
 
     @property
+    def storage_overrides_path(self) -> Path:
+        """用户改过的存储目录：存这里，避免为了改一个路径去动 .env。"""
+        return self.resolve_path("./data/storage-overrides.json")
+
+    def storage_overrides(self) -> dict[str, str]:
+        path = self.storage_overrides_path
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        return {str(key): str(value) for key, value in data.items() if value}
+
+    def set_storage_dir(self, kind: str, value: str | None) -> Path:
+        """设置/清除 uploads | artifacts 目录覆盖；返回最终生效的绝对路径。"""
+        overrides = self.storage_overrides()
+        if value:
+            target = self.resolve_path(value).expanduser()
+            if not target.is_absolute():
+                target = (PROJECT_ROOT / target).resolve()
+            target.mkdir(parents=True, exist_ok=True)
+            overrides[kind] = str(target)
+            final = target
+        else:
+            overrides.pop(kind, None)
+            final = self.resolve_path(self.upload_dir if kind == "uploads" else self.artifact_dir)
+        path = self.storage_overrides_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(overrides, ensure_ascii=False, indent=2), encoding="utf-8")
+        return final
+
+    @property
     def uploads_path(self) -> Path:
-        return self.resolve_path(self.upload_dir)
+        override = self.storage_overrides().get("uploads")
+        return Path(override) if override else self.resolve_path(self.upload_dir)
 
     @property
     def artifacts_path(self) -> Path:
-        return self.resolve_path(self.artifact_dir)
+        override = self.storage_overrides().get("artifacts")
+        return Path(override) if override else self.resolve_path(self.artifact_dir)
 
     @property
     def trash_path(self) -> Path:

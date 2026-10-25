@@ -15,6 +15,7 @@ from .schemas import (
     ArtifactBatchDeleteOut,
     ArtifactEnvelope,
     ArtifactListOut,
+    ArtifactTrashListOut,
     DeleteOut,
 )
 
@@ -38,6 +39,57 @@ async def list_artifacts(
         page=page,
         page_size=page_size,
     )
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.get(
+    "/artifacts/trash",
+    response_model=ArtifactTrashListOut,
+    summary="回收站列表（已软删的产物，可恢复 / 彻底删除）",
+)
+async def list_trash(
+    request: Request,
+    container: ContainerDep,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+) -> dict[str, Any]:
+    result = container.artifacts.list_trash(page=page, page_size=page_size)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post(
+    "/artifacts/{artifact_id}/restore",
+    response_model=None,
+    summary="从回收站恢复（文件挪回原目录）",
+)
+async def restore_artifact(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.artifacts.restore(artifact_id)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.delete(
+    "/artifacts/{artifact_id}/purge",
+    response_model=None,
+    summary="彻底删除（清掉回收站文件与记录，不可恢复）",
+)
+async def purge_artifact(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.artifacts.purge(artifact_id)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post(
+    "/artifacts/{artifact_id}/open",
+    response_model=None,
+    summary="用系统默认程序打开（装了 WPS 即用 WPS）",
+)
+async def open_artifact(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.artifacts.open_file(artifact_id)
     return {"trace_id": request.state.trace_id, **result}
 
 
