@@ -7,7 +7,13 @@ from typing import Any
 from fastapi import APIRouter, File, Request, UploadFile, status
 
 from ..deps import ContainerDep
-from .schemas import SkillListOut, SkillPatchIn, SkillPatchOut
+from .schemas import (
+    SkillCatalogOut,
+    SkillInstallOut,
+    SkillListOut,
+    SkillPatchIn,
+    SkillPatchOut,
+)
 
 router = APIRouter(tags=["skills"])
 
@@ -19,6 +25,31 @@ async def list_skills(request: Request, container: ContainerDep) -> dict[str, An
         "skills": container.skills.list_skills(),
         "prompt_chars": container.skills.prompt_chars(),
     }
+
+
+@router.get(
+    "/skills/catalog",
+    response_model=SkillCatalogOut,
+    summary="技能库：可一键添加的内置技能（未添加的不进提示词）",
+)
+async def list_skill_catalog(request: Request, container: ContainerDep) -> dict[str, Any]:
+    items = container.skills.list_catalog()
+    categories = list(dict.fromkeys(item["category"] for item in items if item["category"]))
+    return {"trace_id": request.state.trace_id, "skills": items, "categories": categories}
+
+
+@router.post(
+    "/skills/catalog/{skill_id}/install",
+    response_model=SkillInstallOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="从技能库添加技能（复制到 app/skills 并默认启用）",
+    responses={404: {"description": "技能库里没有这个技能"}, 409: {"description": "已经添加过"}},
+)
+async def install_skill_from_catalog(
+    skill_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.skills.install_from_catalog(skill_id)
+    return {"trace_id": request.state.trace_id, **result}
 
 
 @router.patch(

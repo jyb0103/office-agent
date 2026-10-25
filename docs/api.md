@@ -159,7 +159,9 @@
 | POST | `/templates` | 创建自定义模板（`sections: [{heading, source}]`） |
 | DELETE | `/templates/{template_id}` | 删除自定义模板（内置不可删） |
 | POST | `/templates/{template_id}/render?thread_id=` | 用模板同步生成 DOCX 产物 |
-| GET | `/skills` | 已加载技能、启用状态、当前提示词长度 |
+| GET | `/skills` | 已加载技能、启用状态、当前提示词长度；带 `title/category/icon/badge` 展示字段 |
+| GET | `/skills/catalog` | 技能库：可一键添加的内置技能（`installed` 标记是否已添加），附 `categories` |
+| POST | `/skills/catalog/{skill_id}/install` | 从技能库添加：复制目录到 `app/skills/` 并默认启用 → 201；不存在 → 404，已添加 → 409 |
 | PATCH | `/skills/{skill_id}` | 启用/停用（立即影响运行时提示词） |
 | POST | `/skills/import` | 导入 SKILL.md（multipart 字段 `file`）→ 201；同名已存在 → 409 |
 | DELETE | `/skills/{skill_id}` | 删除技能：文件挪进 `app/skills/.trash/`（可恢复），立即影响提示词 |

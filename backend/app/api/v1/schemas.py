@@ -530,9 +530,15 @@ class TemplateRenderOut(BaseModel):
 
 class SkillOut(BaseModel):
     name: str
+    title: str = Field(default="", description="展示名（frontmatter 的 title，缺省回落 name）")
     description: str
     triggers: list[str] = Field(default_factory=list)
     enabled: bool
+    category: str = Field(default="", description="技能分类，技能页的分类筛选用它")
+    icon: str = Field(
+        default="", description="图标键（doc/sheet/minutes/retro/shield/book），前端映射成图标"
+    )
+    badge: str = Field(default="", description="角标文案（必备精选 / 新功能推荐），空串表示没有")
     content_chars: int = 0
 
 
@@ -540,6 +546,24 @@ class SkillListOut(BaseModel):
     trace_id: str
     skills: list[SkillOut]
     prompt_chars: int = Field(description="当前运行时提示词长度，启停技能后立即变化")
+
+
+class CatalogSkillOut(SkillOut):
+    slug: str = Field(description="技能目录名，安装时按它复制目录")
+    installed: bool = Field(description="是否已添加到 app/skills（已添加的不再重复安装）")
+
+
+class SkillCatalogOut(BaseModel):
+    trace_id: str
+    skills: list[CatalogSkillOut]
+    categories: list[str] = Field(description="技能库里出现过的分类，按首见顺序去重")
+
+
+class SkillInstallOut(BaseModel):
+    trace_id: str
+    name: str
+    slug: str
+    skill: SkillOut | None = None
 
 
 class SkillPatchIn(BaseModel):

@@ -318,7 +318,7 @@ curl -s http://127.0.0.1:8080/api/v1/health
 |---|--------|------|----------|
 | E1 | 工具 | `backend/app/tools/{spec,registry}.py` + `builtin/` | 现场加 echo 工具，模型可调用 |
 | E3 | 子智能体 | `backend/app/subagents/{spec,registry}.py` | 1 实现 + 2 占位、调度可见 |
-| E4 | 技能 | `backend/app/skills/*/SKILL.md` + `skill_service` | 启停影响提示词（`/api/v1/skills`） |
+| E4 | 技能 | `backend/app/skills/*/SKILL.md` + `skills_catalog/*/SKILL.md` + `skill_service` | 技能库一键添加；启停影响提示词（`/api/v1/skills`、`/api/v1/skills/catalog`） |
 | E5 | Agent 引擎 | `backend/app/agents/{engine_protocol,mock_engine,real_engine}.py` | 切 mock↔real，事件协议不变 |
 | E6 | 模型供应商 | `backend/app/providers/` + `model_router.py` | 新增 Provider 类 + 配置参与 fallback |
 | E7 | 事件 | `docs/events.md` + `core/events.py` + `run_events` | v1.1 只追加；Last-Event-ID 回放 |

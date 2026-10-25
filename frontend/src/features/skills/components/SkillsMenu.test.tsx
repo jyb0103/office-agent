@@ -11,9 +11,13 @@ import type { SkillItem } from '../api';
 function makeSkill(overrides: Partial<SkillItem> = {}): SkillItem {
   return {
     name: '周报助手',
+    title: '周报助手',
     description: '按周报骨架整理材料',
     triggers: ['周报'],
     enabled: true,
+    category: '办公文档',
+    icon: 'doc',
+    badge: '',
     content_chars: 320,
     ...overrides,
   };

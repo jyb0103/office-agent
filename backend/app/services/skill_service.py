@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from ..agents.runtime import SKILLS_DIR, load_skills
+from ..agents.runtime import CATALOG_DIR, SKILLS_DIR, load_catalog, load_skills
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.utils import now_iso
@@ -29,6 +29,8 @@ class SkillService:
         self._base_prompt = ""
         # 技能根目录：默认仓库内的 app/skills，测试可替换成临时目录
         self.skills_dir: Path = SKILLS_DIR
+        # 技能库（可以添加但还没装的内置技能）：测试同样可替换
+        self.catalog_dir: Path = CATALOG_DIR
 
     # ---------- 装配 ----------
     def bind_runtime(self, runtime: Any) -> None:
@@ -52,14 +54,60 @@ class SkillService:
             enabled = bool(info.enabled) and name not in disabled
             skills.append(
                 {
-                    "name": name,
-                    "description": info.description,
-                    "triggers": list(info.triggers),
+                    **info.to_dict(),
                     "enabled": enabled,
                     "content_chars": len(info.content),
                 }
             )
         return skills
+
+    def list_catalog(self) -> list[dict[str, Any]]:
+        """技能库：可以一键添加的内置技能（还没进 app/skills 的不占提示词）。"""
+        installed = {entry["name"] for entry in self.list_skills()}
+        return [
+            {**entry, "installed": entry["name"] in installed}
+            for entry in load_catalog(self.catalog_dir)
+        ]
+
+    def install_from_catalog(self, skill_id: str) -> dict[str, Any]:
+        """把技能库里的一份技能复制到 app/skills，装完即为启用状态。"""
+        entry = next(
+            (
+                item
+                for item in load_catalog(self.catalog_dir)
+                if skill_id in (item["name"], item["slug"])
+            ),
+            None,
+        )
+        if entry is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"技能库里没有这个技能：{skill_id}")
+        if any(item["name"] == entry["name"] for item in self.list_skills()):
+            raise AppError(ErrorCode.CONFLICT, f"已经添加过「{entry['title']}」了")
+        slug = str(entry["slug"])
+        target = self.skills_dir / slug
+        if target.exists():
+            raise AppError(ErrorCode.CONFLICT, f"技能目录已存在：{slug}")
+        shutil.copytree(self.catalog_dir / slug, target)
+        self._reload()
+        # 装完默认启用：用户点「添加」就是要它开始工作
+        disabled = self._disabled()
+        if entry["name"] in disabled:
+            disabled.discard(entry["name"])
+            self.repo.upsert(
+                SettingItem(
+                    key=_SETTINGS_KEY,
+                    value=sorted(disabled),
+                    updated_at=now_iso(),
+                    scope="global",
+                    is_secret=False,
+                )
+            )
+            self.apply_persisted()
+        item = next(
+            (skill for skill in self.list_skills() if skill["name"] == entry["name"]),
+            None,
+        )
+        return {"name": entry["name"], "slug": slug, "skill": item}
 
     def prompt_chars(self) -> int:
         return len(self.runtime.prompt) if self.runtime is not None else 0

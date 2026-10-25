@@ -26,6 +26,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 APP_DIR = BACKEND_DIR / "app"
 PROMPTS_DIR = APP_DIR / "prompts"
 SKILLS_DIR = APP_DIR / "skills"
+CATALOG_DIR = APP_DIR / "skills_catalog"
 
 logger = get_logger("app.agents.runtime")
 
@@ -38,13 +39,22 @@ class SkillInfo:
     enabled: bool
     path: str
     content: str
+    # 展示用元信息（都来自 SKILL.md frontmatter，缺省就是空串，界面按兜底逻辑渲染）
+    title: str = ""
+    category: str = ""
+    icon: str = ""
+    badge: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
+            "title": self.title or self.name,
             "description": self.description,
             "triggers": list(self.triggers),
             "enabled": self.enabled,
+            "category": self.category,
+            "icon": self.icon,
+            "badge": self.badge,
         }
 
 
@@ -173,6 +183,28 @@ def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     return metadata, parts[2].strip()
 
 
+def _split_triggers(raw: str) -> list[str]:
+    return [trigger.strip() for trigger in raw.strip("[]").split(",") if trigger.strip()]
+
+
+def read_skill(path: Path) -> SkillInfo:
+    """读一份 SKILL.md → SkillInfo（已安装技能和技能库共用这套解析，字段含义一致）。"""
+    raw = path.read_text(encoding="utf-8")
+    metadata, content = _parse_frontmatter(raw)
+    return SkillInfo(
+        name=metadata.get("name") or path.parent.name,
+        description=metadata.get("description", ""),
+        triggers=_split_triggers(metadata.get("triggers", "")),
+        enabled=metadata.get("enabled", "true").lower() != "false",
+        path=str(path),
+        content=content,
+        title=metadata.get("title", ""),
+        category=metadata.get("category", ""),
+        icon=metadata.get("icon", ""),
+        badge=metadata.get("badge", ""),
+    )
+
+
 def load_skills(directory: Path | None = None) -> dict[str, SkillInfo]:
     """扫描技能目录（默认 app/skills）；传目录便于测试或指向自定义技能库。"""
     skills: dict[str, SkillInfo] = {}
@@ -181,30 +213,37 @@ def load_skills(directory: Path | None = None) -> dict[str, SkillInfo]:
         logger.warning("技能目录不存在：%s", root)
         return skills
     for path in sorted(root.glob("*/SKILL.md")):
-        raw = path.read_text(encoding="utf-8")
-        metadata, content = _parse_frontmatter(raw)
-        name = metadata.get("name") or path.parent.name
-        triggers = [
-            trigger.strip()
-            for trigger in metadata.get("triggers", "").strip("[]").split(",")
-            if trigger.strip()
-        ]
-        skills[name] = SkillInfo(
-            name=name,
-            description=metadata.get("description", ""),
-            triggers=triggers,
-            enabled=metadata.get("enabled", "true").lower() != "false",
-            path=str(path),
-            content=content,
-        )
+        info = read_skill(path)
+        skills[info.name] = info
         logger.info(
             "已加载技能 %s（enabled=%s，%d 字）",
-            name,
-            skills[name].enabled,
-            len(content),
+            info.name,
+            info.enabled,
+            len(info.content),
             extra={"event": "skill_loaded"},
         )
     return skills
+
+
+def load_catalog(directory: Path | None = None) -> list[dict[str, Any]]:
+    """
+    扫描技能库目录（默认 app/skills_catalog）：只列「可以添加」的技能，不进运行时提示词。
+    装到 app/skills 之后才算已安装，避免几十个技能一上来就占满上下文。
+    """
+    root = directory or CATALOG_DIR
+    entries: list[dict[str, Any]] = []
+    if not root.exists():
+        return entries
+    for path in sorted(root.glob("*/SKILL.md")):
+        info = read_skill(path)
+        entries.append(
+            {
+                **info.to_dict(),
+                "slug": path.parent.name,
+                "content_chars": len(info.content),
+            }
+        )
+    return entries
 
 
 def build_runtime(settings: Settings, storage: FileStorage) -> AgentRuntime:

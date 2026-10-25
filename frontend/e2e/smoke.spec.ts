@@ -327,6 +327,21 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByText('设置已保存并生效')).toBeVisible({ timeout: 15_000 });
   });
 
+  test('技能页：已添加 / 技能库两片分区，搜索能过滤到空态', async ({ page, request }) => {
+    test.skip(!(await backendReady(request)), '后端未启动');
+
+    await page.goto('/skills');
+    await expect(page.getByRole('heading', { name: '已添加' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: '技能库' })).toBeVisible();
+    // 规范包仍然只是列表下面一行字，不占卡片位
+    await expect(page.getByRole('button', { name: /内置规范包/ })).toBeVisible();
+
+    // 搜索只影响展示，不改任何后端状态
+    await page.getByLabel('搜索技能').fill('zzz-不存在的技能');
+    await expect(page.getByText('没有匹配的已添加技能')).toBeVisible();
+    await expect(page.getByText('没有匹配的技能。')).toBeVisible();
+  });
+
   test('产物中心：列表、类型标注与分页可达', async ({ page, request }) => {
     test.skip(!(await backendReady(request)), '后端未启动');
 

@@ -27,6 +27,8 @@ def make_service(root: Path) -> SkillService:
     service.runtime = SimpleNamespace(skills={}, prompt="基础提示词")
     service._base_prompt = "基础提示词"
     service.skills_dir = root
+    # 技能库也指到临时目录：别让单测读到仓库里真实的 app/skills_catalog
+    service.catalog_dir = root / "_catalog"
     return service
 
 
@@ -123,3 +125,75 @@ def test_set_enabled_persists_and_rebuilds_prompt(tmp_path: Path) -> None:
 
     service.set_enabled(name, True)
     assert "周报助手" in service.runtime.prompt
+
+
+# ---------- 技能库（可添加的内置技能） ----------
+
+CATALOG_MD = """---
+name: 会议纪要
+title: 会议纪要
+description: 把速记压成决议与待办
+triggers: [纪要, 会议记录]
+category: 会议协作
+icon: minutes
+badge: 必备精选
+---
+
+# 会议纪要
+按决议/待办/遗留问题组织内容。
+"""
+
+
+def seed_catalog(service: SkillService) -> Path:
+    folder = service.catalog_dir / "meeting-minutes"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text(CATALOG_MD, encoding="utf-8")
+    return folder
+
+
+def test_catalog_lists_metadata_and_installed_flag(tmp_path: Path) -> None:
+    service = make_service(tmp_path)
+    seed_catalog(service)
+
+    items = service.list_catalog()
+    assert len(items) == 1
+    item = items[0]
+    assert item["name"] == "会议纪要"
+    assert item["title"] == "会议纪要"
+    assert item["category"] == "会议协作"
+    assert item["icon"] == "minutes"
+    assert item["badge"] == "必备精选"
+    assert item["slug"] == "meeting-minutes"
+    assert item["installed"] is False
+    assert item["content_chars"] > 0
+    # 只是「能添加」，没装之前不进提示词
+    assert "会议纪要" not in service.runtime.prompt
+
+
+def test_install_copies_skill_and_enables_it(tmp_path: Path) -> None:
+    service = make_service(tmp_path)
+    seed_catalog(service)
+
+    result = service.install_from_catalog("meeting-minutes")
+    assert result["name"] == "会议纪要"
+    assert result["slug"] == "meeting-minutes"
+    assert (tmp_path / "meeting-minutes" / "SKILL.md").is_file()
+    assert [item["name"] for item in service.list_skills()] == ["会议纪要"]
+    assert service.list_skills()[0]["enabled"] is True
+    assert "按决议/待办/遗留问题组织内容" in service.runtime.prompt
+    # 装完技能库里标记为已添加，不能再点一次「添加」
+    assert service.list_catalog()[0]["installed"] is True
+
+
+def test_install_rejects_unknown_and_duplicate(tmp_path: Path) -> None:
+    service = make_service(tmp_path)
+    seed_catalog(service)
+
+    with pytest.raises(AppError) as missing:
+        service.install_from_catalog("不存在的技能")
+    assert missing.value.code == ErrorCode.NOT_FOUND
+
+    service.install_from_catalog("会议纪要")
+    with pytest.raises(AppError) as duplicated:
+        service.install_from_catalog("会议纪要")
+    assert duplicated.value.code == ErrorCode.CONFLICT

@@ -35,7 +35,8 @@ backend/
 │   ├── subagents/            # 1 实现（doc_agent）+ 2 占位（sheet/research）
 │   ├── infra/                # db（SQLAlchemy/Alembic/仓储）、storage、parsing、http
 │   ├── prompts/system.md     # 版本化系统提示词
-│   ├── skills/               # SKILL.md（frontmatter 声明触发词/开关）
+│   ├── skills/               # 已安装技能：SKILL.md（frontmatter 声明触发词/开关/分类/图标）
+│   ├── skills_catalog/       # 技能库：可一键添加的内置技能，未添加不进提示词
 │   └── evals/smoke_cases.json
 └── tests/                    # unit / integration / contract / e2e
 ```
@@ -51,7 +52,7 @@ backend/
 | 运行管理 | `POST /threads/{id}/runs/stream`、`POST /runs/{id}/cancel`、`POST /runs/{id}/retry`、`GET /runs?thread_id=&status=`、`GET /runs/{id}/events?after=`、`GET /runs/{id}/events/stream` |
 | 产物中心 | `GET /artifacts?thread_id=&type=&page=`、`DELETE /artifacts/{id}`（移入 data/trash）、`POST /artifacts/{id}/regenerate` |
 | 上传增强 | `POST /threads/{id}/files`（`file` 单文件 / `files` 多文件，扩展名+MIME+magic bytes，xlsx/csv 解析）、`GET /threads/{id}/files`、`DELETE /files/{id}` |
-| 模板与技能 | `GET/POST/DELETE /templates`、`POST /templates/{id}/render`、`GET /skills`、`PATCH /skills/{id}` |
+| 模板与技能 | `GET/POST/DELETE /templates`、`POST /templates/{id}/render`、`GET /skills`、`PATCH /skills/{id}`、`GET /skills/catalog`、`POST /skills/catalog/{id}/install` |
 | 用量与审计 | `GET /usage/summary?range=7d\|30d&thread_id=`、`GET /threads/{id}/audit`、`GET /audit/export?format=json\|csv` |
 
 错误码目录见 `app/core/errors.py`（`ERROR_CODE_CATALOG`），错误体统一为

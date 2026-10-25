@@ -1822,6 +1822,75 @@
         }
       }
     },
+    "/api/v1/skills/catalog": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "技能库：可一键添加的内置技能（未添加的不进提示词）",
+        "operationId": "list_skill_catalog_api_v1_skills_catalog_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillCatalogOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/catalog/{skill_id}/install": {
+      "post": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "从技能库添加技能（复制到 app/skills 并默认启用）",
+        "operationId": "install_skill_from_catalog_api_v1_skills_catalog__skill_id__install_post",
+        "parameters": [
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillInstallOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "技能库里没有这个技能"
+          },
+          "409": {
+            "description": "已经添加过"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/skills/{skill_id}": {
       "patch": {
         "tags": [
@@ -3456,6 +3525,77 @@
         "type": "object",
         "title": "Body_upload_files_api_v1_threads__thread_id__files_post"
       },
+      "CatalogSkillOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "展示名（frontmatter 的 title，缺省回落 name）",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "description": "技能分类，技能页的分类筛选用它",
+            "default": ""
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon",
+            "description": "图标键（doc/sheet/minutes/retro/shield/book），前端映射成图标",
+            "default": ""
+          },
+          "badge": {
+            "type": "string",
+            "title": "Badge",
+            "description": "角标文案（必备精选 / 新功能推荐），空串表示没有",
+            "default": ""
+          },
+          "content_chars": {
+            "type": "integer",
+            "title": "Content Chars",
+            "default": 0
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug",
+            "description": "技能目录名，安装时按它复制目录"
+          },
+          "installed": {
+            "type": "boolean",
+            "title": "Installed",
+            "description": "是否已添加到 app/skills（已添加的不再重复安装）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "enabled",
+          "slug",
+          "installed"
+        ],
+        "title": "CatalogSkillOut"
+      },
       "DeleteOut": {
         "properties": {
           "trace_id": {
@@ -4869,6 +5009,69 @@
         "type": "object",
         "title": "SettingsUpdateIn"
       },
+      "SkillCatalogOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogSkillOut"
+            },
+            "type": "array",
+            "title": "Skills"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories",
+            "description": "技能库里出现过的分类，按首见顺序去重"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "skills",
+          "categories"
+        ],
+        "title": "SkillCatalogOut"
+      },
+      "SkillInstallOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "skill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "name",
+          "slug"
+        ],
+        "title": "SkillInstallOut"
+      },
       "SkillListOut": {
         "properties": {
           "trace_id": {
@@ -4902,6 +5105,12 @@
             "type": "string",
             "title": "Name"
           },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "展示名（frontmatter 的 title，缺省回落 name）",
+            "default": ""
+          },
           "description": {
             "type": "string",
             "title": "Description"
@@ -4916,6 +5125,24 @@
           "enabled": {
             "type": "boolean",
             "title": "Enabled"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "description": "技能分类，技能页的分类筛选用它",
+            "default": ""
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon",
+            "description": "图标键（doc/sheet/minutes/retro/shield/book），前端映射成图标",
+            "default": ""
+          },
+          "badge": {
+            "type": "string",
+            "title": "Badge",
+            "description": "角标文案（必备精选 / 新功能推荐），空串表示没有",
+            "default": ""
           },
           "content_chars": {
             "type": "integer",

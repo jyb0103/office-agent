@@ -5,15 +5,34 @@ import type { ApiResponse } from '../../shared/types/api';
 
 export interface SkillItem {
   name: string;
+  /** 展示名（SKILL.md frontmatter 的 title，缺省回落 name） */
+  title: string;
   description: string;
   triggers: string[];
   enabled: boolean;
+  /** 分类：技能页的分类筛选用它，空串归到「其他」 */
+  category: string;
+  /** 图标键（doc/sheet/minutes/retro/shield/book），前端映射成图标组件 */
+  icon: string;
+  /** 角标文案（必备精选 / 新功能推荐），空串表示没有 */
+  badge: string;
   content_chars: number;
+}
+
+/** 技能库里「可以添加」的技能：已安装的不再重复出现在可添加列表里。 */
+export interface CatalogSkill extends Omit<SkillItem, 'enabled'> {
+  slug: string;
+  installed: boolean;
 }
 
 export interface SkillList {
   skills: SkillItem[];
   prompt_chars: number;
+}
+
+export interface SkillCatalog {
+  skills: CatalogSkill[];
+  categories: string[];
 }
 
 function normalize(raw: unknown): SkillItem[] {
@@ -24,12 +43,32 @@ function normalize(raw: unknown): SkillItem[] {
     return [
       {
         name: record.name,
+        title: typeof record.title === 'string' && record.title ? record.title : record.name,
         description: typeof record.description === 'string' ? record.description : '',
         triggers: Array.isArray(record.triggers)
           ? record.triggers.filter((item): item is string => typeof item === 'string')
           : [],
         enabled: Boolean(record.enabled),
+        category: typeof record.category === 'string' ? record.category : '',
+        icon: typeof record.icon === 'string' ? record.icon : '',
+        badge: typeof record.badge === 'string' ? record.badge : '',
         content_chars: typeof record.content_chars === 'number' ? record.content_chars : 0,
+      },
+    ];
+  });
+}
+
+function normalizeCatalog(raw: unknown): CatalogSkill[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry) => {
+    const item = normalize([entry])[0];
+    const record = asRecord(entry);
+    if (!item || !record) return [];
+    return [
+      {
+        ...item,
+        slug: typeof record.slug === 'string' ? record.slug : item.name,
+        installed: Boolean(record.installed),
       },
     ];
   });
@@ -62,24 +101,43 @@ export const skillsApi = {
       signal,
     });
     const record = asRecord(response.data) ?? {};
-    const raw = asRecord(record.skill);
-    const skill: SkillItem | null =
-      raw && typeof raw.name === 'string'
-        ? {
-            name: raw.name,
-            description: typeof raw.description === 'string' ? raw.description : '',
-            triggers: Array.isArray(raw.triggers)
-              ? raw.triggers.filter((item): item is string => typeof item === 'string')
-              : [],
-            enabled: raw.enabled !== false,
-            content_chars: typeof raw.content_chars === 'number' ? raw.content_chars : 0,
-          }
-        : null;
     return {
       data: {
         name: typeof record.name === 'string' ? record.name : file.name,
         slug: typeof record.slug === 'string' ? record.slug : '',
-        skill,
+        skill: normalize([record.skill])[0] ?? null,
+      },
+      traceId: response.traceId,
+    };
+  },
+
+  /** 技能库：可以一键添加的内置技能（未添加的不进提示词）。 */
+  async catalog(signal?: AbortSignal): Promise<ApiResponse<SkillCatalog>> {
+    const response = await requestV1<unknown>('/skills/catalog', 'GET', { signal });
+    const record = asRecord(response.data) ?? {};
+    return {
+      data: {
+        skills: normalizeCatalog(record.skills),
+        categories: Array.isArray(record.categories)
+          ? record.categories.filter((item): item is string => typeof item === 'string')
+          : [],
+      },
+      traceId: response.traceId,
+    };
+  },
+
+  /** 从技能库添加：后端复制目录并默认启用，添加后列表与提示词一起刷新。 */
+  async install(skillId: string): Promise<ApiResponse<ImportedSkill>> {
+    const response = await requestV1<unknown>(
+      `/skills/catalog/${encodeId(skillId)}/install`,
+      'POST',
+    );
+    const record = asRecord(response.data) ?? {};
+    return {
+      data: {
+        name: typeof record.name === 'string' ? record.name : skillId,
+        slug: typeof record.slug === 'string' ? record.slug : '',
+        skill: normalize([record.skill])[0] ?? null,
       },
       traceId: response.traceId,
     };

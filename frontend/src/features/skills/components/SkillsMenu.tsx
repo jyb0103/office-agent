@@ -134,11 +134,13 @@ export function SkillsMenu({
                     checked={skill.enabled}
                     disabled={busyName === skill.name}
                     onChange={(event) => onToggle(skill.name, event.target.checked)}
-                    aria-label={`启用技能 ${skill.name}`}
+                    aria-label={`启用技能 ${skill.title}`}
                     className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-brand)]"
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-caption font-medium text-ink">{skill.name}</p>
+                    <p className="truncate text-caption font-medium text-ink" title={skill.name}>
+                      {skill.title}
+                    </p>
                     <p className="mt-0.5 line-clamp-1 text-caption text-faint">
                       {skill.description || '没有写说明'}
                     </p>
@@ -165,7 +167,7 @@ export function SkillsMenu({
                     </span>
                   ) : (
                     <IconButton
-                      label={`删除技能 ${skill.name}`}
+                      label={`删除技能 ${skill.title}`}
                       className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
                       disabled={busyName === skill.name}
                       onClick={() => setConfirming(skill.name)}

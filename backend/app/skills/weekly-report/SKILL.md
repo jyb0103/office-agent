@@ -1,7 +1,10 @@
 ---
 name: weekly-report
+title: 周报写作
 description: 把会议记录/进展素材整理成结构化周报（DOCX）
 triggers: [周报, 周报生成, 本周进展, 工作汇报]
+category: 办公文档
+icon: doc
 enabled: true
 ---
 

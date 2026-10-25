@@ -1,21 +1,31 @@
-/** 技能状态：列表 + 启停 + 删除 + 导入（输入框的技能弹层与技能页共用同一套动作）。 */
+/**
+ * 技能状态：已安装技能 + 技能库（可一键添加的内置技能）。
+ * 输入框的技能弹层与技能页共用同一套动作（启停 / 删除 / 导入 / 添加）。
+ */
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../shared/lib/api';
 import { skillsApi } from './api';
-import type { SkillItem } from './api';
+import type { CatalogSkill, SkillItem } from './api';
 
 export interface SkillsState {
   items: SkillItem[];
   promptChars: number;
   status: 'loading' | 'ready' | 'error';
   error: string | null;
-  /** 正在启停/删除的那一个（按钮转圈用） */
+  /** 技能库里可以添加的技能（含已添加标记） */
+  catalog: CatalogSkill[];
+  /** 技能库里出现过的分类，按后端给的顺序（首见顺序） */
+  categories: string[];
+  catalogStatus: 'loading' | 'ready' | 'error';
+  catalogError: string | null;
+  /** 正在启停/删除/添加的那一个（按钮转圈用） */
   busyName: string | null;
   notice: string | null;
   reload: () => void;
   toggle: (name: string, enabled: boolean) => Promise<void>;
   remove: (name: string) => Promise<void>;
   importFile: (file: File) => Promise<void>;
+  install: (skillId: string) => Promise<void>;
   dismissNotice: () => void;
 }
 
@@ -24,10 +34,14 @@ export function useSkills(): SkillsState {
   const [promptChars, setPromptChars] = useState(0);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<CatalogSkill[]>([]);
+  const [categories, setCategories] = useState<string[]>([]);
+  const [catalogStatus, setCatalogStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [busyName, setBusyName] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const load = useCallback(async (signal?: AbortSignal) => {
+  const loadInstalled = useCallback(async (signal?: AbortSignal) => {
     setStatus((current) => (current === 'ready' ? current : 'loading'));
     try {
       const response = await skillsApi.list(signal);
@@ -41,6 +55,28 @@ export function useSkills(): SkillsState {
       setStatus('error');
     }
   }, []);
+
+  const loadCatalog = useCallback(async (signal?: AbortSignal) => {
+    setCatalogStatus((current) => (current === 'ready' ? current : 'loading'));
+    try {
+      const response = await skillsApi.catalog(signal);
+      setCatalog(response.data.skills);
+      setCategories(response.data.categories);
+      setCatalogError(null);
+      setCatalogStatus('ready');
+    } catch (cause) {
+      if (signal?.aborted) return;
+      setCatalogError(errorMessage(cause));
+      setCatalogStatus('error');
+    }
+  }, []);
+
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      await Promise.all([loadInstalled(signal), loadCatalog(signal)]);
+    },
+    [loadInstalled, loadCatalog],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -74,9 +110,9 @@ export function useSkills(): SkillsState {
       setBusyName(name);
       try {
         await skillsApi.deleteSkill(name);
-        setItems((current) => current.filter((item) => item.name !== name));
-        setNotice(`已删除「${name}」`);
-        // 删掉的技能不再进提示词，字数得重新读一次
+        const removed = items.find((item) => item.name === name);
+        setNotice(`已移除「${removed?.title ?? name}」（技能库还在，随时能再加回来）`);
+        // 删掉的技能不再进提示词；技能库里那一项会重新变成「可添加」，两边都得重读
         await load();
       } catch (cause) {
         setNotice(`删除失败：${errorMessage(cause)}`);
@@ -84,7 +120,7 @@ export function useSkills(): SkillsState {
         setBusyName(null);
       }
     },
-    [load],
+    [items, load],
   );
 
   const importFile = useCallback(
@@ -103,17 +139,39 @@ export function useSkills(): SkillsState {
     [load],
   );
 
+  const install = useCallback(
+    async (skillId: string) => {
+      setBusyName(skillId);
+      try {
+        const response = await skillsApi.install(skillId);
+        // 提示里用展示名（「会议纪要」），不要甩一坨 slug 给用户
+        setNotice(`已添加「${response.data.skill?.title ?? response.data.name}」，立即生效`);
+        await load();
+      } catch (cause) {
+        setNotice(`添加失败：${errorMessage(cause)}`);
+      } finally {
+        setBusyName(null);
+      }
+    },
+    [load],
+  );
+
   return {
     items,
     promptChars,
     status,
     error,
+    catalog,
+    categories,
+    catalogStatus,
+    catalogError,
     busyName,
     notice,
     reload: () => void load(),
     toggle,
     remove,
     importFile,
+    install,
     dismissNotice: () => setNotice(null),
   };
 }
