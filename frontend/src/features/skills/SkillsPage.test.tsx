@@ -1,5 +1,6 @@
 /**
- * 技能页：技能与内置规范包装在同一个框里；启用/停用是按钮而不是复选框。
+ * 技能页：一个技能一张小卡片（约产物宽度）铺成网格；内置规范包是网格里的同款卡片；
+ * 启用/停用是按钮而不是复选框。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -56,13 +57,17 @@ function renderPage() {
 }
 
 describe('SkillsPage', () => {
-  it('技能与内置规范包装在同一个框里（不再单独拎一节）', async () => {
+  it('技能按网格卡片排布，一格一个，不再横着占满整行', async () => {
     renderPage();
-    const packs = await screen.findByText('内置规范包');
-    const installed = screen.getByText('已安装技能');
+    await screen.findByText('weekly-report');
 
-    expect(installed.closest('section')).toBe(packs.closest('section'));
-    // 顶部说明与「系统提示词共 X 字」都还在
+    const grid = screen.getByTestId('skills-grid');
+    expect(grid.className).toContain('auto-fill');
+    // 技能本身是网格里的一格（article 直属于网格）
+    expect(screen.getByText('weekly-report').closest('article')?.parentElement).toBe(grid);
+    // 规范包跟技能在同一片网格里，不再单独拎一节
+    expect(screen.getByText('内置规范包').closest('[data-testid="skills-grid"]')).toBe(grid);
+    // 顶部统计还在
     expect(screen.getByText(/系统提示词共 1360 字/)).toBeInTheDocument();
   });
 
