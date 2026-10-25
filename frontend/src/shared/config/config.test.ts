@@ -55,7 +55,7 @@ describe('FEATURE_FLAGS / NAV_ITEMS', () => {
     expect(PLACEHOLDER_ROUTES).toEqual(PLACEHOLDER_NAV.map((item) => item.key));
   });
 
-  it('当前知识库是唯一占位页（回归哨兵：实现后需同步改这里）', () => {
+  it('当前占位页只剩知识库（回归哨兵：实现后需同步改这里）', () => {
     expect(PLACEHOLDER_ROUTES).toEqual(['knowledge']);
   });
 });

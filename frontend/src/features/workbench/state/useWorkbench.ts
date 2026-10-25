@@ -17,6 +17,12 @@ import { auditApi } from '../../audit';
 import { resumeRunEvents, runsApi, streamRun } from '../../runs';
 import { sessionsApi } from '../../sessions';
 import { settingsApi } from '../../settings';
+import {
+  getBackgroundTask,
+  patchBackgroundTask,
+  removeBackgroundTask,
+  upsertBackgroundTask,
+} from './background-tasks';
 import { clearLastThreadId, readLastThreadId, writeLastThreadId } from './last-thread';
 import {
   failureToError,
@@ -33,6 +39,7 @@ import {
   selectIsStreaming,
   workbenchReducer,
 } from './workbench';
+import type { WorkbenchAction } from './types';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { SseFrame } from '../../runs';
 
@@ -45,6 +52,20 @@ export function useWorkbench() {
   const threadPromiseRef = useRef<Promise<string> | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
   const sessionsQueryRef = useRef({ page: 1, pageSize: 8 });
+  /**
+   * 当前「前台」那条事件流：切会话时会被摘成后台任务。
+   * 一个 key 对应一条 SSE；不在前台的流一律不再 dispatch，避免污染新会话的消息列表。
+   */
+  const activeKeyRef = useRef<string | null>(null);
+  const streamCtrlsRef = useRef<Map<string, AbortController>>(new Map());
+  const detachedRef = useRef<Set<string>>(new Set());
+  /** 用户已经主动选过会话/开过新会话：此时「恢复上次会话」不能再抢回来 */
+  const restoreCancelledRef = useRef(false);
+  // 回调里要读最新状态，但不想把每个回调都绑上 state 依赖
+  const stateRef = useRef(state);
+  useEffect(() => {
+    stateRef.current = state;
+  });
 
   useEffect(() => {
     threadIdRef.current = state.threadId;
@@ -132,7 +153,7 @@ export function useWorkbench() {
           return;
         }
         // 请求期间用户已经选了别的会话或新建了会话：以用户操作为准，不覆盖
-        if (threadIdRef.current !== null) return;
+        if (threadIdRef.current !== null || restoreCancelledRef.current) return;
 
         const detail = detailResult.value.data;
         dispatch({
@@ -164,10 +185,12 @@ export function useWorkbench() {
     };
   }, [state.notice]);
 
-  // 卸载时中断流
+  // 卸载（关页面/切到别的 feature）时中断所有流：前台一条 + 后台若干条
   useEffect(() => {
+    const controllers = streamCtrlsRef.current;
     return () => {
-      abortRef.current?.abort();
+      controllers.forEach((controller) => controller.abort());
+      controllers.clear();
     };
   }, []);
 
@@ -214,13 +237,64 @@ export function useWorkbench() {
     [notify],
   );
 
-  const newThread = useCallback(() => {
-    abortRef.current?.abort();
+  /** 重新拉一次会话详情：后台任务跑完后把新消息、产物、审批补回界面。 */
+  const reloadThread = useCallback(
+    async (threadId: string, note?: string) => {
+      const [detailResult, auditResult] = await Promise.allSettled([
+        sessionsApi.getThread(threadId),
+        auditApi.getAudit(threadId),
+      ]);
+      if (threadIdRef.current !== threadId) return; // 期间用户又切走了
+      if (detailResult.status === 'rejected') return;
+      const detail = detailResult.value.data;
+      dispatch({
+        type: 'thread/selected',
+        threadId,
+        title: detail.title ?? '会话',
+        history: toHistoryMessages(detail),
+        ...toThreadAssets(detail),
+        approvals:
+          auditResult.status === 'fulfilled'
+            ? toApprovalItems(auditResult.value.data.approvals ?? [])
+            : [],
+      });
+      if (note) notify('info', note);
+    },
+    [notify],
+  );
+
+  /**
+   * 把正在跑的任务摘成「后台任务」：SSE 不断开，只是不再往当前会话的界面写事件。
+   * 用户切到别的会话时可继续干别的事，任务在图上的输入框上方继续计时。
+   */
+  const detachCurrentStream = useCallback(() => {
+    const key = activeKeyRef.current;
+    const threadId = threadIdRef.current;
+    const current = stateRef.current;
+    if (!key || !threadId) return;
+    if (current.status !== 'streaming' && current.status !== 'waiting_approval') return;
+
+    detachedRef.current.add(key);
+    upsertBackgroundTask({
+      key,
+      threadId,
+      threadTitle: current.threadTitle || '会话',
+      label: summarizeTitle(current.lastUserMessage ?? '任务'),
+      runId: current.runId,
+      startedAt: Date.now(),
+      status: current.status === 'waiting_approval' ? 'waiting_approval' : 'running',
+    });
+    activeKeyRef.current = null;
     abortRef.current = null;
+  }, []);
+
+  const newThread = useCallback(() => {
+    restoreCancelledRef.current = true;
+    detachCurrentStream();
     // 用户主动开新会话：把「上次会话」清掉，否则刷新/回首页又会被恢复回来
     clearLastThreadId();
     dispatch({ type: 'thread/new' });
-  }, []);
+  }, [detachCurrentStream]);
 
   const renameThread = useCallback(
     async (threadId: string, title: string) => {
@@ -269,8 +343,9 @@ export function useWorkbench() {
   const selectThread = useCallback(
     async (threadId: string) => {
       if (threadId === threadIdRef.current) return;
-      abortRef.current?.abort();
-      abortRef.current = null;
+      restoreCancelledRef.current = true;
+      // 切走会话不打断正在跑的任务：转后台继续执行
+      detachCurrentStream();
 
       const session = state.sessions.find((item) => item.thread_id === threadId);
       const [detailResult, auditResult] = await Promise.allSettled([
@@ -307,7 +382,73 @@ export function useWorkbench() {
         approvals,
       });
     },
-    [notify, state.sessions],
+    [detachCurrentStream, notify, state.sessions],
+  );
+
+  /* ---------------------------------------------------------------- */
+  /* 上传                                                              */
+  /* ---------------------------------------------------------------- */
+
+  const performUpload = useCallback(
+    async (localId: string, file: File, threadId: string): Promise<boolean> => {
+      dispatch({ type: 'upload/begin', localId });
+      try {
+        const response = await artifactsApi.uploadFile(threadId, file, {
+          onProgress: (progress) => dispatch({ type: 'upload/progress', localId, progress }),
+        });
+        dispatch({ type: 'upload/success', localId, response: response.data });
+        notify(
+          'info',
+          response.data.parsed === false
+            ? `已上传 ${file.name}，解析失败（可在任务中重试）`
+            : `已上传 ${file.name}${response.data.chars ? `，解析 ${response.data.chars} 字` : ''}`,
+          response.traceId,
+        );
+        const textPreview = response.data.text_preview;
+        if (textPreview) {
+          dispatch({ type: 'upload/preview', localId, preview: textPreview.slice(0, 200) });
+        } else {
+          const artifactId = response.data.artifact_id ?? response.data.file_id;
+          if (artifactId) {
+            void artifactsApi
+              .fetchPreviewText(artifactId, 200)
+              .then((preview) => {
+                if (preview) dispatch({ type: 'upload/preview', localId, preview });
+              })
+              .catch(() => undefined);
+          }
+        }
+        return true;
+      } catch (error) {
+        dispatch({ type: 'upload/error', localId, message: errorMessage(error) });
+        notify(
+          'error',
+          `上传失败：${errorMessage(error)}`,
+          error instanceof ApiError ? error.traceId : null,
+        );
+        return false;
+      }
+    },
+    [notify],
+  );
+
+  /**
+   * 提交任务前把暂存的附件真正传上去。
+   * 上传必须挂在某个会话下，但「选个文件就凭空多一个会话」不能接受：
+   * 现在选文件只进本地队列，等用户真的发任务（`sendMessage`）时才建会话 + 上传。
+   */
+  const flushStagedUploads = useCallback(
+    async (threadId: string): Promise<boolean> => {
+      const staged = stateRef.current.uploads.filter(
+        (upload) => upload.status === 'staged' && upload.file,
+      );
+      for (const upload of staged) {
+        const ok = await performUpload(upload.local_id, upload.file as File, threadId);
+        if (!ok) return false;
+      }
+      return true;
+    },
+    [performUpload],
   );
 
   /* ---------------------------------------------------------------- */
@@ -315,10 +456,25 @@ export function useWorkbench() {
   /* ---------------------------------------------------------------- */
 
   const runStream = useCallback(
-    async (threadId: string, message: string, outputFormat?: string) => {
+    async (
+      threadId: string,
+      message: string,
+      outputFormat?: string,
+      project?: { id: string; files?: string[] } | null,
+    ) => {
+      const key = `stream_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const controller = new AbortController();
+      streamCtrlsRef.current.set(key, controller);
+      activeKeyRef.current = key;
       abortRef.current = controller;
-      dispatch({ type: 'run/connection', connection: 'connecting' });
+
+      /** 只有还在前台的流才允许写界面；被摘成后台任务后一律静默 */
+      const isActive = () => activeKeyRef.current === key;
+      const emit = (action: WorkbenchAction) => {
+        if (isActive()) dispatch(action);
+      };
+
+      emit({ type: 'run/connection', connection: 'connecting' });
 
       let lastEventId: string | null = null;
       let lastSeq = 0;
@@ -342,9 +498,16 @@ export function useWorkbench() {
         }
         const parsed = parseRunEvent(frame.event, payload);
         if (!parsed) return; // 未知事件 / 版本不符：忽略
-        if (parsed.name === 'run.started') runId = parsed.event.run_id;
+        if (parsed.name === 'run.started') {
+          runId = parsed.event.run_id;
+          if (detachedRef.current.has(key)) patchBackgroundTask(key, { runId });
+        }
+        if (parsed.name === 'approval.required' && detachedRef.current.has(key)) {
+          // 后台任务卡在审批：指示条换成「等你审批」，用户点回去就能处理
+          patchBackgroundTask(key, { status: 'waiting_approval', runId });
+        }
         if (parsed.name === 'run.completed' || parsed.name === 'run.failed') terminal = true;
-        dispatch({
+        emit({
           type: 'run/event',
           parsed,
           frameId: frame.id,
@@ -355,7 +518,7 @@ export function useWorkbench() {
       const reconnect = async (): Promise<boolean> => {
         for (let attempt = 1; attempt <= SSE_MAX_RECONNECTS; attempt += 1) {
           if (controller.signal.aborted) return false;
-          dispatch({ type: 'run/connection', connection: 'reconnecting' });
+          emit({ type: 'run/connection', connection: 'reconnecting' });
           await new Promise((resolve) =>
             setTimeout(resolve, SSE_RECONNECT_BASE_DELAY_MS * attempt),
           );
@@ -367,7 +530,7 @@ export function useWorkbench() {
               onFrame: applyFrame,
               onOpen: () => {
                 opened = true;
-                dispatch({ type: 'run/connection', connection: 'open' });
+                emit({ type: 'run/connection', connection: 'open' });
               },
               onFailure: () => undefined,
               onClose: () => undefined,
@@ -382,7 +545,7 @@ export function useWorkbench() {
 
       const handlers = {
         onFrame: applyFrame,
-        onOpen: () => dispatch({ type: 'run/connection', connection: 'open' }),
+        onOpen: () => emit({ type: 'run/connection', connection: 'open' }),
         onFailure: () => undefined,
         onClose: () => undefined,
         onAbort: () => undefined,
@@ -395,13 +558,13 @@ export function useWorkbench() {
             {
               ...handlers,
               onFailure: (failure: { code: string; message: string; retryable: boolean }) => {
-                dispatch({
+                emit({
                   type: 'run/failed',
                   error: failureToError(failure),
                   at: new Date().toISOString(),
                 });
               },
-              onClose: () => dispatch({ type: 'run/streamClosed', at: new Date().toISOString() }),
+              onClose: () => emit({ type: 'run/streamClosed', at: new Date().toISOString() }),
             },
           );
           return;
@@ -413,6 +576,7 @@ export function useWorkbench() {
             message,
             outputFormat,
             signal: controller.signal,
+            ...(project ? { projectId: project.id, projectFiles: project.files } : {}),
             ...(RUN_MODE_OVERRIDE ? { mode: RUN_MODE_OVERRIDE } : {}),
           },
           handlers,
@@ -421,7 +585,7 @@ export function useWorkbench() {
         if (!terminal && !controller.signal.aborted && runId) {
           const recovered = await reconnect();
           if (!recovered && !terminal && !controller.signal.aborted) {
-            dispatch({
+            emit({
               type: 'run/failed',
               error: {
                 code: 'RECONNECT_FAILED',
@@ -436,7 +600,7 @@ export function useWorkbench() {
 
         // 流结束但没有终态事件（且无法恢复）→ 标记错误，避免静默卡在 streaming
         if (!terminal && !controller.signal.aborted) {
-          dispatch({
+          emit({
             type: 'run/failed',
             error: {
               code: 'STREAM_CLOSED',
@@ -446,19 +610,35 @@ export function useWorkbench() {
             at: new Date().toISOString(),
           });
         } else {
-          dispatch({ type: 'run/streamClosed', at: new Date().toISOString() });
+          emit({ type: 'run/streamClosed', at: new Date().toISOString() });
         }
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
+        if (activeKeyRef.current === key) activeKeyRef.current = null;
+        streamCtrlsRef.current.delete(key);
         // 会话列表的 message_count / updated_at 由后端更新，跑完后刷新一次
         void loadSessions();
+
+        if (detachedRef.current.delete(key)) {
+          // 后台任务收尾：撤掉指示条；用户正停在这个会话，就把新消息与产物补拉回来
+          removeBackgroundTask(key);
+          if (threadIdRef.current === threadId) {
+            void reloadThread(threadId, '后台任务已完成');
+          } else {
+            notify('info', `后台任务已完成：${summarizeTitle(message)}`);
+          }
+        }
       }
     },
-    [loadSessions],
+    [loadSessions, notify, reloadThread],
   );
 
   const sendMessage = useCallback(
-    async (rawMessage: string, outputFormat?: string) => {
+    async (
+      rawMessage: string,
+      outputFormat?: string,
+      project?: { id: string; files?: string[] } | null,
+    ) => {
       const message = rawMessage.trim();
       if (!message) return;
       if (selectInputDisabled(state)) {
@@ -467,10 +647,16 @@ export function useWorkbench() {
       }
       const threadId = await ensureThread(summarizeTitle(message));
       if (!threadId) return;
+      // 首次提交才会真正上传暂存素材（上传需要会话 id，但不能因此提前建会话）
+      const uploaded = await flushStagedUploads(threadId);
+      if (!uploaded) {
+        notify('error', '素材上传失败，本次任务没有提交');
+        return;
+      }
       dispatch({ type: 'run/begin', threadId, message, at: new Date().toISOString() });
-      await runStream(threadId, message, outputFormat);
+      await runStream(threadId, message, outputFormat, project ?? null);
     },
-    [ensureThread, notify, runStream, state],
+    [ensureThread, flushStagedUploads, notify, runStream, state],
   );
 
   const stopRun = useCallback(() => {
@@ -548,10 +734,6 @@ export function useWorkbench() {
     [notify],
   );
 
-  /* ---------------------------------------------------------------- */
-  /* 上传                                                              */
-  /* ---------------------------------------------------------------- */
-
   const uploadOne = useCallback(
     async (file: File): Promise<void> => {
       const localId = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -586,60 +768,25 @@ export function useWorkbench() {
         return;
       }
 
+      const threadId = threadIdRef.current;
       dispatch({
         type: 'upload/start',
         item: {
           local_id: localId,
           filename: file.name,
           size: file.size,
-          status: 'uploading',
+          status: threadId ? 'uploading' : 'staged',
           progress: 0,
           error: null,
+          file,
+          ...(ext ? { ext } : {}),
         },
       });
 
-      const threadId = await ensureThread();
-      if (!threadId) {
-        dispatch({ type: 'upload/error', localId, message: '会话创建失败' });
-        return;
-      }
-
-      try {
-        const response = await artifactsApi.uploadFile(threadId, file, {
-          onProgress: (progress) => dispatch({ type: 'upload/progress', localId, progress }),
-        });
-        dispatch({ type: 'upload/success', localId, response: response.data });
-        notify(
-          'info',
-          response.data.parsed === false
-            ? `已上传 ${file.name}，解析失败（可在任务中重试）`
-            : `已上传 ${file.name}${response.data.chars ? `，解析 ${response.data.chars} 字` : ''}`,
-          response.traceId,
-        );
-        const textPreview = response.data.text_preview;
-        if (textPreview) {
-          dispatch({ type: 'upload/preview', localId, preview: textPreview.slice(0, 200) });
-        } else {
-          const artifactId = response.data.artifact_id ?? response.data.file_id;
-          if (artifactId) {
-            void artifactsApi
-              .fetchPreviewText(artifactId, 200)
-              .then((preview) => {
-                if (preview) dispatch({ type: 'upload/preview', localId, preview });
-              })
-              .catch(() => undefined);
-          }
-        }
-      } catch (error) {
-        dispatch({ type: 'upload/error', localId, message: errorMessage(error) });
-        notify(
-          'error',
-          `上传失败：${errorMessage(error)}`,
-          error instanceof ApiError ? error.traceId : null,
-        );
-      }
+      // 已有会话：立刻传（用户就在这个会话里，不必等提交）
+      if (threadId) await performUpload(localId, file, threadId);
     },
-    [ensureThread, notify],
+    [notify, performUpload],
   );
 
   const uploadFile = useCallback((file: File) => uploadOne(file), [uploadOne]);
@@ -690,6 +837,25 @@ export function useWorkbench() {
     }
   }, []);
 
+  /**
+   * 停掉一个后台任务：先断本地流，再请后端取消（接口可能未上线，失败不打扰用户）。
+   * 断流后 runStream 的 finally 会走「已不是后台任务」分支，不会再弹完成提示。
+   */
+  const stopBackgroundTask = useCallback(
+    (key: string) => {
+      const task = getBackgroundTask(key);
+      streamCtrlsRef.current.get(key)?.abort();
+      streamCtrlsRef.current.delete(key);
+      detachedRef.current.delete(key);
+      removeBackgroundTask(key);
+      if (task?.runId && !isMockMode()) {
+        void runsApi.cancelRun(task.runId).catch(() => undefined);
+      }
+      notify('info', `已停止后台任务：${task?.label ?? '任务'}`);
+    },
+    [notify],
+  );
+
   const closeAudit = useCallback(() => dispatch({ type: 'audit/close' }), []);
   const dismissNotice = useCallback(() => dispatch({ type: 'notice', notice: null }), []);
 
@@ -704,6 +870,7 @@ export function useWorkbench() {
     isStreaming,
     sendMessage,
     stopRun,
+    stopBackgroundTask,
     retryRun,
     submitApproval,
     uploadFile,

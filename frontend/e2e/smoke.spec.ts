@@ -90,34 +90,27 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByText(/当前还没有可审计的运行/)).toBeVisible();
   });
 
-  test('左栏自定义个人模板', async ({ page }) => {
+  test('左栏分四段：项目 / 最近会话 / 技能 / 三个常用入口 + 更多', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    await page.getByRole('button', { name: '添加个人模板' }).click();
-    await page.getByLabel('模板名称').fill('测试模板');
-    await page.getByLabel('模板提示词').fill('把这份材料整理成测试用文档');
-    await page.getByRole('button', { name: '保存' }).click();
-
-    const template = page.getByRole('button', { name: /测试模板/ }).first();
-    await expect(template).toBeVisible();
-
-    // 刷新前先确认已落盘：否则一旦持久化坏了，失败信息会误导成「渲染问题」
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          Boolean(
-            (window.localStorage.getItem('office-agent.user-templates.v1') ?? '').includes(
-              '测试模板',
-            ),
-          ),
-        ),
-      )
-      .toBe(true);
-
-    // 刷新后仍在（localStorage 持久化）；先等应用外壳挂载，再断言模板
-    await page.reload();
     await expect(page.getByRole('button', { name: '新建会话' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /测试模板/ }).first()).toBeVisible();
+    // 模板整块下线：入口和标题都不该再出现
+    await expect(page.getByRole('button', { name: '添加个人模板' })).toHaveCount(0);
+    await expect(page.getByText('模板', { exact: true })).toHaveCount(0);
+
+    const rail = page.locator('aside').first();
+    // 项目区与技能区常驻，不再让最近会话占满整栏
+    await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
+    await expect(rail.getByRole('link', { name: '管理' })).toBeVisible();
+    for (const label of ['产物', '技能', '设置']) {
+      await expect(rail.getByRole('link', { name: label })).toBeVisible();
+    }
+
+    // 用量与知识库收进「更多」，点开才出现
+    await rail.getByRole('button', { name: '更多', exact: true }).click();
+    // 菜单项是带 role=menuitem 的链接，按菜单语义断言
+    await expect(rail.getByRole('menuitem', { name: '审计用量' })).toBeVisible();
+    await expect(rail.getByRole('menuitem', { name: /知识库/ })).toBeVisible();
   });
 
   test('输入框：用量 / 模型快捷气泡', async ({ page }) => {
@@ -271,7 +264,37 @@ test.describe('B3 页面与真实后端联调', () => {
     if ((await cards.count()) > 0) {
       await expect(cards.first()).toBeVisible();
     }
-    const total = await page.getByText(/共 \d+ 个产物/).textContent();
-    expect(total).toMatch(/共 \d+ 个产物/);
+    // 计数文案跟视图走（全部产物 / 回收站），这里只校验有总数
+    const total = await page
+      .getByText(/共 \d+ 个/)
+      .first()
+      .textContent();
+    expect(total).toMatch(/共 \d+ 个/);
+  });
+});
+
+test.describe('新增交互：回收站与充值供应商', () => {
+  test('产物中心：可以切到回收站视图（提示误删可恢复）', async ({ page }) => {
+    await page.goto('/artifacts');
+    await expect(page.getByText('产物中心').first()).toBeVisible({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: /回收站/ }).click();
+    await expect(page.getByText('删除的产物会在这里保留，随时可以恢复')).toBeVisible();
+
+    // 回收站里的条目带「恢复 / 彻底删除」，或者显示空态
+    const restore = page.getByRole('button', { name: '恢复' });
+    const empty = page.getByText('回收站是空的');
+    await expect(restore.first().or(empty)).toBeVisible();
+  });
+
+  test('审计用量：去充值先让用户选供应商（圆角面板，不是固定 DeepSeek）', async ({ page }) => {
+    await page.goto('/audit');
+    await page.getByRole('button', { name: /去充值/ }).hover();
+
+    const menu = page.getByRole('menu', { name: '选择要充值的模型供应商' });
+    await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /DeepSeek/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /通义千问/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /智谱 GLM/ })).toBeVisible();
   });
 });

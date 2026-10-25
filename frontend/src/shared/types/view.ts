@@ -81,6 +81,9 @@ export interface ArtifactItem {
   preview_url: string;
   run_id?: string;
   created_at: string;
+  /** 产出这一份产物的那次运行花了多少（运行结束时才知道，历史产物可能为空） */
+  tokens?: number;
+  cost_cny?: number;
   meta_status: 'idle' | 'loading' | 'ready' | 'error';
   meta_error: string | null;
   meta?: {

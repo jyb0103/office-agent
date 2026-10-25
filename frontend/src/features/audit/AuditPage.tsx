@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { providerConsole } from '../../shared/config/providers';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { PROVIDER_CONSOLES } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
 import { formatCost, formatDateTime, formatDuration, formatNumber } from '../../shared/lib/format';
-import { AreaChart } from '../../shared/ui/AreaChart';
+import { BarChart } from '../../shared/ui/BarChart';
 import { IconExternal, IconRefresh } from '../../shared/ui/Icons';
 import { PageShell } from '../../shared/ui/PageShell';
 import {
@@ -13,7 +14,6 @@ import {
   CardError,
   CardLoading,
   SectionLabel,
-  Tooltip,
 } from '../../shared/ui/primitives';
 import { Select } from '../../shared/ui/Select';
 import { sessionsApi } from '../sessions';
@@ -74,6 +74,118 @@ function StatCard({
       <div className="mt-1 text-display font-semibold text-ink">{value}</div>
       {hint ? <div className="mt-0.5 text-caption text-faint">{hint}</div> : null}
     </Card>
+  );
+}
+
+/**
+ * 充值入口：模型有好几个，所以悬停/点击先让用户挑供应商，再跳它的开放平台。
+ * 面板用圆角卡片 + 圆角选项（跟全站自绘下拉一致，不用原生菜单）。
+ */
+function TopUpMenu({ usedProviders }: { usedProviders: string[] }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLSpanElement>(null);
+  const closeTimer = useRef<number | null>(null);
+
+  // 用浮层渲染到 body：卡片本身会创建层叠上下文，面板放在卡片里会被下一张卡盖住
+  const openMenu = () => {
+    const rect = buttonRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setPos({ top: rect.bottom + 6, left: Math.max(8, rect.right - 224) });
+    setOpen(true);
+  };
+
+  const cancelClose = () => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  };
+
+  // 鼠标从按钮移到面板中间会经过空隙，给一点延迟再收起
+  const scheduleClose = () => {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      setOpen(false);
+      setPos(null);
+    }, 180);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onScroll = () => {
+      setOpen(false);
+      setPos(null);
+    };
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [open]);
+
+  useEffect(() => () => cancelClose(), []);
+
+  const keys = Object.keys(PROVIDER_CONSOLES);
+  // 用过的供应商排前面，其余也列出来（方便给还没用过的模型充值）
+  const ordered = [
+    ...usedProviders.filter((key) => keys.includes(key)),
+    ...keys.filter((key) => !usedProviders.includes(key)),
+  ];
+
+  return (
+    <div onMouseEnter={openMenu} onMouseLeave={scheduleClose}>
+      <span ref={buttonRef} className="inline-flex">
+        <Button
+          variant="primary"
+          size="sm"
+          aria-expanded={open}
+          aria-haspopup="menu"
+          onClick={() => (open ? (setOpen(false), setPos(null)) : openMenu())}
+          trailing={<IconExternal size={12} />}
+        >
+          去充值
+        </Button>
+      </span>
+      {open && pos
+        ? createPortal(
+            <div
+              role="menu"
+              tabIndex={-1}
+              aria-label="选择要充值的模型供应商"
+              style={{ top: pos.top, left: pos.left }}
+              onMouseEnter={cancelClose}
+              onMouseLeave={scheduleClose}
+              className="fixed z-[90] w-[14rem] rounded-2xl border border-line bg-surface p-1 shadow-pop"
+            >
+              <div className="px-2 py-1 text-caption text-faint">选择要充值的模型</div>
+              {ordered.map((key) => {
+                const entry = PROVIDER_CONSOLES[key];
+                if (!entry) return null;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      window.open(entry.topUp, '_blank', 'noopener');
+                      setOpen(false);
+                      setPos(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink"
+                  >
+                    <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                    {usedProviders.includes(key) ? <Badge tone="neutral">用过</Badge> : null}
+                    <IconExternal size={12} className="shrink-0 text-faint" />
+                  </button>
+                );
+              })}
+            </div>,
+            document.body,
+          )
+        : null}
+    </div>
   );
 }
 
@@ -155,9 +267,7 @@ export function AuditPage() {
 
   const modelTotal = usage?.by_model ?? [];
   const maxModelTokens = Math.max(...modelTotal.map((item) => item.tokens), 1);
-  const topProvider =
-    [...(usage?.by_provider ?? [])].sort((a, b) => b.cost_cny - a.cost_cny)[0]?.provider ?? '';
-  const console_ = providerConsole(topProvider);
+  const usedProviders = [...new Set((usage?.by_provider ?? []).map((item) => item.provider))];
   const runs = audit?.runs ?? [];
   const approvals = audit?.approvals ?? [];
   const artifacts = audit?.artifacts ?? [];
@@ -165,7 +275,7 @@ export function AuditPage() {
   return (
     <PageShell
       title="审计用量"
-      description="运行消耗与用量趋势：数据来自运行审计实时聚合，充值与账单请前往模型供应商开放平台。"
+      description="运行消耗与用量趋势：数据来自每次运行的审计记录，充值请点右上角选供应商。"
       actions={
         <Button
           variant="secondary"
@@ -194,18 +304,7 @@ export function AuditPage() {
               label="累计消费金额"
               value={formatCost(usageAll?.cost_cny ?? 0)}
               hint={`全部范围 · ${formatNumber(usageAll?.runs ?? 0)} 次运行`}
-              action={
-                <Tooltip label="前往供应商开放平台充值/查看账单" side="top">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => window.open(console_.topUp, '_blank', 'noopener')}
-                    trailing={<IconExternal size={12} />}
-                  >
-                    去充值
-                  </Button>
-                </Tooltip>
-              }
+              action={<TopUpMenu usedProviders={usedProviders} />}
             />
             <StatCard
               label="近 30 天消耗"
@@ -296,12 +395,12 @@ export function AuditPage() {
           <Card>
             <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
               <span className="text-regular font-semibold text-ink">
-                消费金额（CNY）{formatCost(usage?.cost_cny ?? 0)}
+                每日消费金额（CNY）{formatCost(usage?.cost_cny ?? 0)}
               </span>
               <span className="ml-auto text-caption text-faint">{RANGE_LABEL[range]}</span>
             </div>
             <div className="px-2 pb-2 pt-3">
-              <AreaChart
+              <BarChart
                 data={daySeries}
                 formatValue={(value) => formatCost(value)}
                 unit=""

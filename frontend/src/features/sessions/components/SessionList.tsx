@@ -1,15 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
-import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
-import {
-  addUserTemplate,
-  loadUserTemplates,
-  MAX_LABEL_LENGTH,
-  MAX_PROMPT_LENGTH,
-  removeUserTemplate,
-} from '../../../shared/lib/user-templates';
 import {
   IconBook,
   IconCheck,
@@ -23,8 +15,8 @@ import {
   IconPlus,
   IconRefresh,
   IconSettings,
+  IconSparkle,
   IconTrash,
-  IconWand,
   IconX,
 } from '../../../shared/ui/Icons';
 import {
@@ -36,21 +28,13 @@ import {
   Skeleton,
   Tooltip,
 } from '../../../shared/ui/primitives';
-import type { TaskTemplate } from '../../../shared/config/templates';
-import type { UserTemplate } from '../../../shared/lib/user-templates';
 import type { ThreadSummary } from '../../../shared/types/api';
 import type { ReactNode } from 'react';
-
-const TEMPLATE_ICON = {
-  doc: IconFile,
-  meeting: IconList,
-  summary: IconBook,
-  user: IconWand,
-} as const;
 
 const NAV_ICON = {
   settings: IconSettings,
   knowledge: IconBook,
+  skills: IconSparkle,
   artifacts: IconFile,
   audit: IconList,
 } as const;
@@ -66,20 +50,25 @@ export interface SessionListProps {
   onNew: () => void;
   onSelect: (threadId: string) => void;
   onRetry: () => void;
-  onTemplate: (template: TaskTemplate) => void;
   onRename: (threadId: string, title: string) => void;
   onTogglePin: (threadId: string, pinned: boolean) => void;
   onDelete: (threadId: string) => void;
   onPage: (page: number) => void;
+  /** 项目区插槽：放在「新建会话」与「最近会话」之间，由工作台注入。 */
+  projectsSlot?: ReactNode;
+  /** 技能摘要插槽：放在会话列表与底部导航之间。 */
+  skillsSlot?: ReactNode;
 }
 
 /** 会话条目操作菜单（⋮）：置顶 / 重命名 / 删除，点面板外自动收起。 */
 function SessionRowMenu({
+  title,
   pinned,
   onTogglePin,
   onRename,
   onDelete,
 }: {
+  title: string;
   pinned: boolean;
   onTogglePin: () => void;
   onRename: () => void;
@@ -107,6 +96,7 @@ function SessionRowMenu({
 
   const itemClass =
     'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-hover';
+  const shortcutClass = 'ml-auto shrink-0 font-mono text-[10px] text-faint';
 
   return (
     <div ref={rootRef} className="relative">
@@ -120,7 +110,7 @@ function SessionRowMenu({
       {open ? (
         <div
           role="menu"
-          className="absolute top-7 right-0 z-20 w-[8rem] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
+          className="absolute top-7 right-0 z-20 w-[10.5rem] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
         >
           <button
             type="button"
@@ -133,6 +123,7 @@ function SessionRowMenu({
           >
             <IconPin size={12} className={pinned ? 'text-warn' : 'text-muted'} />
             {pinned ? '取消置顶' : '置顶'}
+            <span className={shortcutClass}>Ctrl+Shift+P</span>
           </button>
           <button
             type="button"
@@ -145,6 +136,19 @@ function SessionRowMenu({
           >
             <IconPencil size={12} className="text-muted" />
             重命名
+            <span className={shortcutClass}>Ctrl+Shift+R</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={itemClass}
+            onClick={() => {
+              setOpen(false);
+              void navigator.clipboard?.writeText(title).catch(() => undefined);
+            }}
+          >
+            <IconFile size={12} className="text-muted" />
+            复制标题
           </button>
           <div className="my-1 border-t border-line" />
           <button
@@ -158,52 +162,10 @@ function SessionRowMenu({
           >
             <IconTrash size={12} />
             删除
+            <span className={shortcutClass}>Ctrl+D</span>
           </button>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-/** 用户自定义模板：行内添加表单（名称 + 提示词）。 */
-function AddTemplateForm({
-  onCancel,
-  onSave,
-}: {
-  onCancel: () => void;
-  onSave: (label: string, prompt: string) => void;
-}) {
-  const [label, setLabel] = useState('');
-  const [prompt, setPrompt] = useState('');
-  const valid = label.trim().length > 0 && prompt.trim().length > 0;
-
-  return (
-    <div className="space-y-1.5 rounded-control border border-brand-line bg-surface p-2">
-      <input
-        value={label}
-        onChange={(event) => setLabel(event.target.value)}
-        placeholder={`模板名称（${MAX_LABEL_LENGTH} 字内）`}
-        maxLength={MAX_LABEL_LENGTH}
-        aria-label="模板名称"
-        className="h-7 w-full rounded-control border border-line bg-surface-soft px-2 text-caption text-ink placeholder:text-faint focus:border-brand focus:outline-none"
-      />
-      <textarea
-        value={prompt}
-        onChange={(event) => setPrompt(event.target.value)}
-        placeholder="提示词，如：把这份材料整理成…"
-        rows={2}
-        maxLength={MAX_PROMPT_LENGTH}
-        aria-label="模板提示词"
-        className="w-full resize-none rounded-control border border-line bg-surface-soft px-2 py-1 text-caption text-ink placeholder:text-faint focus:border-brand focus:outline-none"
-      />
-      <div className="flex items-center justify-end gap-1">
-        <Button variant="ghost" size="sm" onClick={onCancel}>
-          取消
-        </Button>
-        <Button variant="primary" size="sm" disabled={!valid} onClick={() => onSave(label, prompt)}>
-          保存
-        </Button>
-      </div>
     </div>
   );
 }
@@ -219,59 +181,86 @@ export function SessionList({
   onNew,
   onSelect,
   onRetry,
-  onTemplate,
   onRename,
   onTogglePin,
   onDelete,
   onPage,
+  projectsSlot,
+  skillsSlot,
 }: SessionListProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(() => loadUserTemplates());
-  const [addingTemplate, setAddingTemplate] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!moreRef.current?.contains(event.target as Node)) setMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMoreOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [moreOpen]);
 
   const pageCount = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+  const activeSession = sessions.find((session) => session.thread_id === activeThreadId);
+
+  /**
+   * 会话快捷键（菜单里标了就得真的能用）：
+   * Ctrl+Shift+P 置顶 / Ctrl+Shift+R 重命名 / Ctrl+D 删除确认。
+   * 焦点在输入框里时一律不拦，否则会抢掉用户打字时的按键。
+   */
+  useEffect(() => {
+    if (!activeSession) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) return;
+
+      const key = event.key.toLowerCase();
+      if (event.shiftKey && key === 'p') {
+        event.preventDefault();
+        onTogglePin(activeSession.thread_id, !activeSession.pinned);
+        return;
+      }
+      if (event.shiftKey && key === 'r') {
+        event.preventDefault();
+        setRenamingId(activeSession.thread_id);
+        setRenameDraft(activeSession.title);
+        return;
+      }
+      if (!event.shiftKey && key === 'd') {
+        event.preventDefault();
+        setConfirmDeleteId(activeSession.thread_id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeSession, onTogglePin]);
 
   const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
+  // 常用三项留在坞里，其余收进「更多」：与参考软件的「更多」分级一致
+  const primaryKeys = ['artifacts', 'skills', 'settings'] as const;
+  const primaryItems = primaryKeys
+    .map((key) => navItems.find((item) => item.key === key))
+    .filter((item): item is (typeof navItems)[number] => Boolean(item));
+  const moreItems = navItems.filter(
+    (item) => !(primaryKeys as readonly string[]).includes(item.key),
+  );
 
   const submitRename = (threadId: string) => {
     const title = renameDraft.trim();
     if (title) onRename(threadId, title);
     setRenamingId(null);
-  };
-
-  const renderTemplateRow = (
-    key: string,
-    icon: (typeof TEMPLATE_ICON)[keyof typeof TEMPLATE_ICON],
-    label: string,
-    hint: string,
-    onClick: () => void,
-    trailing?: ReactNode,
-  ) => {
-    const Icon = icon;
-    return (
-      <div key={key} className="group relative">
-        <Tooltip label={hint} side="top">
-          <button
-            type="button"
-            onClick={onClick}
-            className="flex w-full items-center gap-2 rounded-control py-1 pr-6 pl-2 text-left transition-colors hover:bg-surface-hover"
-          >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
-              <Icon size={12} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
-                {label}
-              </span>
-              <span className="block truncate text-caption text-faint">{hint}</span>
-            </span>
-          </button>
-        </Tooltip>
-        {trailing}
-      </div>
-    );
   };
 
   return (
@@ -288,65 +277,7 @@ export function SessionList({
         </Button>
       </div>
 
-      <div className="px-3">
-        <SectionLabel className="mb-1">模板</SectionLabel>
-        <div className="space-y-0.5">
-          {TASK_TEMPLATES.map((template) =>
-            renderTemplateRow(
-              template.id,
-              TEMPLATE_ICON[template.icon],
-              template.label,
-              template.hint,
-              () => onTemplate(template),
-            ),
-          )}
-
-          {userTemplates.map((template) =>
-            renderTemplateRow(
-              template.id,
-              TEMPLATE_ICON.user,
-              template.label,
-              template.prompt,
-              () =>
-                onTemplate({
-                  id: template.id,
-                  label: template.label,
-                  hint: template.prompt,
-                  icon: 'user',
-                  prompt: template.prompt,
-                }),
-              <IconButton
-                label={`删除模板「${template.label}」`}
-                className="absolute top-1/2 right-0 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
-                onClick={() => setUserTemplates(removeUserTemplate(template.id))}
-              >
-                <IconX size={11} />
-              </IconButton>,
-            ),
-          )}
-
-          {addingTemplate ? (
-            <AddTemplateForm
-              onCancel={() => setAddingTemplate(false)}
-              onSave={(label, prompt) => {
-                setUserTemplates(addUserTemplate(label, prompt));
-                setAddingTemplate(false);
-              }}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAddingTemplate(true)}
-              className="flex w-full items-center gap-2 rounded-control border border-dashed border-line-strong py-1 pr-2 pl-2 text-left transition-colors hover:border-brand-line hover:bg-brand-soft/40"
-            >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted">
-                <IconPlus size={12} />
-              </span>
-              <span className="text-caption text-muted">添加个人模板</span>
-            </button>
-          )}
-        </div>
-      </div>
+      {projectsSlot}
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-3">
@@ -469,6 +400,7 @@ export function SessionList({
                         ) : (
                           <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                             <SessionRowMenu
+                              title={session.title}
                               pinned={Boolean(session.pinned)}
                               onTogglePin={() => onTogglePin(session.thread_id, !session.pinned)}
                               onRename={() => {
@@ -490,7 +422,7 @@ export function SessionList({
         </div>
 
         {pageCount > 1 ? (
-          <div className="flex items-center justify-between border-t border-line px-2 py-1.5 text-caption text-faint">
+          <div className="flex shrink-0 items-center justify-between border-t border-line px-2 py-1.5 text-caption text-faint">
             <IconButton
               label="上一页"
               className="h-6 w-6"
@@ -514,14 +446,21 @@ export function SessionList({
         ) : null}
       </div>
 
-      {/* 底部导航：紧凑图标坞，避免占用过多纵向空间（最近会话占大头） */}
-      <nav className="grid grid-cols-4 gap-0.5 border-t border-line px-1.5 py-1.5">
-        {navItems.map((item) => {
+      {skillsSlot}
+
+      {/* 底部导航：三个常用入口 + 「更多」弹出菜单。
+          以前是 5 格平铺，设置/知识库/用量挤在一行把字压得很小；现在按使用频率分级。 */}
+      <nav
+        className="relative flex items-stretch gap-0.5 border-t border-line px-1.5 py-1.5"
+        aria-label="功能导航"
+      >
+        {primaryItems.map((item) => {
           const Icon = NAV_ICON[item.key];
           return (
             <Tooltip
               key={item.key}
               side="top"
+              className="block flex-1"
               label={item.real ? item.description : `${item.description}（即将上线）`}
             >
               <NavLink
@@ -538,17 +477,56 @@ export function SessionList({
               >
                 <Icon size={15} />
                 <span className="w-full truncate text-center text-caption font-medium leading-tight">
-                  {item.label}
+                  {item.short ?? item.label}
                 </span>
-                {!item.real ? (
-                  <span className="w-full truncate text-center text-[0.625rem] leading-tight text-faint">
-                    即将上线
-                  </span>
-                ) : null}
               </NavLink>
             </Tooltip>
           );
         })}
+
+        <div className="relative flex-1" ref={moreRef}>
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((value) => !value)}
+            className={`flex w-full flex-col items-center gap-0.5 rounded-control py-1 transition-colors ${
+              moreOpen
+                ? 'bg-brand-soft text-brand-strong'
+                : 'text-muted hover:bg-surface-hover hover:text-ink'
+            }`}
+          >
+            <IconList size={15} />
+            <span className="w-full truncate text-center text-caption font-medium leading-tight">
+              更多
+            </span>
+          </button>
+          {moreOpen ? (
+            <div
+              role="menu"
+              className="absolute right-0 bottom-full z-30 mb-1 w-[10.5rem] overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop"
+            >
+              {moreItems.map((item) => {
+                const Icon = NAV_ICON[item.key];
+                return (
+                  <NavLink
+                    key={item.key}
+                    to={item.path}
+                    role="menuitem"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex w-full items-center gap-2 px-2.5 py-1.5 text-caption text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink"
+                  >
+                    <Icon size={12} className="text-muted" />
+                    {item.label}
+                    {item.real ? null : (
+                      <span className="ml-auto text-[10px] text-faint">即将上线</span>
+                    )}
+                  </NavLink>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
       </nav>
     </aside>
   );

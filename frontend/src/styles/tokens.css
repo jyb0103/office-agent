@@ -46,11 +46,13 @@
   --color-accent: #6941c6;
   --color-accent-soft: #f4f3ff;
 
-  /* 字号（正文 13/14，卡片标题 14，页面标题 16） */
-  --text-caption: 0.6875rem; /* 11px */
-  --text-caption--line-height: 1rem;
-  --text-mini: 0.75rem; /* 12px */
-  --text-mini--line-height: 1.125rem;
+  /* 字号（正文 13/14，卡片标题 14，页面标题 16）
+     说明性小字（caption/mini）按 90% 基准缩完只有 9.9/10.8px，屏幕上偏吃力，
+     这里各上调 1px；正文及以上不动，保持「只放大注释小字」的视觉效果。 */
+  --text-caption: 0.75rem; /* 12px（原 11） */
+  --text-caption--line-height: 1.0625rem;
+  --text-mini: 0.8125rem; /* 13px（原 12） */
+  --text-mini--line-height: 1.1875rem;
   --text-body: 0.8125rem; /* 13px */
   --text-body--line-height: 1.5rem;
   --text-regular: 0.875rem; /* 14px */
@@ -278,6 +280,25 @@ html.dark {
   color-scheme: light;
 }
 
+/* 可悬浮的卡片（产物卡）：鼠标经过时明显浮起 + 品牌色描边 + 一圈柔光。
+   写成类而不是 Tailwind 任意值，多个阴影叠加时更可控，也避免逗号被解析错。 */
+.card-lift {
+  transition:
+    box-shadow 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+.card-lift:hover {
+  border-color: var(--color-brand-border);
+  background-color: var(--color-surface);
+  transform: translateY(-2px);
+  box-shadow:
+    0 14px 30px -8px rgba(16, 24, 40, 0.34),
+    0 0 0 1px var(--color-brand-border),
+    0 0 0 5px var(--color-brand-soft);
+}
+
 /* 产物预览（mammoth 渲染的 docx HTML）：紧凑文档排版 */
 .prose-docx h1 {
   margin: 0.8em 0 0.4em;
@@ -292,13 +313,24 @@ html.dark {
   color: var(--color-ink);
 }
 .prose-docx h3 {
-  margin: 0.6em 0 0.3em;
-  font-size: var(--text-body);
-  font-weight: 600;
+  margin: 1em 0 0.3em;
+  font-size: var(--text-regular);
+  font-weight: 700;
   color: var(--color-ink);
 }
 .prose-docx p {
-  margin: 0.4em 0;
+  margin: 0.45em 0;
+  line-height: 1.75;
+}
+
+/* 文本预览开头的机器信息（生成时间 / 模式 / 来源）：保留但不抢正文，正文才是重点 */
+.prose-docx .doc-meta {
+  margin: 0 0 1em;
+  padding-bottom: 0.75em;
+  border-bottom: 1px dashed var(--color-line);
+  font-size: var(--text-caption);
+  line-height: 1.7;
+  color: var(--color-muted);
 }
 .prose-docx ul,
 .prose-docx ol {

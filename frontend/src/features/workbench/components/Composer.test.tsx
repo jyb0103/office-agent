@@ -9,6 +9,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
 import type { OutputFormat } from '../../../shared/config/output-formats';
+import type { UploadItem } from '../state/workbench';
 
 vi.mock('../../settings', () => ({
   settingsApi: {
@@ -20,7 +21,23 @@ vi.mock('../../audit', () => ({
   auditApi: { getUsageSummary: vi.fn().mockResolvedValue({ data: null, traceId: null }) },
 }));
 
-function renderComposer(patch: { value?: string; disabled?: boolean } = {}) {
+function upload(patch: Partial<UploadItem> = {}): UploadItem {
+  return {
+    local_id: 'u1',
+    filename: '周会记录.txt',
+    size: 2048,
+    status: 'parsed',
+    chars: 453,
+    preview: '这是正文预览，界面上不应该再出现这一行',
+    error: null,
+    ext: '.txt',
+    ...patch,
+  };
+}
+
+function renderComposer(
+  patch: { value?: string; disabled?: boolean; uploads?: UploadItem[] } = {},
+) {
   const onSubmit = vi.fn();
   const onChange = vi.fn();
   const view = render(
@@ -31,7 +48,7 @@ function renderComposer(patch: { value?: string; disabled?: boolean } = {}) {
         onSubmit={onSubmit}
         onStop={vi.fn()}
         onUploadFiles={vi.fn()}
-        uploads={[]}
+        uploads={patch.uploads ?? []}
         onRemoveUpload={vi.fn()}
         disabled={patch.disabled ?? false}
         isStreaming={false}
@@ -62,6 +79,39 @@ describe('Composer 发送按钮', () => {
     const { onSubmit } = renderComposer({ value: '把这份纪要整理成周报' });
     fireEvent.click(screen.getByRole('button', { name: /发送/ }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it('只加了附件没写需求：点发送给出明确提示，不提交', () => {
+    const { onSubmit } = renderComposer({ uploads: [upload()] });
+    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent(/请再写一句需求/);
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+  });
+
+  it('完全没有内容时提示「请先输入需求」', () => {
+    const { onSubmit } = renderComposer();
+    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent('请先输入需求');
+  });
+
+  it('附件下方不再重复展示「预览：…」大段文本', () => {
+    renderComposer({ uploads: [upload()] });
+    expect(screen.queryByText(/预览：/)).toBeNull();
+    expect(screen.getByText('周会记录.txt')).toBeInTheDocument();
+    expect(screen.getByText('453 字')).toBeInTheDocument();
+  });
+
+  it('开始输入后提示自动消失', () => {
+    renderComposer();
+    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+    expect(screen.getByRole('status')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '写周报' } });
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('运行中（disabled）才是真禁用', () => {

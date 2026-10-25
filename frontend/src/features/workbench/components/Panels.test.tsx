@@ -5,7 +5,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatCost, formatNumber } from '../../../shared/lib/format';
+import { formatCost } from '../../../shared/lib/format';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
 import { RunSummaryCard } from './RunSummaryCard';
 import type { UsageSummary } from '../state/workbench';
@@ -67,17 +67,17 @@ function summary(patch: Partial<UsageSummary> = {}): UsageSummary {
 /* ------------------------------------------------------------------ */
 
 describe('RunSummaryCard', () => {
-  it('完成的运行：展示 tokens / 成本 / 耗时与产物数', () => {
+  it('完成的运行：一行给出产物数与消耗', () => {
     render(
       <RunSummaryCard usage={summary()} artifactCount={2} auditEnabled onOpenAudit={vi.fn()} />,
     );
 
     expect(screen.getByText('运行完成')).toBeInTheDocument();
-    expect(screen.getByText(formatNumber(8123))).toBeInTheDocument();
-    expect(screen.getByText(formatCost(0.06))).toBeInTheDocument();
-    expect(screen.getByText('41.7 s')).toBeInTheDocument();
-    expect(screen.getByText(/产物 2 个/)).toBeInTheDocument();
-    expect(screen.getByText('无审批动作')).toBeInTheDocument();
+    expect(screen.getByText('产物 2 个')).toBeInTheDocument();
+    expect(screen.getByText('共消耗 8,123 tokens')).toBeInTheDocument();
+    expect(screen.getByText('¥0.06')).toBeInTheDocument();
+    // 三栏仪表盘（耗时单列）已删除，不再出现这些字样
+    expect(screen.queryByText('耗时')).toBeNull();
   });
 
   it('审批被拒绝：标题变警示文案', () => {
@@ -92,24 +92,16 @@ describe('RunSummaryCard', () => {
     expect(screen.getByText('运行结束（审批被拒绝，产物已保留）')).toBeInTheDocument();
   });
 
-  it('有审批记录时列出工具与决策；产物数回落 usage.artifact_ids', () => {
+  it('产物数回落 usage.artifact_ids', () => {
     render(
       <RunSummaryCard
-        usage={summary({
-          approvals: [
-            { approval_id: 'ap1', tool: 'doc.generate_report', decision: 'approved' },
-            { approval_id: 'ap2', tool: 'file.delete', decision: 'rejected' },
-          ],
-        })}
+        usage={summary()}
         artifactCount={0}
         auditEnabled={false}
         onOpenAudit={vi.fn()}
       />,
     );
-
-    expect(screen.getByText('doc.generate_report 已批准')).toBeInTheDocument();
-    expect(screen.getByText('file.delete 已拒绝')).toBeInTheDocument();
-    expect(screen.getByText(/产物 1 个/)).toBeInTheDocument();
+    expect(screen.getByText('产物 1 个')).toBeInTheDocument();
   });
 
   it('审计入口受开关控制', () => {

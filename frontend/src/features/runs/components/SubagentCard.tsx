@@ -1,13 +1,8 @@
-import { IconBot } from '../../../shared/ui/Icons';
-import { Badge, Card, CardEmpty, CardError, CardLoading } from '../../../shared/ui/primitives';
+import { IconBot, IconCheck, IconSpinner, IconX } from '../../../shared/ui/Icons';
+import { CardError, CardLoading } from '../../../shared/ui/primitives';
 import type { SubagentItem } from '../../../shared/types/view';
 
-const STATUS: Record<SubagentItem['status'], { label: string; tone: 'brand' | 'ok' | 'danger' }> = {
-  running: { label: '运行中', tone: 'brand' },
-  done: { label: '已完成', tone: 'ok' },
-  failed: { label: '失败', tone: 'danger' },
-};
-
+/** 子智能体：一行流水（谁在跑、跑到哪），不再单独占一张渐变卡片。 */
 export function SubagentCard({
   subagent,
   loading = false,
@@ -19,64 +14,54 @@ export function SubagentCard({
 }) {
   if (loading) {
     return (
-      <Card className="border-[#e9d7fe] bg-gradient-to-r from-accent-soft/70 to-surface">
-        <CardLoading label="子智能体启动中…" rows={2} />
-      </Card>
+      <div className="rounded-control border border-line bg-surface px-2.5 py-2">
+        <CardLoading label="子智能体启动中…" rows={1} />
+      </div>
     );
   }
 
   if (error) {
     return (
-      <Card className="border-danger-line">
+      <div className="rounded-control border border-danger-line bg-surface px-2.5 py-2">
         <CardError message={error} />
-      </Card>
+      </div>
     );
   }
 
   if (!subagent) {
-    return (
-      <Card>
-        <CardEmpty label="暂无子智能体" hint="任务拆分后，执行成员会出现在这里" />
-      </Card>
-    );
+    return <div className="px-2.5 py-1.5 text-mini text-faint">暂无子智能体</div>;
   }
 
-  const status = STATUS[subagent.status];
+  const status = {
+    running: { label: '运行中', className: 'text-brand' },
+    done: { label: '已完成', className: 'text-ok' },
+    failed: { label: '失败', className: 'text-danger' },
+  }[subagent.status];
 
   return (
-    <Card className="border-[#e9d7fe] bg-gradient-to-r from-accent-soft/60 to-surface">
-      <div className="flex items-start gap-2.5 px-4 py-3">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent">
-          <IconBot size={15} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="text-mini font-semibold text-ink">{subagent.name}</span>
-            <Badge tone={status.tone} dot={subagent.status === 'running'}>
-              {status.label}
-            </Badge>
-          </div>
-          <div className="mt-0.5 text-caption text-muted">
-            {subagent.role ?? '子智能体'}
-            {subagent.summary ? <span className="text-faint"> · {subagent.summary}</span> : null}
-          </div>
-          {subagent.tools.length > 0 ? (
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {subagent.tools.map((tool) => (
-                <span
-                  key={tool}
-                  className="rounded-chip border border-line bg-surface px-1.5 py-[1px] font-mono text-caption text-ink-soft"
-                >
-                  {tool}
-                </span>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        <span className="shrink-0 rounded-chip border border-[#e9d7fe] bg-accent-soft px-1.5 py-[1px] text-caption text-accent">
-          子智能体
+    <div className="rounded-control border border-[#e9d7fe] bg-accent-soft/35 px-2.5 py-1.5">
+      <div className="flex items-center gap-2">
+        <IconBot size={13} className="shrink-0 text-accent" />
+        <span className="shrink-0 text-mini font-medium text-ink">{subagent.name}</span>
+        {subagent.role ? (
+          <span className="shrink-0 text-caption text-faint">{subagent.role}</span>
+        ) : null}
+        <span
+          className={`ml-auto inline-flex shrink-0 items-center gap-1 text-caption ${status.className}`}
+        >
+          {subagent.status === 'running' ? (
+            <IconSpinner size={11} />
+          ) : subagent.status === 'done' ? (
+            <IconCheck size={11} />
+          ) : (
+            <IconX size={11} />
+          )}
+          {status.label}
         </span>
       </div>
-    </Card>
+      {subagent.summary ? (
+        <div className="mt-0.5 truncate pl-[21px] text-caption text-muted">{subagent.summary}</div>
+      ) : null}
+    </div>
   );
 }

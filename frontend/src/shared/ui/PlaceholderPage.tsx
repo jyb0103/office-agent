@@ -1,12 +1,21 @@
 import { Link } from 'react-router-dom';
 import { FEATURE_FLAGS, PLACEHOLDER_NAV } from '../config/feature-flags';
 import { toggleTheme, useTheme } from '../lib/theme';
-import { IconArrowRight, IconBook, IconChevronLeft, IconLogo, IconMoon, IconSun } from './Icons';
+import {
+  IconArrowRight,
+  IconBook,
+  IconChevronLeft,
+  IconLogo,
+  IconMoon,
+  IconSparkle,
+  IconSun,
+} from './Icons';
 import { Badge, Button, IconButton } from './primitives';
 import type { PlaceholderRoute } from '../config/feature-flags';
 
 const ICONS = {
   knowledge: IconBook,
+  skills: IconSparkle,
 } as const;
 
 /** 占位页（计划书 6.4）：路由已注册、入口可点、有「即将上线」空状态。 */

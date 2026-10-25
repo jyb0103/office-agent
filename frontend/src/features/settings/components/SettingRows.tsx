@@ -23,7 +23,7 @@ export function SettingSection({
         <div className="min-w-0 flex-1">
           <h2 className="text-regular font-semibold text-ink">{title}</h2>
           {description ? (
-            <p className="mt-0.5 text-caption leading-relaxed text-muted">{description}</p>
+            <p className="mt-1 text-body leading-relaxed text-muted">{description}</p>
           ) : null}
         </div>
         {action ? <div className="shrink-0">{action}</div> : null}
@@ -51,11 +51,11 @@ export function SettingRow({
     <div className="border-b border-line px-5 py-3.5 last:border-b-0">
       <div className={stacked ? 'space-y-2' : 'flex items-start gap-6'}>
         <div className="min-w-0 flex-1">
-          <div className="text-mini font-medium text-ink">{title}</div>
+          <div className="text-regular font-medium text-ink">{title}</div>
           {description ? (
-            <div className="mt-0.5 text-caption leading-relaxed text-muted">{description}</div>
+            <div className="mt-1 text-body leading-relaxed text-muted">{description}</div>
           ) : null}
-          {error ? <div className="mt-1 text-caption text-danger">{error}</div> : null}
+          {error ? <div className="mt-1 text-mini text-danger">{error}</div> : null}
         </div>
         {children ? (
           <div className={stacked ? '' : 'flex w-[15rem] shrink-0 items-center justify-end gap-2'}>

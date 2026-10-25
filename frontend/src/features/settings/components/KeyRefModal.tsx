@@ -67,7 +67,7 @@ export function KeyRefModal({
     >
       <div className="flex items-start gap-2 rounded-control border border-brand-line bg-brand-soft px-2.5 py-2 text-caption text-brand-strong">
         <span className="min-w-0">
-          在开放平台创建 Key 后粘贴到下方，点保存即可直接生效，无需手动改环境变量或重启后端。
+          在开放平台创建 Key 后粘贴到下面，点保存就立即生效，不用改配置文件，也不用重启。
         </span>
       </div>
       <button
@@ -127,13 +127,13 @@ export function KeyRefModal({
         ) : null}
         <p className="mt-1 text-caption text-faint">
           默认使用 {DEFAULT_ENV_NAME[model.provider] ?? `${model.provider.toUpperCase()}_API_KEY`}
-          ；改动后请保持与后端读取的名字一致。
+          ；改了名字之后，请确保读取 Key 的地方用的是同一个名字。
         </p>
       </details>
 
       {error ? <p className="mt-1.5 text-caption text-danger">{error}</p> : null}
       <p className="mt-2 text-caption text-faint">
-        明文只写入本机 .env 与服务端内存，界面仅显示掩码；不会上传到任何第三方。
+        Key 只保存在这台电脑上，界面上只显示掩码；不会上传到任何第三方。
       </p>
     </Modal>
   );

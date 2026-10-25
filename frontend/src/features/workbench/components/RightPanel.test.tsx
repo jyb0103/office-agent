@@ -5,7 +5,7 @@
  * 1. 只保留「审批 / 产物」，素材区与用量额度区已按需求删除；
  * 2. 审批待办与历史要分开呈现，待办优先。
  */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RightPanel } from './RightPanel';
 import type { ApprovalItem, ArtifactItem } from '../state/workbench';
@@ -60,15 +60,7 @@ const noop = () => {};
 function renderPanel(
   props: Partial<React.ComponentProps<typeof RightPanel>> = {},
 ): ReturnType<typeof render> {
-  return render(
-    <RightPanel
-      approvals={[]}
-      artifacts={[]}
-      onDecision={noop}
-      onLoadArtifactMeta={noop}
-      {...props}
-    />,
-  );
+  return render(<RightPanel approvals={[]} artifacts={[]} onDecision={noop} {...props} />);
 }
 
 describe('RightPanel', () => {
@@ -96,15 +88,20 @@ describe('RightPanel', () => {
     expect(screen.getByText('1 项待确认')).toBeTruthy();
   });
 
-  it('已决策的审批进入历史区，不算待办', () => {
+  it('已决策的审批收进折叠组，默认不占位、也不算待办', () => {
     renderPanel({ approvals: [makeApproval({ decision: 'approved', decided_at: 'x' })] });
-    expect(screen.getByText('已批准')).toBeTruthy();
     expect(screen.getByText('无待办')).toBeTruthy();
     expect(screen.queryByTestId('approval-card')).toBeNull();
+    // 默认收起：只剩一行「已处理 1 条」
+    expect(screen.queryByText('已批准')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /已处理 1 条/ }));
+    expect(screen.getByText('已批准')).toBeTruthy();
   });
 
-  it('拒绝的审批显示已拒绝', () => {
+  it('拒绝的审批展开后显示已拒绝', () => {
     renderPanel({ approvals: [makeApproval({ decision: 'rejected' })] });
+    fireEvent.click(screen.getByRole('button', { name: /已处理 1 条/ }));
     expect(screen.getByText('已拒绝')).toBeTruthy();
   });
 

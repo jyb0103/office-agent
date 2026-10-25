@@ -76,7 +76,11 @@ export interface UploadItem {
   local_id: string;
   filename: string;
   size: number;
-  status: 'uploading' | 'parsed' | 'error';
+  /**
+   * staged = 还没开会话，文件只留在本地队列里等任务提交（避免「选文件就凭空多一个会话」）。
+   * 提交任务时才会真正上传。
+   */
+  status: 'staged' | 'uploading' | 'parsed' | 'error';
   /** 0-100 上传进度（XHR progress）。 */
   progress?: number;
   chars?: number;
@@ -86,6 +90,8 @@ export interface UploadItem {
   artifact_id?: string;
   ext?: string;
   error: string | null;
+  /** staged 状态下暂存的原始文件；上传成功后即释放。 */
+  file?: File;
 }
 
 export interface HealthState {
@@ -201,6 +207,7 @@ export type WorkbenchAction =
   | { type: 'approval/decided'; approvalId: string; decision: ApprovalDecision; at: string }
   | { type: 'approval/error'; approvalId: string; message: string }
   | { type: 'upload/start'; item: UploadItem }
+  | { type: 'upload/begin'; localId: string }
   | { type: 'upload/progress'; localId: string; progress: number }
   | { type: 'upload/preview'; localId: string; preview: string }
   | { type: 'upload/success'; localId: string; response: UploadResponse }

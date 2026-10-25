@@ -7,23 +7,28 @@ import {
   IconSpinner,
   IconX,
 } from '../../../shared/ui/Icons';
-import { Badge, Card, CardEmpty, CardError, CardLoading } from '../../../shared/ui/primitives';
+import { CardError, CardLoading } from '../../../shared/ui/primitives';
 import type { TodoStatus } from '../../../shared/types/events';
 import type { PlanSnapshot } from '../../../shared/types/view';
 
 function TodoIcon({ status }: { status: TodoStatus }) {
   switch (status) {
     case 'completed':
-      return <IconCheckCircle size={16} className="shrink-0 text-ok" />;
+      return <IconCheckCircle size={13} className="shrink-0 text-ok" />;
     case 'in_progress':
-      return <IconSpinner size={16} className="shrink-0 text-brand" />;
+      return <IconSpinner size={13} className="shrink-0 text-brand" />;
     case 'cancelled':
-      return <IconX size={16} className="shrink-0 text-faint" />;
+      return <IconX size={13} className="shrink-0 text-faint" />;
     default:
-      return <IconCircle size={16} className="shrink-0 text-line-strong" />;
+      return <IconCircle size={13} className="shrink-0 text-line-strong" />;
   }
 }
 
+/**
+ * 执行计划：一行流水（步骤数 + 当前在做什么），点开才展开明细。
+ * 之前的整卡 + 头部 + 进度条 + 「收起/展开」占了太多纵向空间，
+ * 用户要的是「扫一眼就知道在干什么」，不是一块仪表盘。
+ */
 export function PlanCard({
   plan,
   loading = false,
@@ -33,7 +38,7 @@ export function PlanCard({
   loading?: boolean;
   error?: string | null;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   const stats = useMemo(() => {
     const todos = plan?.todos ?? [];
@@ -51,118 +56,96 @@ export function PlanCard({
 
   if (loading) {
     return (
-      <Card>
-        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-brand-soft text-brand">
-            <IconList size={15} />
-          </span>
-          <span className="text-regular font-semibold text-ink">执行计划</span>
-        </div>
-        <CardLoading label="正在生成计划…" rows={3} />
-      </Card>
+      <div className="rounded-control border border-line bg-surface px-2.5 py-2">
+        <CardLoading label="正在生成计划…" rows={2} />
+      </div>
     );
   }
 
   if (error) {
     return (
-      <Card>
-        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-danger-soft text-danger">
-            <IconList size={15} />
-          </span>
-          <span className="text-regular font-semibold text-ink">执行计划</span>
-        </div>
+      <div className="rounded-control border border-danger-line bg-surface px-2.5 py-2">
         <CardError message={error} />
-      </Card>
+      </div>
     );
   }
 
   if (!plan || plan.todos.length === 0) {
     return (
-      <Card>
-        <div className="flex items-center gap-2.5 px-4 py-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-brand-soft text-brand">
-            <IconList size={15} />
-          </span>
-          <span className="text-regular font-semibold text-ink">执行计划</span>
-        </div>
-        <CardEmpty label="计划尚未生成" hint="任务开始后，这里会出现执行步骤" />
-      </Card>
+      <div className="flex items-center gap-2 px-2.5 py-1.5 text-mini text-faint">
+        <IconList size={13} />
+        计划尚未生成
+      </div>
     );
   }
 
+  const summary = stats.current
+    ? `正在：${stats.current.content}`
+    : stats.done === stats.total
+      ? '全部步骤已完成'
+      : '等待下一步';
+
   return (
-    <Card>
+    <div className="overflow-hidden rounded-control border border-line bg-surface">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2.5 px-4 py-3 text-left"
+        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-hover"
         aria-expanded={open}
       >
-        <span className="flex h-7 w-7 items-center justify-center rounded-control bg-brand-soft text-brand">
-          <IconList size={15} />
-        </span>
-        <span className="text-regular font-semibold text-ink">执行计划</span>
-        <Badge tone={stats.current ? 'brand' : 'ok'}>
+        <IconList size={13} className="shrink-0 text-brand" />
+        <span className="shrink-0 text-mini font-medium text-ink">执行计划</span>
+        <span className="shrink-0 text-mini text-faint">
           {stats.done}/{stats.total} 已完成
-        </Badge>
-        <span className="ml-auto text-caption text-faint">{open ? '收起' : '展开'}</span>
+        </span>
+        <span className="min-w-0 flex-1 truncate text-mini text-muted">{summary}</span>
         <IconChevronDown
-          size={15}
-          className={`text-faint transition-transform ${open ? '' : '-rotate-90'}`}
+          size={13}
+          className={`shrink-0 text-faint transition-transform ${open ? '' : '-rotate-90'}`}
         />
       </button>
 
-      <div className="px-4 pb-3">
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-          <div
-            className="h-full rounded-full bg-brand transition-all duration-500"
-            style={{ width: `${stats.percent}%` }}
-          />
-        </div>
+      {/* 2px 细线就够了：既能看出进度，又不占一行高度 */}
+      <div className="h-[2px] w-full bg-surface-sunken">
+        <div
+          className="h-full bg-brand transition-all duration-500"
+          style={{ width: `${stats.percent}%` }}
+        />
       </div>
 
       {open ? (
-        <ul className="space-y-1 px-3 pb-3">
+        <ul className="space-y-px px-1.5 py-1.5">
           {stats.todos.map((todo) => {
             const isActive = todo.status === 'in_progress';
             return (
               <li
                 key={todo.id}
-                className={`flex items-center gap-2.5 rounded-control px-2 py-1.5 ${
-                  isActive
-                    ? 'border-l-2 border-brand bg-brand-soft/70'
-                    : 'border-l-2 border-transparent'
+                className={`flex items-center gap-2 rounded-control px-1.5 py-1 ${
+                  isActive ? 'bg-brand-soft/60' : ''
                 }`}
               >
                 <TodoIcon status={todo.status} />
                 <span
                   className={
                     todo.status === 'completed'
-                      ? 'text-mini text-muted'
+                      ? 'truncate text-mini text-muted'
                       : todo.status === 'cancelled'
-                        ? 'text-mini text-faint line-through'
+                        ? 'truncate text-mini text-faint line-through'
                         : isActive
-                          ? 'text-mini font-medium text-ink'
-                          : 'text-mini text-ink-soft'
+                          ? 'truncate text-mini font-medium text-ink'
+                          : 'truncate text-mini text-ink-soft'
                   }
                 >
                   {todo.content}
                 </span>
                 {isActive ? (
-                  <span className="ml-auto text-caption text-brand">进行中</span>
-                ) : todo.status === 'cancelled' ? (
-                  <span className="ml-auto text-caption text-faint">已取消</span>
+                  <span className="ml-auto shrink-0 text-caption text-brand">进行中</span>
                 ) : null}
               </li>
             );
           })}
         </ul>
-      ) : stats.current ? (
-        <div className="px-4 pb-3 text-mini text-muted">
-          当前：<span className="text-ink-soft">{stats.current.content}</span>
-        </div>
       ) : null}
-    </Card>
+    </div>
   );
 }

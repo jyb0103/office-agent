@@ -73,6 +73,11 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       return {
         ...state,
         sessions: state.sessions.filter((session) => session.thread_id !== action.threadId),
+        // 侧栏「最近会话 N」要立刻减一：之前只删列表项，数字要等下一次刷新才变
+        sessionsMeta: {
+          ...state.sessionsMeta,
+          total: Math.max(0, state.sessionsMeta.total - 1),
+        },
         ...(state.threadId === action.threadId
           ? {
               threadId: null,
@@ -114,6 +119,11 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           action.thread,
           ...state.sessions.filter((session) => session.thread_id !== action.thread.thread_id),
         ]),
+        sessionsMeta: state.sessions.some(
+          (session) => session.thread_id === action.thread.thread_id,
+        )
+          ? state.sessionsMeta
+          : { ...state.sessionsMeta, total: state.sessionsMeta.total + 1 },
         sessionsStatus: 'ready',
       };
 
@@ -284,6 +294,17 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 
     case 'upload/start':
       return { ...state, uploads: [...state.uploads, action.item] };
+
+    case 'upload/begin':
+      // 本地暂存（staged）→ 真正开始上传
+      return {
+        ...state,
+        uploads: state.uploads.map((upload) =>
+          upload.local_id === action.localId
+            ? { ...upload, status: 'uploading', progress: 0, error: null }
+            : upload,
+        ),
+      };
 
     case 'upload/progress':
       return {

@@ -54,7 +54,7 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex select-none items-center justify-center font-medium transition-colors duration-150 disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
+      className={`inline-flex shrink-0 select-none items-center justify-center font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${BUTTON_SIZES[size]} ${className}`}
       {...rest}
     >
       {loading ? <IconSpinner size={size === 'sm' ? 13 : 15} /> : leading}
@@ -211,11 +211,16 @@ export function Tooltip({
   label,
   shortcut,
   side = 'bottom',
+  className = 'inline-flex',
   children,
 }: {
   label: string;
   shortcut?: string;
   side?: 'bottom' | 'top';
+  /** 包裹层样式：默认 inline-flex（跟按钮/链接同宽）；
+   *  包整行按钮时传 `block w-full`，否则内部 w-full 只有文字那么宽，
+   *  鼠标划过的底色会短一截（这就是「框架那么宽、背景阴影那么短」的原因）。 */
+  className?: string;
   children: ReactNode;
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
@@ -275,7 +280,7 @@ export function Tooltip({
   return (
     <span
       ref={anchorRef}
-      className="inline-flex"
+      className={className}
       onMouseEnter={show}
       onMouseLeave={() => setPos(null)}
       onFocus={show}
@@ -288,7 +293,7 @@ export function Tooltip({
               ref={tipRef}
               role="tooltip"
               style={{ top: pos.top, left: pos.left }}
-              className={`pointer-events-none fixed z-[80] inline-flex max-w-[280px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-tooltip px-2 py-1 text-caption text-tooltip-ink shadow-pop ${
+              className={`pointer-events-none fixed z-[80] inline-flex max-w-[300px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-tooltip px-2.5 py-1.5 text-mini font-medium leading-snug text-tooltip-ink shadow-pop ring-1 ring-black/10 ${
                 pos.placement === 'top' ? '-translate-y-full' : ''
               }`}
             >
@@ -311,11 +316,14 @@ export function Modal({
   onClose,
   children,
   footer,
+  size = 'sm',
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
+  /** sm：确认类小弹窗；lg：文档预览这类需要横向空间的内容 */
+  size?: 'sm' | 'lg';
 }) {
   // 注意：这里监听的是 window 原生事件，必须用 DOM 的 KeyboardEvent，
   // 不能用 React 的合成事件类型（两者结构不兼容）。
@@ -340,7 +348,9 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="rise-in relative w-full max-w-[380px] rounded-card border border-line bg-surface shadow-pop"
+        className={`rise-in relative w-full rounded-card border border-line bg-surface shadow-pop ${
+          size === 'lg' ? 'max-w-[860px]' : 'max-w-[380px]'
+        }`}
       >
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
           <span className="text-regular font-semibold text-ink">{title}</span>

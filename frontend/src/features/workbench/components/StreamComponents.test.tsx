@@ -12,7 +12,6 @@ import { Markdown } from './Markdown';
 import { MessageBubble } from './MessageBubble';
 import { StatusBar } from './StatusBar';
 import { ThinkingBlock } from './ThinkingBlock';
-import type { TaskTemplate } from '../../../shared/config/templates';
 import type { ChatMessage, HealthState, ThinkingItem, TimelineItem } from '../state/workbench';
 
 const AT = '2026-10-24T12:00:00.000Z';
@@ -215,6 +214,63 @@ describe('ChatStream', () => {
     expect(within(stream).queryByText('空态')).toBeNull();
   });
 
+  it('连续的工具 / 计划 / 子智能体默认收成一行「执行过程」', () => {
+    const traceItems: TimelineItem[] = [
+      {
+        kind: 'plan',
+        id: 'p1',
+        plan: {
+          run_id: 'r1',
+          todos: [
+            { id: '1', content: '读取素材', status: 'completed' },
+            { id: '2', content: '生成报告产物', status: 'in_progress' },
+          ],
+          updated_at: AT,
+        },
+      },
+      {
+        kind: 'tool',
+        id: 'to1',
+        tool: {
+          id: 'to1',
+          run_id: 'r1',
+          tool: 'doc.list_inputs',
+          ok: true,
+          risk: 'low',
+          summary: '共 1 个素材文件',
+          duration_ms: 0,
+          created_at: AT,
+        },
+      },
+      {
+        kind: 'subagent',
+        id: 's1',
+        subagent: {
+          id: 's1',
+          name: '文档智能体',
+          status: 'running',
+          summary: '已读取 1 个文件',
+          tools: [],
+          updated_at: AT,
+        },
+      },
+    ];
+
+    render(<ChatStream items={traceItems} status="streaming" emptyState={null} />);
+
+    // 默认折叠：只有一个摘要行，具体步骤与工具明细都不出现
+    const summary = screen.getByRole('button', { name: /执行过程/ });
+    expect(summary).toHaveTextContent('1/2 已完成');
+    expect(summary).toHaveTextContent('正在：生成报告产物');
+    expect(screen.queryByText('共 1 个素材文件')).toBeNull();
+    expect(screen.queryByText('文档智能体')).toBeNull();
+
+    // 点开才逐条展开
+    fireEvent.click(summary);
+    expect(screen.getByText('共 1 个素材文件')).toBeInTheDocument();
+    expect(screen.getByText('文档智能体')).toBeInTheDocument();
+  });
+
   it('等待审批时给出「运行已暂停」提示', () => {
     render(<ChatStream items={items} status="waiting_approval" emptyState={null} />);
     expect(screen.getByText('运行已暂停，等待在右侧完成审批')).toBeInTheDocument();
@@ -359,7 +415,7 @@ describe('StatusBar', () => {
     });
 
     expect(screen.getByText('上传失败')).toBeInTheDocument();
-    expect(screen.getByText('trace: tr-1')).toBeInTheDocument();
+    expect(screen.getByText('tr-1')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '关闭提示' }));
     expect(props.onDismissNotice).toHaveBeenCalledTimes(1);
@@ -367,7 +423,7 @@ describe('StatusBar', () => {
 
   it('后端不可达时给连接指引（mock 模式下不出现）', () => {
     const unreachable = renderBar({ health: health('unreachable') });
-    expect(screen.getByText(/后端未连接/)).toBeInTheDocument();
+    expect(screen.getByText(/还没连上本地服务/)).toBeInTheDocument();
     unreachable.unmount();
 
     // mock 模式本来就没有后端可连，这条提示不该出现
@@ -390,7 +446,7 @@ describe('StatusBar', () => {
         onOpenAudit={vi.fn()}
       />,
     );
-    expect(screen.queryByText(/后端未连接/)).toBeNull();
+    expect(screen.queryByText(/还没连上本地服务/)).toBeNull();
     unmount();
   });
 
@@ -448,18 +504,13 @@ describe('StatusBar', () => {
 /* ------------------------------------------------------------------ */
 
 describe('EmptyState', () => {
-  it('上传入口与模板都能点', () => {
+  it('只保留上传入口，不再出现模板', () => {
     const onUploadRequest = vi.fn();
-    const onTemplate = vi.fn();
-    render(<EmptyState onUploadRequest={onUploadRequest} onTemplate={onTemplate} />);
+    render(<EmptyState onUploadRequest={onUploadRequest} />);
 
     expect(screen.getByText('把一份材料，变成可交付的文档')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /上传素材/ }));
     expect(onUploadRequest).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(screen.getByRole('button', { name: /周报/ }));
-    const picked = onTemplate.mock.calls[0]?.[0] as TaskTemplate;
-    expect(picked.id).toBe('weekly');
-    expect(picked.prompt).toContain('周报');
+    expect(screen.queryByText(/或从模板开始/)).toBeNull();
   });
 });

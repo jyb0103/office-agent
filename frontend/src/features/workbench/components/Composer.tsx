@@ -9,6 +9,7 @@ import {
   IconAlertTriangle,
   IconCheckCircle,
   IconFile,
+  IconFolder,
   IconPaperclip,
   IconSend,
   IconShield,
@@ -29,38 +30,64 @@ const ACCEPT = '.docx,.txt,.md,.csv,.pdf,.xlsx';
 function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => void }) {
   const isError = upload.status === 'error';
   const isUploading = upload.status === 'uploading';
+  /** 还没开会话：文件在本地排队，等发送任务时才上传 */
+  const isStaged = upload.status === 'staged';
 
   return (
-    <Tooltip label={upload.error ?? upload.filename} side="top">
+    <Tooltip
+      label={upload.error ?? (isStaged ? `${upload.filename}（发送任务时上传）` : upload.filename)}
+      side="top"
+    >
       <div
-        className={`flex max-w-full items-center gap-1.5 rounded-chip border px-2 py-1 text-caption ${
+        className={`flex max-w-full items-center gap-2 rounded-control border py-1 pr-1 pl-1.5 text-caption shadow-card transition-colors ${
           isError
             ? 'border-danger-line bg-danger-soft text-danger'
-            : 'border-line bg-surface-soft text-ink-soft'
+            : isStaged
+              ? 'border-line-strong bg-surface-sunken text-ink-soft hover:border-brand-line hover:bg-surface-hover'
+              : isUploading
+                ? 'border-brand-line bg-brand-soft text-ink-soft'
+                : 'border-line-strong bg-surface-sunken text-ink-soft hover:border-brand-line hover:bg-surface-hover'
         }`}
       >
-        {isError ? (
-          <IconAlertTriangle size={12} />
-        ) : isUploading ? (
-          <IconSpinner size={12} className="text-brand" />
-        ) : (
-          <IconCheckCircle size={12} className="text-ok" />
-        )}
-        <span className="shrink-0 rounded-chip bg-surface-sunken px-1 text-[10px] font-medium text-muted">
+        {/* 状态灯：深一档的圆底把图标托起来，比裸图标更容易一眼扫到 */}
+        <span
+          className={`grid h-5 w-5 shrink-0 place-items-center rounded-full bg-surface ${
+            isError
+              ? 'text-danger'
+              : isUploading
+                ? 'text-brand'
+                : isStaged
+                  ? 'text-muted'
+                  : 'text-ok'
+          }`}
+        >
+          {isError ? (
+            <IconAlertTriangle size={12} />
+          ) : isUploading ? (
+            <IconSpinner size={12} />
+          ) : isStaged ? (
+            <IconFile size={12} />
+          ) : (
+            <IconCheckCircle size={12} />
+          )}
+        </span>
+        <span className="shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[10px] font-semibold tracking-wide text-brand ring-1 ring-brand-line">
           {uploadTypeLabel(upload.filename, upload.ext)}
         </span>
-        <span className="max-w-[11.25rem] truncate">{upload.filename}</span>
-        <span className="text-faint">
+        <span className="max-w-[11.25rem] truncate font-medium text-ink">{upload.filename}</span>
+        <span className="shrink-0 tabular-nums text-faint">
           {isUploading
             ? `上传中 ${upload.progress ?? 0}%`
             : isError
               ? '失败'
-              : upload.chars != null
-                ? `${upload.chars} 字`
-                : formatBytes(upload.size)}
+              : isStaged
+                ? '待发送'
+                : upload.chars != null
+                  ? `${upload.chars} 字`
+                  : formatBytes(upload.size)}
         </span>
         {isUploading ? (
-          <span className="h-1 w-10 overflow-hidden rounded-full bg-surface-sunken">
+          <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-surface-hover">
             <span
               className="block h-full rounded-full bg-brand transition-all"
               style={{ width: `${upload.progress ?? 0}%` }}
@@ -69,7 +96,7 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
         ) : null}
         <IconButton
           label="移除"
-          className="h-5 w-5 hover:bg-black/5"
+          className="h-5 w-5 shrink-0 hover:bg-surface-hover"
           onClick={onRemove}
           disabled={isUploading}
         >
@@ -98,6 +125,8 @@ export function Composer({
   model,
   isMock,
   onModelChanged,
+  project,
+  onClearProject,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -120,12 +149,16 @@ export function Composer({
   isMock?: boolean;
   /** 切换模型后回调（外层刷新健康检查）。 */
   onModelChanged?: () => void;
+  /** 本次任务关联的项目（左栏选中的文档文件夹）。 */
+  project?: { id: string; name: string; fileCount?: number } | null;
+  onClearProject?: () => void;
 }) {
   const innerRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = externalTextareaRef ?? innerRef;
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const [dragging, setDragging] = useState(false);
+  const [hint, setHint] = useState<string | null>(null);
 
   useEffect(() => {
     const element = textareaRef.current;
@@ -134,19 +167,35 @@ export function Composer({
     element.style.height = `${Math.min(element.scrollHeight, 176)}px`;
   }, [value, textareaRef]);
 
+  useEffect(() => {
+    if (!hint) return;
+    const timer = window.setTimeout(() => setHint(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [hint]);
+
   const canSend = value.trim().length > 0 && !disabled;
+  const readyUploads = uploads.filter(
+    (upload) => upload.status === 'parsed' || upload.status === 'staged',
+  ).length;
 
   /**
    * 发送按钮不再用 native disabled 表达「还没写内容」：
    * 实色主按钮却点不动、hover 也没反馈，观感像坏掉了。
-   * 现在没内容时点它 = 把焦点送回输入框；只有运行中 / 等审批才是真正的禁用。
+   * 点不动时把焦点送回输入框，并明确说清楚缺什么——
+   * 只丢了附件没写需求是最容易卡住的一步，得告诉用户「还差一句话」。
    */
   const submit = () => {
     if (disabled) return;
     if (!canSend) {
+      setHint(
+        readyUploads > 0
+          ? `已添加 ${readyUploads} 个素材，请再写一句需求，例如「把这份材料整理成 600 字周报」`
+          : '请先输入需求，再点发送',
+      );
       textareaRef.current?.focus();
       return;
     }
+    setHint(null);
     onSubmit();
   };
 
@@ -186,9 +235,11 @@ export function Composer({
         className={`rounded-xl border bg-surface shadow-card transition-all ${
           dragging
             ? 'border-brand border-dashed ring-4 ring-brand-soft'
-            : waitingApproval
-              ? 'border-warn-line'
-              : 'border-line-strong focus-within:border-brand-line focus-within:shadow-pop'
+            : hint
+              ? 'border-warn-line ring-4 ring-warn-soft'
+              : waitingApproval
+                ? 'border-warn-line'
+                : 'border-line-strong focus-within:border-brand-line focus-within:shadow-pop'
         }`}
       >
         {waitingApproval ? (
@@ -205,9 +256,29 @@ export function Composer({
           </div>
         ) : null}
 
+        {project ? (
+          <div className="flex flex-wrap gap-2 px-3 pt-2.5">
+            <div className="flex items-center gap-1.5 rounded-control border border-brand-line bg-brand-soft py-1 pr-1 pl-1.5 text-caption">
+              <IconFolder size={12} className="shrink-0 text-brand" />
+              <span className="shrink-0 rounded-chip bg-surface px-1 py-px text-[10px] font-semibold text-brand">
+                项目
+              </span>
+              <span className="max-w-[13rem] truncate font-medium text-ink">{project.name}</span>
+              {typeof project.fileCount === 'number' ? (
+                <span className="shrink-0 text-faint">{project.fileCount} 个文档</span>
+              ) : null}
+              {onClearProject ? (
+                <IconButton label="不带项目" className="h-5 w-5" onClick={onClearProject}>
+                  <IconX size={11} />
+                </IconButton>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         {uploads.length > 0 ? (
           <div className="px-3 pt-2.5">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {uploads.map((upload) => (
                 <UploadChip
                   key={upload.local_id}
@@ -216,21 +287,6 @@ export function Composer({
                 />
               ))}
             </div>
-            {uploads.some((upload) => upload.preview) ? (
-              <div className="mt-1.5 space-y-1 rounded-control border border-line bg-surface-soft px-2 py-1.5">
-                {uploads
-                  .filter((upload) => upload.preview)
-                  .map((upload) => (
-                    <div key={upload.local_id} className="text-caption text-muted">
-                      <span className="font-medium text-ink-soft">{upload.filename}</span>
-                      <span className="text-faint">
-                        {' '}
-                        · {upload.chars ?? 0} 字 · 预览：{upload.preview}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            ) : null}
           </div>
         ) : null}
 
@@ -238,7 +294,10 @@ export function Composer({
           ref={textareaRef}
           value={value}
           rows={1}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => {
+            if (hint) setHint(null);
+            onChange(event.target.value);
+          }}
           onKeyDown={handleKeyDown}
           onCompositionStart={() => {
             composingRef.current = true;
@@ -252,11 +311,25 @@ export function Composer({
               ? '等待审批中，暂不能发送新任务…'
               : isStreaming
                 ? '正在运行，可点击右下角停止…'
-                : '今天帮你做些什么？例如：把这份材料整理成 600 字周报'
+                : project
+                  ? `项目「${project.name}」已就位，说说要做什么？例如：把最近修改的合同汇总成台账`
+                  : uploads.length > 0
+                    ? '已添加素材，说说想让我做什么？例如：按周报格式整理成 600 字'
+                    : '今天帮你做些什么？例如：把这份材料整理成 600 字周报'
           }
           className="block max-h-[11rem] min-h-[2.75rem] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink placeholder:text-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-70"
           aria-label="任务输入框"
         />
+
+        {hint ? (
+          <div
+            role="status"
+            className="mx-2.5 mb-1 flex items-start gap-1.5 rounded-control border border-warn-line bg-warn-soft px-2.5 py-1.5 text-caption text-warn"
+          >
+            <IconAlertTriangle size={12} className="mt-[1px] shrink-0" />
+            <span>{hint}</span>
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2">
           <input

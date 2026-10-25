@@ -17,8 +17,11 @@ vi.mock('./api', async (importOriginal) => {
     artifactsApi: {
       ...actual.artifactsApi,
       listArtifacts: vi.fn(),
+      listTrash: vi.fn(),
       deleteArtifact: vi.fn(),
       deleteArtifacts: vi.fn(),
+      restoreArtifact: vi.fn(),
+      purgeArtifact: vi.fn(),
     },
   };
 });
@@ -28,6 +31,9 @@ vi.mock('../sessions', () => ({
 }));
 
 const listMock = vi.mocked(artifactsApi.listArtifacts);
+const trashMock = vi.mocked(artifactsApi.listTrash);
+const restoreMock = vi.mocked(artifactsApi.restoreArtifact);
+const purgeMock = vi.mocked(artifactsApi.purgeArtifact);
 const deleteOneMock = vi.mocked(artifactsApi.deleteArtifact);
 const deleteManyMock = vi.mocked(artifactsApi.deleteArtifacts);
 const threadsMock = vi.mocked(sessionsApi.listThreads);
@@ -74,6 +80,12 @@ beforeEach(() => {
     traceId: null,
   });
   deleteOneMock.mockResolvedValue({ data: {}, traceId: null });
+  trashMock.mockResolvedValue({
+    data: { artifacts: [], total: 0, page: 1, page_size: 100 },
+    traceId: null,
+  });
+  restoreMock.mockResolvedValue({ data: { restored: true }, traceId: null });
+  purgeMock.mockResolvedValue({ data: { purged: true }, traceId: null });
   deleteManyMock.mockResolvedValue({
     data: { requested: 0, deleted: 0, failed: [], trashed: [] },
     traceId: null,
@@ -129,7 +141,7 @@ describe('ArtifactsPage 多选删除', () => {
 
     await waitFor(() => expect(deleteManyMock).toHaveBeenCalledWith(['a1', 'a2']));
     expect(confirm).toHaveBeenCalledOnce();
-    expect(await screen.findByText('已删除 2 个产物')).toBeInTheDocument();
+    expect(await screen.findByText('已移入回收站 2 个产物')).toBeInTheDocument();
     // 首次加载 + 删除后刷新
     await waitFor(() => expect(listMock).toHaveBeenCalledTimes(2));
     confirm.mockRestore();
@@ -176,15 +188,165 @@ describe('ArtifactsPage 多选删除', () => {
     await waitFor(() => expect(screen.queryByText(/已选/)).toBeNull());
   });
 
-  it('单条删除仍保留原有确认流程', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  it('卡片上不再放单条删除，删除统一走勾选后的「删除选中」', async () => {
     renderPage();
+    await screen.findByText('报告.txt');
 
-    const deleteButtons = await screen.findAllByRole('button', { name: '删除' });
-    fireEvent.click(deleteButtons[0] as HTMLElement);
+    const cardDelete = screen
+      .queryAllByRole('button', { name: '删除' })
+      .filter((button) => button.closest('[data-testid="artifact-card"]'));
+    expect(cardDelete).toHaveLength(0);
+  });
+});
 
-    await waitFor(() => expect(deleteOneMock).toHaveBeenCalledWith('a1'));
-    expect(await screen.findByText('已删除 报告.txt')).toBeInTheDocument();
+describe('ArtifactsPage 筛选与回收站', () => {
+  it('筛选区只保留类型，会话筛选已去掉', async () => {
+    renderPage();
+    expect(await screen.findByText('报告.txt')).toBeInTheDocument();
+
+    expect(screen.getByLabelText('按类型筛选')).toBeInTheDocument();
+    expect(screen.queryByLabelText('按会话筛选')).toBeNull();
+    expect(screen.queryByText('全部会话')).toBeNull();
+  });
+
+  it('回收站：列出已删产物并可以恢复', async () => {
+    trashMock.mockResolvedValue({
+      data: {
+        artifacts: [
+          {
+            ...artifact({ artifact_id: 'a9', filename: '删掉的.txt' }),
+            deleted_at: '2026-10-25T02:00:00.000Z',
+            restorable: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      },
+      traceId: null,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /回收站/ }));
+
+    expect(await screen.findByText('删掉的.txt')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /恢复/ }));
+
+    await waitFor(() => expect(restoreMock).toHaveBeenCalledWith('a9'));
+    expect(await screen.findByText('已恢复：删掉的.txt')).toBeInTheDocument();
+  });
+
+  it('回收站：彻底删除需要确认，取消则不调用接口', async () => {
+    trashMock.mockResolvedValue({
+      data: {
+        artifacts: [
+          {
+            ...artifact({ artifact_id: 'a8', filename: '废稿.txt' }),
+            deleted_at: '2026-10-25T02:00:00.000Z',
+            restorable: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      },
+      traceId: null,
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /回收站/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /彻底删除/ }));
+
+    expect(confirm).toHaveBeenCalled();
+    expect(purgeMock).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: /彻底删除/ }));
+    await waitFor(() => expect(purgeMock).toHaveBeenCalledWith('a8'));
     confirm.mockRestore();
+  });
+
+  it('回收站：全选后可批量恢复', async () => {
+    trashMock.mockResolvedValue({
+      data: {
+        artifacts: [
+          {
+            ...artifact({ artifact_id: 'a7', filename: '废稿一.txt' }),
+            deleted_at: '2026-10-25T02:00:00.000Z',
+            restorable: true,
+          },
+          {
+            ...artifact({ artifact_id: 'a9', filename: '废稿二.txt' }),
+            deleted_at: '2026-10-25T03:00:00.000Z',
+            restorable: true,
+          },
+        ],
+        total: 2,
+        page: 1,
+        page_size: 100,
+      },
+      traceId: null,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /回收站/ }));
+
+    // 回收站卡片也带复选框，工具栏有全选
+    expect(await screen.findByRole('checkbox', { name: '选择 废稿一.txt' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: '全选本页' }));
+    expect(screen.getByText('已选 2 项')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /恢复选中/ }));
+    await waitFor(() => expect(restoreMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText('已恢复 2 个产物')).toBeInTheDocument();
+  });
+
+  it('回收站：全选后批量彻底删除需要确认', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    trashMock.mockResolvedValue({
+      data: {
+        artifacts: [
+          {
+            ...artifact({ artifact_id: 'a6', filename: '旧稿.txt' }),
+            deleted_at: '2026-10-25T02:00:00.000Z',
+            restorable: true,
+          },
+        ],
+        total: 1,
+        page: 1,
+        page_size: 100,
+      },
+      traceId: null,
+    });
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /回收站/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: '全选本页' }));
+    // 选中后工具栏出现「彻底删除」，卡片上的同名按钮也在，取工具栏那个（DOM 在前）
+    const purgeButtons = screen.getAllByRole('button', { name: /彻底删除/ });
+    fireEvent.click(purgeButtons[0] as HTMLElement);
+
+    await waitFor(() => expect(purgeMock).toHaveBeenCalledWith('a6'));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByText('已彻底删除 1 个产物')).toBeInTheDocument();
+    confirm.mockRestore();
+  });
+
+  it('预览在应用内弹窗打开，不再新开标签页', async () => {
+    const open = vi.fn();
+    vi.stubGlobal('open', open);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        status: 200,
+        text: async () => '预览正文',
+        arrayBuffer: async () => new ArrayBuffer(0),
+      })),
+    );
+
+    renderPage();
+    fireEvent.click((await screen.findAllByRole('button', { name: /预览/ }))[0] as HTMLElement);
+
+    expect(await screen.findByText('预览正文')).toBeInTheDocument();
+    expect(open).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

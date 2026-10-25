@@ -30,6 +30,10 @@ export interface RunStreamInput {
   mode?: RunMode;
   /** 产物格式（docx/pdf/xlsx/md/txt）；缺省由后端按素材推导。 */
   outputFormat?: string;
+  /** 当前项目：后端会把项目里的文档作为本轮素材一起交给 Agent。 */
+  projectId?: string;
+  /** 只带项目里的这些文件（相对路径）；不传则按最近修改取若干文档。 */
+  projectFiles?: string[];
   signal?: AbortSignal;
 }
 
@@ -263,6 +267,10 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
           message: input.message,
           ...(input.mode ? { mode: input.mode } : {}),
           ...(input.outputFormat ? { output_format: input.outputFormat } : {}),
+          ...(input.projectId ? { project_id: input.projectId } : {}),
+          ...(input.projectFiles && input.projectFiles.length > 0
+            ? { project_files: input.projectFiles }
+            : {}),
         }),
         signal: controller.signal,
       },

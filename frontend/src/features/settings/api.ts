@@ -130,6 +130,35 @@ export interface StorageRevealOut {
   error: string | null;
 }
 
+/** 目录选择器：只列子目录，够用户点进去选一个位置。 */
+export interface BrowseDirEntry {
+  name: string;
+  path: string;
+}
+
+export interface BrowseOut {
+  path: string;
+  parent: string | null;
+  dirs: BrowseDirEntry[];
+  roots: BrowseDirEntry[];
+  error: string | null;
+}
+
+export interface MkdirOut {
+  ok: boolean;
+  path: string | null;
+  error: string | null;
+}
+
+export interface StorageSetOut {
+  kind: StorageKind;
+  ok: boolean;
+  path: string;
+  exists?: boolean;
+  files?: number;
+  error: string | null;
+}
+
 export const settingsApi = {
   /** 健康检查 + 当前模式（mock/real）。 */
   async health(signal?: AbortSignal): Promise<ApiResponse<HealthOut>> {
@@ -194,6 +223,63 @@ export const settingsApi = {
     return requestV1<StorageRevealOut>('/storage/reveal', 'POST', {
       signal,
       body: JSON.stringify({ kind }),
+    });
+  },
+
+  /** 浏览本机文件夹（目录选择器）：只列子目录，不列文件。 */
+  async browseDir(path: string | null, signal?: AbortSignal): Promise<ApiResponse<BrowseOut>> {
+    if (isMockMode()) {
+      return {
+        data: {
+          path: path ?? 'C:\\Users\\demo',
+          parent: 'C:\\Users',
+          dirs: [{ name: 'Documents', path: 'C:\\Users\\demo\\Documents' }],
+          roots: [{ name: 'C:', path: 'C:\\' }],
+          error: null,
+        },
+        traceId: 'mock-trace',
+      };
+    }
+    const query = path ? `?path=${encodeURIComponent(path)}` : '';
+    return requestV1<BrowseOut>(`/storage/browse${query}`, 'GET', { signal });
+  },
+
+  /** 在浏览到的位置新建文件夹，省得用户先去资源管理器建好再回来选。 */
+  async makeDir(path: string, name: string, signal?: AbortSignal): Promise<ApiResponse<MkdirOut>> {
+    if (isMockMode()) {
+      return {
+        data: { ok: true, path: `${path}\\${name}`, error: null },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<MkdirOut>('/storage/browse/mkdir', 'POST', {
+      signal,
+      body: JSON.stringify({ path, name }),
+    });
+  },
+
+  /** 修改存储目录（绝对路径）；传 null 表示恢复默认目录。 */
+  async setStoragePath(
+    kind: StorageKind,
+    path: string | null,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<StorageSetOut>> {
+    if (isMockMode()) {
+      return {
+        data: {
+          kind,
+          ok: true,
+          path: path ?? `data/${kind}`,
+          exists: true,
+          files: 0,
+          error: null,
+        },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<StorageSetOut>('/storage/paths', 'PUT', {
+      signal,
+      body: JSON.stringify({ kind, path }),
     });
   },
 

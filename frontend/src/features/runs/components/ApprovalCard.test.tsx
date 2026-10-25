@@ -11,6 +11,8 @@ const approval: ApprovalItem = {
   risk: 'high',
   message: '即将生成报告文件，请确认',
   preview: {
+    title: '本周周报',
+    format: 'PDF',
     to: 'me@example.com',
     subject: '本周周报（2026-W43）',
     body_preview: '领导好，本周完成主链路联调。',
@@ -23,18 +25,37 @@ const approval: ApprovalItem = {
 };
 
 describe('ApprovalCard', () => {
-  it('展示动作、影响范围与操作按钮', () => {
+  it('只标出生成的文档类型，其余细节默认收起', () => {
     render(<ApprovalCard approval={approval} onDecision={vi.fn()} />);
 
     expect(screen.getByText('需要你确认')).toBeInTheDocument();
-    expect(screen.getAllByText('生成文档').length).toBeGreaterThan(0);
-    expect(screen.getByText('me@example.com')).toBeInTheDocument();
-    expect(screen.getByText('将生成文件并写入产物目录')).toBeInTheDocument();
+    expect(screen.getByText('生成文档')).toBeInTheDocument();
+    // 生成的类型（PDF）直接标在标题旁，不再显示「动作 / 标题 / 格式 / 影响范围」四行表
+    expect(screen.getByText('PDF')).toBeInTheDocument();
+
+    expect(screen.queryByText('me@example.com')).toBeNull();
+    expect(screen.queryByText('将生成文件并写入产物目录')).toBeNull();
+    expect(screen.queryByText('本周周报')).toBeNull();
+    // 技术编号只在详情里出现
+    expect(screen.queryByText('doc.generate_report')).toBeNull();
+
     expect(screen.getByRole('button', { name: /批准并继续/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /拒绝/ })).toBeInTheDocument();
-    // 完整预览参数 JSON 与「查看详情」已移除（对用户无用）
-    expect(screen.queryByRole('button', { name: /查看详情/ })).not.toBeInTheDocument();
-    expect(screen.queryByText('完整预览参数')).not.toBeInTheDocument();
+  });
+
+  it('查看详情展开标题、影响范围与技术编号', async () => {
+    const user = userEvent.setup();
+    render(<ApprovalCard approval={approval} onDecision={vi.fn()} />);
+
+    await user.click(screen.getByRole('button', { name: /查看详情/ }));
+
+    expect(screen.getByText('本周周报')).toBeInTheDocument();
+    expect(screen.getByText('将生成文件并写入产物目录')).toBeInTheDocument();
+    expect(screen.getByText('me@example.com')).toBeInTheDocument();
+    expect(screen.getByText('doc.generate_report')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /查看详情/ }));
+    expect(screen.queryByText('me@example.com')).toBeNull();
   });
 
   it('点击批准/拒绝回调对应 decision', async () => {

@@ -6,6 +6,7 @@
 export interface FeatureFlags {
   settings: boolean;
   knowledge: boolean;
+  skills: boolean;
   artifacts: boolean;
   audit: boolean;
 }
@@ -13,6 +14,7 @@ export interface FeatureFlags {
 export const FEATURE_FLAGS: FeatureFlags = {
   settings: true,
   knowledge: true,
+  skills: true,
   artifacts: true,
   audit: true,
 };
@@ -22,6 +24,8 @@ export type FeatureKey = keyof FeatureFlags;
 export interface NavItem {
   key: FeatureKey;
   label: string;
+  /** 左栏图标坞里的短标签：字号 12px 时「产物中心」这类四字会被截断。 */
+  short?: string;
   path: string;
   description: string;
   /** true = 已实现页面；false = 占位页 */
@@ -32,6 +36,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     key: 'artifacts',
     label: '产物中心',
+    short: '产物',
     path: '/artifacts',
     description: '跨会话产物、筛选、预览与下载',
     real: true,
@@ -39,20 +44,30 @@ export const NAV_ITEMS: NavItem[] = [
   {
     key: 'audit',
     label: '审计用量',
+    short: '用量',
     path: '/audit',
-    description: '运行审计与用量聚合、JSON/CSV 导出',
+    description: '运行审计与用量聚合',
     real: true,
   },
   {
     key: 'settings',
     label: '设置',
     path: '/settings',
-    description: '模型、审批与 mock 配置',
+    description: '模型、审批与界面设置',
+    real: true,
+  },
+  {
+    key: 'skills',
+    label: '技能',
+    short: '技能',
+    path: '/skills',
+    description: '已安装技能启停 + 内置规范包一览',
     real: true,
   },
   {
     key: 'knowledge',
     label: '知识库',
+    short: '知识库',
     path: '/knowledge',
     description: '沉淀常用模板与素材',
     real: false,

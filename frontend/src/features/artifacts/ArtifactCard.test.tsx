@@ -4,6 +4,7 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { artifactsApi } from './api';
 import { ArtifactCard } from './ArtifactCard';
 import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 import type { ArtifactItem } from '../../shared/types/view';
@@ -64,55 +65,40 @@ beforeEach(() => {
 
 describe('ArtifactCard', () => {
   it('展示文件名、类型标签、大小与时间', () => {
-    render(<ArtifactCard artifact={artifact()} onLoadMeta={vi.fn()} />);
+    render(<ArtifactCard artifact={artifact()} />);
     expect(screen.getByText('周报_2026-W43.docx')).toBeInTheDocument();
     expect(screen.getByText('Word 文档')).toBeInTheDocument();
     expect(screen.getByText('17.8 KB')).toBeInTheDocument();
   });
 
   it('未知类型回落展示原始扩展名', () => {
-    render(<ArtifactCard artifact={artifact({ type: 'pptx' })} onLoadMeta={vi.fn()} />);
+    render(<ArtifactCard artifact={artifact({ type: 'pptx' })} />);
     expect(screen.getByText('pptx')).toBeInTheDocument();
   });
 
-  it('未加载校验信息时点击触发 onLoadMeta', () => {
-    const onLoadMeta = vi.fn();
-    render(<ArtifactCard artifact={artifact()} onLoadMeta={onLoadMeta} />);
-
-    fireEvent.click(screen.getByRole('button', { name: '加载校验信息' }));
-    expect(onLoadMeta).toHaveBeenCalledWith('a1');
-  });
-
-  it('加载中按钮禁用且文案变「校验中…」', () => {
-    render(<ArtifactCard artifact={artifact({ meta_status: 'loading' })} onLoadMeta={vi.fn()} />);
-    const button = screen.getByRole('button', { name: '校验中…' });
-    expect(button).toBeDisabled();
-  });
-
-  it('已有 sha256 时展示前 12 位', () => {
+  it('不再展示 SHA256 校验值（用户看不懂那串字符）', () => {
     render(
       <ArtifactCard
         artifact={artifact({ meta: { sha256: '9f2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e' } })}
-        onLoadMeta={vi.fn()}
       />,
     );
-    expect(screen.getByText('SHA256 9f2c4a6b8d0e…')).toBeInTheDocument();
+    expect(screen.queryByText(/SHA256/)).toBeNull();
   });
 
-  it('元数据失败时展示错误文案', () => {
-    render(
-      <ArtifactCard
-        artifact={artifact({ meta_status: 'error', meta_error: '产物不存在' })}
-        onLoadMeta={vi.fn()}
-      />,
-    );
-    expect(screen.getByText('产物不存在')).toBeInTheDocument();
+  it('运行结束后展示这次消耗的 tokens，并可查看花费明细', () => {
+    render(<ArtifactCard artifact={artifact({ tokens: 1234, cost_cny: 0.0033 })} />);
+    expect(screen.getByText('1,234 tokens')).toBeInTheDocument();
+  });
+
+  it('历史产物没有用量数据时不显示消耗行', () => {
+    render(<ArtifactCard artifact={artifact()} />);
+    expect(screen.queryByText(/tokens/)).toBeNull();
   });
 
   it('下载按钮打开下载地址', () => {
     const open = vi.fn();
     vi.stubGlobal('open', open);
-    render(<ArtifactCard artifact={artifact()} onLoadMeta={vi.fn()} />);
+    render(<ArtifactCard artifact={artifact()} />);
 
     fireEvent.click(screen.getByRole('button', { name: '下载产物' }));
     expect(open).toHaveBeenCalledWith('/api/v1/artifacts/a1/download', '_blank');
@@ -121,9 +107,9 @@ describe('ArtifactCard', () => {
 
   it('预览按钮打开弹窗，关闭后收起', async () => {
     fetchOk(new ArrayBuffer(8));
-    render(<ArtifactCard artifact={artifact()} onLoadMeta={vi.fn()} />);
+    render(<ArtifactCard artifact={artifact()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: '预览产物' }));
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
     // 假 fetch 立刻返回，loading 态一闪而过，直接等渲染结果
     expect(await screen.findByText('正文')).toBeInTheDocument();
 
@@ -164,36 +150,89 @@ describe('ArtifactPreviewModal', () => {
     expect(article?.innerHTML).not.toContain('onclick');
   });
 
-  it('文本类（md / txt / csv）直接拉原文并用 pre 展示', async () => {
+  it('md：拉原文后按 Markdown 渲染标题，不再是原样 # 号', async () => {
     fetchOk('# 标题\n正文');
-    render(<ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />);
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
 
-    await waitFor(() => expect(screen.getByText(/# 标题/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('标题')).toBeInTheDocument());
+    expect(container.querySelector('h2')).not.toBeNull();
+    expect(screen.queryByText(/# 标题/)).toBeNull();
     expect(mammothMock.convertToHtml).not.toHaveBeenCalled();
   });
 
-  it('pdf / xlsx / 未知类型：只给下载引导，不发请求', async () => {
+  it('txt：按段落排版展示原文', async () => {
+    fetchOk('第一段\n第二段');
+    render(<ArtifactPreviewModal artifact={artifact({ type: 'txt' })} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText(/第一段/)).toBeInTheDocument());
+  });
+
+  it('pdf：用浏览器内置阅读器内嵌，不用下载引导', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    const { unmount } = render(
-      <ArtifactPreviewModal artifact={artifact({ type: 'pdf' })} onClose={vi.fn()} />,
-    );
-    expect(await screen.findByText('PDF 暂不支持内嵌预览，请下载后查看。')).toBeInTheDocument();
-    unmount();
+    render(<ArtifactPreviewModal artifact={artifact({ type: 'pdf' })} onClose={vi.fn()} />);
 
-    const xlsx = render(
+    const frame = await screen.findByTitle('周报_2026-W43.docx');
+    expect(frame.tagName).toBe('IFRAME');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('xlsx：走后端表格预览（HTML 表格直接注入）', async () => {
+    fetchOk('<table><tbody><tr><td>单元格</td></tr></tbody></table>');
+    const { container } = render(
       <ArtifactPreviewModal artifact={artifact({ type: 'xlsx' })} onClose={vi.fn()} />,
     );
-    expect(
-      await screen.findByText('Excel 表格暂不支持内嵌预览，请下载后查看。'),
-    ).toBeInTheDocument();
-    xlsx.unmount();
 
-    render(<ArtifactPreviewModal artifact={artifact({ type: 'zip' })} onClose={vi.fn()} />);
-    expect(await screen.findByText('该类型暂不支持内嵌预览，请下载后查看。')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('单元格')).toBeInTheDocument());
+    expect(container.querySelector('table')).not.toBeNull();
+  });
 
+  it('未知类型：只给下载 / 系统程序打开引导', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ArtifactPreviewModal
+        artifact={artifact({ type: 'zip', filename: '归档.zip' })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(await screen.findByText(/该类型暂不支持内嵌预览/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /用系统程序打开/ })).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('上传的素材按扩展名还原类型：upload + .txt 也能读到正文', async () => {
+    fetchOk('第一段\n\n【进展】\n- 打通链路');
+
+    render(
+      <ArtifactPreviewModal
+        artifact={artifact({ type: 'upload', filename: '周会记录.txt' })}
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText('第一段')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '进展' })).toBeInTheDocument();
+    expect(screen.getByText('打通链路')).toBeInTheDocument();
+  });
+
+  it('「用 WPS 打开」调接口并在页脚给出结果', async () => {
+    fetchOk(new ArrayBuffer(8));
+    const openSpy = vi.spyOn(artifactsApi, 'openArtifact').mockResolvedValue({
+      data: { artifact_id: 'a1', path: 'C:/x.docx', opened: true, error: null },
+      traceId: null,
+    });
+
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /用 WPS 打开/ }));
+
+    await waitFor(() => expect(screen.getByText(/已交给系统默认程序打开/)).toBeInTheDocument());
+    expect(openSpy).toHaveBeenCalledWith('a1');
+    openSpy.mockRestore();
   });
 
   it('下载失败 → 错误态 + 「改为下载」', async () => {

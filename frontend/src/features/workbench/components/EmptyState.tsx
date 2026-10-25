@@ -1,14 +1,6 @@
-import { TASK_TEMPLATES } from '../../../shared/config/templates';
-import { IconArrowRight, IconPaperclip, IconWand } from '../../../shared/ui/Icons';
-import type { TaskTemplate } from '../../../shared/config/templates';
+import { IconPaperclip, IconWand } from '../../../shared/ui/Icons';
 
-export function EmptyState({
-  onUploadRequest,
-  onTemplate,
-}: {
-  onUploadRequest: () => void;
-  onTemplate: (template: TaskTemplate) => void;
-}) {
+export function EmptyState({ onUploadRequest }: { onUploadRequest: () => void }) {
   // my-auto：空间富余时垂直居中，空间不足时自动退化为顶部对齐（不会被裁掉上半截）
   return (
     <div className="empty-hero my-auto flex flex-col items-center px-4">
@@ -21,8 +13,7 @@ export function EmptyState({
         </h1>
       </div>
       <p className="empty-hero__lead max-w-[27.5rem] text-center text-mini text-muted">
-        上传素材或选择模板。Agent 会先给出计划，逐步执行工具调用，
-        并在生成文件、删除产物等高风险动作前请你确认。
+        上传素材，说一句想要什么。Agent 会先给出计划，逐步执行工具调用， 并在高风险动作前请你确认。
       </p>
 
       <div className="empty-hero__block w-full max-w-[28.75rem]">
@@ -43,35 +34,9 @@ export function EmptyState({
         </button>
       </div>
 
-      <div className="empty-hero__block w-full max-w-[28.75rem]">
-        <div className="mb-1.5 flex items-center gap-1.5 px-0.5 text-caption text-faint">
-          <IconWand size={11} />
-          或从模板开始
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {TASK_TEMPLATES.map((template) => (
-            <button
-              key={template.id}
-              type="button"
-              onClick={() => onTemplate(template)}
-              className="group inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-caption text-ink-soft shadow-card transition-all duration-150 hover:border-brand-border hover:bg-brand-soft hover:text-brand-strong hover:shadow-pop active:bg-brand-soft/80"
-            >
-              {template.label}
-              <span className="text-faint transition-colors group-hover:text-brand-strong">
-                {template.hint}
-              </span>
-              <IconArrowRight
-                size={11}
-                className="text-faint transition-colors group-hover:text-brand"
-              />
-            </button>
-          ))}
-        </div>
-      </div>
-
       <div className="empty-hero__foot flex items-center gap-1.5 text-caption text-faint">
         <span className="h-1 w-1 rounded-full bg-faint" />
-        演示使用 mock 引擎：产物只写入本地产物目录，不外发
+        演示模式（不联网）：产物只保存在本机目录，不会外发
       </div>
     </div>
   );

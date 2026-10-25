@@ -16,6 +16,7 @@ import { PageShell } from '../../shared/ui/PageShell';
 import { Badge, Button, Card, CardError, CardLoading } from '../../shared/ui/primitives';
 import { Select } from '../../shared/ui/Select';
 import { settingsApi } from './api';
+import { DirPickerModal } from './components/DirPickerModal';
 import { KeyRefModal } from './components/KeyRefModal';
 import { ModelListCard } from './components/ModelListCard';
 import { SettingRow, SettingSection, ThemeSwitch, Toggle } from './components/SettingRows';
@@ -53,9 +54,9 @@ const SECTIONS: {
 ];
 
 const ENGINE_OPTIONS = [
-  { value: 'real', label: 'real（真实模型）' },
-  { value: 'mock', label: 'mock（预置数据，不外发）' },
-  { value: 'deepagents', label: 'deepagents（规划中/自动降级）' },
+  { value: 'real', label: '真实模型' },
+  { value: 'mock', label: '演示模式（不联网）' },
+  { value: 'deepagents', label: '规划模式（实验中）' },
 ];
 
 const textInput =
@@ -84,6 +85,9 @@ export function SettingsPage() {
   const [storage, setStorage] = useState<StoragePathsOut | null>(null);
   const [revealing, setRevealing] = useState<StorageKind | null>(null);
   const [storageNotice, setStorageNotice] = useState<string | null>(null);
+  // 目录可改：pickingDir 指向正在用选择器换位置的目录
+  const [pickingDir, setPickingDir] = useState<StorageKind | null>(null);
+  const [savingDir, setSavingDir] = useState(false);
   const theme = useTheme();
   const uiScale = useUiScale();
 
@@ -169,6 +173,39 @@ export function SettingsPage() {
       setStorageNotice(`打开目录失败：${errorMessage(error)}`);
     } finally {
       setRevealing(null);
+    }
+  };
+
+  /** 保存新的存储目录：改完只影响之后写入的文件，已有文件不动。 */
+  const saveDir = async (kind: StorageKind, next: string | null) => {
+    setSavingDir(true);
+    setStorageNotice(null);
+    try {
+      const response = await settingsApi.setStoragePath(kind, next || null);
+      if (!response.data.ok) {
+        setStorageNotice(`目录修改失败：${response.data.error ?? '未知原因'}`);
+        return;
+      }
+      setStorage((current) =>
+        current
+          ? {
+              ...current,
+              [kind]: {
+                path: response.data.path,
+                exists: response.data.exists ?? true,
+                files: response.data.files ?? 0,
+              },
+            }
+          : current,
+      );
+      setPickingDir(null);
+      setStorageNotice(
+        `已保存目录：${response.data.path}（之后生成的文件会存到这里，已有文件不移动）`,
+      );
+    } catch (error) {
+      setStorageNotice(`目录修改失败：${errorMessage(error)}`);
+    } finally {
+      setSavingDir(false);
     }
   };
 
@@ -269,10 +306,42 @@ export function SettingsPage() {
     return null;
   })();
 
+  /** 一行存储目录：点路径直接在资源管理器里打开，右侧按钮开目录选择器，不用手打路径。 */
+  const renderDirRow = (kind: StorageKind, title: string, description: string, current: string) => (
+    <SettingRow title={title} description={description} stacked>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => void revealDir(kind)}
+          title="在资源管理器中打开这个文件夹"
+          className="group flex min-w-0 flex-1 items-center gap-1.5 rounded-chip bg-surface-soft px-2 py-1 text-left transition-colors hover:bg-surface-hover"
+        >
+          <IconFolder size={12} className="shrink-0 text-muted group-hover:text-brand" />
+          <span className="min-w-0 truncate font-mono text-mini text-ink-soft">{current}</span>
+          <span className="ml-auto shrink-0 text-caption text-faint group-hover:text-brand">
+            {revealing === kind ? '打开中…' : '打开文件夹'}
+          </span>
+        </button>
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={savingDir && pickingDir === kind}
+          onClick={() => setPickingDir(kind)}
+          leading={<IconFolder size={13} />}
+        >
+          更改位置
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => void saveDir(kind, null)}>
+          恢复默认
+        </Button>
+      </div>
+    </SettingRow>
+  );
+
   return (
     <PageShell
       title="设置"
-      description="模型、审批与外观；保存后立即生效。Key 只在后端环境变量中配置，前端只显示状态。"
+      description="模型、审批与外观；保存后立即生效。"
       actions={
         <>
           <Button
@@ -347,16 +416,16 @@ export function SettingsPage() {
               <>
                 <SettingSection
                   title="模型与运行"
-                  description="决定下一次运行走哪个引擎与模型；无可用 Key 时自动降级为 mock。"
+                  description="决定下一次运行用哪个引擎与模型。"
                   action={
                     <Badge tone={form.mockMode ? 'warn' : 'ok'}>
-                      {form.mockMode ? 'mock 模式' : '真实模型'}
+                      {form.mockMode ? '演示模式' : '真实模型'}
                     </Badge>
                   }
                 >
                   <SettingRow
                     title="执行引擎"
-                    description="real 走真实模型；mock 用预置数据；deepagents 规划中会自动降级"
+                    description="「真实」用你配置的模型；「演示」不联网，用预置数据跑一遍流程"
                     error={fieldErrors.engine}
                   >
                     <Select
@@ -444,13 +513,13 @@ export function SettingsPage() {
                   </SettingRow>
 
                   <SettingRow
-                    title="mock 模式"
-                    description="不调用真实模型，全程本地演示；对外零副作用"
+                    title="演示模式"
+                    description="不调用真实模型，全程本地演示，不会产生任何费用"
                   >
                     <Toggle
                       checked={form.mockMode}
                       onChange={(next) => update('mockMode', next)}
-                      label="mock 模式"
+                      label="演示模式"
                     />
                   </SettingRow>
                 </SettingSection>
@@ -561,9 +630,10 @@ export function SettingsPage() {
 
                 <SettingSection title="安全提示">
                   <ul className="space-y-1.5 px-5 py-3.5 text-caption leading-relaxed text-muted">
-                    <li>· 界面不读取、不回显任何 API Key，只显示「已配置 / 未配置」状态。</li>
+                    <li>· 页面不会显示完整的 API Key，只告诉你「已配置 / 未配置」。</li>
                     <li>
-                      · Key 需配置在服务器环境变量中；连通性测试由后端发起，浏览器不接触密钥。
+                      · Key
+                      只保存在这台电脑的服务配置里；测试连通性时不经过浏览器，页面也读不到密钥。
                     </li>
                     <li>· 保存后立即作用于下一次运行。</li>
                   </ul>
@@ -572,10 +642,7 @@ export function SettingsPage() {
             ) : null}
 
             {section === 'appearance' ? (
-              <SettingSection
-                title="外观"
-                description="只影响当前浏览器；设置保存在本地，不写入后端。"
-              >
+              <SettingSection title="外观" description="只影响这台电脑上的当前浏览器。">
                 <SettingRow title="主题" description="深色适合长时间盯屏，浅色适合投屏演示">
                   <ThemeSwitch
                     value={theme}
@@ -622,39 +689,19 @@ export function SettingsPage() {
                     {storageNotice}
                   </div>
                 ) : null}
-                <SettingRow title="上传目录" description="素材原文件；可一键在文件管理器中打开">
-                  <div className="flex w-full min-w-0 items-center justify-end gap-1.5">
-                    <span className="min-w-0 truncate rounded-chip bg-surface-soft px-2 py-1 font-mono text-caption text-ink-soft">
-                      {storage?.uploads.path ?? settings?.upload_dir ?? '—'}
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void revealDir('uploads')}
-                      loading={revealing === 'uploads'}
-                      leading={<IconFolder size={13} />}
-                    >
-                      打开
-                    </Button>
-                  </div>
-                </SettingRow>
-                <SettingRow title="产物目录" description="生成的 docx / pdf / xlsx 等；可一键打开">
-                  <div className="flex w-full min-w-0 items-center justify-end gap-1.5">
-                    <span className="min-w-0 truncate rounded-chip bg-surface-soft px-2 py-1 font-mono text-caption text-ink-soft">
-                      {storage?.artifacts.path ?? settings?.artifact_dir ?? '—'}
-                    </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void revealDir('artifacts')}
-                      loading={revealing === 'artifacts'}
-                      leading={<IconFolder size={13} />}
-                    >
-                      打开
-                    </Button>
-                  </div>
-                </SettingRow>
-                <SettingRow title="运行环境" description="后端启动时的环境标识与日志级别">
+                {renderDirRow(
+                  'uploads',
+                  '上传目录',
+                  '你拖进来的 PDF / Word / 表格，原件会先存到这个文件夹；想直接看原件或清理磁盘就点路径打开。存不下时可以改到 D 盘。',
+                  storage?.uploads.path ?? settings?.upload_dir ?? '—',
+                )}
+                {renderDirRow(
+                  'artifacts',
+                  '产物目录',
+                  'Agent 生成的 Word / PDF / 表格都写到这里；「产物 → 打开文件夹」打开的也是它。',
+                  storage?.artifacts.path ?? settings?.artifact_dir ?? '—',
+                )}
+                <SettingRow title="运行环境" description="启动时的环境标识与日志级别">
                   <span className="font-mono text-caption text-ink-soft">
                     {settings?.environment ?? '—'} · {settings?.log_level ?? '—'}
                   </span>
@@ -664,7 +711,7 @@ export function SettingsPage() {
 
             {section === 'about' ? (
               <SettingSection title="关于" description="本机部署信息与引擎实际生效状态。">
-                <SettingRow title="版本" description="后端健康检查返回的版本与提交">
+                <SettingRow title="版本" description="当前安装的版本与提交">
                   <span className="font-mono text-caption text-ink-soft">
                     {health ? `${health.version} · ${health.git_sha.slice(0, 7)}` : '—'}
                   </span>
@@ -712,6 +759,15 @@ export function SettingsPage() {
             setKeyError(null);
           }}
           onSave={(apiKey, envName) => void saveKey(keyModalProvider, apiKey, envName)}
+        />
+      ) : null}
+
+      {pickingDir ? (
+        <DirPickerModal
+          title={pickingDir === 'uploads' ? '选择上传目录' : '选择产物目录'}
+          initialPath={storage?.[pickingDir].path ?? ''}
+          onClose={() => setPickingDir(null)}
+          onPick={(path) => void saveDir(pickingDir, path)}
         />
       ) : null}
     </PageShell>

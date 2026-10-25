@@ -153,8 +153,9 @@ export function StatusBar({
           <IconInfo size={13} />
           <span className="min-w-0 flex-1 truncate">
             {notice.text}
-            {notice.traceId ? (
-              <span className="ml-1.5 font-mono text-faint">trace: {notice.traceId}</span>
+            {/* 成功提示不挂技术编号：只有出错时才需要这个号去查日志 */}
+            {notice.kind === 'error' && notice.traceId ? (
+              <span className="ml-1.5 font-mono text-faint">{notice.traceId}</span>
             ) : null}
           </span>
           <IconButton label="关闭提示" className="h-6 w-6" onClick={onDismissNotice}>
@@ -167,9 +168,7 @@ export function StatusBar({
         <div className="flex min-h-8 items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1 text-caption text-warn">
           <IconAlertTriangle size={13} />
           <span className="min-w-0 flex-1 truncate">
-            后端未连接（/api）：无法发起真实运行。请确认 8000 端口服务已启动，或使用
-            <span className="mx-1 font-mono">?mock=1</span>
-            体验本地演示。
+            还没连上本地服务，暂时发不出任务。确认程序已启动后点「重试」，也可以先用演示模式看看效果。
           </span>
           <Button
             variant="secondary"

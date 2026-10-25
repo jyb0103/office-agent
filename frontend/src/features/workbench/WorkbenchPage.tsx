@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FEATURE_FLAGS } from '../../shared/config/feature-flags';
 import { defaultFormatForUploads } from '../../shared/config/output-formats';
 import { isMockMode } from '../../shared/config/runtime';
 import { AuditDrawer } from '../audit';
+import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
+import { SkillsRail, useSkillSummary } from '../skills';
+import { BackgroundTasksBar } from './components/BackgroundTasksBar';
 import { ChatStream } from './components/ChatStream';
 import { Composer } from './components/Composer';
 import { EmptyState } from './components/EmptyState';
@@ -12,12 +16,26 @@ import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
 import { useWorkbench } from './state/useWorkbench';
 import type { OutputFormat } from '../../shared/config/output-formats';
-import type { TaskTemplate } from '../../shared/config/templates';
+import type { ProjectSummary } from '../projects';
 import type { ChangeEvent } from 'react';
+
+/** 项目页通过路由 state 带过来的「带着这些文件开始」。 */
+interface ProjectStartState {
+  projectId?: string;
+  projectName?: string;
+  projectFiles?: string[];
+}
 
 export function WorkbenchPage() {
   const controller = useWorkbench();
   const { state } = controller;
+  const navigate = useNavigate();
+  const location = useLocation();
+  const projects = useProjects();
+  const skills = useSkillSummary();
+  // 本次任务关联的项目：左栏点选，或项目页「用这些文件开始」
+  const [activeProject, setActiveProject] = useState<ProjectSummary | null>(null);
+  const [projectFiles, setProjectFiles] = useState<string[] | null>(null);
   const [draft, setDraft] = useState('');
   // <1024px 默认收起右栏（转为抽屉），桌面默认展开
   const [rightOpen, setRightOpen] = useState(
@@ -50,16 +68,44 @@ export function WorkbenchPage() {
 
   const isMock = isMockMode();
 
+  const startFromProject = useCallback(
+    (payload: ProjectStartState) => {
+      if (!payload.projectId) return;
+      const name = payload.projectName || '项目';
+      setActiveProject({
+        id: payload.projectId,
+        name,
+        path: '',
+        created_at: '',
+        pinned: false,
+        file_count: payload.projectFiles?.length ?? 0,
+        missing: false,
+      });
+      setProjectFiles(payload.projectFiles?.length ? payload.projectFiles : null);
+      if (payload.projectFiles?.length) {
+        const names = payload.projectFiles.map((item) => item.split('/').pop() ?? item);
+        setDraft(`请阅读项目「${name}」里的这几个文件：${names.join('、')}，然后`);
+      }
+      // 清掉路由 state，刷新后不会重复带入
+      navigate('/', { replace: true, state: null });
+    },
+    [navigate],
+  );
+
+  useEffect(() => {
+    const payload = location.state as ProjectStartState | null;
+    if (payload?.projectId) startFromProject(payload);
+  }, [location.state, startFromProject]);
+
   const submit = () => {
     const text = draft;
     if (!text.trim() || controller.inputDisabled) return;
     setDraft('');
-    void controller.sendMessage(text, outputFormat);
-  };
-
-  const applyTemplate = (template: TaskTemplate) => {
-    setDraft(template.prompt);
-    textareaRef.current?.focus();
+    void controller.sendMessage(
+      text,
+      outputFormat,
+      activeProject ? { id: activeProject.id, files: projectFiles ?? undefined } : null,
+    );
   };
 
   const onUploadInput = (event: ChangeEvent<HTMLInputElement>) => {
@@ -86,7 +132,6 @@ export function WorkbenchPage() {
       approvals={state.approvals}
       artifacts={state.artifacts}
       onDecision={(approvalId, decision) => void controller.submitApproval(approvalId, decision)}
-      onLoadArtifactMeta={(artifactId) => void controller.loadArtifactMeta(artifactId)}
     />
   );
 
@@ -123,11 +168,29 @@ export function WorkbenchPage() {
             onNew={controller.newThread}
             onSelect={(threadId) => void controller.selectThread(threadId)}
             onRetry={() => void controller.loadSessions()}
-            onTemplate={applyTemplate}
             onRename={(threadId, title) => void controller.renameThread(threadId, title)}
             onTogglePin={(threadId, pinned) => void controller.toggleThreadPin(threadId, pinned)}
             onDelete={(threadId) => void controller.deleteThread(threadId)}
             onPage={(page) => controller.goToSessionsPage(page)}
+            projectsSlot={
+              <ProjectsSection
+                projects={projects.items}
+                status={projects.status}
+                error={projects.error}
+                activeId={activeProject?.id ?? null}
+                onSelect={(project) => {
+                  setActiveProject(project);
+                  setProjectFiles(null);
+                }}
+                onOpenPage={(project) => navigate(`/projects/${project.id}`)}
+                onAdd={projects.add}
+                onRemove={projects.remove}
+                onRename={projects.rename}
+                onReveal={projects.reveal}
+                onNotice={controller.notify}
+              />
+            }
+            skillsSlot={<SkillsRail summary={skills} />}
           />
         </div>
 
@@ -135,12 +198,7 @@ export function WorkbenchPage() {
           <ChatStream
             items={state.timeline}
             status={state.status}
-            emptyState={
-              <EmptyState
-                onUploadRequest={() => uploadInputRef.current?.click()}
-                onTemplate={applyTemplate}
-              />
-            }
+            emptyState={<EmptyState onUploadRequest={() => uploadInputRef.current?.click()} />}
           />
 
           {state.usage ? (
@@ -148,11 +206,20 @@ export function WorkbenchPage() {
               <RunSummaryCard
                 usage={state.usage}
                 artifactCount={state.artifacts.length}
+                model={state.model}
                 auditEnabled={FEATURE_FLAGS.audit}
                 onOpenAudit={openAudit}
               />
             </div>
           ) : null}
+
+          {/* 后台任务指示条：切走会话后任务继续跑，这里能看到进度并随时回去 */}
+          <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter">
+            <BackgroundTasksBar
+              onOpenThread={(threadId) => void controller.selectThread(threadId)}
+              onStopTask={controller.stopBackgroundTask}
+            />
+          </div>
 
           <Composer
             value={draft}
@@ -175,6 +242,11 @@ export function WorkbenchPage() {
             isMock={isMock}
             onModelChanged={() => void controller.checkHealth()}
             textareaRef={textareaRef}
+            project={activeProject}
+            onClearProject={() => {
+              setActiveProject(null);
+              setProjectFiles(null);
+            }}
           />
         </main>
 

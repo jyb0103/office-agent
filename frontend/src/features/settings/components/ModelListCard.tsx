@@ -30,7 +30,7 @@ export function ModelListCard({
       </div>
       <div className="divide-y divide-line">
         {models.length === 0 ? (
-          <div className="px-4 py-4 text-mini text-muted">后端未返回模型列表。</div>
+          <div className="px-4 py-4 text-mini text-muted">暂时没有拿到模型列表，稍后重试即可。</div>
         ) : (
           models.map((model) => (
             <div key={model.provider} className="flex flex-wrap items-center gap-2 px-4 py-2.5">

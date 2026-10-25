@@ -8,6 +8,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../shared/lib/api';
+import { listBackgroundTasks, resetBackgroundTasks } from './background-tasks';
 import { useWorkbench } from './useWorkbench';
 import type { SseFrame } from '../../runs';
 
@@ -774,6 +775,8 @@ describe('上传', () => {
   it('不支持的扩展名 → 直接落 error 项并提示', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx('病毒.exe')));
 
@@ -785,6 +788,8 @@ describe('上传', () => {
   it('超过 20MB → 拦截并提示', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     const big = docx('大文件.docx');
     Object.defineProperty(big, 'size', { value: 21 * 1024 * 1024 });
@@ -797,6 +802,8 @@ describe('上传', () => {
   it('上传成功：带 text_preview 时直接用，不额外请求预览端点', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
 
@@ -816,6 +823,8 @@ describe('上传', () => {
     mocks.fetchPreviewText.mockResolvedValue('端点拿到的预览');
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
     await waitFor(() => expect(first(result.current.state.uploads).preview).toBe('端点拿到的预览'));
@@ -830,6 +839,8 @@ describe('上传', () => {
     mocks.fetchPreviewText.mockRejectedValue(new Error('预览挂了'));
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
     expect(first(result.current.state.uploads).status).toBe('parsed');
@@ -843,6 +854,8 @@ describe('上传', () => {
     });
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
     expect(result.current.state.notice?.text).toContain('解析失败');
@@ -852,6 +865,8 @@ describe('上传', () => {
     mocks.uploadFile.mockRejectedValue(new ApiError('磁盘满了', { code: 'INTERNAL' }));
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
 
@@ -859,15 +874,34 @@ describe('上传', () => {
     expect(result.current.state.notice?.text).toBe('上传失败：磁盘满了');
   });
 
-  it('会话创建失败 → 上传项直接标错，不调上传接口', async () => {
-    mocks.createThread.mockRejectedValue(new ApiError('建不了会', { code: 'INTERNAL' }));
+  it('没有会话时选文件只进本地队列：不建会话、不上传，状态是「待发送」', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
 
     await act(async () => result.current.uploadFile(docx()));
 
+    expect(mocks.createThread).not.toHaveBeenCalled();
     expect(mocks.uploadFile).not.toHaveBeenCalled();
-    expect(first(result.current.state.uploads).error).toBe('会话创建失败');
+    expect(result.current.state.threadId).toBeNull();
+    expect(result.current.state.uploads).toHaveLength(1);
+    expect(first(result.current.state.uploads)).toMatchObject({
+      status: 'staged',
+      filename: '素材.docx',
+    });
+  });
+
+  it('首次发送任务时才建会话，并把暂存附件传上去', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+    await act(async () => {
+      await result.current.sendMessage('整理成周报');
+    });
+
+    expect(mocks.createThread).toHaveBeenCalledTimes(1);
+    expect(mocks.uploadFile).toHaveBeenCalledWith('t-new', expect.any(File), expect.anything());
+    expect(mocks.streamRun).toHaveBeenCalled();
   });
 
   it('多文件上传按顺序逐个执行', async () => {
@@ -881,6 +915,8 @@ describe('上传', () => {
     });
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFiles([docx('一.docx'), docx('二.docx')]));
 
@@ -891,6 +927,8 @@ describe('上传', () => {
   it('可以移除单个上传项', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
+    await act(async () => result.current.selectThread('t1'));
 
     await act(async () => result.current.uploadFile(docx()));
     const localId = first(result.current.state.uploads).local_id;
@@ -1280,6 +1318,91 @@ describe('产物元数据与审计', () => {
     unmount();
     expect(aborted).toBe(true);
     release?.();
+    await running;
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 后台任务（切走会话不中断）                                            */
+/* ------------------------------------------------------------------ */
+
+describe('后台任务', () => {
+  beforeEach(() => resetBackgroundTasks());
+
+  it('新建会话时正在跑的流转后台：不断流、不再写当前界面', async () => {
+    let release: (() => void) | undefined;
+    let aborted = false;
+    mocks.streamRun.mockImplementation(
+      async (input: { signal: AbortSignal }, handlers: { onFrame: (frame: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        input.signal.addEventListener('abort', () => {
+          aborted = true;
+        });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        handlers.onFrame(frame('2', 'run.completed', completedPayload()));
+      },
+    );
+
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = result.current.sendMessage('把这份材料整理成周报');
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+
+    act(() => result.current.newThread());
+
+    // 流没有被打断，任务挂到后台；当前界面回到空状态
+    expect(aborted).toBe(false);
+    expect(result.current.state.threadId).toBeNull();
+    expect(result.current.state.status).toBe('idle');
+    expect(listBackgroundTasks()).toHaveLength(1);
+    expect(first(listBackgroundTasks()).label).toContain('整理成周报');
+    expect(first(listBackgroundTasks()).runId).toBe('r1');
+
+    // 后台流跑完 → 指示条自动清空
+    await act(async () => {
+      release?.();
+      await running;
+    });
+    await waitFor(() => expect(listBackgroundTasks()).toHaveLength(0));
+  });
+
+  it('手动停止后台任务：断流并请后端取消', async () => {
+    let aborted = false;
+    mocks.streamRun.mockImplementation(
+      async (input: { signal: AbortSignal }, handlers: { onFrame: (frame: SseFrame) => void }) => {
+        handlers.onFrame(frame('1', 'run.started', startedPayload()));
+        input.signal.addEventListener('abort', () => {
+          aborted = true;
+        });
+        await new Promise<void>((resolve) => {
+          input.signal.addEventListener('abort', () => resolve());
+        });
+      },
+    );
+
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = result.current.sendMessage('写周报');
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+
+    act(() => result.current.newThread());
+    const task = first(listBackgroundTasks());
+
+    act(() => result.current.stopBackgroundTask(task.key));
+
+    expect(aborted).toBe(true);
+    expect(listBackgroundTasks()).toHaveLength(0);
+    expect(mocks.cancelRun).toHaveBeenCalled();
     await running;
   });
 });

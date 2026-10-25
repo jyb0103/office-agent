@@ -41,6 +41,27 @@ export interface BatchDeleteResult {
   trashed: string[];
 }
 
+/** 回收站条目：比普通产物多「删除时间」与「文件是否还在」。 */
+export interface TrashItem extends ArtifactOut {
+  deleted_at: string | null;
+  restorable: boolean;
+}
+
+export interface TrashListData {
+  artifacts: TrashItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+/** 用系统默认程序打开的结果（装了 WPS 通常就是 WPS）。 */
+export interface OpenFileResult {
+  artifact_id: string;
+  path: string;
+  opened: boolean;
+  error: string | null;
+}
+
 /** 支持的上传扩展名（与后端 files 校验一致）。 */
 export const ACCEPTED_UPLOAD_EXTENSIONS = [
   '.docx',
@@ -260,6 +281,51 @@ export const artifactsApi = {
 
   async deleteArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
     return requestV1<unknown>(`/artifacts/${encodeId(artifactId)}`, 'DELETE', { signal });
+  },
+
+  /** 回收站列表（已软删的产物，按删除时间倒序）。 */
+  async listTrash(
+    page = 1,
+    pageSize = 20,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<TrashListData>> {
+    if (isMockMode()) {
+      return { data: { artifacts: [], total: 0, page, page_size: pageSize }, traceId: null };
+    }
+    return requestV1<TrashListData>(`/artifacts/trash?page=${page}&page_size=${pageSize}`, 'GET', {
+      signal,
+    });
+  },
+
+  /** 从回收站恢复（文件挪回原目录）。 */
+  async restoreArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
+    if (isMockMode()) return { data: { restored: true }, traceId: null };
+    return requestV1<unknown>(`/artifacts/${encodeId(artifactId)}/restore`, 'POST', { signal });
+  },
+
+  /** 彻底删除（回收站里的文件与记录一起清掉，不可恢复）。 */
+  async purgeArtifact(artifactId: string, signal?: AbortSignal): Promise<ApiResponse<unknown>> {
+    if (isMockMode()) return { data: { purged: true }, traceId: null };
+    return requestV1<unknown>(`/artifacts/${encodeId(artifactId)}/purge`, 'DELETE', { signal });
+  },
+
+  /** 用系统默认程序打开文件：装了 WPS 就是 WPS，装了 Office 就是 Office。 */
+  async openArtifact(
+    artifactId: string,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<OpenFileResult>> {
+    if (isMockMode()) {
+      return {
+        data: {
+          artifact_id: artifactId,
+          path: '',
+          opened: false,
+          error: '演示模式不会真的打开本地文件',
+        },
+        traceId: null,
+      };
+    }
+    return requestV1<OpenFileResult>(`/artifacts/${encodeId(artifactId)}/open`, 'POST', { signal });
   },
 
   /** 批量软删（单次上限 200，后端去重；失败的 ID 逐条返回，不影响其余）。 */

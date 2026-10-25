@@ -1,15 +1,59 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconChevronDown } from '../../../shared/ui/Icons';
 import { Button } from '../../../shared/ui/primitives';
 import { PlanCard } from '../../runs';
 import { ToolCard } from '../../runs';
 import { SubagentCard } from '../../runs';
+import { ExecutionTrace } from './ExecutionTrace';
 import { MessageBubble } from './MessageBubble';
 import { ThinkingBlock } from './ThinkingBlock';
 import type { TimelineItem, WorkbenchStatus } from '../state/workbench';
 import type { ReactNode } from 'react';
 
 const PIN_THRESHOLD_PX = 140;
+
+/** 哪些时间线条目属于「中间过程」：计划、工具调用、子智能体、思考。 */
+function isTraceItem(item: TimelineItem): boolean {
+  return (
+    item.kind === 'plan' ||
+    item.kind === 'tool' ||
+    item.kind === 'subagent' ||
+    item.kind === 'thinking'
+  );
+}
+
+/** 一条时间线：连续的中间过程合并成一组，消息把组打断。 */
+type StreamBlock = { key: string; items: TimelineItem[] };
+
+function groupTimeline(items: TimelineItem[]): StreamBlock[] {
+  const blocks: StreamBlock[] = [];
+  for (const item of items) {
+    const last = blocks[blocks.length - 1];
+    const lastIsTrace =
+      last !== undefined && last.items.length > 0 && last.items.every(isTraceItem);
+    if (isTraceItem(item) && lastIsTrace) {
+      last.items.push(item);
+      continue;
+    }
+    blocks.push({ key: item.id, items: [item] });
+  }
+  return blocks;
+}
+
+function renderTraceItem(item: TimelineItem): ReactNode {
+  switch (item.kind) {
+    case 'plan':
+      return <PlanCard key={item.id} plan={item.plan} />;
+    case 'tool':
+      return <ToolCard key={item.id} tool={item.tool} />;
+    case 'subagent':
+      return <SubagentCard key={item.id} subagent={item.subagent} />;
+    case 'thinking':
+      return <ThinkingBlock key={item.id} thinking={item.thinking} />;
+    default:
+      return null;
+  }
+}
 
 export function ChatStream({
   items,
@@ -30,6 +74,8 @@ export function ChatStream({
     if (!element || !pinned || items.length === 0) return;
     element.scrollTop = element.scrollHeight;
   }, [items, pinned]);
+
+  const blocks = useMemo(() => groupTimeline(items), [items]);
 
   const onScroll = () => {
     const element = scrollRef.current;
@@ -53,23 +99,25 @@ export function ChatStream({
         className="h-full overflow-y-auto overscroll-contain px-gutter pt-[clamp(0.75rem,2.4vh,1.5rem)] pb-[clamp(0.5rem,1.6vh,1rem)]"
         data-testid="chat-stream"
       >
-        <div className="mx-auto flex min-h-full w-full max-w-[48.75rem] flex-col gap-5">
+        {/* 中间过程都收进「执行过程」一行，条目间距同步收紧，一屏能看到更多上下文 */}
+        <div className="mx-auto flex min-h-full w-full max-w-[48.75rem] flex-col gap-3">
           {items.length === 0 ? emptyState : null}
-          {items.map((item) => {
-            switch (item.kind) {
-              case 'message':
-                return <MessageBubble key={item.id} message={item.message} />;
-              case 'thinking':
-                return <ThinkingBlock key={item.id} thinking={item.thinking} />;
-              case 'plan':
-                return <PlanCard key={item.id} plan={item.plan} />;
-              case 'tool':
-                return <ToolCard key={item.id} tool={item.tool} />;
-              case 'subagent':
-                return <SubagentCard key={item.id} subagent={item.subagent} />;
-              default:
-                return null;
+          {blocks.map((block) => {
+            // 两条以上中间过程才值得收成一组；单独一条本来就是一行流水
+            if (block.items.length >= 2) {
+              return (
+                <ExecutionTrace key={block.key} items={block.items}>
+                  {block.items.map(renderTraceItem)}
+                </ExecutionTrace>
+              );
             }
+            const only = block.items[0];
+            if (!only) return null;
+            return only.kind === 'message' ? (
+              <MessageBubble key={block.key} message={only.message} />
+            ) : (
+              renderTraceItem(only)
+            );
           })}
           {status === 'waiting_approval' ? (
             <div className="flex justify-center">

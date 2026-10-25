@@ -329,3 +329,108 @@ describe('settingsApi（真实请求）', () => {
     });
   });
 });
+
+describe('存储目录接口', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    state.mockMode = false;
+  });
+
+  it('setStoragePath 走 PUT /storage/paths，body 带 kind 与绝对路径', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          trace_id: 't1',
+          kind: 'artifacts',
+          ok: true,
+          path: 'D:/产物',
+          exists: true,
+          files: 0,
+          error: null,
+        }),
+      ),
+    );
+    const api = await freshSettingsApi();
+    const response = await api.setStoragePath('artifacts', 'D:/产物');
+
+    expect(response.data.ok).toBe(true);
+    expect(response.data.path).toBe('D:/产物');
+    const [url, init] = lastCall();
+    expect(url).toContain('/storage/paths');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body ?? '{}')).toEqual({ kind: 'artifacts', path: 'D:/产物' });
+  });
+
+  it('browseDir 走 GET /storage/browse，路径要 encodeURIComponent', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          trace_id: 't3',
+          path: 'C:/Users/我 的文档',
+          parent: 'C:/Users',
+          dirs: [{ name: '产物', path: 'C:/Users/我 的文档/产物' }],
+          roots: [{ name: 'C:', path: 'C:/' }],
+          error: null,
+        }),
+      ),
+    );
+    const api = await freshSettingsApi();
+    const response = await api.browseDir('C:/Users/我 的文档');
+
+    expect(response.data.dirs).toHaveLength(1);
+    const [url, init] = lastCall();
+    expect(url).toContain('/storage/browse?path=');
+    expect(url).toContain(encodeURIComponent('C:/Users/我 的文档'));
+    expect(init.method ?? 'GET').toBe('GET');
+  });
+
+  it('makeDir 走 POST /storage/browse/mkdir', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, { trace_id: 't4', ok: true, path: 'D:/新建', error: null }),
+      ),
+    );
+    const api = await freshSettingsApi();
+    const response = await api.makeDir('D:/', '新建');
+
+    expect(response.data.ok).toBe(true);
+    const [url, init] = lastCall();
+    expect(url).toContain('/storage/browse/mkdir');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body ?? '{}')).toEqual({ path: 'D:/', name: '新建' });
+  });
+
+  it('传 null 表示恢复默认目录', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          trace_id: 't2',
+          kind: 'uploads',
+          ok: true,
+          path: 'E:/repo/data/uploads',
+          exists: true,
+          files: 3,
+          error: null,
+        }),
+      ),
+    );
+    const api = await freshSettingsApi();
+    await api.setStoragePath('uploads', null);
+    const [, init] = lastCall();
+    expect(JSON.parse(init.body ?? '{}')).toEqual({ kind: 'uploads', path: null });
+  });
+
+  it('mock 模式下不真的发请求', async () => {
+    state.mockMode = true;
+    const spy = vi.fn();
+    vi.stubGlobal('fetch', spy);
+    const api = await freshSettingsApi();
+    const response = await api.setStoragePath('artifacts', 'D:/随便');
+    expect(response.data.ok).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});

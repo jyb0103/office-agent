@@ -253,6 +253,57 @@ describe('workbench reducer 状态机', () => {
     expect(selectInputDisabled(state)).toBe(false);
   });
 
+  it('run.completed 且出了产物：附件自动清掉，消耗写到产物卡上', () => {
+    let state = startStreaming();
+    state = dispatch(state, {
+      type: 'upload/start',
+      item: {
+        local_id: 'u1',
+        filename: 'cet4成绩.pdf',
+        size: 1024,
+        status: 'parsed',
+        error: null,
+      },
+    });
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('artifact.ready', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        artifact_id: 'art_1',
+        type: 'pdf',
+        filename: '周报.pdf',
+        size: 2048,
+        download_url: '/api/v1/artifacts/art_1/download',
+        preview_url: '/api/v1/artifacts/art_1/preview',
+      }),
+      frameId: '2',
+      at: AT,
+    });
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('run.completed', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        status: 'completed',
+        tokens: 8123,
+        cost_cny: 0.06,
+        elapsed_ms: 41700,
+        artifact_ids: ['art_1'],
+        approvals: [],
+        degraded: false,
+      }),
+      frameId: '3',
+      at: AT,
+    });
+
+    // 附件完成了它的使命，不再挂在输入框上
+    expect(state.uploads).toHaveLength(0);
+    expect(state.artifacts[0]?.tokens).toBe(8123);
+    expect(state.artifacts[0]?.cost_cny).toBe(0.06);
+  });
+
   it('run.failed 进入 error，并把进行中的 todo 与待审批标记失效', () => {
     let state = startStreaming();
     state = dispatch(state, {

@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { formatDuration, toolLabel } from '../../../shared/lib/format';
 import { redactValue } from '../../../shared/lib/redact';
-import { IconChevronDown, IconShield, IconTerminal } from '../../../shared/ui/Icons';
-import { Badge, Card, CardError, CardLoading } from '../../../shared/ui/primitives';
+import { IconCheck, IconChevronDown, IconTerminal, IconX } from '../../../shared/ui/Icons';
+import { CardError, CardLoading } from '../../../shared/ui/primitives';
 import type { ToolCallItem } from '../../../shared/types/view';
 
 function JsonBlock({ value, emptyLabel }: { value: unknown; emptyLabel: string }) {
@@ -24,8 +24,11 @@ function JsonBlock({ value, emptyLabel }: { value: unknown; emptyLabel: string }
   );
 }
 
-const RISK_LABEL: Record<string, string> = { low: '低风险', medium: '中风险', high: '高风险' };
-
+/**
+ * 一次工具调用：一行流水（做了什么 + 结果 + 耗时），点开才看入参/出参。
+ * 原来一个调用就是一张带图标方块、风险徽标、成功徽标的卡片，
+ * 一次运行五六个调用就把对话刷满屏——现在收成一行，展开才占地方。
+ */
 export function ToolCard({
   tool,
   loading = false,
@@ -39,93 +42,67 @@ export function ToolCard({
 
   if (loading) {
     return (
-      <Card>
-        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-surface-sunken text-ink-soft">
-            <IconTerminal size={15} />
-          </span>
-          <span className="text-regular font-semibold text-ink">工具调用</span>
-        </div>
-        <CardLoading label="正在调用工具…" rows={2} />
-      </Card>
+      <div className="rounded-control border border-line bg-surface px-2.5 py-2">
+        <CardLoading label="正在调用工具…" rows={1} />
+      </div>
     );
   }
 
   if (loadError) {
     return (
-      <Card>
-        <div className="flex items-center gap-2.5 border-b border-line px-4 py-3">
-          <span className="flex h-7 w-7 items-center justify-center rounded-control bg-danger-soft text-danger">
-            <IconTerminal size={15} />
-          </span>
-          <span className="text-regular font-semibold text-ink">工具调用</span>
-        </div>
+      <div className="rounded-control border border-danger-line bg-surface px-2.5 py-2">
         <CardError message={loadError} />
-      </Card>
+      </div>
     );
   }
 
   return (
-    <Card className={tool.ok ? '' : 'border-danger-line'}>
+    <div className={tool.ok ? '' : 'overflow-hidden rounded-control border border-danger-line'}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left"
+        className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left transition-colors hover:bg-surface-hover"
         aria-expanded={open}
       >
-        <span
-          className={`flex h-7 w-7 items-center justify-center rounded-control ${
-            tool.ok ? 'bg-surface-sunken text-ink-soft' : 'bg-danger-soft text-danger'
-          }`}
-        >
-          <IconTerminal size={15} />
+        <IconTerminal size={13} className={`shrink-0 ${tool.ok ? 'text-muted' : 'text-danger'}`} />
+        <span className="shrink-0 text-mini font-medium text-ink">{toolLabel(tool.tool)}</span>
+        <span className="min-w-0 flex-1 truncate text-mini text-faint">{tool.summary}</span>
+        {tool.ok ? (
+          <IconCheck size={12} className="shrink-0 text-ok" />
+        ) : (
+          <IconX size={12} className="shrink-0 text-danger" />
+        )}
+        <span className="shrink-0 text-caption tabular-nums text-faint">
+          {formatDuration(tool.duration_ms)}
         </span>
-        <span className="min-w-0">
-          <span className="flex items-center gap-1.5">
-            <span className="text-mini font-semibold text-ink">{toolLabel(tool.tool)}</span>
-            <span className="font-mono text-caption text-faint">{tool.tool}</span>
-          </span>
-          <span className="mt-0.5 block truncate text-caption text-muted">{tool.summary}</span>
-        </span>
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {tool.risk === 'high' || tool.risk === 'medium' ? (
-            <Badge tone="warn">
-              <IconShield size={10} />
-              {RISK_LABEL[tool.risk] ?? tool.risk}
-            </Badge>
-          ) : null}
-          <Badge tone={tool.ok ? 'ok' : 'danger'}>{tool.ok ? '成功' : '失败'}</Badge>
-          <span className="text-caption text-faint">{formatDuration(tool.duration_ms)}</span>
-          <IconChevronDown
-            size={15}
-            className={`text-faint transition-transform ${open ? '' : '-rotate-90'}`}
-          />
-        </span>
+        <IconChevronDown
+          size={13}
+          className={`shrink-0 text-faint transition-transform ${open ? '' : '-rotate-90'}`}
+        />
       </button>
 
       {!tool.ok ? (
-        <div className="mx-4 mb-2.5 rounded-control border border-danger-line bg-danger-soft px-2.5 py-2 text-caption text-danger">
+        <div className="mx-2.5 mb-2 rounded-control border border-danger-line bg-danger-soft px-2.5 py-1.5 text-caption text-danger">
           <span className="font-semibold">{tool.error?.code ?? 'TOOL_ERROR'}</span>
           <span className="ml-1.5">{tool.error?.message ?? '工具执行失败'}</span>
         </div>
       ) : null}
 
       {open ? (
-        <div className="grid gap-3 border-t border-line px-4 py-3 md:grid-cols-2">
-          <div>
-            <div className="mb-1 text-caption font-semibold tracking-wide text-faint uppercase">
-              入参
+        <div className="border-t border-line px-2.5 py-2.5">
+          <div className="mb-2 font-mono text-caption text-faint">{tool.tool}</div>
+          <div className="grid gap-2.5 md:grid-cols-2">
+            <div>
+              <div className="mb-1 text-caption font-medium text-faint">入参</div>
+              <JsonBlock value={tool.input} emptyLabel="无入参" />
             </div>
-            <JsonBlock value={tool.input} emptyLabel="无入参" />
-          </div>
-          <div>
-            <div className="mb-1 text-caption font-semibold tracking-wide text-faint uppercase">
-              出参
+            <div>
+              <div className="mb-1 text-caption font-medium text-faint">出参</div>
+              <JsonBlock value={tool.output} emptyLabel="无出参" />
             </div>
-            <JsonBlock value={tool.output} emptyLabel="无出参" />
           </div>
         </div>
       ) : null}
-    </Card>
+    </div>
   );
 }

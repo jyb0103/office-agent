@@ -11,19 +11,24 @@ function NavLinks({ className }: { className: string }) {
   return (
     <nav className={className} aria-label="页面导航">
       {navItems.map((item) => (
-        <NavLink
+        <Tooltip
           key={item.key}
-          to={item.path}
-          className={({ isActive }) =>
-            `rounded-full px-3 py-1.5 text-regular font-medium transition-colors ${
-              isActive
-                ? 'bg-brand-soft text-brand-strong'
-                : 'text-muted hover:bg-surface-hover hover:text-ink'
-            }`
-          }
+          side="bottom"
+          label={item.real ? item.description : `${item.description}（即将上线）`}
         >
-          {item.label}
-        </NavLink>
+          <NavLink
+            to={item.path}
+            className={({ isActive }) =>
+              `rounded-full px-3.5 py-1.5 text-regular font-medium transition-colors ${
+                isActive
+                  ? 'bg-brand-soft text-brand-strong'
+                  : 'text-muted hover:bg-surface-hover hover:text-ink'
+              }`
+            }
+          >
+            {item.label}
+          </NavLink>
+        </Tooltip>
       ))}
     </nav>
   );
@@ -56,11 +61,11 @@ export function PageShell({
         <h1 className="text-regular font-semibold text-ink">{title}</h1>
 
         {/* 宽屏：导航绝对居中，任何页面的动作按钮都不会把它推来推去 */}
-        <NavLinks className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-1 lg:flex" />
+        <NavLinks className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-3.5 lg:flex" />
 
         <div className="ml-auto flex items-center gap-3">
           {/* 中等宽度放不下居中导航，退回行内排布 */}
-          <NavLinks className="hidden items-center gap-1 md:flex lg:hidden" />
+          <NavLinks className="hidden items-center gap-3.5 md:flex lg:hidden" />
           <span className="hidden h-4 w-px bg-line md:block lg:hidden" />
           {/* 每个页面都能一键回工作台，不只靠左上角 logo */}
           <Link
@@ -78,8 +83,11 @@ export function PageShell({
       </header>
 
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[1100px] px-6 py-5">
-          {description ? <p className="mb-3 text-mini text-muted">{description}</p> : null}
+        {/* 顶部导航两侧还有余白，内容区跟着放宽一档：1100 → 1280，产物卡片不至于挤成窄条 */}
+        <div className="mx-auto w-full max-w-[1280px] px-7 py-6">
+          {description ? (
+            <p className="mb-4 text-body leading-relaxed text-muted">{description}</p>
+          ) : null}
           {children}
         </div>
       </main>
