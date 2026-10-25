@@ -179,6 +179,8 @@ export function WorkbenchPage() {
             onRename={(threadId, title) => void controller.renameThread(threadId, title)}
             onTogglePin={(threadId, pinned) => void controller.toggleThreadPin(threadId, pinned)}
             onDelete={(threadId) => void controller.deleteThread(threadId)}
+            onBulkDelete={controller.cleanupThreads}
+            onLoadAllIds={controller.listAllThreadIds}
             onPage={(page) => controller.goToSessionsPage(page)}
             projectsSlot={
               <ProjectsSection

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ....domain.entities import Thread
@@ -102,3 +102,21 @@ class SqlThreadRepository:
             if row is not None:
                 row.deleted_at = deleted_at
                 row.updated_at = deleted_at
+
+    def soft_delete_many(self, thread_ids: list[str], deleted_at: str) -> int:
+        """批量软删：一条 UPDATE 搞定，返回真正被改到的行数。
+
+        不逐条 `get` + 抛 404：批量清理要的是「点一次少一批」，某个会话已经被别人删掉
+        不该让整批失败（前端拿 deleted 数对账就够了）。
+        """
+        ids = [thread_id for thread_id in dict.fromkeys(thread_ids) if thread_id]
+        if not ids:
+            return 0
+        stmt = (
+            update(ThreadModel)
+            .where(ThreadModel.id.in_(ids), ThreadModel.deleted_at.is_(None))
+            .values(deleted_at=deleted_at, updated_at=deleted_at)
+        )
+        with session_scope(self._sf) as session:
+            result = session.execute(stmt)
+            return int(result.rowcount or 0)

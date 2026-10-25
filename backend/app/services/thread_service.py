@@ -131,6 +131,14 @@ class ThreadService:
         self.get(thread_id)
         self.threads.soft_delete(thread_id, now_iso())
 
+    def soft_delete_many(self, thread_ids: list[str]) -> int:
+        """批量软删（左栏「批量清理」用），返回真正删掉的条数。
+
+        与单条不同：不校验存在性——列表是分页拉的，用户选中的会话可能已经被别处删掉，
+        这时整批不该失败，前端按返回的 deleted 数提示即可。
+        """
+        return self.threads.soft_delete_many(thread_ids, now_iso())
+
     def ensure_title(self, thread_id: str, message: str) -> bool:
         """默认标题时用首条消息回填（不覆盖用户自定义标题）。
 

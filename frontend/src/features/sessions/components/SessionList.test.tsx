@@ -4,7 +4,7 @@
  * 2. 鼠标走 ⋮ →「删除」仍要确认（防误点）；
  * 3. ⋮ 菜单渲染到 body，不被列表容器裁切。
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { SessionList } from './SessionList';
@@ -40,6 +40,8 @@ function renderList(patch: Partial<SessionListProps> = {}) {
     onTogglePin: vi.fn(),
     onDelete: vi.fn(),
     onPage: vi.fn(),
+    onBulkDelete: vi.fn().mockResolvedValue(true),
+    onLoadAllIds: vi.fn().mockResolvedValue(['t1']),
     ...patch,
   };
   const view = render(
@@ -102,5 +104,77 @@ describe('最近会话：快捷键与菜单', () => {
 
     expect(props.onDelete).not.toHaveBeenCalled();
     input.remove();
+  });
+});
+
+describe('最近会话：批量清理', () => {
+  const many = [
+    session(),
+    session({ thread_id: 't2', title: '第二份材料' }),
+    session({ thread_id: 't3', title: '第三份材料' }),
+  ];
+
+  it('点「批量清理会话」进选择模式：整行变复选框，点行不切会话', () => {
+    const { props } = renderList({ sessions: many, total: many.length });
+
+    fireEvent.click(screen.getByRole('button', { name: '批量清理会话' }));
+
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(3);
+    expect(boxes.every((box) => box.getAttribute('aria-checked') === 'false')).toBe(true);
+
+    fireEvent.click(boxes[0]);
+    expect(boxes[0].getAttribute('aria-checked')).toBe('true');
+    // 选择模式下点行是「勾选」，不能顺手把会话切走
+    expect(props.onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /删除选中（1）/ })).toBeInTheDocument();
+  });
+
+  it('全选本页 → 第一次点只进确认态，第二次才真删，成功后退出选择模式', async () => {
+    const onBulkDelete = vi.fn().mockResolvedValue(true);
+    renderList({ sessions: many, total: many.length, onBulkDelete });
+
+    fireEvent.click(screen.getByRole('button', { name: '批量清理会话' }));
+    fireEvent.click(screen.getByRole('button', { name: '全选本页' }));
+    expect(screen.getByRole('button', { name: /删除选中（3）/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /删除选中（3）/ }));
+    expect(onBulkDelete).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /确认删除 3 个/ }));
+    });
+    expect(onBulkDelete).toHaveBeenCalledWith(['t1', 't2', 't3']);
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '批量清理会话' })).toBeInTheDocument(),
+    );
+  });
+
+  it('「选中全部 N 个」走跨页取 ID：分页只有一页 3 条也能选中全部 26 条', async () => {
+    const onLoadAllIds = vi.fn().mockResolvedValue(['t1', 't2', 't3', 't9', 't10']);
+    const onBulkDelete = vi.fn().mockResolvedValue(true);
+    renderList({ sessions: many, total: 26, onLoadAllIds, onBulkDelete });
+
+    fireEvent.click(screen.getByRole('button', { name: '批量清理会话' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /选中全部 26 个/ }));
+    });
+
+    expect(onLoadAllIds).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /删除选中（5）/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /确认删除 5 个/ }));
+    });
+    expect(onBulkDelete).toHaveBeenCalledWith(['t1', 't2', 't3', 't9', 't10']);
+  });
+
+  it('没勾任何会话时删除按钮不可用；Esc 退出选择模式', () => {
+    renderList({ sessions: many, total: many.length });
+
+    fireEvent.click(screen.getByRole('button', { name: '批量清理会话' }));
+    expect(screen.getByRole('button', { name: /删除选中（0）/ })).toBeDisabled();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 });

@@ -25,6 +25,7 @@ export type ThreadOut = Schemas['ThreadOut'];
 export type ThreadCreateIn = Schemas['ThreadCreateIn'];
 export type ThreadCreateOut = Schemas['ThreadCreateOut'];
 export type ThreadUpdateIn = Schemas['ThreadUpdateIn'];
+export type ThreadBulkDeleteOut = Schemas['ThreadBulkDeleteOut'];
 export type MessageOut = Schemas['MessageOut'];
 export type ThreadDetailEnvelope = Schemas['ThreadDetailEnvelope'];
 export type FileOut = Schemas['FileOut'];

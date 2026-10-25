@@ -17,9 +17,9 @@
   （错误码目录见 `backend/app/core/errors.py` 的 `ERROR_CODE_CATALOG`）。
 - **分页**：`page`（≥1）、`page_size`（1–100）；列表响应含 `total/page/page_size`。
 - **认证**：本版单用户，无鉴权；不要将服务暴露到公网。
-- **OpenAPI**：`/openapi.json`、`/docs`（50 条路径 / 62 个操作）。
+- **OpenAPI**：`/openapi.json`、`/docs`（51 条路径 / 63 个操作）。
 
-## 1. 接口清单（50 paths / 62 operations）
+## 1. 接口清单（51 paths / 63 operations）
 
 ### 1.1 健康检查
 
@@ -39,6 +39,7 @@
 | GET | `/threads/{thread_id}` | 详情：会话字段 + `messages` + `artifacts` + `uploads`（本会话素材，供右栏「本次素材」直接读取） |
 | PATCH | `/threads/{thread_id}` | 重命名（`title`）/ 置顶（`pinned`） |
 | DELETE | `/threads/{thread_id}` | 软删（列表不再返回；再次 GET → 404） |
+| POST | `/threads/bulk-delete` | 批量软删（左栏「批量清理」）：body `thread_ids` 1–200 个 → `{deleted}`；不存在/已删的 ID 忽略，重复调用幂等；空数组 → 400 |
 
 ### 1.3 素材上传
 
@@ -202,6 +203,15 @@
 ```json
 {"uploads":[{"file_id":"art_upload_01","filename":"走观秋.docx","size":18234,"type":"docx","ext":"docx",
  "chars":246,"parsed":true,"text_preview":"秋日午后，我取完快递往回走……","created_at":"..."}]}
+```
+
+批量清理：`POST /threads/bulk-delete` 收 ID 集合，回真正删掉的条数（跨页选中也一次提交）：
+
+```json
+{"thread_ids":["th_001","th_002","th_003"]}
+```
+```json
+{"trace_id":"tr_x","deleted":3}
 ```
 
 ### 2.3 上传（单文件兼容 v0.1；多文件多 `files` 列表）

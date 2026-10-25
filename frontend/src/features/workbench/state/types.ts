@@ -211,6 +211,7 @@ export type WorkbenchAction =
     }
   | { type: 'sessions/upsert'; thread: ThreadSummary }
   | { type: 'sessions/removed'; threadId: string }
+  | { type: 'sessions/removedMany'; threadIds: string[] }
   | { type: 'sessions/error'; message: string }
   | { type: 'thread/new' }
   | { type: 'thread/created'; thread: ThreadSummary }

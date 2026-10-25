@@ -38,6 +38,8 @@ class ThreadRepository(Protocol):
 
     def soft_delete(self, thread_id: str, deleted_at: str) -> None: ...
 
+    def soft_delete_many(self, thread_ids: list[str], deleted_at: str) -> int: ...
+
 
 @runtime_checkable
 class MessageRepository(Protocol):

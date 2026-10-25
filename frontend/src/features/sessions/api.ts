@@ -3,6 +3,7 @@ import { isMockMode } from '../../shared/config/runtime';
 import { asRecord, encodeId, requestV1 } from '../../shared/lib/api';
 import { mockCreateThread, mockGetThread, mockListThreads } from '../../shared/lib/mock-run';
 import type {
+  ThreadBulkDeleteOut,
   ThreadCreateOut,
   ThreadDetailEnvelope,
   ThreadListOut,
@@ -129,5 +130,24 @@ export const sessionsApi = {
   async deleteThread(threadId: string, signal?: AbortSignal): Promise<void> {
     if (isMockMode()) return;
     await requestV1<null>(`/threads/${encodeId(threadId)}`, 'DELETE', { signal });
+  },
+
+  /**
+   * 批量软删（左栏「批量清理」）：一次请求删一批。
+   * 逐个 DELETE 要发 N 次，中途失败还会留下一半已删一半没删的状态；
+   * 后端按 ID 集合做一条 UPDATE，返回真正删掉的条数（不存在的 ID 不计）。
+   */
+  async bulkDeleteThreads(
+    threadIds: string[],
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<ThreadBulkDeleteOut>> {
+    if (threadIds.length === 0) return { data: { trace_id: '', deleted: 0 }, traceId: null };
+    if (isMockMode()) {
+      return { data: { trace_id: '', deleted: threadIds.length }, traceId: null };
+    }
+    return requestV1<ThreadBulkDeleteOut>('/threads/bulk-delete', 'POST', {
+      signal,
+      body: JSON.stringify({ thread_ids: threadIds }),
+    });
   },
 };

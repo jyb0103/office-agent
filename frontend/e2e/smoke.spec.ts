@@ -220,6 +220,30 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('menu').getByText('取消置顶')).toBeVisible();
   });
 
+  test('最近会话：批量清理进选择模式，点一次只进确认态（不误删）', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 先发一条任务把会话建出来（mock 模式下会话由首条消息创建），否则列表是空的、清理按钮禁用
+    await page.getByLabel('任务输入框').fill('建一条会话用来试批量清理');
+    await page.getByRole('button', { name: '发送' }).click();
+    const bulkEntry = page.getByRole('button', { name: '批量清理会话' });
+    await expect(bulkEntry).toBeEnabled({ timeout: 15_000 });
+
+    await bulkEntry.click();
+    const boxes = page.getByRole('checkbox');
+    await expect(boxes.first()).toBeVisible();
+
+    await boxes.first().click();
+    await expect(page.getByText('已选')).toBeVisible();
+    await page.getByRole('button', { name: /删除选中（1）/ }).click();
+    // 第一次点击只把按钮换成确认文案，绝不真删
+    await expect(page.getByRole('button', { name: /确认删除 1 个/ })).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: '批量清理会话' })).toBeVisible();
+    await expect(page.getByRole('checkbox')).toHaveCount(0);
+  });
+
   test('对话流：思考过程先于结果展示', async ({ page }) => {
     await page.goto('/?mock=1');
 

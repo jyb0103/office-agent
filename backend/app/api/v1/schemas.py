@@ -59,6 +59,20 @@ class ThreadUpdateIn(BaseModel):
     pinned: bool | None = Field(default=None, description="是否置顶")
 
 
+class ThreadBulkDeleteIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    thread_ids: list[str] = Field(
+        min_length=1,
+        max_length=200,
+        description="要软删的会话 ID（1–200 个；不存在的 ID 忽略，不报错）",
+    )
+
+
+class ThreadBulkDeleteOut(BaseModel):
+    trace_id: str = Field(description="请求追踪 ID")
+    deleted: int = Field(description="真正被软删的会话数（已删/不存在的 ID 不计）")
+
+
 class ThreadOut(BaseModel):
     thread_id: str
     title: str

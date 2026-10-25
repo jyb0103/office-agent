@@ -282,6 +282,58 @@
         }
       }
     },
+    "/api/v1/threads/bulk-delete": {
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "批量软删会话（左栏「批量清理」）",
+        "description": "一次请求删一批：列表是分页拉的，逐个 DELETE 要发 N 次、失败半途还会留下半成品状态。",
+        "operationId": "bulk_delete_threads_api_v1_threads_bulk_delete_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadBulkDeleteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadBulkDeleteOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "thread_ids 为空或超过 200 个（参数校验失败）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads/{thread_id}/files": {
       "post": {
         "tags": [
@@ -3639,6 +3691,54 @@
         ],
         "title": "DeleteOut"
       },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "错误码，见 core/errors.py ErrorCode 枚举"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "人类可读错误信息"
+          },
+          "details": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details",
+            "description": "结构化补充信息（可选）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id",
+            "description": "请求追踪 ID"
+          },
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "error"
+        ],
+        "title": "ErrorResponse"
+      },
       "FileListOut": {
         "properties": {
           "trace_id": {
@@ -5539,6 +5639,45 @@
           "source"
         ],
         "title": "TemplateSectionOut"
+      },
+      "ThreadBulkDeleteIn": {
+        "properties": {
+          "thread_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Thread Ids",
+            "description": "要软删的会话 ID（1–200 个；不存在的 ID 忽略，不报错）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_ids"
+        ],
+        "title": "ThreadBulkDeleteIn"
+      },
+      "ThreadBulkDeleteOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id",
+            "description": "请求追踪 ID"
+          },
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted",
+            "description": "真正被软删的会话数（已删/不存在的 ID 不计）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "deleted"
+        ],
+        "title": "ThreadBulkDeleteOut"
       },
       "ThreadCreateIn": {
         "properties": {

@@ -272,7 +272,7 @@ export function Composer({
               ? 'border-warn-line ring-4 ring-warn-soft'
               : waitingApproval
                 ? 'border-warn-line'
-                : 'border-line-strong hover:border-brand-line focus-within:border-brand-line focus-within:shadow-pop'
+                : 'composer-glow border-line-strong'
         }`}
       >
         {waitingApproval ? (

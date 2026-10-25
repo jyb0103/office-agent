@@ -61,7 +61,7 @@ export const NAV_ITEMS: NavItem[] = [
     label: '插件与技能',
     short: '技能',
     path: '/skills',
-    description: '插件（工具能力）与技能（做法包），内置规范包一览',
+    description: '查看已启用的插件、添加技能，内置规范包也在这里',
     real: true,
   },
   {

@@ -71,6 +71,41 @@ def test_thread_crud(client: httpx.Client):
     )
 
 
+def test_thread_bulk_delete(client: httpx.Client):
+    """左栏「批量清理」：一次请求删一批，混入不存在/已删的 ID 不算失败。"""
+    ids = [
+        client.post("/api/v1/threads", json={"title": f"批量清理 {index}"}).json()["thread_id"]
+        for index in range(3)
+    ]
+
+    response = client.post(
+        "/api/v1/threads/bulk-delete",
+        json={"thread_ids": [*ids, "th_missing"]},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["trace_id"]
+    # 只算真正删掉的：th_missing 不参与计数，但也不让整批 404
+    assert body["deleted"] == 3
+
+    for thread_id in ids:
+        assert client.get(f"/api/v1/threads/{thread_id}").status_code == 404
+    listed = {item["thread_id"] for item in client.get("/api/v1/threads").json()["threads"]}
+    assert not listed & set(ids)
+
+    # 再删一次：全都已经删过 → deleted=0，接口仍是 200（幂等）
+    again = client.post("/api/v1/threads/bulk-delete", json={"thread_ids": ids})
+    assert again.status_code == 200
+    assert again.json()["deleted"] == 0
+
+
+def test_thread_bulk_delete_rejects_empty_list(client: httpx.Client):
+    # 全局把 pydantic 校验错误统一成 400 BAD_REQUEST（见 core/errors.py）
+    response = client.post("/api/v1/threads/bulk-delete", json={"thread_ids": []})
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "BAD_REQUEST"
+
+
 def test_not_found_error_body(client: httpx.Client):
     response = client.get("/api/v1/threads/th_not_exist")
     assert response.status_code == 404

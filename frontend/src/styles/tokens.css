@@ -299,6 +299,30 @@ html.dark {
     0 0 0 5px var(--color-brand-soft);
 }
 
+/* 输入框外缘光晕：鼠标划进来就该看得出「这是能打字的地方」。
+   以前只有描边从 line-strong 变 brand-line（#d0d5dd → #c7d7fe），两个都是浅灰蓝、
+   差一眼看不出来，用户以为没有 hover 反馈。现在描边直接用品牌色 + 一圈柔光，
+   聚焦时（光标进去）再亮一档并加一层外发光。 */
+.composer-glow {
+  transition:
+    box-shadow 160ms ease,
+    border-color 160ms ease;
+}
+.composer-glow:hover {
+  border-color: var(--color-brand-border);
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 4px color-mix(in srgb, var(--color-brand) 20%, transparent),
+    0 0 18px -6px color-mix(in srgb, var(--color-brand) 45%, transparent);
+}
+.composer-glow:focus-within {
+  border-color: var(--color-brand);
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 5px color-mix(in srgb, var(--color-brand) 26%, transparent),
+    0 0 24px -4px color-mix(in srgb, var(--color-brand) 50%, transparent);
+}
+
 /* 产物预览（mammoth 渲染的 docx HTML）：紧凑文档排版 */
 .prose-docx h1 {
   margin: 0.8em 0 0.4em;

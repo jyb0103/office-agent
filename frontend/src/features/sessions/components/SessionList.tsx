@@ -55,6 +55,10 @@ export interface SessionListProps {
   onTogglePin: (threadId: string, pinned: boolean) => void;
   onDelete: (threadId: string) => void;
   onPage: (page: number) => void;
+  /** 批量清理：一次删一串，返回是否成功（成功后组件退出选择模式）。 */
+  onBulkDelete: (threadIds: string[]) => Promise<boolean>;
+  /** 「选中全部 N 个」用：跨页把整个会话列表的 ID 取回来（分页只给了当前页）。 */
+  onLoadAllIds: () => Promise<string[]>;
   /** 项目区插槽：放在「新建会话」与「最近会话」之间，由工作台注入。 */
   projectsSlot?: ReactNode;
   /** 技能摘要插槽：放在会话列表与底部导航之间。 */
@@ -171,12 +175,19 @@ export function SessionList({
   onTogglePin,
   onDelete,
   onPage,
+  onBulkDelete,
+  onLoadAllIds,
   projectsSlot,
 }: SessionListProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  /** 批量清理模式：勾选 + 一次删一串。选中集合跨页保留（翻页不丢），这才叫「整个清理」。 */
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmBulk, setConfirmBulk] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -197,6 +208,86 @@ export function SessionList({
 
   const pageCount = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
   const activeSession = sessions.find((session) => session.thread_id === activeThreadId);
+  const allPageSelected =
+    sessions.length > 0 && sessions.every((item) => selected.has(item.thread_id));
+
+  const startSelecting = () => {
+    setMoreOpen(false);
+    setConfirmDeleteId(null);
+    setRenamingId(null);
+    setSelected(new Set());
+    setConfirmBulk(false);
+    setSelecting(true);
+  };
+
+  const exitSelecting = () => {
+    setSelecting(false);
+    setSelected(new Set());
+    setConfirmBulk(false);
+  };
+
+  const toggleSelected = (threadId: string) => {
+    setConfirmBulk(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(threadId)) next.delete(threadId);
+      else next.add(threadId);
+      return next;
+    });
+  };
+
+  /** 全选/取消本页：跨页选中是刻意的，翻页再点一次就是「整页 4 页都选上」。 */
+  const togglePageSelection = () => {
+    setConfirmBulk(false);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const item of sessions) {
+        if (allPageSelected) next.delete(item.thread_id);
+        else next.add(item.thread_id);
+      }
+      return next;
+    });
+  };
+
+  /** 选中全部（跨页）：分页只给了当前页，这里让上层把整份列表的 ID 捞回来。 */
+  const selectEverywhere = async () => {
+    setConfirmBulk(false);
+    const ids = await onLoadAllIds();
+    setSelected(new Set(ids));
+  };
+
+  /**
+   * 批量删除：第一次点只把按钮变成「确认删除 N 个」，第二次才真删。
+   * 批量是不可撤销的（软删虽然能捞回，但界面没有回收站），所以必须留一步。
+   */
+  const runBulkDelete = async () => {
+    if (selected.size === 0 || bulkBusy) return;
+    if (!confirmBulk) {
+      setConfirmBulk(true);
+      return;
+    }
+    setBulkBusy(true);
+    const ok = await onBulkDelete([...selected]);
+    setBulkBusy(false);
+    setConfirmBulk(false);
+    if (ok) {
+      setSelecting(false);
+      setSelected(new Set());
+    }
+  };
+
+  // 选择模式下 Esc 退出（此时 Ctrl+D 不再删当前会话，否则「删的」和「选的」对不上）
+  useEffect(() => {
+    if (!selecting) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setSelecting(false);
+      setSelected(new Set());
+      setConfirmBulk(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selecting]);
 
   /**
    * 会话快捷键（只有置顶/重命名在菜单里标了，删除不标——见下）：
@@ -208,7 +299,7 @@ export function SessionList({
    * 删除项不在菜单里标 Ctrl+D：这个键位用户不会主动去按，标出来只是一行噪声（用户反馈）。
    */
   useEffect(() => {
-    if (!activeSession) return;
+    if (!activeSession || selecting) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (!event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
@@ -235,7 +326,7 @@ export function SessionList({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeSession, onTogglePin, onDelete]);
+  }, [activeSession, onTogglePin, onDelete, selecting]);
 
   const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
   // 常用三项留在坞里，其余收进「更多」：与参考软件的「更多」分级一致
@@ -271,13 +362,40 @@ export function SessionList({
 
       <div className="mt-3 flex min-h-0 flex-1 flex-col">
         <div className="flex items-center justify-between px-3">
-          <SectionLabel>
-            最近会话
-            {total > 0 ? <span className="ml-1 font-normal text-faint">{total}</span> : null}
-          </SectionLabel>
-          <IconButton label="刷新会话列表" className="h-6 w-6" onClick={onRetry}>
-            <IconRefresh size={12} />
-          </IconButton>
+          {selecting ? (
+            <SectionLabel>
+              已选
+              <span className="ml-1 font-normal text-brand">{selected.size}</span>
+              <span className="ml-1 font-normal text-faint">/ 本页 {sessions.length}</span>
+            </SectionLabel>
+          ) : (
+            <SectionLabel>
+              最近会话
+              {total > 0 ? <span className="ml-1 font-normal text-faint">{total}</span> : null}
+            </SectionLabel>
+          )}
+          <div className="flex items-center gap-0.5">
+            {selecting ? (
+              <IconButton label="退出批量清理" className="h-6 w-6" onClick={exitSelecting}>
+                <IconX size={12} />
+              </IconButton>
+            ) : (
+              <>
+                {/* 批量清理入口常驻（不藏 hover）：26 个会话要一个个点 ⋮ 删太累了 */}
+                <IconButton
+                  label="批量清理会话"
+                  className="h-6 w-6"
+                  onClick={startSelecting}
+                  disabled={total === 0}
+                >
+                  <IconTrash size={12} />
+                </IconButton>
+                <IconButton label="刷新会话列表" className="h-6 w-6" onClick={onRetry}>
+                  <IconRefresh size={12} />
+                </IconButton>
+              </>
+            )}
+          </div>
         </div>
 
         <div className="mt-1 min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -303,6 +421,7 @@ export function SessionList({
                 const active = session.thread_id === activeThreadId;
                 const renaming = renamingId === session.thread_id;
                 const confirming = confirmDeleteId === session.thread_id;
+                const checked = selected.has(session.thread_id);
                 return (
                   <li key={session.thread_id} className="group relative">
                     {renaming ? (
@@ -335,17 +454,42 @@ export function SessionList({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => onSelect(session.thread_id)}
-                        className={`w-full rounded-control px-2.5 py-2 pr-7 text-left transition-colors ${
-                          active
-                            ? 'bg-brand-soft text-brand-strong'
-                            : 'text-ink-soft hover:bg-surface-hover'
+                        // 选择模式下整行就是复选框（可勾可选、键盘可操作），不再承担「切会话」
+                        role={selecting ? 'checkbox' : undefined}
+                        aria-checked={selecting ? checked : undefined}
+                        onClick={() =>
+                          selecting
+                            ? toggleSelected(session.thread_id)
+                            : onSelect(session.thread_id)
+                        }
+                        className={`w-full rounded-control px-2.5 py-2 text-left transition-colors ${
+                          selecting ? 'pr-2.5' : 'pr-7'
+                        } ${
+                          selecting
+                            ? checked
+                              ? 'bg-brand-soft text-brand-strong'
+                              : 'text-ink-soft hover:bg-surface-hover'
+                            : active
+                              ? 'bg-brand-soft text-brand-strong'
+                              : 'text-ink-soft hover:bg-surface-hover'
                         }`}
                       >
-                        {active ? (
+                        {active && !selecting ? (
                           <span className="absolute top-1.5 bottom-1.5 left-0 w-[3px] rounded-full bg-brand" />
                         ) : null}
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
+                          {selecting ? (
+                            <span
+                              aria-hidden
+                              className={`grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors ${
+                                checked
+                                  ? 'border-brand-border bg-brand-solid text-white'
+                                  : 'border-line-strong bg-surface'
+                              }`}
+                            >
+                              {checked ? <IconCheck size={9} /> : null}
+                            </span>
+                          ) : null}
                           {session.pinned ? (
                             <IconPin size={11} className="shrink-0 text-warn" />
                           ) : null}
@@ -364,7 +508,7 @@ export function SessionList({
                       </button>
                     )}
 
-                    {renaming ? null : (
+                    {renaming || selecting ? null : (
                       <div className="absolute top-1 right-0.5">
                         {confirming ? (
                           <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-1 py-0.5 shadow-card">
@@ -412,6 +556,42 @@ export function SessionList({
             </ul>
           )}
         </div>
+
+        {selecting ? (
+          <div className="shrink-0 border-t border-line px-2 py-1.5">
+            <Button
+              variant="danger"
+              size="sm"
+              className={`w-full ${confirmBulk ? 'ring-2 ring-danger-line' : ''}`}
+              disabled={selected.size === 0 || bulkBusy}
+              loading={bulkBusy}
+              leading={bulkBusy ? undefined : <IconTrash size={12} />}
+              onClick={() => void runBulkDelete()}
+            >
+              {confirmBulk ? `确认删除 ${selected.size} 个` : `删除选中（${selected.size}）`}
+            </Button>
+            <div className="mt-1 flex items-center justify-between text-caption text-faint">
+              <button
+                type="button"
+                className="rounded-chip px-1 py-0.5 transition-colors hover:bg-surface-hover hover:text-ink"
+                onClick={togglePageSelection}
+              >
+                {allPageSelected ? '取消本页' : '全选本页'}
+              </button>
+              {total > sessions.length ? (
+                <button
+                  type="button"
+                  className="rounded-chip px-1 py-0.5 transition-colors hover:bg-surface-hover hover:text-ink"
+                  onClick={() => void selectEverywhere()}
+                >
+                  选中全部 {total} 个
+                </button>
+              ) : (
+                <span>Esc 退出</span>
+              )}
+            </div>
+          </div>
+        ) : null}
 
         {pageCount > 1 ? (
           <div className="flex shrink-0 items-center justify-between border-t border-line px-2 py-1.5 text-caption text-faint">

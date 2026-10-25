@@ -44,6 +44,10 @@ import type { ApprovalDecision } from '../../../shared/types/events';
 import type { SseFrame } from '../../runs';
 
 const NOTICE_TTL_MS = 5000;
+/** 批量删除单次请求上限（后端 `thread_ids` 的 max_length=200）。 */
+const BULK_DELETE_CHUNK = 200;
+/** 「全选全部」最多翻多少页（100/页 → 2000 个会话），防止后端分页异常时死循环。 */
+const MAX_SESSION_PAGES = 20;
 
 export function useWorkbench() {
   const [state, dispatch] = useReducer(workbenchReducer, undefined, createInitialState);
@@ -324,6 +328,58 @@ export function useWorkbench() {
     },
     [notify],
   );
+
+  /**
+   * 批量清理会话（左栏「批量清理」）。
+   * - 按 200 个一批发请求（后端单次上限 200），跨页选中也不会被截断；
+   * - 成功就回第一页：批量删完通常整页都空了，留在第 4 页只会看到「没有会话」；
+   * - 返回是否成功，调用方据此决定要不要退出选择模式。
+   */
+  const cleanupThreads = useCallback(
+    async (threadIds: string[]): Promise<boolean> => {
+      const ids = [...new Set(threadIds.filter(Boolean))];
+      if (ids.length === 0) return false;
+      try {
+        let deleted = 0;
+        for (let start = 0; start < ids.length; start += BULK_DELETE_CHUNK) {
+          const response = await sessionsApi.bulkDeleteThreads(
+            ids.slice(start, start + BULK_DELETE_CHUNK),
+          );
+          deleted += response.data.deleted;
+        }
+        const activeRemoved = threadIdRef.current !== null && ids.includes(threadIdRef.current);
+        dispatch({ type: 'sessions/removedMany', threadIds: ids });
+        if (activeRemoved) clearLastThreadId();
+        notify('info', deleted > 0 ? `已清理 ${deleted} 个会话` : '这些会话已经不在了');
+        sessionsQueryRef.current = { ...sessionsQueryRef.current, page: 1 };
+        void loadSessions();
+        return true;
+      } catch (error) {
+        notify('error', `批量清理失败：${errorMessage(error)}`);
+        return false;
+      }
+    },
+    [loadSessions, notify],
+  );
+
+  /** 「全选全部」用：按 100/页（后端上限）把整个会话列表的 ID 捞出来，跨页也算上。 */
+  const listAllThreadIds = useCallback(async (): Promise<string[]> => {
+    const pageSize = 100;
+    const ids: string[] = [];
+    try {
+      for (let page = 1; page <= MAX_SESSION_PAGES; page += 1) {
+        const response = await sessionsApi.listThreads({ page, pageSize });
+        const batch = response.data.threads.map((thread) => thread.thread_id);
+        for (const threadId of batch) {
+          if (!ids.includes(threadId)) ids.push(threadId);
+        }
+        if (batch.length < pageSize || ids.length >= response.data.total) break;
+      }
+    } catch (error) {
+      notify('error', `读取会话列表失败：${errorMessage(error)}`);
+    }
+    return ids;
+  }, [notify]);
 
   const deleteThread = useCallback(
     async (threadId: string) => {
@@ -1024,6 +1080,8 @@ export function useWorkbench() {
     renameThread,
     toggleThreadPin,
     deleteThread,
+    cleanupThreads,
+    listAllThreadIds,
     newThread,
     selectThread,
     loadSessions,

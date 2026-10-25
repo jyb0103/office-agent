@@ -97,6 +97,41 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           : {}),
       };
 
+    /**
+     * 批量清理：一次进来一串 ID。total 只减「真的从列表里消失的那几条」，
+     * 否则跨页选中后页面已刷新过的会话会把计数越减越小。
+     */
+    case 'sessions/removedMany': {
+      const ids = new Set(action.threadIds);
+      const remaining = state.sessions.filter((session) => !ids.has(session.thread_id));
+      const removedCount = state.sessions.length - remaining.length;
+      const activeRemoved = state.threadId !== null && ids.has(state.threadId);
+      return {
+        ...state,
+        sessions: remaining,
+        sessionsMeta: {
+          ...state.sessionsMeta,
+          total: Math.max(0, state.sessionsMeta.total - removedCount),
+        },
+        queue: state.queue.filter((item) => !ids.has(item.threadId)),
+        ...(activeRemoved
+          ? {
+              threadId: null,
+              threadTitle: '新的会话',
+              status: 'idle' as const,
+              timeline: [],
+              plan: null,
+              approvals: [],
+              artifacts: [],
+              uploads: [],
+              subagents: [],
+              usage: null,
+              runError: null,
+            }
+          : {}),
+      };
+    }
+
     case 'sessions/error':
       return { ...state, sessionsStatus: 'error', sessionsError: action.message };
 

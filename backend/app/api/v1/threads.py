@@ -8,6 +8,9 @@ from fastapi import APIRouter, Query, Request, status
 
 from ..deps import ContainerDep
 from .schemas import (
+    ErrorResponse,
+    ThreadBulkDeleteIn,
+    ThreadBulkDeleteOut,
     ThreadCreateIn,
     ThreadCreateOut,
     ThreadDetailEnvelope,
@@ -112,3 +115,26 @@ async def update_thread(
 )
 async def delete_thread(thread_id: str, container: ContainerDep) -> None:
     container.threads.soft_delete(thread_id)
+
+
+@router.post(
+    "/threads/bulk-delete",
+    response_model=ThreadBulkDeleteOut,
+    summary="批量软删会话（左栏「批量清理」）",
+    responses={
+        400: {
+            "model": ErrorResponse,
+            "description": "thread_ids 为空或超过 200 个（参数校验失败）",
+        },
+    },
+)
+async def bulk_delete_threads(
+    body: ThreadBulkDeleteIn,
+    request: Request,
+    container: ContainerDep,
+) -> dict[str, Any]:
+    """一次请求删一批：列表是分页拉的，逐个 DELETE 要发 N 次、失败半途还会留下半成品状态。"""
+    return {
+        "trace_id": request.state.trace_id,
+        "deleted": container.threads.soft_delete_many(body.thread_ids),
+    }
