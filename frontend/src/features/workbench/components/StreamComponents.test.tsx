@@ -366,9 +366,6 @@ describe('StatusBar', () => {
       onDismissNotice: vi.fn(),
       rightOpen: true,
       onToggleRightPanel: vi.fn(),
-      auditEnabled: true,
-      canAudit: true,
-      onOpenAudit: vi.fn(),
       ...overrides,
     };
     const view = render(<StatusBar {...props} />);
@@ -390,9 +387,6 @@ describe('StatusBar', () => {
         onDismissNotice={vi.fn()}
         rightOpen
         onToggleRightPanel={vi.fn()}
-        auditEnabled
-        canAudit
-        onOpenAudit={vi.fn()}
       />,
     );
     expect(screen.getByText('本地 mock 事件流')).toBeInTheDocument();
@@ -473,9 +467,6 @@ describe('StatusBar', () => {
         onDismissNotice={vi.fn()}
         rightOpen
         onToggleRightPanel={vi.fn()}
-        auditEnabled={false}
-        canAudit={false}
-        onOpenAudit={vi.fn()}
       />,
     );
     expect(screen.queryByText(/还没连上本地服务/)).toBeNull();
@@ -493,35 +484,11 @@ describe('StatusBar', () => {
     expect(screen.getByText(/本次运行已降级/)).toBeInTheDocument();
   });
 
-  it('审计入口：开关控制显隐，未选会话也可点（提示交给外层）', () => {
-    const props = renderBar({ canAudit: false });
-    const auditButton = screen.getByRole('button', { name: '审计' });
-    expect(auditButton).not.toBeDisabled();
-    fireEvent.click(auditButton);
-    expect(props.onOpenAudit).toHaveBeenCalledTimes(1);
-    props.unmount();
-
-    const { unmount } = render(
-      <StatusBar
-        health={health('ok')}
-        mode={null}
-        isMockMode={false}
-        degraded={false}
-        connection="idle"
-        runError={null}
-        notice={null}
-        onRetryRun={vi.fn()}
-        onRetryHealth={vi.fn()}
-        onDismissNotice={vi.fn()}
-        rightOpen={false}
-        onToggleRightPanel={vi.fn()}
-        auditEnabled={false}
-        canAudit
-        onOpenAudit={vi.fn()}
-      />,
-    );
+  // 顶栏不再放「审计」按钮：一个会话要不要看审计是上下文动作，
+  // 已经挂在右栏「产物 / 本次会话」旁边；顶栏再放一个只会跟主题、右栏开关抢位置。
+  it('顶栏不再放审计按钮', () => {
+    renderBar();
     expect(screen.queryByRole('button', { name: '审计' })).toBeNull();
-    unmount();
   });
 
   it('右栏开关按钮文案随状态切换', () => {

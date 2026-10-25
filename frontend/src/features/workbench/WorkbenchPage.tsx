@@ -153,9 +153,6 @@ export function WorkbenchPage() {
         onDismissNotice={controller.dismissNotice}
         rightOpen={rightOpen}
         onToggleRightPanel={() => setRightOpen((value) => !value)}
-        auditEnabled={FEATURE_FLAGS.audit}
-        canAudit={canAudit}
-        onOpenAudit={openAudit}
       />
 
       <div className="flex min-h-0 flex-1">

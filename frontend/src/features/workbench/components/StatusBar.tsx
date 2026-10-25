@@ -9,7 +9,7 @@ import {
   IconSun,
   IconX,
 } from '../../../shared/ui/Icons';
-import { Badge, Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
+import { Badge, Button, IconButton } from '../../../shared/ui/primitives';
 import type { RunErrorInfo, RunMode } from '../../../shared/types/events';
 import type { ConnectionState, HealthState, Notice } from '../state/workbench';
 
@@ -34,9 +34,6 @@ export function StatusBar({
   onDismissNotice,
   rightOpen,
   onToggleRightPanel,
-  auditEnabled,
-  canAudit,
-  onOpenAudit,
 }: {
   health: HealthState;
   mode: RunMode | null;
@@ -50,9 +47,6 @@ export function StatusBar({
   onDismissNotice: () => void;
   rightOpen: boolean;
   onToggleRightPanel: () => void;
-  auditEnabled: boolean;
-  canAudit: boolean;
-  onOpenAudit: () => void;
 }) {
   const effectiveMode = mode ?? health.mode;
   const connectionMeta = CONNECTION[connection];
@@ -99,16 +93,6 @@ export function StatusBar({
         </div>
 
         <div className="ml-auto flex items-center gap-1.5">
-          {auditEnabled ? (
-            <Tooltip
-              label={canAudit ? '查看本次运行的审计记录' : '查看审计用量（先选择一个会话）'}
-              side="top"
-            >
-              <Button variant="secondary" size="sm" onClick={onOpenAudit}>
-                审计
-              </Button>
-            </Tooltip>
-          ) : null}
           <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
             {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
           </IconButton>

@@ -85,12 +85,11 @@ test.describe('Mock 模式：新交互', () => {
     await expect(html).not.toHaveClass(/dark/);
   });
 
-  test('未选会话点审计：给提示而不是禁用', async ({ page }) => {
+  test('顶栏不再放审计入口，审计回到右栏「本次会话」', async ({ page }) => {
     await page.goto('/?mock=1');
-    const audit = page.getByRole('button', { name: '审计', exact: true });
-    await expect(audit).toBeEnabled();
-    await audit.click();
-    await expect(page.getByText(/当前还没有可审计的运行/)).toBeVisible();
+    // 顶栏那个「审计」按钮已删：它跟主题、右栏开关挤在一起，且右栏本来就有按会话的入口
+    await expect(page.getByRole('button', { name: '审计', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '打开审计用量' })).toBeVisible();
   });
 
   test('左栏只留项目 + 最近会话 + 常用入口（技能已搬到输入框）', async ({ page }) => {
