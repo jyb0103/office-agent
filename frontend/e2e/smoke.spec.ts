@@ -202,11 +202,13 @@ test.describe('Mock 模式：新交互', () => {
     await page.getByRole('button', { name: '发送' }).click();
 
     // 运行中输入框不再被锁死：主按钮变「排队」，停止按钮同时在场
-    await expect(page.getByRole('button', { name: '排队' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: '排队', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.getByRole('button', { name: '停止' })).toBeVisible();
 
     await page.getByLabel('任务输入框').fill('再把这些汇总成台账');
-    await page.getByRole('button', { name: '排队' }).click();
+    await page.getByRole('button', { name: '排队', exact: true }).click();
 
     const queue = page.getByLabel('排队中的任务');
     await expect(queue).toBeVisible();

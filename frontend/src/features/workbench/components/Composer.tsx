@@ -418,32 +418,28 @@ export function Composer({
             isMock={Boolean(isMock)}
             onModelChanged={onModelChanged}
           />
-          <span className="ml-auto hidden text-caption text-faint md:inline">
-            {isStreaming ? 'Enter 排队 · Shift + Enter 换行' : 'Enter 发送 · Shift + Enter 换行'}
-          </span>
-          {/* 运行中两个动作都要在：停止当前任务，或者把这条排到下一位 */}
-          {isStreaming ? (
+          {/* 提示语和两个按钮捆成一组靠右：父级是 flex-wrap，散着放会把「排队」挤到第二行 */}
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <span className="hidden text-caption text-faint md:inline">
+              {isStreaming ? 'Enter 排队' : 'Enter 发送'} · Shift + Enter 换行
+            </span>
+            {/* 运行中两个动作都要在：停止当前任务，或者把这条排到下一位 */}
+            {isStreaming ? (
+              <Button variant="danger" size="sm" onClick={onStop} leading={<IconStop size={13} />}>
+                停止
+              </Button>
+            ) : null}
             <Button
-              variant="ghost"
+              variant="primary"
               size="sm"
-              onClick={onStop}
-              leading={<IconStop size={13} />}
-              className="ml-2 text-danger hover:bg-danger-soft hover:text-danger"
+              onClick={submit}
+              disabled={disabled}
+              aria-disabled={!canSend}
+              leading={isStreaming ? <IconClock size={13} /> : <IconSend size={13} />}
             >
-              停止
+              {isStreaming ? '排队' : '发送'}
             </Button>
-          ) : null}
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={submit}
-            disabled={disabled}
-            aria-disabled={!canSend}
-            leading={isStreaming ? <IconClock size={13} /> : <IconSend size={13} />}
-            className={isStreaming ? 'ml-1.5' : 'ml-2'}
-          >
-            {isStreaming ? '排队' : '发送'}
-          </Button>
+          </div>
         </div>
       </div>
       <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-faint">
