@@ -150,7 +150,6 @@ function SessionRowMenu({
         >
           <IconTrash size={12} />
           删除
-          <span className={shortcutClass}>Ctrl+D</span>
         </button>
       </FloatingMenu>
     </>
@@ -200,12 +199,13 @@ export function SessionList({
   const activeSession = sessions.find((session) => session.thread_id === activeThreadId);
 
   /**
-   * 会话快捷键（菜单里标了就得真的能用）：
+   * 会话快捷键（只有置顶/重命名在菜单里标了，删除不标——见下）：
    * Ctrl+Shift+P 置顶 / Ctrl+Shift+R 重命名 / Ctrl+D 直接删除。
    * 焦点在输入框里时一律不拦，否则会抢掉用户打字时的按键。
    *
    * Ctrl+D 不再弹「删除？✓✕」：用户按快捷键就是为了「快」，中间再插一道确认等于按了没用；
    * 鼠标走菜单点「删除」才需要确认（那条路径容易误点）。
+   * 删除项不在菜单里标 Ctrl+D：这个键位用户不会主动去按，标出来只是一行噪声（用户反馈）。
    */
   useEffect(() => {
     if (!activeSession) return;
