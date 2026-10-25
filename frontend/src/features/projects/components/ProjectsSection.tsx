@@ -252,10 +252,12 @@ export function ProjectsSection({
                     <div className="absolute top-1 right-0.5">
                       {confirming ? (
                         <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-1 py-0.5 shadow-card">
-                          <span className="px-0.5 text-caption text-danger">移除？</span>
+                          {/* 不再写「移除？」：红色提示字把这一行撑宽，还和下面的项目名挤在一起；
+                              两个图标的安全含义交给 tooltip（确认移除项目 / 取消移除）。 */}
                           <IconButton
                             label="确认移除项目"
-                            className="h-6 w-6 text-danger"
+                            tone="danger"
+                            className="h-6 w-6"
                             onClick={() => {
                               void onRemove(project.id).then((ok) => {
                                 if (ok && project.id === activeId) onSelect(null);

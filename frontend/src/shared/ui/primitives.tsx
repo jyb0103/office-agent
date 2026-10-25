@@ -377,18 +377,29 @@ export function IconButton({
   label,
   className = '',
   children,
+  tone = 'default',
   tip = true,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   label: string;
+  /**
+   * 危险动作（删除 / 移除）用 `danger`：图标常驻红色、hover 走危险底色。
+   * 不能靠外部 className 传 `text-danger` —— 它和基类的 `text-muted` 同权重，
+   * 谁生效只看 Tailwind 产出顺序（实测被 muted 盖掉，红色的确认键看着像普通灰图标）。
+   */
+  tone?: 'default' | 'danger';
   /** 是否带 hover 气泡。菜单打开时传 false：气泡会压在刚展开的菜单上，看着像两条提示打架。 */
   tip?: boolean;
 }) {
+  const toneClass =
+    tone === 'danger'
+      ? 'text-danger hover:bg-danger-soft hover:text-danger'
+      : 'text-muted hover:bg-surface-hover hover:text-ink';
   const button = (
     <button
       type="button"
       aria-label={label}
-      className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-muted transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40 ${className}`}
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-control transition-colors disabled:opacity-40 ${toneClass} ${className}`}
       {...rest}
     >
       {children}

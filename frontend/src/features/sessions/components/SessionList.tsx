@@ -368,10 +368,12 @@ export function SessionList({
                       <div className="absolute top-1 right-0.5">
                         {confirming ? (
                           <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-1 py-0.5 shadow-card">
-                            <span className="px-0.5 text-caption text-danger">删除？</span>
+                            {/* 「删除？」这行红字去掉：确认态只留 ✓ / ✕ 两个图标，
+                                含义由 tooltip 说明（确认删除会话 / 取消删除），不再用文字挤占会话标题。 */}
                             <IconButton
                               label="确认删除会话"
-                              className="h-6 w-6 text-danger"
+                              tone="danger"
+                              className="h-6 w-6"
                               onClick={() => {
                                 onDelete(session.thread_id);
                                 setConfirmDeleteId(null);

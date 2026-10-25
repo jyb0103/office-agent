@@ -51,24 +51,27 @@ function renderList(patch: Partial<SessionListProps> = {}) {
 }
 
 describe('最近会话：快捷键与菜单', () => {
-  it('Ctrl+D 直接删除，不再弹「删除？」确认条', () => {
+  it('Ctrl+D 直接删除，不再弹确认条', () => {
     const { props } = renderList();
 
     fireEvent.keyDown(window, { key: 'd', ctrlKey: true });
 
     expect(props.onDelete).toHaveBeenCalledWith('t1');
     expect(props.onDelete).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('删除？')).toBeNull();
+    expect(screen.queryByRole('button', { name: '确认删除会话' })).toBeNull();
   });
 
-  it('鼠标走菜单「删除」仍要确认一次', () => {
+  it('鼠标走菜单「删除」仍要确认一次（确认态只有 ✓ / ✕ 两个图标）', () => {
     const { props } = renderList();
 
     fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
     fireEvent.click(screen.getByRole('menuitem', { name: /删除/ }));
 
     expect(props.onDelete).not.toHaveBeenCalled();
-    expect(screen.getByText('删除？')).toBeInTheDocument();
+    // 不再有「删除？」红字：确认含义交给图标的 tooltip
+    expect(screen.queryByText('删除？')).toBeNull();
+    expect(screen.getByRole('button', { name: '确认删除会话' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '取消删除' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: '确认删除会话' }));
     expect(props.onDelete).toHaveBeenCalledWith('t1');
