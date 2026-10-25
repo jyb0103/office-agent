@@ -75,6 +75,20 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('button', { name: '充值', exact: true })).toHaveCount(0);
   });
 
+  test('右栏：空态给起步示例（点了回填），底部固定「本次运行」', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const rail = page.locator('aside').last();
+
+    // 产物空态：一行说明 + 三条示例，不再是顶上飘一行字、下面空一大片
+    await expect(rail.getByText(/暂无产物/)).toBeVisible();
+    // 底部「本次运行」常驻：没有跑过时给「未开始」，产物再多也挤不掉它
+    await expect(rail.getByRole('button', { name: /本次运行/ })).toBeVisible();
+    await expect(rail.getByText('未开始')).toBeVisible();
+
+    await rail.getByRole('button', { name: /整理成 600 字周报/ }).click();
+    await expect(page.locator('textarea[aria-label="任务输入框"]')).toHaveValue(/600 字周报/);
+  });
+
   test('顶栏太阳/月亮切换整页配色', async ({ page }) => {
     await page.goto('/?mock=1');
     const html = page.locator('html');

@@ -5,8 +5,20 @@
  * 单独放一处便于直接单测，也让控制器只保留流程编排。
  */
 import { artifactsApi } from '../../artifacts';
-import type { ApprovalItem, ArtifactItem, ChatMessage, UploadItem } from './workbench';
-import type { ApprovalOut, ArtifactOut, ThreadDetailEnvelope } from '../../../shared/api/types';
+import type {
+  ApprovalItem,
+  ArtifactItem,
+  ChatMessage,
+  LastRunInfo,
+  RunDockStatus,
+  UploadItem,
+} from './workbench';
+import type {
+  ApprovalOut,
+  ArtifactOut,
+  AuditRunOut,
+  ThreadDetailEnvelope,
+} from '../../../shared/api/types';
 import type { ApprovalPreview, RunErrorInfo, RunMode } from '../../../shared/types/events';
 
 /** 会话标题摘要：取任务首行前 20 字，超出省略。 */
@@ -115,4 +127,31 @@ export function failureToError(failure: {
   retryable: boolean;
 }): RunErrorInfo {
   return { code: failure.code, message: failure.message, retryable: failure.retryable };
+}
+
+/** 后端运行状态 → 右栏徽标状态；未知值按「已完成」处理，不夸大失败。 */
+const RUN_STATUS_TO_DOCK: Record<string, RunDockStatus> = {
+  running: 'streaming',
+  completed: 'done',
+  rejected: 'rejected',
+  failed: 'error',
+  cancelled: 'cancelled',
+};
+
+/**
+ * 从审计里的 runs 还原「本次运行」：取 started_at 最新的一条。
+ * 不依赖数组顺序——审计接口没承诺按时间倒序，排序交给前端更稳。
+ */
+export function toLastRun(runs: AuditRunOut[]): LastRunInfo | null {
+  if (runs.length === 0) return null;
+  const latest = runs.reduce((left, right) =>
+    new Date(right.started_at).getTime() > new Date(left.started_at).getTime() ? right : left,
+  );
+  return {
+    status: RUN_STATUS_TO_DOCK[latest.status] ?? 'done',
+    tokens: latest.tokens ?? 0,
+    cost_cny: latest.cost_cny ?? 0,
+    elapsed_ms: latest.elapsed_ms ?? 0,
+    model: latest.model || null,
+  };
 }

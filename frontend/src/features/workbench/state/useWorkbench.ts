@@ -30,6 +30,7 @@ import {
   summarizeTitle,
   toApprovalItems,
   toHistoryMessages,
+  toLastRun,
   toThreadAssets,
 } from './mappers';
 import {
@@ -166,6 +167,10 @@ export function useWorkbench() {
             auditResult.status === 'fulfilled'
               ? toApprovalItems(auditResult.value.data.approvals ?? [])
               : [],
+          lastRun:
+            auditResult.status === 'fulfilled'
+              ? toLastRun(auditResult.value.data.runs ?? [])
+              : null,
         });
       } catch {
         clearLastThreadId();
@@ -380,6 +385,9 @@ export function useWorkbench() {
         history: toHistoryMessages(detail),
         ...assets,
         approvals,
+        // 右栏「本次运行」跟着会话走：没有这一步，历史会话会显示成「未开始」
+        lastRun:
+          auditResult.status === 'fulfilled' ? toLastRun(auditResult.value.data.runs ?? []) : null,
       });
     },
     [detachCurrentStream, notify, state.sessions],

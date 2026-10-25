@@ -22,7 +22,9 @@ def test_health_v1_fields(client: httpx.Client):
     assert body["degraded"] is False
     assert body["tools"] >= 6
     assert body["subagents"] == 3
-    assert body["skills"] == ["weekly-report"]
+    # 只断言内置那个技能在：技能库里的技能可以一键装进 app/skills，
+    # 装完这里会多几条，用相等断言会让「装过技能的环境」全部挂掉。
+    assert "weekly-report" in body["skills"]
     assert body["trace_id"]
     assert response.headers["X-Trace-ID"] == body["trace_id"]
 

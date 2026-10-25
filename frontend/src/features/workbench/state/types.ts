@@ -128,6 +128,24 @@ export interface Notice {
   traceId?: string | null;
 }
 
+/**
+ * 右栏「本次运行」的状态：实时状态之外还多两种「历史里有、但当前状态机不表达」的收尾，
+ * 否则历史会话里审批被拒 / 用户停止的运行会显示成「失败」。
+ */
+export type RunDockStatus = WorkbenchStatus | 'rejected' | 'cancelled';
+
+/**
+ * 从审计记录还原的「本次运行」：切到历史会话时，右栏不该显示成「未开始」。
+ * 工具调用次数在历史里拿不到（要回放事件），所以那份数据只由实时运行提供。
+ */
+export interface LastRunInfo {
+  status: RunDockStatus;
+  tokens: number;
+  cost_cny: number;
+  elapsed_ms: number;
+  model: string | null;
+}
+
 export interface WorkbenchState {
   status: WorkbenchStatus;
   threadId: string | null;
@@ -147,6 +165,8 @@ export interface WorkbenchState {
   model: string | null;
   degraded: boolean;
   usage: UsageSummary | null;
+  /** 历史会话最近一次运行的用量（来自审计），只在没有实时 usage 时兜底右栏 */
+  lastRun: LastRunInfo | null;
   runError: RunErrorInfo | null;
   connection: ConnectionState;
   health: HealthState;
@@ -179,6 +199,7 @@ export function createInitialState(): WorkbenchState {
     model: null,
     degraded: false,
     usage: null,
+    lastRun: null,
     runError: null,
     connection: 'idle',
     health: { status: 'unknown', mode: null, checked_at: null },
@@ -221,6 +242,8 @@ export type WorkbenchAction =
       artifacts?: ArtifactItem[];
       approvals?: ApprovalItem[];
       uploads?: UploadItem[];
+      /** 历史会话最近一次运行（审计里带回来），没有就不传 */
+      lastRun?: LastRunInfo | null;
     }
   | { type: 'thread/title'; title: string }
   | { type: 'notice'; notice: Notice | null }
