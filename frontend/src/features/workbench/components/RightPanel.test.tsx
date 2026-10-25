@@ -48,9 +48,12 @@ describe('RightPanel', () => {
     expect(screen.queryByText('无待办')).toBeNull();
   });
 
-  it('无产物时显示空态', () => {
+  it('无产物时只有一行灰字，不再铺一个空态大框', () => {
     renderPanel();
-    expect(screen.getByText('暂无产物')).toBeTruthy();
+    const empty = screen.getByText(/暂无产物/);
+    expect(empty.tagName).toBe('P');
+    expect(empty.className).toContain('text-faint');
+    expect(empty.className).not.toContain('border-dashed');
   });
 
   it('有产物时渲染卡片与计数徽标', () => {

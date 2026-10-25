@@ -39,13 +39,13 @@ export function RightPanel({
         </span>
       </div>
 
-      {/* 分区标题：与「审计用量」抽屉分工写清楚，避免用户以为产物就是全部记录 */}
+      {/*
+        空态不再铺一个虚线大框占满整栏：产物就是一份文件列表，没有文件时就该像空列表——
+        一行灰字说明，不抢注意力，也不让右栏看着像「一块没加载出来的区域」。
+      */}
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto overscroll-contain px-1.5 py-1.5 [&>*]:shrink-0">
         {artifacts.length === 0 ? (
-          <div className="flex min-h-[7rem] flex-1 flex-col items-center justify-center rounded-control border border-dashed border-line px-3 py-4 text-center transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover">
-            <div className="text-caption font-medium text-muted">暂无产物</div>
-            <div className="mt-0.5 text-caption text-faint">文档生成完成后会出现在这里</div>
-          </div>
+          <p className="px-2 py-2 text-caption text-faint">暂无产物，文档生成完成后会出现在这里</p>
         ) : (
           artifacts.map((artifact) => (
             <ArtifactCard key={artifact.artifact_id} artifact={artifact} />

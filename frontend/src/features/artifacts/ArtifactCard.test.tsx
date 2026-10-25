@@ -64,16 +64,19 @@ beforeEach(() => {
 /* ------------------------------------------------------------------ */
 
 describe('ArtifactCard', () => {
-  it('展示文件名、类型标签、大小与时间', () => {
+  it('一行只放文件名：类型、大小、时间收进 hover 提示', () => {
     render(<ArtifactCard artifact={artifact()} />);
-    expect(screen.getByText('周报_2026-W43.docx')).toBeInTheDocument();
-    expect(screen.getByText('Word 文档')).toBeInTheDocument();
-    expect(screen.getByText('17.8 KB')).toBeInTheDocument();
+    const name = screen.getByText('周报_2026-W43.docx');
+    expect(name.getAttribute('title')).toContain('Word 文档');
+    expect(name.getAttribute('title')).toContain('17.8 KB');
+    // 列表行里不再有第二行元信息
+    expect(screen.queryByText('Word 文档')).toBeNull();
+    expect(screen.queryByText('17.8 KB')).toBeNull();
   });
 
-  it('未知类型回落展示原始扩展名', () => {
+  it('未知类型在 hover 提示里回落展示原始扩展名', () => {
     render(<ArtifactCard artifact={artifact({ type: 'pptx' })} />);
-    expect(screen.getByText('pptx')).toBeInTheDocument();
+    expect(screen.getByText('周报_2026-W43.docx').getAttribute('title')).toContain('pptx');
   });
 
   it('不再展示 SHA256 校验值（用户看不懂那串字符）', () => {
