@@ -37,6 +37,8 @@ class ToolContext:
     uploads: list[UploadInfo] = field(default_factory=list)
     material_text: str = ""
     material_sources: list[dict[str, Any]] = field(default_factory=list)
+    """脚本体检出来的素材结构（doc.analyze_material）：份数/段数/字数/图片/图注。"""
+    material_facts: dict[str, Any] = field(default_factory=dict)
     todos: list[dict[str, Any]] = field(default_factory=list)
     artifact_ids: list[str] = field(default_factory=list)
     llm_text: str = ""

@@ -147,7 +147,6 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         artifacts: action.artifacts ?? [],
         approvals: action.approvals ?? [],
         uploads: action.uploads ?? [],
-        lastRun: action.lastRun ?? null,
         timeline: action.history.map((message) => ({
           kind: 'message' as const,
           id: message.id,

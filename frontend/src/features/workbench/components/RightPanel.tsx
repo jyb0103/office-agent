@@ -1,77 +1,41 @@
-import { useState } from 'react';
-import { formatCost, formatDuration, formatNumber } from '../../../shared/lib/format';
 import {
   IconChevronDown,
   IconFile,
-  IconGauge,
   IconInbox,
+  IconPaperclip,
   IconShield,
 } from '../../../shared/ui/Icons';
 import { Badge, IconButton } from '../../../shared/ui/primitives';
 import { ArtifactCard } from '../../artifacts';
-import type { BadgeTone } from '../../../shared/ui/primitives';
-import type {
-  ArtifactItem,
-  LastRunInfo,
-  RunDockStatus,
-  UsageSummary,
-  WorkbenchStatus,
-} from '../state/workbench';
+import type { ArtifactItem, UploadItem } from '../state/workbench';
 
 /**
- * 右栏：本次会话的「工作台侧栏」，不是产物专用的抽屉。
+ * 右栏：本次会话的工作台侧栏。
  *
- * 上面是产物列表（这次跑出来哪些文件），下面是本次运行的用量（耗时 / tokens / 工具调用），
- * 两块各占一块高度——产物再多也不会把整栏吃满，产物为空时也不至于剩一片空白。
+ * 上面是产物（这次跑出来哪些文件），下面是本次素材（喂进去的原始文件 + 解析到多少字）——
+ * 一进一出，正好对应用户最关心的两件事：「它读到了什么」「它交出了什么」。
+ *
+ * 之前底部那块「本次运行」（耗时 / tokens / 花费 / 模型）已经撤掉：那些是审计页的活儿，
+ * 干活的时候没人盯用量；倒是「素材到底解析了多少字」能解释产出为什么好或不好。
  * 审批在对话流里（谁在等你、批什么，都在消息旁边），这里不重复。
  */
-
-const STATUS_META: Record<RunDockStatus, { label: string; tone: BadgeTone }> = {
-  idle: { label: '未开始', tone: 'neutral' },
-  streaming: { label: '运行中', tone: 'brand' },
-  waiting_approval: { label: '等待审批', tone: 'warn' },
-  done: { label: '已完成', tone: 'ok' },
-  error: { label: '失败', tone: 'danger' },
-  rejected: { label: '审批被拒', tone: 'warn' },
-  cancelled: { label: '已停止', tone: 'neutral' },
-};
-
 export function RightPanel({
   artifacts,
-  status,
-  usage,
-  lastRun,
-  model,
-  toolCalls,
+  materials,
   canAudit,
   onOpenAudit,
   onOpenAllArtifacts,
 }: {
   artifacts: ArtifactItem[];
-  /** 当前运行状态：dock 上的徽标跟它走，不用再猜。 */
-  status: WorkbenchStatus;
-  /** 本页跑完的用量（实时）。 */
-  usage: UsageSummary | null;
-  /** 历史会话最近一次运行（从审计还原）：没有实时 usage 时兜底，免得显示「未开始」。 */
-  lastRun: LastRunInfo | null;
-  model: string | null;
-  /** 本次运行里的工具调用次数（时间线里 tool 条目数）；历史会话拿不到，传 null。 */
-  toolCalls: number | null;
+  /** 本次会话的素材：文件名 + 解析字数，说明这轮到底读了什么。 */
+  materials: UploadItem[];
   /** 有可审计的运行时才给入口（没有就灰掉，避免点了没反应）。 */
   canAudit: boolean;
   onOpenAudit: () => void;
   onOpenAllArtifacts: () => void;
 }) {
-  const [runOpen, setRunOpen] = useState(true);
-  // 实时状态优先；空闲时用历史那条运行的状态（切到历史会话也能看出跑没过、成没成）
-  const shownStatus: RunDockStatus = status !== 'idle' ? status : (lastRun?.status ?? 'idle');
-  const meta = STATUS_META[shownStatus];
-  const tokens = usage?.tokens ?? lastRun?.tokens ?? null;
-  const cost = usage?.cost_cny ?? lastRun?.cost_cny ?? null;
-  const elapsed = usage?.elapsed_ms ?? lastRun?.elapsed_ms ?? null;
-  const shownModel = model ?? lastRun?.model ?? null;
-  const hasRun = tokens !== null;
-  const modelLabel = shownModel ? (shownModel.includes('mock') ? '演示模型' : shownModel) : '—';
+  const parsed = materials.filter((item) => item.status === 'parsed');
+  const totalChars = parsed.reduce((sum, item) => sum + (item.chars ?? 0), 0);
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-surface">
@@ -93,9 +57,9 @@ export function RightPanel({
       </div>
 
       {/*
-        产物区：只吃掉「剩下的高度」，下面还有运行用量那一条。
-        空态只要一句话说明这里会出现什么——之前挂的三条起步示例属于输入框的活儿，
-        放在产物栏里既占高度又抢注意力，已经撤掉。
+        产物区：只吃掉「剩下的高度」。
+        空态只要一句话说明这里会出现什么——起步示例属于输入框的活儿，
+        放在产物栏里既占高度又抢注意力。
       */}
       <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto overscroll-contain px-1.5 py-1.5 [&>*]:shrink-0">
         {artifacts.length === 0 ? (
@@ -127,63 +91,55 @@ export function RightPanel({
         ) : null}
       </div>
 
-      {/* 本次运行：固定贴在底部，随产物多少上下浮动，不抢产物的高度 */}
-      <section className="shrink-0 border-t border-line" aria-label="本次运行">
-        <button
-          type="button"
-          onClick={() => setRunOpen((value) => !value)}
-          aria-expanded={runOpen}
-          className="flex w-full items-center gap-1.5 px-3 py-2 text-left transition-colors hover:bg-surface-hover"
-        >
-          <IconGauge size={13} className="shrink-0 text-muted" />
-          <span className="shrink-0 text-caption font-semibold text-ink">本次运行</span>
-          <Badge tone={meta.tone} dot>
-            {meta.label}
-          </Badge>
-          <IconChevronDown
-            size={12}
-            className={`ml-auto shrink-0 text-faint transition-transform ${runOpen ? '' : '-rotate-90'}`}
-          />
-        </button>
+      {/* 本次素材：贴在底部，随产物多少上下浮动，不抢产物的高度 */}
+      <section className="shrink-0 border-t border-line" aria-label="本次素材">
+        <div className="flex items-center gap-1.5 px-3 pt-2 pb-1">
+          <IconPaperclip size={12} className="shrink-0 text-muted" />
+          <span className="shrink-0 text-caption font-semibold text-ink">本次素材</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-faint">{materials.length}</span>
+          {totalChars > 0 ? (
+            <span className="ml-auto shrink-0 text-[11px] tabular-nums text-faint">
+              共 {totalChars.toLocaleString('zh-CN')} 字
+            </span>
+          ) : null}
+        </div>
 
-        {runOpen ? (
-          <div className="px-3 pb-2.5">
-            {hasRun ? (
-              <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                <Stat label="耗时" value={formatDuration(elapsed)} />
-                <Stat label="用量" value={`${formatNumber(tokens)} tokens`} />
-                <Stat
-                  label="工具调用"
-                  value={toolCalls === null ? '—' : `${toolCalls} 次`}
-                  hint={toolCalls === null ? '历史运行没有事件回放，次数暂缺' : undefined}
-                />
-                <Stat label="花费" value={formatCost(cost)} />
-                <div className="col-span-2 min-w-0">
-                  <dt className="text-[10px] text-faint">模型</dt>
-                  <dd className="truncate text-caption text-ink-soft" title={modelLabel}>
-                    {modelLabel}
-                  </dd>
-                </div>
-              </dl>
-            ) : (
-              <p className="text-caption leading-snug text-faint">
-                跑完一次任务后，这里会显示耗时、用量和工具调用次数。
-              </p>
-            )}
-          </div>
-        ) : null}
+        {materials.length === 0 ? (
+          <p className="px-3 pb-2.5 text-caption leading-snug text-faint">
+            这轮没传素材，按模板直接成文
+          </p>
+        ) : (
+          <ul className="max-h-28 overflow-y-auto overscroll-contain px-1.5 pb-2">
+            {materials.map((item) => (
+              <li
+                key={item.local_id}
+                className="flex items-center gap-1.5 rounded-control px-1.5 py-1 transition-colors hover:bg-surface-hover"
+                title={`${item.filename}${item.chars ? ` · 解析 ${item.chars} 字` : ''}`}
+              >
+                <IconFile size={11} className="shrink-0 text-faint" />
+                <span className="min-w-0 flex-1 truncate text-caption text-ink-soft">
+                  {item.filename}
+                </span>
+                <span
+                  className={`shrink-0 text-[11px] tabular-nums ${
+                    item.status === 'error' ? 'text-danger' : 'text-faint'
+                  }`}
+                >
+                  {materialMeta(item)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[10px] text-faint">{label}</dt>
-      <dd className="truncate text-caption tabular-nums text-ink-soft" title={hint ?? value}>
-        {value}
-      </dd>
-    </div>
-  );
+/** 素材右侧的元信息：只说明「解析到没有」，不堆大小/进度这类过程数据。 */
+function materialMeta(item: UploadItem): string {
+  if (item.status === 'error') return '解析失败';
+  if (item.status === 'uploading') return `${Math.round(item.progress ?? 0)}%`;
+  if (item.status === 'staged') return '待上传';
+  return item.chars ? `${item.chars.toLocaleString('zh-CN')} 字` : '已解析';
 }

@@ -209,6 +209,19 @@ def test_approval_duplicate_and_unknown(client: httpx.Client):
     assert missing.status_code == 404
 
 
+def test_thread_detail_exposes_uploads_for_right_panel(client: httpx.Client):
+    """右栏「本次素材」要文件名 + 解析字数，不能让它去产物列表里猜。"""
+    thread = prepared_thread(client)
+    detail = client.get(f"/api/v1/threads/{thread['thread_id']}").json()
+    uploads = detail["uploads"]
+    assert len(uploads) == 1
+    assert uploads[0]["filename"] == "会议记录.docx"
+    assert uploads[0]["chars"] > 0
+    assert uploads[0]["parsed"] is True
+    # 素材类型单独给出来，前端靠它把 upload 从产物列表里摘掉
+    assert uploads[0]["type"] == "docx"
+
+
 def test_run_without_upload_still_generates_docx(client: httpx.Client):
     thread_id = client.post("/api/v1/threads", json={"title": "空素材"}).json()["thread_id"]
     events = approved_flow(client, thread_id, message="写一份周报")
@@ -218,6 +231,60 @@ def test_run_without_upload_still_generates_docx(client: httpx.Client):
     content = client.get(f"/api/v1/artifacts/{artifact_id}/download").content
     _, headings = docx_parts(content)
     assert "摘要" in headings
+
+
+ESSAY = [
+    "走观秋",
+    "照片《杉道晴光》感悟",
+    "图1 杉道晴光",
+    "秋日午后，我取完快递往回走，无意间抬头，路旁的水杉不知什么时候就黄了。"
+    "阳光从枝桠间漏下来，在路面洒下一片光影，落叶静静地躺在路边。",
+    "照片《檐下望秋》感悟",
+    "图2 檐下望秋",
+    "下课铃一响，我无意间瞥见窗外，扇形的窗缝里露出一树金黄的叶子，亮得像一团暖光。",
+]
+
+
+def test_essay_material_uses_script_and_switches_template(client: httpx.Client):
+    """没有周报要素的素材：必须先跑脚本解析，再按摘要模板成文，不能编。"""
+    thread = client.post("/api/v1/threads", json={"title": "素材整理"}).json()
+    upload = client.post(
+        f"/api/v1/threads/{thread['thread_id']}/files",
+        files={
+            "file": (
+                "走观秋.docx",
+                make_docx(ESSAY),
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert upload.status_code == 201, upload.text
+
+    events = approved_flow(client, thread["thread_id"], message="把这份素材整理成周报")
+    tools = tool_events(events)
+
+    analyze = next(data for data in tools if data["tool"] == "doc.analyze_material")
+    assert analyze["ok"] is True
+    assert analyze["output"]["totals"]["files"] == 1
+    assert analyze["output"]["totals"]["paragraphs"] >= 5
+    # 脚本在文档成文之前跑：这是「有没有真的用脚本」的硬证据
+    assert first_index(events, "tool.finished", "doc.analyze_material") < first_index(
+        events, "tool.finished", "doc.generate_report"
+    )
+
+    final = events[-1][1]
+    assert final["status"] == "completed"
+    content = client.get(f"/api/v1/artifacts/{final['artifact_ids'][0]}/download").content
+    paragraphs, headings = docx_parts(content)
+    text = "\n".join(paragraphs)
+    # 素材没有进展/数据/计划，不该硬套周报骨架
+    assert "本周进展" not in headings
+    assert "素材构成" in headings
+    # 内容来自原文，而不是「完成了本周既定任务的梳理与交付」这类模板话
+    assert "水杉" in text
+    assert "完成了本周既定任务的梳理与交付" not in text
+    # 图注不能被当成「关键数据」列出来
+    assert "关键数据" not in headings
 
 
 def test_run_requires_message_and_unknown_thread(client: httpx.Client, thread: dict):

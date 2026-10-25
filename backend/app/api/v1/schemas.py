@@ -104,9 +104,23 @@ class ArtifactOut(BaseModel):
     has_text: bool = False
 
 
+class FileOut(BaseModel):
+    file_id: str
+    artifact_id: str
+    filename: str
+    size: int
+    type: str
+    ext: str
+    chars: int
+    parsed: bool
+    text_preview: str = ""
+    created_at: str
+
+
 class ThreadDetailOut(ThreadOut):
     messages: list[MessageOut] = Field(default_factory=list)
     artifacts: list[ArtifactOut] = Field(default_factory=list)
+    uploads: list[FileOut] = Field(default_factory=list, description="本会话的素材文件")
 
 
 class ThreadDetailEnvelope(ThreadDetailOut):
@@ -135,19 +149,6 @@ class UploadResultOut(UploadItemOut):
 
     trace_id: str
     files: list[UploadItemOut] = Field(description="本次上传的全部文件")
-
-
-class FileOut(BaseModel):
-    file_id: str
-    artifact_id: str
-    filename: str
-    size: int
-    type: str
-    ext: str
-    chars: int
-    parsed: bool
-    text_preview: str = ""
-    created_at: str
 
 
 class FileListOut(BaseModel):

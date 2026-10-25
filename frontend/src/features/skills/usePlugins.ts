@@ -57,10 +57,10 @@ const GROUPS: GroupSpec[] = [
   {
     id: 'doc',
     title: '文档生成',
-    summary: '按模板把素材写成 DOCX / PDF / XLSX / MD，生成完自动登记成产物',
+    summary: '脚本解析素材结构，再按模板写成 DOCX / PDF / XLSX / MD，生成完自动登记成产物',
     icon: 'doc',
     tone: '办公文档',
-    tools: ['doc.generate_report'],
+    tools: ['doc.analyze_material', 'doc.generate_report'],
   },
   {
     id: 'code',

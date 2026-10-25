@@ -64,6 +64,7 @@ export function timeAgo(iso: string | undefined | null): string {
 const TOOL_LABELS: Record<string, string> = {
   'file.list': '列出素材',
   'file.read': '读取文件',
+  'doc.analyze_material': '脚本解析素材',
   'doc.generate_report': '生成文档',
   'doc.generate': '生成文档',
   'file.delete': '删除产物',

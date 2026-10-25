@@ -5653,6 +5653,14 @@
             "type": "array",
             "title": "Artifacts"
           },
+          "uploads": {
+            "items": {
+              "$ref": "#/components/schemas/FileOut"
+            },
+            "type": "array",
+            "title": "Uploads",
+            "description": "本会话的素材文件"
+          },
           "trace_id": {
             "type": "string",
             "title": "Trace Id"

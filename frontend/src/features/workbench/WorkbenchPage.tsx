@@ -15,6 +15,7 @@ import { EmptyState } from './components/EmptyState';
 import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
+import { selectMaterials } from './state/selectors';
 import { useWorkbench } from './state/useWorkbench';
 import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { OutputFormat } from '../../shared/config/output-formats';
@@ -137,12 +138,8 @@ export function WorkbenchPage() {
   const rightPanel = (
     <RightPanel
       artifacts={state.artifacts}
-      status={state.status}
-      usage={state.usage}
-      lastRun={state.lastRun}
-      model={state.model}
-      // 工具调用次数只看实时运行：历史会话要回放事件才数得出来，给了 0 反而像没调用
-      toolCalls={state.usage ? state.timeline.filter((item) => item.kind === 'tool').length : null}
+      // 素材跟会话走：发出去之后输入区会清空，这里回落到最近一次读到的素材清单
+      materials={selectMaterials(state)}
       canAudit={canAudit}
       onOpenAudit={openAudit}
       onOpenAllArtifacts={() => navigate('/artifacts')}

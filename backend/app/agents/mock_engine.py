@@ -45,8 +45,8 @@ logger = get_logger("app.agents.mock_engine")
 
 PLAN_TEMPLATE = [
     ("t1", "读取上传材料"),
-    ("t2", "提炼周报要点"),
-    ("t3", "生成报告产物（需审批）"),
+    ("t2", "脚本解析素材结构"),
+    ("t3", "按素材成文并生成产物"),
 ]
 
 SUBAGENT_DOC = {
@@ -55,13 +55,16 @@ SUBAGENT_DOC = {
     "role": "读取素材、按模板成文、生成报告文件",
 }
 
-# 思考过程模板（v1.2 thinking.* 事件）：按素材数与产物格式生成一段「怎么想」
+# 思考过程模板（v1.2 thinking.* 事件）：开工前只讲方法，不编交付物细节——
+# 还没读素材就说「一份 600 字周报」是凭空承诺，用户一眼看出是套话。
 THINKING_TEMPLATE = (
-    "先确认要交付的东西：{uploads} 份素材 → 一份 {fmt} 周报。\n"
-    "读素材时先看结构和口径，数字与结论优先，缺的部分不能凭空补。\n"
-    "写作顺序按周报骨架走：摘要 → 本周进展 → 关键数据 → 风险 → 下周计划。\n"
-    "落盘前过一遍：标题层级、表格列宽、字数是否贴近 600 字；写入产物目录前会等你确认。"
+    "先把素材读出来，再决定用什么结构：不看内容直接套周报模板，写出来只会是空话。\n"
+    "读的时候让脚本过一遍结构——多少段、多少字、有没有标题层级、图片和表格几张、图注写了什么；\n"
+    "素材里有进展/数据/计划这类要素才按周报写，没有就如实给摘要，不硬凑。"
 )
+
+"""成文模板判定用到的关键词：用户在消息里点名要周报/报告时才优先周报。"""
+WEEKLY_REQUEST_WORDS = ("周报", "日报", "月报", "报告")
 
 
 def format_label(fmt: str) -> str:
@@ -124,7 +127,8 @@ class MockEngine:
             yield think_event
 
         opening = (
-            "我先读取你上传的素材，然后按周报模板成文；"
+            "我先把素材读出来、让脚本过一遍结构（段数、字数、标题层级、图片和表格），"
+            "再看它适不适合套周报；"
             f"生成 {format_label(ctx.output_format)} 前会停下来，等你确认写入产物目录。"
         )
         if ctx.degraded:
@@ -165,7 +169,50 @@ class MockEngine:
         yield EngineEvent(TOOL_FINISHED, read_data)
         await self._pause(speed, 2)
 
-        title = f"工作周报（{week_label()}）"
+        # 脚本体检：真跑 python 子进程（python-docx / openpyxl / pypdf）读结构。
+        # 只读、不写盘，所以不触发审批；成文时的段数/字数/图片/图注都来自这里。
+        facts: dict[str, Any] = {}
+        if ctx.uploads:
+            facts_data, facts_result = await self._call_tool(
+                ctx, event, tool_ctx, "doc.analyze_material", {}
+            )
+            yield EngineEvent(TOOL_FINISHED, facts_data)
+            await self._pause(speed, 2)
+            if facts_data.get("ok"):
+                facts = {
+                    "files": facts_result.get("files") or [],
+                    "totals": facts_result.get("totals") or {},
+                    "signals": facts_result.get("signals") or {},
+                }
+
+        template, title = self._decide_template(ctx, facts)
+
+        # 读到真实结构之后再想一次：这回讲的是「为什么用这个模板」，不是套话
+        async for think_event in self._stream_thinking(
+            ctx,
+            event,
+            speed,
+            message_id="m_think_facts",
+            thought=self._facts_thought(facts, template),
+        ):
+            yield think_event
+
+        if facts:
+            brief = self._facts_brief(facts, template)
+            async for delta_event in self._stream_message(ctx, event, brief, speed, "m_facts"):
+                yield delta_event
+            token_chars += count_chars(brief)
+            ctx.messages.add(
+                Message(
+                    id=new_id("m"),
+                    thread_id=ctx.thread_id,
+                    role=MessageRole.ASSISTANT.value,
+                    content=brief,
+                    run_id=ctx.run_id,
+                    created_at=now_iso(),
+                )
+            )
+
         if ctx.mode == "real":
             await self._enrich(ctx, tool_ctx, title)
 
@@ -179,12 +226,16 @@ class MockEngine:
             ),
         )
 
-        doc_args = {"title": title, "template": "weekly", "format": ctx.output_format}
+        doc_args = {"title": title, "template": template, "format": ctx.output_format}
+        if facts:
+            # 体检结果走上下文而不是入参：它只是给成文用的中间数据，
+            # 灌进 tool 入参会把事件体积撑大好几倍（每个文件还带原文样例）
+            tool_ctx.material_facts = facts
         if self._needs_approval(ctx, "doc.generate_report"):
             # ---- 生成前审批：写盘是有副作用的动作，命中审批规则时先暂停等人工确认 ----
             preview = {
                 "title": title,
-                "template": "weekly",
+                "template": template,
                 "format": format_label(ctx.output_format),
                 "impact": f"将生成 {format_label(ctx.output_format)} 文件并写入产物目录",
             }
@@ -293,7 +344,10 @@ class MockEngine:
                     preview_url=f"/api/v1/artifacts/{artifact.id}/preview",
                 ),
             )
-            conclusion = f"周报已生成，可在产物中心下载。产物：{artifact.filename}"
+            conclusion = (
+                f"{'摘要' if template == 'summary' else '周报'}已生成，可在产物中心下载。"
+                f"产物：{artifact.filename}"
+            )
             status = RunStatus.COMPLETED
         else:
             yield EngineEvent(
@@ -376,6 +430,69 @@ class MockEngine:
                 },
             ),
         )
+
+    # ---------- 模板判定与「怎么想」 ----------
+    def _decide_template(self, ctx: RunContext, facts: dict[str, Any]) -> tuple[str, str]:
+        """素材里有周报要素才用周报骨架；没有就换摘要，别硬把散文凑成周报。"""
+        if not facts:
+            return "weekly", f"工作周报（{week_label()}）"
+        if (facts.get("signals") or {}).get("weekly"):
+            return "weekly", f"工作周报（{week_label()}）"
+        return "summary", f"素材摘要（{now_iso()[:10]}）"
+
+    def _facts_thought(self, facts: dict[str, Any], template: str) -> str:
+        totals = facts.get("totals") or {}
+        line = (
+            f"脚本读完了：{int(totals.get('files') or 0)} 份素材、"
+            f"正文 {int(totals.get('paragraphs') or 0)} 段、"
+            f"{int(totals.get('chars') or 0):,} 字"
+        )
+        if totals.get("images"):
+            line += f"，内嵌图片 {int(totals['images'])} 张"
+        if totals.get("tables"):
+            line += f"，表格 {int(totals['tables'])} 张"
+        lines = [line + "。"]
+        captions: list[str] = []
+        for item in facts.get("files") or []:
+            for caption in item.get("figures") or []:
+                text = str(caption).strip()
+                if text and text not in captions:
+                    captions.append(text)
+        if captions:
+            lines.append(
+                "图注是「" + "」「".join(captions[:4]) + "」，素材是图文混排，不是数据稿。"
+            )
+        if template == "summary":
+            lines.append(
+                "全文没有「本周进展 / 关键数据 / 风险 / 计划」这类周报要素，"
+                "硬套周报只能编，改用「文件摘要」：摘要 → 要点 → 素材构成 → 来源引用。"
+            )
+        else:
+            lines.append(
+                "素材里有进展与计划线索，按周报骨架走：摘要 → 本周进展 → 关键数据 → 风险 → 下周计划。"
+            )
+        lines.append("成文只用素材里的句子和脚本统计出的数字；素材没写的，文档里就写没写。")
+        return "\n".join(lines)
+
+    def _facts_brief(self, facts: dict[str, Any], template: str) -> str:
+        totals = facts.get("totals") or {}
+        brief = (
+            f"脚本解析完成：{int(totals.get('files') or 0)} 份素材、"
+            f"{int(totals.get('paragraphs') or 0)} 段正文、{int(totals.get('chars') or 0):,} 字"
+        )
+        if totals.get("images"):
+            brief += f"、{int(totals['images'])} 张内嵌图片"
+        if totals.get("tables"):
+            brief += f"、{int(totals['tables'])} 张表格"
+        brief += "。"
+        if template == "summary":
+            brief += (
+                "素材里没有周报要素（进展 / 数据 / 风险 / 计划），硬凑只会写空话，"
+                "所以改用「文件摘要」模板，按原文段落和真实结构出稿。"
+            )
+        else:
+            brief += "素材里有周报要素，按周报骨架成文，缺的章节会如实标注「素材未涉及」。"
+        return brief
 
     # ---------- 内部工具 ----------
     async def _stream_thinking(

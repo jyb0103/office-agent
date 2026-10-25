@@ -11,6 +11,7 @@ BASE_TOOLS = {
     "file.list",
     "file.read",
     "file.delete",
+    "doc.analyze_material",
     "doc.generate_report",
     "code.run_python",
     "todo.write",
@@ -27,6 +28,14 @@ def test_base_tools_registered_with_risk():
     assert REGISTRY.get("doc.generate_report").risk.value == "high"
     assert REGISTRY.get("file.read").risk.value == "low"
     assert REGISTRY.get("file.delete").risk.value == "high"
+
+
+def test_analyze_material_is_read_only_so_no_approval():
+    """素材体检只读、不写盘，不该每次都拦一道审批。"""
+    spec = REGISTRY.get("doc.analyze_material")
+    assert spec is not None
+    assert spec.risk.value == "low"
+    assert spec.requires_approval_default is False
 
 
 def test_high_risk_tools_require_approval_by_default():
@@ -171,6 +180,47 @@ def test_data_points_skip_headers():
     assert _data_points("时间：2030-01-01 14:00\n参会人员：3 人\n周报耗时 1.1 秒。") == [
         "周报耗时 1.1 秒。"
     ]
+
+
+def test_data_points_skip_figure_captions():
+    """图注里的数字不是「关键数据」，别再出现「图1 杉道晴光」这种条目。"""
+    assert _data_points("图1 杉道晴光\n【素材.docx】\n2026 年 10 月完成 3 个需求。") == [
+        "2026 年 10 月完成 3 个需求。"
+    ]
+
+
+def test_script_facts_go_into_data_section():
+    facts = {
+        "totals": {"files": 1, "paragraphs": 7, "chars": 742, "images": 2, "tables": 1},
+        "files": [{"figures": ["图1 杉道晴光", "图2 檐下望秋"]}],
+    }
+    parsed = {
+        section["heading"]: section["paragraphs"]
+        for section in _build_sections(
+            "weekly", WEEKLY, [{"filename": "周报.docx", "text": WEEKLY}], "", facts
+        )
+    }
+    data = parsed["关键数据"]
+    assert any("742" in line and "7 段" in line for line in data)
+    assert any("内嵌图片 2 张" in line for line in data)
+    assert any("图1 杉道晴光" in line for line in data)
+    # 真实数据排在前面，正文里的数字点跟在后面
+    assert "742" in data[0]
+
+
+def test_summary_template_uses_original_text_not_defaults():
+    essay = "走观秋\n图1 杉道晴光\n秋日午后，我取完快递往回走，路旁的水杉不知什么时候就黄了。阳光从枝桠间漏下来。"
+    parsed = {
+        section["heading"]: section["paragraphs"]
+        for section in _build_sections(
+            "summary", essay, [{"filename": "走观秋.docx", "text": essay}], ""
+        )
+    }
+    assert "水杉" in parsed["摘要"][0]
+    assert "本周进展" not in parsed
+    assert "完成了本周既定任务的梳理与交付" not in "\n".join(
+        line for lines in parsed.values() for line in lines
+    )
 
 
 def test_todo_write_empty_plan_is_not_error():

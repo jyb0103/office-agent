@@ -17,9 +17,9 @@
   （错误码目录见 `backend/app/core/errors.py` 的 `ERROR_CODE_CATALOG`）。
 - **分页**：`page`（≥1）、`page_size`（1–100）；列表响应含 `total/page/page_size`。
 - **认证**：本版单用户，无鉴权；不要将服务暴露到公网。
-- **OpenAPI**：`/openapi.json`、`/docs`（40 个操作 / 32 条路径）。
+- **OpenAPI**：`/openapi.json`、`/docs`（50 条路径 / 62 个操作）。
 
-## 1. 接口清单（40 paths / 49 operations）
+## 1. 接口清单（50 paths / 62 operations）
 
 ### 1.1 健康检查
 
@@ -36,7 +36,7 @@
 |---|---|---|
 | POST | `/threads` | 新建会话（`title` 可选）→ 201 |
 | GET | `/threads` | 列表：`q` 标题/ID 搜索、分页、置顶优先 |
-| GET | `/threads/{thread_id}` | 详情：会话字段 + `messages` + `artifacts` |
+| GET | `/threads/{thread_id}` | 详情：会话字段 + `messages` + `artifacts` + `uploads`（本会话素材，供右栏「本次素材」直接读取） |
 | PATCH | `/threads/{thread_id}` | 重命名（`title`）/ 置顶（`pinned`） |
 | DELETE | `/threads/{thread_id}` | 软删（列表不再返回；再次 GET → 404） |
 
@@ -165,7 +165,7 @@
 | PATCH | `/skills/{skill_id}` | 启用/停用（立即影响运行时提示词） |
 | POST | `/skills/import` | 导入 SKILL.md（multipart 字段 `file`）→ 201；同名已存在 → 409 |
 | DELETE | `/skills/{skill_id}` | 删除技能：文件挪进 `app/skills/.trash/`（可恢复），立即影响提示词 |
-| GET | `/tools` | 工具注册表（含 JSON Schema 与 risk） |
+| GET | `/tools` | 工具注册表（含 JSON Schema 与 risk），当前 8 个：`doc.analyze_material`（low，只读脚本解析素材结构）、`file.list` / `file.read` / `todo.write` / `todo.list`（low）、`doc.generate_report` / `code.run_python` / `file.delete`（high，默认需审批） |
 | GET | `/subagents` | 子智能体（1 实现 + 2 占位） |
 
 ### 1.10 审计与用量
@@ -183,7 +183,7 @@
 ```json
 {"trace_id":"tr_x","status":"ok","version":"0.2.0","git_sha":"b230706",
  "mode":"real","provider":"deepseek","model":"deepseek-chat","degraded":false,"mock":false,
- "tools":6,"subagents":3,"skills":["weekly-report"],"prompt_version":"1.3.0",
+ "tools":8,"subagents":3,"skills":["weekly-report"],"prompt_version":"1.3.0",
  "engines":["mock","real","deepagents"],"engine":"real","engine_effective":"real",
  "engine_supported":true,"approval_tools":["code.run_python","doc.generate_report","file.delete"]}
 ```
@@ -194,6 +194,14 @@
 {"trace_id":"tr_x","thread_id":"th_001","title":"整理周报",
  "created_at":"2026-10-23T15:00:00+08:00","updated_at":"2026-10-23T15:00:00+08:00",
  "pinned":false,"message_count":4,"artifact_count":1}
+```
+
+详情额外带上三块数组（`messages` / `artifacts` / `uploads`）。`uploads` 是本次会话上传的素材，
+字段与上传接口一致（少了二进制相关内容），右栏「本次素材」直接用它，不用再拼 `$ref`：
+
+```json
+{"uploads":[{"file_id":"art_upload_01","filename":"走观秋.docx","size":18234,"type":"docx","ext":"docx",
+ "chars":246,"parsed":true,"text_preview":"秋日午后，我取完快递往回走……","created_at":"..."}]}
 ```
 
 ### 2.3 上传（单文件兼容 v0.1；多文件多 `files` 列表）

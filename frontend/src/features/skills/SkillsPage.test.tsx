@@ -178,13 +178,16 @@ describe('SkillsPage', () => {
     expect(within(grid).getByText('已添加')).toBeInTheDocument();
     expect(within(grid).getByText('已进提示词')).toBeInTheDocument();
     expect(screen.getByText(/已添加 1 · 可添加 3/)).toBeInTheDocument();
-    expect(screen.getByText(/系统提示词共 1360 字/)).toBeInTheDocument();
+    expect(screen.getByText(/提示词共 1360 字/)).toBeInTheDocument();
+    // 两个 tab 共用一行分区标题：技能是「技能库」，插件是「内置插件」
+    expect(screen.getByRole('heading', { name: '技能库' })).toBeInTheDocument();
   });
 
-  it('技能库里点「添加」走安装接口（精选位上的那两条不重复出现在列表里）', async () => {
+  it('技能库里点「添加」走安装接口（带角标的技能也平铺在网格里，不再有精选位）', async () => {
     renderPage();
     const grid = await screen.findByTestId('skills-grid');
-    expect(within(grid).queryByText('会议纪要')).toBeNull();
+    expect(within(grid).getByText('会议纪要')).toBeInTheDocument();
+    expect(screen.queryByTestId('skills-featured')).toBeNull();
 
     const row = within(grid).getByText('文档质检').closest('article');
     expect(row).not.toBeNull();
@@ -225,14 +228,14 @@ describe('SkillsPage', () => {
     expect(screen.getByText(/没有匹配的技能/)).toBeInTheDocument();
   });
 
-  it('精选位只在没筛选时出现，带角标文案', async () => {
+  it('技能列表和插件列表同一套排版：没有精选大卡，条目直接用 article 平铺', async () => {
     renderPage();
-    const featured = await screen.findByTestId('skills-featured');
-    expect(within(featured).getByText('必备精选')).toBeInTheDocument();
-    expect(within(featured).getByText('新功能推荐')).toBeInTheDocument();
+    const grid = await screen.findByTestId('skills-grid');
+    // 一排到底：4 条技能全在同一个网格里，分类只靠上面的 chip 筛
+    expect(within(grid).getAllByRole('article')).toHaveLength(4);
 
-    fireEvent.click(screen.getByRole('button', { name: '文件处理' }));
-    expect(screen.queryByTestId('skills-featured')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '表格数据' }));
+    expect(within(screen.getByTestId('skills-grid')).getAllByRole('article')).toHaveLength(1);
   });
 
   it('已添加的技能用电源按钮启停', async () => {

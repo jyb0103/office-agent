@@ -1,6 +1,6 @@
 /** 工作台选择器：从 state 派生视图用的少量布尔/引用查询。 */
 
-import type { ApprovalItem, WorkbenchState } from './types';
+import type { ApprovalItem, UploadItem, WorkbenchState } from './types';
 
 /* ------------------------------------------------------------------ */
 /* 选择器                                                              */
@@ -23,4 +23,38 @@ export function selectIsStreaming(state: WorkbenchState): boolean {
 
 export function selectHasContent(state: WorkbenchState): boolean {
   return state.timeline.length > 0;
+}
+
+/**
+ * 右栏「本次素材」的数据源。
+ *
+ * 优先用输入区还在手上的素材（还没发出去时能看到马上要喂什么）；
+ * 发出去之后上传区就清空了，这时候回放到最近一次 file.list 的结果——
+ * 它记着这轮真正读到的文件名和字数，刷新页面、切回历史会话都还在。
+ */
+export function selectMaterials(state: WorkbenchState): UploadItem[] {
+  if (state.uploads.length > 0) return state.uploads;
+
+  for (let index = state.timeline.length - 1; index >= 0; index -= 1) {
+    const item = state.timeline[index];
+    if (item.kind !== 'tool' || item.tool.tool !== 'file.list') continue;
+    const files = item.tool.output?.files;
+    if (!Array.isArray(files)) continue;
+    return files.flatMap((raw, fileIndex) => {
+      const record = (raw ?? {}) as { filename?: string; chars?: number; ext?: string };
+      if (!record.filename) return [];
+      return [
+        {
+          local_id: `run-${fileIndex}-${record.filename}`,
+          filename: record.filename,
+          size: 0,
+          status: 'parsed' as const,
+          chars: record.chars,
+          ext: record.ext,
+          error: null,
+        },
+      ];
+    });
+  }
+  return [];
 }

@@ -75,16 +75,18 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('button', { name: '充值', exact: true })).toHaveCount(0);
   });
 
-  test('右栏：空态只留一句说明，底部固定「本次运行」', async ({ page }) => {
+  test('右栏：产物空态一句说明，底部是「本次素材」', async ({ page }) => {
     await page.goto('/?mock=1');
     const rail = page.locator('aside').last();
 
     // 产物空态：一行说明就够，起步示例已经撤掉（那是输入框的活儿）
     await expect(rail.getByText(/暂无产物/)).toBeVisible();
     await expect(rail.getByText('可以先让我做这些')).toHaveCount(0);
-    // 底部「本次运行」常驻：没有跑过时给「未开始」，产物再多也挤不掉它
-    await expect(rail.getByRole('button', { name: /本次运行/ })).toBeVisible();
-    await expect(rail.getByText('未开始')).toBeVisible();
+    // 底部改成「本次素材」：耗时/用量/花费那套已撤（属于审计页），
+    // 这里只回答「这轮读了什么」
+    await expect(rail.getByText('本次素材')).toBeVisible();
+    await expect(rail.getByText(/这轮没传素材/)).toBeVisible();
+    await expect(rail.getByText('本次运行')).toHaveCount(0);
   });
 
   test('顶栏太阳/月亮切换整页配色', async ({ page }) => {

@@ -87,14 +87,17 @@ class DocSection(TypedDict):
 
 
 _DEFAULTS: dict[str, list[str]] = {
-    "progress": [
-        "完成了本周既定任务的梳理与交付，材料要点已归档。",
-        "与相关同事同步了进展，遗留事项已列入下周计划。",
-    ],
-    "data": ["材料未提供量化数据。"],
-    "risk": ["材料未明确风险项，建议补充阻塞点与应对措施。"],
-    "plan": ["继续推进本周未完成事项。", "补齐数据与风险说明后复核。"],
+    # 以前这里放的是「完成了本周既定任务的梳理与交付」这类凑数句：
+    # 素材里没写，文档却写得很满，用户一看就知道是假的（还容易当成事实引用）。
+    # 现在一律如实说没写，宁缺毋滥。
+    "progress": ["素材里没有「本周进展」这类内容，建议补充工作记录后再生成周报。"],
+    "data": ["素材里没有可提取的量化数据。"],
+    "risk": ["素材里没有提到风险与问题。"],
+    "plan": ["素材里没有提到下一步计划。"],
 }
+
+# 图注 / 文件名标签不是数据，别当成「关键数据」列进报告
+_FIGURE_LINE = re.compile(r"^(?:图|表)\s*\d+|^照片《|^【[^】]*】$")
 
 # ---------- 小节识别 ----------
 _HEADING_PREFIX = re.compile(
@@ -196,7 +199,7 @@ def _sentences(text: str) -> list[str]:
     parts: list[str] = []
     for line in re.split(r"\n+", text):
         line = line.strip().strip("•-*# ")
-        if not line:
+        if not line or _FIGURE_LINE.match(line):
             continue
         for segment in re.split(r"(?<=[。；;！!？?])|\s{2,}", line):
             segment = segment.strip()
@@ -219,7 +222,7 @@ def _data_points(text: str, limit: int = 6) -> list[str]:
     points: list[str] = []
     for line in re.split(r"\n+", text):
         line = line.strip().strip("•-* ")
-        if not line or _HEADER_LINE.match(line):
+        if not line or _HEADER_LINE.match(line) or _FIGURE_LINE.match(line):
             continue
         for segment in re.split(r"(?<=[。；;])", line):
             segment = segment.strip()
@@ -243,6 +246,60 @@ def _join_sents(sentences: list[str], limit: int = 2) -> str:
     return "；".join(item for item in cleaned if item)
 
 
+def _stats_lines(facts: dict[str, Any] | None) -> list[str]:
+    """脚本体检出来的真实结构，写成「关键数据」能直接读的一行句话。"""
+    totals = (facts or {}).get("totals") or {}
+    if not totals.get("files"):
+        return []
+    files = int(totals.get("files") or 0)
+    paras = int(totals.get("paragraphs") or 0)
+    chars = int(totals.get("chars") or 0)
+    lines = [f"素材 {files} 份，正文 {paras} 段，合计 {chars:,} 字。"]
+    extras: list[str] = []
+    if totals.get("images"):
+        extras.append(f"内嵌图片 {int(totals['images'])} 张")
+    if totals.get("tables"):
+        extras.append(f"表格 {int(totals['tables'])} 张")
+    if totals.get("headings"):
+        extras.append(f"标题 {int(totals['headings'])} 处")
+    if extras:
+        lines.append("结构：" + "、".join(extras) + "。")
+    captions = _figure_captions(facts)
+    if captions:
+        lines.append("图注：" + "、".join(captions[:6]) + "。")
+    return lines
+
+
+def _figure_captions(facts: dict[str, Any] | None) -> list[str]:
+    captions: list[str] = []
+    for item in (facts or {}).get("files") or []:
+        for caption in item.get("figures") or []:
+            text = str(caption).strip()
+            if text and text not in captions:
+                captions.append(text)
+    # 有「图1 / 表2」这种编号图注时就用它，别把「照片《…》感悟」这类标签也列一遍
+    numbered = [text for text in captions if re.match(r"^[图表]\s*\d+", text)]
+    return numbered or captions
+
+
+def _key_points(text: str, limit: int = 6) -> list[str]:
+    """要点：原文档里有内容的段落，各取一句，不加工、不改写。"""
+    points: list[str] = []
+    for raw in re.split(r"\n+", text or ""):
+        line = raw.strip().strip("•-* ")
+        if len(line) < 12 or _FIGURE_LINE.match(line):
+            continue
+        if _canonical_section(_strip_heading_prefix(line)):
+            continue
+        first = re.split(r"(?<=[。；;！!？?])", line)[0].strip()
+        first = first[:80] + ("…" if len(first) > 80 else "")
+        if first and first not in points:
+            points.append(first)
+        if len(points) >= limit:
+            break
+    return points
+
+
 def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 4) -> list[str]:
     refs: list[str] = []
     for source in sources:
@@ -250,7 +307,7 @@ def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 4) -> list[str]:
         paragraphs = [p.strip() for p in re.split(r"\n+", source.get("text", "")) if p.strip()]
         picked = 0
         for index, paragraph in enumerate(paragraphs, start=1):
-            if _HEADER_LINE.match(paragraph):
+            if _HEADER_LINE.match(paragraph) or _FIGURE_LINE.match(paragraph):
                 continue
             if _canonical_section(_strip_heading_prefix(paragraph)):
                 continue
@@ -267,20 +324,28 @@ def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 4) -> list[str]:
 
 
 def _build_sections(
-    template: str, text: str, sources: list[dict[str, Any]], llm_text: str
+    template: str,
+    text: str,
+    sources: list[dict[str, Any]],
+    llm_text: str,
+    facts: dict[str, Any] | None = None,
 ) -> list[DocSection]:
     parts, preamble = _split_sections(text)
     has_parts = bool(parts)
     all_sents = _sentences(text)
+    stats = _stats_lines(facts)
 
     progress_sec = _section(parts, "progress")
     progress_sents = _sentences(progress_sec) if progress_sec else []
     if has_parts:
-        progress = progress_sents[:4] or _DEFAULTS["progress"][:2]
+        progress = progress_sents[:4] or _DEFAULTS["progress"]
     else:
+        # 没有小节标题时先按周报语义词挑，挑不到就用原文段落首句——
+        # 宁可给「素材原文」，也不拿一句放之四海皆准的假话凑数
         progress = (
             _pick(all_sents, ("完成", "推进", "上线", "交付", "修复", "支持", "整理", "本周"), 4)
-            or _DEFAULTS["progress"][: 2 if not all_sents else 3]
+            or _key_points(text, 4)
+            or _DEFAULTS["progress"]
         )
 
     if llm_text:
@@ -292,16 +357,18 @@ def _build_sections(
         if lead_sents:
             summary = f"本报告基于 {len(sources)} 份素材整理：{_join_sents(lead_sents, 2)[:180]}"
         else:
-            summary = _DEFAULTS["progress"][0]
+            summary = f"素材共 {len(sources)} 份，未识别到小节标题与正文要点。"
     elif all_sents:
         summary = f"本报告基于 {len(sources)} 份素材整理：{_join_sents(progress, 2)[:180]}"
     else:
-        summary = "本次任务未上传素材，以下为按周报模板生成的占位内容，请补充材料后重试。"
+        summary = "本次任务未上传素材，以下内容需要补充材料后再生成。"
 
     data_sec = _section(parts, "data")
     data = _data_points(data_sec) if data_sec else _data_points(text)
     if not data:
         data = _data_points(preamble) if has_parts and preamble else []
+    # 脚本体检出来的真实结构排在前面：份数、段数、字数、图片、表格、图注
+    data = stats + data
     if not data:
         data = _DEFAULTS["data"]
 
@@ -326,13 +393,10 @@ def _build_sections(
     if template == "meeting":
         topics_sec = _section(parts, "topics")
         if has_parts:
-            topics = (
-                _sentences(topics_sec)[:4]
-                if topics_sec
-                else (progress_sents[:4] or _DEFAULTS["progress"][:2])
-            )
+            topics = _sentences(topics_sec)[:4] if topics_sec else progress_sents[:4]
         else:
             topics = progress
+        topics = topics or _key_points(text, 4) or _DEFAULTS["progress"]
         conclusion_sec = _section(parts, "conclusion")
         if has_parts:
             conclusion = _sentences(conclusion_sec)[:3] if conclusion_sec else plan
@@ -345,11 +409,26 @@ def _build_sections(
             {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]},
         ]
     if template == "summary":
-        return [
-            {"heading": "摘要", "paragraphs": [summary]},
-            {"heading": "要点", "paragraphs": progress},
-            {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]},
+        # 摘要模板：不套周报骨架，直接给「读到了什么」
+        lead = (_join_sents(all_sents, 2)[:200] + "。") if all_sents else ""
+        overview = lead or summary
+        # 摘要里已经出现过的那句不再列一遍（只差句末标点也算重复）
+        seen = re.sub(r"[。；;，,、\s]+$", "", overview)
+        points = [
+            sentence
+            for sentence in all_sents
+            if re.sub(r"[。；;，,、\s]+$", "", sentence) not in seen
+        ][:6]
+        sections: list[DocSection] = [
+            {"heading": "摘要", "paragraphs": [overview]},
+            {"heading": "要点", "paragraphs": points or progress},
         ]
+        if stats:
+            sections.append({"heading": "素材构成", "paragraphs": stats})
+        sections.append(
+            {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]}
+        )
+        return sections
     return [
         {"heading": "摘要", "paragraphs": [summary]},
         {"heading": "本周进展", "paragraphs": progress},
@@ -480,7 +559,9 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
 @tool(
     "doc.generate_report",
     "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
-    "format 支持 docx/pdf/xlsx/md/txt，缺省 docx；用户指定过格式时按用户格式输出",
+    "format 支持 docx/pdf/xlsx/md/txt，缺省 docx；用户指定过格式时按用户格式输出。"
+    "facts 填 doc.analyze_material 返回的结构数据：份数/段数/字数/图片/表格/图注会写进「关键数据」，"
+    "缺了就只能按正文猜",
     risk="high",
 )
 def generate_report(
@@ -489,9 +570,12 @@ def generate_report(
     template: str = "weekly",
     files: list[str] | None = None,
     format: str = "",
+    facts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
+    # 入参优先；没给就用本轮脚本体检的结果（mock 主链路就是这么传的）
+    facts = facts or (ctx.material_facts or None)
     if template not in TEMPLATES and custom is None:
         template = "weekly"
     today = now_iso()
@@ -510,7 +594,7 @@ def generate_report(
     sources = ctx.material_sources
     sections: list[DocSection]
     if custom is not None:
-        base = _build_sections("weekly", ctx.material_text, sources, ctx.llm_text)
+        base = _build_sections("weekly", ctx.material_text, sources, ctx.llm_text, facts)
         base_map = {section["heading"]: section["paragraphs"] for section in base}
         sections = [
             DocSection(
@@ -524,7 +608,7 @@ def generate_report(
         ]
         sections.append(DocSection(heading="来源引用", paragraphs=base_map["来源引用"]))
     else:
-        sections = _build_sections(template, ctx.material_text, sources, ctx.llm_text)
+        sections = _build_sections(template, ctx.material_text, sources, ctx.llm_text, facts)
 
     output_format = (format or "").strip().lower()
     if output_format not in OUTPUT_FORMATS:
@@ -564,6 +648,8 @@ def generate_report(
         "sections": [section["heading"] for section in sections],
         "sources": [source["filename"] for source in sources],
         "format": output_format,
+        # 有脚本体检数据时，产物里的数字才可信；没有就只是按正文猜的骨架
+        "analyzed": bool(facts),
     }
     # 预览策略：docx 落 HTML 预览；xlsx/pdf 落纯文本预览；其余文本格式直接读原文件
     if output_format == "docx":

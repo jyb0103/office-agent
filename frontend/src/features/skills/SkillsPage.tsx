@@ -10,9 +10,10 @@
  *   点开在弹窗里读原文（目录 + 正文）。
  *
  * 布局取舍（用户反馈）：
+ * - 两个 tab 一套排版：一行「分区标题 + 数量 + 右侧统计」，下面一片网格；
  * - 不再单开「已添加」一片区域：已添加的就地变成「已添加 ✓」，省下一整块高度；
- * - 列表是「图标 + 标题 + 两行说明 + 右侧按钮」的商店条目，不带卡片边框，
- *   auto-fill 三列铺开，窄屏自动降列；
+ * - 不做精选大卡：它比列表高出两倍，还只能截两行说明，跟插件页放在一起像两种风格；
+ *   技能和插件都是「图标 + 标题 + 两行说明 + 右侧按钮」的条目，一排到底；
  * - 添加按钮自己说状态：点完直接变「已添加」，不再靠顶部横幅确认；
  * - 启用/停用、移除收成行内小图标（移除是软删，技能库里还能再加回来）。
  */
@@ -38,15 +39,7 @@ import {
 } from '../../shared/ui/Icons';
 import { Markdown } from '../../shared/ui/Markdown';
 import { PageShell } from '../../shared/ui/PageShell';
-import {
-  Badge,
-  Button,
-  Card,
-  CardError,
-  CardLoading,
-  IconButton,
-  Modal,
-} from '../../shared/ui/primitives';
+import { Button, CardError, CardLoading, IconButton, Modal } from '../../shared/ui/primitives';
 import { promptPacksApi } from './api';
 import { usePlugins } from './usePlugins';
 import { useSkills } from './useSkills';
@@ -259,49 +252,6 @@ function PluginRow({ plugin }: { plugin: PluginInfo }) {
   );
 }
 
-/** 精选位：两张横排的大卡，和参考里的「必备精选 / 新功能推荐」对应。 */
-function FeaturedCard({
-  skill,
-  busy,
-  onInstall,
-}: {
-  skill: CatalogSkill;
-  busy: boolean;
-  onInstall: () => void;
-}) {
-  const tone = toneOf(skill.category);
-  return (
-    <Card
-      as="article"
-      className="relative overflow-hidden bg-gradient-to-br from-surface via-surface to-surface-sunken p-3.5"
-    >
-      <div
-        aria-hidden
-        className={`pointer-events-none absolute -right-10 -bottom-12 h-36 w-36 rounded-full opacity-60 blur-[2px] ${tone.tile}`}
-      />
-      <div className="relative flex items-start gap-3">
-        <Glyph icon={skill.icon} tone={skill.category} size="lg" />
-        <div className="min-w-0 flex-1">
-          <Badge tone={tone.badge}>{skill.badge || '推荐'}</Badge>
-          <h3 className="mt-1 text-title leading-tight font-semibold text-ink">{skill.title}</h3>
-          <p className="mt-0.5 line-clamp-2 max-w-[42ch] text-caption leading-snug text-muted">
-            {skill.description}
-          </p>
-        </div>
-        <span className="relative shrink-0">
-          {busy ? (
-            <IconSpinner size={14} className="text-muted" />
-          ) : (
-            <Button size="sm" variant="primary" className="h-7 px-2.5" onClick={onInstall}>
-              添加
-            </Button>
-          )}
-        </span>
-      </div>
-    </Card>
-  );
-}
-
 /**
  * 规范包正文去重：文件开头一般就是 `## 同名标题`，弹窗里已经有标题了，
  * 直接渲染会连着出现两行一样的大标题。
@@ -506,13 +456,6 @@ export function SkillsPage() {
     );
   });
 
-  // 精选位：带角标的优先，且「必备精选」要排在「新功能推荐」前面（参考图也是这个顺序）
-  const featured = rows
-    .filter((row) => row.badge && !row.installed)
-    .sort((a, b) => Number(a.badge !== '必备精选') - Number(b.badge !== '必备精选'))
-    .slice(0, 2);
-
-  const filtering = category !== ALL || query.length > 0;
   const installedCount = rows.filter((row) => row.installed).length;
   const availableCount = rows.length - installedCount;
   const allCategories = categories;
@@ -536,18 +479,15 @@ export function SkillsPage() {
 
   /**
    * 技能按分类顺序排（办公文档 → 表格数据 → …），同类里按名字；
-   * 只有 6 个技能时不再插分类小标题——一片网格更紧凑，分类靠上面的 chip 筛。
-   * 已经占了精选位的两条不再在下面重复出现（参考图里精选和列表也是不重样的）。
+   * 一排到底、不插分类小标题、不留精选位——跟插件 tab 一样的一片网格，
+   * 分类靠上面的 chip 筛，页面上只有一种排版节奏。
    */
-  const featuredNames = new Set(featured.map((item) => item.name));
-  const sortedSkills = [...visibleSkills]
-    .filter((row) => filtering || !featuredNames.has(row.name))
-    .sort((a, b) => {
-      const left = CATEGORY_ORDER.indexOf(a.category);
-      const right = CATEGORY_ORDER.indexOf(b.category);
-      const diff = (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
-      return diff !== 0 ? diff : a.title.localeCompare(b.title, 'zh-Hans-CN');
-    });
+  const sortedSkills = [...visibleSkills].sort((a, b) => {
+    const left = CATEGORY_ORDER.indexOf(a.category);
+    const right = CATEGORY_ORDER.indexOf(b.category);
+    const diff = (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
+    return diff !== 0 ? diff : a.title.localeCompare(b.title, 'zh-Hans-CN');
+  });
 
   return (
     <PageShell
@@ -658,9 +598,12 @@ export function SkillsPage() {
         </div>
       </div>
 
-      {/* 技能：分类筛选 + 库存数字；插件只有 5 个，筛选项反而添乱，只给一行标题 */}
+      {/*
+        两个 tab 用同一套排版：上面一行「分区标题 + 数量 + 右侧统计」，下面一片网格。
+        技能多一排分类 chip（插件只有 5 个，筛起来反而碍事），除此之外不另起结构。
+      */}
       {tab === 'skills' ? (
-        <div className="mb-2 flex flex-wrap items-center gap-1">
+        <div className="mb-1.5 flex flex-wrap items-center gap-1">
           {allCategories.map((name) => (
             <button
               key={name}
@@ -676,20 +619,22 @@ export function SkillsPage() {
               {name}
             </button>
           ))}
+        </div>
+      ) : null}
 
-          <span className="ml-auto text-caption text-faint">
-            已添加 {installedCount} · 可添加 {availableCount} · 系统提示词共 {skills.promptChars} 字
-          </span>
-        </div>
-      ) : (
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <h2 className="text-mini font-semibold text-ink">内置插件</h2>
-          <span className="text-[11px] tabular-nums text-faint">{visiblePlugins.length}</span>
-          <span className="ml-auto text-caption text-faint">
-            内置 {plugins.plugins.length} 个插件 · {plugins.toolCount} 个工具全部启用
-          </span>
-        </div>
-      )}
+      <div className="mb-1 flex items-baseline gap-2">
+        <h2 className="text-mini font-semibold text-ink">
+          {tab === 'skills' ? '技能库' : '内置插件'}
+        </h2>
+        <span className="text-[11px] tabular-nums text-faint">
+          {tab === 'skills' ? sortedSkills.length : visiblePlugins.length}
+        </span>
+        <span className="ml-auto text-caption text-faint">
+          {tab === 'skills'
+            ? `已添加 ${installedCount} · 可添加 ${availableCount} · 提示词共 ${skills.promptChars} 字`
+            : `内置 ${plugins.plugins.length} 个插件 · ${plugins.toolCount} 个工具全部启用`}
+        </span>
+      </div>
 
       {loading ? (
         <CardLoading label={tab === 'skills' ? '正在读取技能…' : '正在读取插件…'} />
@@ -719,22 +664,6 @@ export function SkillsPage() {
         )
       ) : (
         <>
-          {!filtering && featured.length > 0 ? (
-            <div
-              className={`mb-3 grid gap-2.5 ${featured.length === 2 ? 'md:grid-cols-2' : ''}`}
-              data-testid="skills-featured"
-            >
-              {featured.map((item) => (
-                <FeaturedCard
-                  key={item.name}
-                  skill={item}
-                  busy={skills.busyName === item.name}
-                  onInstall={() => void skills.install(item.name)}
-                />
-              ))}
-            </div>
-          ) : null}
-
           {visibleSkills.length === 0 ? (
             <p className="px-2 py-6 text-center text-caption text-faint">
               没有匹配的技能，换个关键词或切回「全部」。

@@ -84,7 +84,30 @@ class ThreadService:
             **self._summary(thread),
             "messages": messages,
             "artifacts": artifacts,
+            # 素材单独给一份：右栏「本次素材」要显示文件名和解析字数，
+            # 让它去 artifacts 里按 type=upload 猜太别扭（产物列表也不该混进素材）
+            "uploads": self._upload_dicts(thread_id),
         }
+
+    def _upload_dicts(self, thread_id: str) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        for artifact in self.artifacts.list(thread_id=thread_id, type="upload"):
+            extra = artifact.extra or {}
+            rows.append(
+                {
+                    "file_id": artifact.id,
+                    "artifact_id": artifact.id,
+                    "filename": artifact.filename,
+                    "size": artifact.size,
+                    "type": str(extra.get("ext", "")),
+                    "ext": str(extra.get("ext", "")),
+                    "chars": int(extra.get("chars", 0) or 0),
+                    "parsed": bool(extra.get("parsed", False)),
+                    "text_preview": str(extra.get("text_preview", "")),
+                    "created_at": artifact.created_at,
+                }
+            )
+        return rows
 
     def update(
         self,
