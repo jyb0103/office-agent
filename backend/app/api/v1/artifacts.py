@@ -120,11 +120,25 @@ async def get_artifact(
     "/artifacts/{artifact_id}/download",
     response_model=None,
     status_code=status.HTTP_200_OK,
-    summary="产物下载（软删后 404）",
+    summary="产物下载（软删后 404）；inline=1 时浏览器内联打开（PDF 预览用）",
 )
-async def download_artifact(artifact_id: str, container: ContainerDep) -> FileResponse:
+async def download_artifact(
+    artifact_id: str,
+    container: ContainerDep,
+    inline: bool = Query(
+        default=False,
+        description="true 时 Content-Disposition 用 inline：PDF 交给浏览器内置阅读器，不当附件下载",
+    ),
+) -> FileResponse:
     path, filename, media_type = container.artifacts.download_target(artifact_id)
-    return FileResponse(path=str(path), filename=filename, media_type=media_type)
+    return FileResponse(
+        path=str(path),
+        filename=filename,
+        media_type=media_type,
+        # 默认 attachment 是「下载」该有的行为；但预览 iframe 拉同一个地址时，
+        # attachment 会让浏览器直接落盘（点预览变成自动下载），所以预览走 inline。
+        content_disposition_type="inline" if inline else "attachment",
+    )
 
 
 @router.get(

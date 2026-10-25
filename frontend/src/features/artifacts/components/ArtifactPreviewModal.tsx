@@ -218,7 +218,7 @@ function renderCsv(text: string): string {
  * - md：轻量 Markdown 渲染；txt：识别【小标题】/列表/生成信息后按文档排版
  * - csv：解析成表格（首行当表头），比一串逗号好读
  * - xlsx：后端 openpyxl 读表渲染 HTML 表格（只读前若干行）
- * - pdf：浏览器内置阅读器（iframe 指向下载流）
+ * - pdf：浏览器内置阅读器（iframe 指向下载流，带 `inline=1` 否则会被当附件下载）
  * 另外提供「用系统程序打开」：装了 WPS 就会用 WPS 打开原文件，改完直接存盘。
  */
 export function ArtifactPreviewModal({
@@ -405,7 +405,8 @@ export function ArtifactPreviewModal({
           />
         ) : kind === 'pdf' || kind === 'html' ? (
           <iframe
-            src={artifactsApi.artifactDownloadUrl(artifact.artifact_id)}
+            // inline=1：下载接口默认是 attachment，iframe 拉它会让浏览器直接下载
+            src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
             title={artifact.filename}
             // html 只是本地文件，别给它同源脚本权限
             sandbox={kind === 'html' ? '' : undefined}

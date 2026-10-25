@@ -6,9 +6,9 @@
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { Markdown } from '../../../shared/ui/Markdown';
 import { ChatStream } from './ChatStream';
 import { EmptyState } from './EmptyState';
-import { Markdown } from './Markdown';
 import { MessageBubble } from './MessageBubble';
 import { StatusBar } from './StatusBar';
 import { ThinkingBlock } from './ThinkingBlock';

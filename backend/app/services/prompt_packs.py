@@ -46,11 +46,14 @@ class PromptPack:
         return total
 
     def to_dict(self) -> dict[str, Any]:
+        # body 一起返回：界面要把规范原文摊开给人看（只读），
+        # 单独再给个「读单个包」的接口不值当——7 段加起来才几 KB。
         return {
             "id": self.id,
             "title": self.title,
             "keywords": list(self.keywords),
             "chars": len(self.body),
+            "body": self.body,
         }
 
 

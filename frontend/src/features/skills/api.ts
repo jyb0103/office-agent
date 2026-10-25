@@ -174,6 +174,8 @@ export interface PromptPack {
   title: string;
   keywords: string[];
   chars: number;
+  /** 规范原文（Markdown）：点开「内置规范包」时在弹窗里原样读，不用再请求一次。 */
+  body: string;
 }
 
 /** 内置规范包：由后端按本轮需求自动挑 1–2 段注入，界面上只读展示。 */
@@ -194,6 +196,7 @@ export const promptPacksApi = {
               ? item.keywords.filter((word): word is string => typeof word === 'string')
               : [],
             chars: typeof item.chars === 'number' ? item.chars : 0,
+            body: typeof item.body === 'string' ? item.body : '',
           },
         ];
       }),

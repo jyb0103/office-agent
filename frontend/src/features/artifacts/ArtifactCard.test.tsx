@@ -172,7 +172,7 @@ describe('ArtifactPreviewModal', () => {
     await waitFor(() => expect(screen.getByText(/第一段/)).toBeInTheDocument());
   });
 
-  it('pdf：用浏览器内置阅读器内嵌，不用下载引导', async () => {
+  it('pdf：用浏览器内置阅读器内嵌，且走 inline=1（否则浏览器会把附件直接下载）', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -180,6 +180,7 @@ describe('ArtifactPreviewModal', () => {
 
     const frame = await screen.findByTitle('周报_2026-W43.docx');
     expect(frame.tagName).toBe('IFRAME');
+    expect(frame.getAttribute('src')).toBe('/api/v1/artifacts/a1/download?inline=1');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

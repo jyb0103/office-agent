@@ -1,6 +1,6 @@
 import { formatClock } from '../../../shared/lib/format';
 import { IconInfo } from '../../../shared/ui/Icons';
-import { Markdown } from './Markdown';
+import { Markdown } from '../../../shared/ui/Markdown';
 import type { ChatMessage } from '../state/workbench';
 
 function AssistantAvatar() {

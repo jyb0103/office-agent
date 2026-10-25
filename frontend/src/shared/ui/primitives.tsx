@@ -354,7 +354,7 @@ export function Modal({
       >
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
           <span className="text-regular font-semibold text-ink">{title}</span>
-          <IconButton label="关闭" className="ml-auto h-7 w-7" onClick={onClose}>
+          <IconButton label="关闭" wrapperClassName="ml-auto" className="h-7 w-7" onClick={onClose}>
             <IconX size={14} />
           </IconButton>
         </div>
@@ -376,6 +376,7 @@ export function Modal({
 export function IconButton({
   label,
   className = '',
+  wrapperClassName = '',
   children,
   tone = 'default',
   tip = true,
@@ -390,6 +391,11 @@ export function IconButton({
   tone?: 'default' | 'danger';
   /** 是否带 hover 气泡。菜单打开时传 false：气泡会压在刚展开的菜单上，看着像两条提示打架。 */
   tip?: boolean;
+  /**
+   * 带气泡时按钮外面会多一层 span（气泡锚点），`ml-auto` 这类**布局**类必须传给它，
+   * 传在 className 上只会作用到 span 内部的按钮，推不开外层——弹窗关闭键就一直贴在标题后面。
+   */
+  wrapperClassName?: string;
 }) {
   const toneClass =
     tone === 'danger'
@@ -408,7 +414,7 @@ export function IconButton({
   // 统一 hover 提示：所有图标按钮自带深色气泡 tooltip（label 即提示文案）
   if (!tip) return button;
   return (
-    <Tooltip label={label} side="top">
+    <Tooltip label={label} side="top" className={`inline-flex shrink-0 ${wrapperClassName}`}>
       {button}
     </Tooltip>
   );

@@ -88,7 +88,7 @@
 |---|---|---|
 | GET | `/artifacts` | 跨会话产物列表：`thread_id` / `run_id` / `type` 过滤 + 分页 |
 | GET | `/artifacts/{artifact_id}` | 元数据（含 `sha256`、`download_url`、`preview_url`） |
-| GET | `/artifacts/{artifact_id}/download` | 下载文件（软删后 404） |
+| GET | `/artifacts/{artifact_id}/download` | 下载文件（软删后 404）。默认 `Content-Disposition: attachment`；带 `?inline=1` 时改成 `inline`，供 PDF / HTML 预览 iframe 内嵌（不带会被浏览器当成附件直接落盘） |
 | GET | `/artifacts/{artifact_id}/preview` | HTML 片段预览 |
 | DELETE | `/artifacts/{artifact_id}` | 软删（文件移入 `data/trash`；下载/预览 404） |
 | POST | `/artifacts/batch-delete` | 批量软删（body `{artifact_ids: []}`，单次上限 200；部分成功语义） |

@@ -5,13 +5,14 @@
  * - 已添加技能 = 已经装进 app/skills 的做法包，启用后写进 system prompt 常驻；
  * - 技能库 = 内置但还没装的技能：可以一键添加，**添加前不占提示词**，
  *   所以技能数量变多也不会把上下文撑爆；
- * - 内置规范包 = 按本轮需求自动挑 1–2 段的专业规范，不常驻，仍然只是列表下面一行字。
+ * - 内置规范包 = 按本轮需求自动挑 1–2 段的专业规范，不常驻；入口是列表下面一行字，
+ *   点开在弹窗里读原文（目录 + 正文），不把明细铺在页面上。
  *
  * 布局取舍（用户反馈）：
  * - 卡片宽度参照右栏产物条目（≈300px），auto-fill 铺开，技能变多只是往下排；
  * - 启用/停用是按钮不是复选框：复选框只说「现在是什么」，按钮直接说「点了会怎样」；
  * - 删除确认收在卡片底部的一对小图标里（✓ / ✕ + tooltip），不再写「删除这个技能？」；
- * - 规范包不占卡片：一行小字，点开才看明细。
+ * - 规范包不占卡片：一行小字，点开是弹窗阅读器（左目录 / 右正文）。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -30,6 +31,7 @@ import {
   IconX,
   IconCheck,
 } from '../../shared/ui/Icons';
+import { Markdown } from '../../shared/ui/Markdown';
 import { PageShell } from '../../shared/ui/PageShell';
 import {
   Badge,
@@ -38,6 +40,7 @@ import {
   CardError,
   CardLoading,
   IconButton,
+  Modal,
 } from '../../shared/ui/primitives';
 import { promptPacksApi } from './api';
 import { useSkills } from './useSkills';
@@ -328,22 +331,14 @@ function FeaturedCard({
   );
 }
 
-/** 规范包：一行小字，点开才展开明细（不占卡片、不占网格）。 */
-function PacksEntry({
-  packs,
-  open,
-  onToggle,
-}: {
-  packs: PromptPack[];
-  open: boolean;
-  onToggle: () => void;
-}) {
+/** 规范包入口：一行小字，点开在弹窗里读，不再把明细铺在页面上。 */
+function PacksEntry({ packs, onOpen }: { packs: PromptPack[]; onOpen: () => void }) {
   return (
     <div className="mt-3">
       <button
         type="button"
-        onClick={onToggle}
-        aria-expanded={open}
+        onClick={onOpen}
+        aria-haspopup="dialog"
         className="inline-flex max-w-full items-center gap-1.5 rounded-control px-1.5 py-1 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink"
       >
         <IconBook size={12} className="shrink-0 text-faint" />
@@ -352,31 +347,128 @@ function PacksEntry({
         <span className="hidden truncate text-faint sm:inline">
           · 每轮按需求自动匹配 1–2 段，不常驻
         </span>
-        <IconChevronRight
-          size={11}
-          className={`shrink-0 text-faint transition-transform ${open ? 'rotate-90' : ''}`}
-        />
+        <IconChevronRight size={11} className="shrink-0 text-faint" />
       </button>
-
-      {open ? (
-        <ul className="mt-1.5 grid gap-x-6 border-t border-line pt-1.5 sm:grid-cols-2">
-          {packs.map((pack) => (
-            <li key={pack.id} className="flex items-baseline gap-2 py-1">
-              <span className="shrink-0 text-caption text-ink-soft">{pack.title}</span>
-              <span className="min-w-0 flex-1 truncate text-[10px] text-faint">
-                触发词：{pack.keywords.slice(0, 6).join('、') || '—'}
-              </span>
-              <span className="shrink-0 text-[10px] tabular-nums text-faint">{pack.chars} 字</span>
-            </li>
-          ))}
-          {packs.length === 0 ? (
-            <p className="py-2 text-caption text-faint">
-              没有读到规范包（检查后端 prompts/packs 目录）。
-            </p>
-          ) : null}
-        </ul>
-      ) : null}
     </div>
+  );
+}
+
+/**
+ * 规范包正文去重：文件开头一般就是 `## 同名标题`，弹窗里已经有标题了，
+ * 直接渲染会连着出现两行一样的大标题。
+ */
+function packBody(pack: PromptPack): string {
+  const text = pack.body.trim();
+  const firstLine = text.split('\n')[0] ?? '';
+  const heading = /^#{1,3}\s+(.*)$/.exec(firstLine);
+  if (heading && (heading[1] ?? '').trim() === pack.title.trim()) {
+    return text.slice(firstLine.length).trim();
+  }
+  return text;
+}
+
+/**
+ * 规范包阅读器：左边目录、右边原文。
+ * 之前是把明细两列铺在技能列表下面——7 段一起展开，页面上多出一大片细碎文字，
+ * 既看不清内容也把技能列表挤下去了；收进弹窗后页面保持干净，想看原文点一下就有。
+ */
+function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => void }) {
+  const [activeId, setActiveId] = useState(packs[0]?.id ?? '');
+  const active = packs.find((pack) => pack.id === activeId) ?? packs[0];
+
+  return (
+    <Modal
+      title="内置规范包"
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="mr-auto min-w-0 truncate text-caption text-faint">
+            只读 · 由 prompts/packs 目录维护
+          </span>
+          <Button variant="secondary" size="sm" onClick={onClose}>
+            关闭
+          </Button>
+        </>
+      }
+    >
+      <p className="text-caption leading-snug text-muted">
+        共 {packs.length} 段，每轮按需求自动匹配 1–2 段注入，不常驻上下文。
+      </p>
+
+      {packs.length === 0 ? (
+        <p className="mt-3 rounded-control border border-dashed border-line px-3 py-6 text-center text-caption text-faint">
+          没有读到规范包（检查后端 prompts/packs 目录）。
+        </p>
+      ) : (
+        <div className="mt-2.5 grid gap-2.5 sm:grid-cols-[12.5rem_1fr]">
+          <ul
+            className="max-h-[10rem] space-y-0.5 overflow-y-auto rounded-control border border-line p-1 sm:max-h-[54vh]"
+            aria-label="规范包目录"
+          >
+            {packs.map((pack) => {
+              const on = pack.id === active?.id;
+              return (
+                <li key={pack.id}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(pack.id)}
+                    aria-current={on ? 'true' : undefined}
+                    className={`flex w-full items-baseline gap-2 rounded-[6px] px-2 py-1.5 text-left transition-colors ${
+                      on
+                        ? 'bg-brand-soft text-brand-strong'
+                        : 'text-ink-soft hover:bg-surface-hover'
+                    }`}
+                  >
+                    <span
+                      className={`min-w-0 flex-1 truncate text-caption ${on ? 'font-semibold' : ''}`}
+                      title={pack.title}
+                    >
+                      {pack.title}
+                    </span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-faint">
+                      {pack.chars} 字
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+
+          {active ? (
+            <div className="min-w-0 max-h-[54vh] overflow-y-auto rounded-control border border-line bg-surface-sunken/30 px-4 py-3">
+              <div className="flex items-baseline gap-2">
+                <h3 className="min-w-0 flex-1 text-mini font-semibold text-ink">{active.title}</h3>
+                <span className="shrink-0 text-[10px] tabular-nums text-faint">
+                  {active.chars} 字
+                </span>
+              </div>
+              {active.keywords.length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {active.keywords.slice(0, 10).map((keyword) => (
+                    <span
+                      key={keyword}
+                      className="rounded-full bg-surface px-1.5 py-px text-[10px] text-muted"
+                    >
+                      {keyword}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+              <div className="mt-2.5 text-body text-ink-soft">
+                {active.body ? (
+                  <Markdown text={packBody(active)} />
+                ) : (
+                  <p className="text-faint">
+                    这段规范没有正文（检查 prompts/packs 里的 md 文件）。
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </Modal>
   );
 }
 
@@ -640,11 +732,9 @@ export function SkillsPage() {
             </div>
           </section>
 
-          <PacksEntry
-            packs={packs}
-            open={packsOpen}
-            onToggle={() => setPacksOpen((value) => !value)}
-          />
+          <PacksEntry packs={packs} onOpen={() => setPacksOpen(true)} />
+
+          {packsOpen ? <PacksModal packs={packs} onClose={() => setPacksOpen(false)} /> : null}
         </>
       )}
     </PageShell>

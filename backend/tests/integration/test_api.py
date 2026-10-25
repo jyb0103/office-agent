@@ -157,6 +157,11 @@ def test_upload_txt_and_files_list(client: httpx.Client, thread: dict):
     assert "本周完成" in preview.text
     download = client.get(f"/api/v1/artifacts/{body['file_id']}/download")
     assert download.content.decode("utf-8") == "本周完成登录联调。\n风险：接口延期。"
+    # 默认是下载（attachment）；预览 iframe 用 inline=1 才不会让浏览器直接落盘
+    assert download.headers["content-disposition"].startswith("attachment")
+    inline = client.get(f"/api/v1/artifacts/{body['file_id']}/download?inline=1")
+    assert inline.status_code == 200
+    assert inline.headers["content-disposition"].startswith("inline")
 
 
 def test_upload_docx(client: httpx.Client, thread: dict):

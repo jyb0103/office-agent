@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { parseInline, parseMarkdown } from '../../../shared/lib/markdown';
-import type { MarkdownBlock } from '../../../shared/lib/markdown';
+import { parseInline, parseMarkdown } from '../lib/markdown';
+import type { MarkdownBlock } from '../lib/markdown';
 
 function Inline({ text }: { text: string }) {
   const tokens = useMemo(() => parseInline(text), [text]);

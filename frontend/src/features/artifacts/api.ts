@@ -168,6 +168,14 @@ export const artifactsApi = {
     return `${API_V1_BASE}/artifacts/${encodeId(artifactId)}/download`;
   },
 
+  /**
+   * 内联地址：同一个下载接口加 `inline=1`，让 Content-Disposition 变成 inline。
+   * 预览 iframe 必须用它——默认的 attachment 会让浏览器直接下载 PDF，点了「预览」反而落盘。
+   */
+  artifactInlineUrl(artifactId: string): string {
+    return `${this.artifactDownloadUrl(artifactId)}?inline=1`;
+  },
+
   /** 预览地址（后端 HTML 片段，可在新标签打开）。 */
   artifactPreviewUrl(artifactId: string): string {
     return `${API_V1_BASE}/artifacts/${encodeId(artifactId)}/preview`;

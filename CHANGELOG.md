@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+### 修复（2026-10-25 第二十二轮：规范包改弹窗阅读、PDF 预览不再自动下载、弹窗关闭键靠右）
+
+- **内置规范包从「页面内两列铺开」改成弹窗阅读器**：入口仍是技能列表下面一行小字，点开后是
+  左目录 + 右正文（用共享 Markdown 渲染，标题/列表/代码块都正常）。之前 7 段一起铺在页面上，
+  一片细碎文字既看不清也把技能列表挤下去；现在页面保持干净。正文开头若与标题同名（`## 同名`）
+  会自动去重，避免弹窗里出现两遍大标题。
+- **PDF 预览不再自动下载**：`GET /artifacts/{id}/download` 增加 `inline` 参数（默认 false 保持
+  「下载」语义），预览 iframe 改走 `?inline=1`，把 `Content-Disposition` 换成 `inline`，
+  浏览器才会用内置阅读器打开。顺带在 `download_target` 里按扩展名兜底 Content-Type——
+  上传时浏览器给的 `application/octet-stream` 会让 PDF 认不出来。
+- **弹窗关闭键推到标题栏最右侧**：`IconButton` 带 tooltip 时会多包一层 span 做气泡锚点，
+  `ml-auto` 传在按钮上推不开外层，所以关闭键一直贴在标题后面。新增 `wrapperClassName`
+  给这层包装用，Modal 与审计抽屉的关闭键都改成 `wrapperClassName="ml-auto"`（实测距右边缘 15px）。
+- 顺带：`Markdown` 组件从 `features/workbench/components` 移到 `shared/ui`，技能页与对话流共用一份。
+- 契约与文档：`contracts/openapi.v1.json` 重导（50 路径 / 62 操作，download 多一个 `inline` 查询参数）；
+  `docs/api.md` 补下载接口的 `inline=1` 说明。
+- 测试：后端 +3（规范包 body 与 chars 一致、inline/attachment 两种 disposition、媒体类型兜底），
+  前端规范包 3 条改写成弹窗断言（目录 + 正文 + 切换 + 关闭），PDF 预览断言 `?inline=1`。
+
 ### 新增（2026-10-25 第二十一轮：技能页改成技能商店，内置技能库可一键添加）
 
 - **技能页按「技能商店」重排**：搜索框 + 分类筛选（全部 / 办公文档 / 表格数据 / 会议协作 /

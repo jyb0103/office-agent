@@ -25,6 +25,9 @@ def test_all_seven_packs_are_loaded() -> None:
     listed = service.list_packs()
     assert len(listed) == 7
     assert all(item["chars"] > 100 for item in listed)
+    # 正文一起返回：界面的「内置规范包」弹窗直接读它，不用再发一次请求
+    assert all(len(item["body"]) == item["chars"] for item in listed)
+    assert all(item["body"].startswith("#") for item in listed)
 
 
 def test_routes_by_intent() -> None:

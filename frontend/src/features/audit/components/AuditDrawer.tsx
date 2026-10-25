@@ -142,7 +142,7 @@ export function AuditDrawer({
               trace: {audit.data.trace_id}
             </span>
           ) : null}
-          <IconButton label="关闭" className="ml-auto" onClick={onClose}>
+          <IconButton label="关闭" wrapperClassName="ml-auto" onClick={onClose}>
             <IconX size={16} />
           </IconButton>
         </div>

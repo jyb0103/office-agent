@@ -1310,7 +1310,7 @@
         "tags": [
           "artifacts"
         ],
-        "summary": "产物下载（软删后 404）",
+        "summary": "产物下载（软删后 404）；inline=1 时浏览器内联打开（PDF 预览用）",
         "operationId": "download_artifact_api_v1_artifacts__artifact_id__download_get",
         "parameters": [
           {
@@ -1321,6 +1321,18 @@
               "type": "string",
               "title": "Artifact Id"
             }
+          },
+          {
+            "name": "inline",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "true 时 Content-Disposition 用 inline：PDF 交给浏览器内置阅读器，不当附件下载",
+              "default": false,
+              "title": "Inline"
+            },
+            "description": "true 时 Content-Disposition 用 inline：PDF 交给浏览器内置阅读器，不当附件下载"
           }
         ],
         "responses": {

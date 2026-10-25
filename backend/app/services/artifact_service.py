@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import mimetypes
 import os
 import platform
 import re
@@ -283,7 +284,7 @@ class ArtifactService:
         path = Path(artifact.path)
         if not path.exists():
             raise AppError(ErrorCode.NOT_FOUND, "产物文件不存在（可能已被删除）")
-        return path, artifact.filename, artifact.content_type or "application/octet-stream"
+        return path, artifact.filename, _media_type(artifact.filename, artifact.content_type)
 
     def preview(self, artifact_id: str) -> str:
         artifact = self.get(artifact_id)
@@ -577,3 +578,12 @@ class ArtifactService:
         if thread is not None:
             thread.updated_at = now_iso()
             self.threads.update(thread)
+
+
+def _media_type(filename: str, content_type: str | None) -> str:
+    """定 Content-Type：上传时浏览器给的通用类型（octet-stream）不足以让 PDF 内联打开，
+    按扩展名兜底一次，否则「预览 PDF」会被浏览器当成未知二进制直接下载。"""
+    if content_type and content_type != "application/octet-stream":
+        return content_type
+    guessed, _ = mimetypes.guess_type(filename)
+    return guessed or content_type or "application/octet-stream"

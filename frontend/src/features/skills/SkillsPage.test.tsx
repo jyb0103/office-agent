@@ -98,7 +98,22 @@ beforeEach(() => {
     traceId: null,
   });
   vi.mocked(promptPacksApi.list).mockResolvedValue({
-    data: [{ id: 'docx-layout', title: '文档排版规范', keywords: ['排版'], chars: 520 }],
+    data: [
+      {
+        id: 'docx-layout',
+        title: '文档排版规范',
+        keywords: ['排版', '公文'],
+        chars: 520,
+        body: '## 文档排版规范\n\n- 标题用黑体三号\n- 正文宋体小四',
+      },
+      {
+        id: 'info-digest',
+        title: '信息收敛与要点整理',
+        keywords: ['要点'],
+        chars: 390,
+        body: '## 信息收敛与要点整理\n\n先给结论，再列依据。',
+      },
+    ],
     traceId: null,
   });
 });
@@ -204,14 +219,40 @@ describe('SkillsPage', () => {
     await waitFor(() => expect(skillsApi.setEnabled).toHaveBeenCalledWith('weekly-report', true));
   });
 
-  it('规范包默认折叠，点开才列出来', async () => {
+  it('规范包点开是弹窗阅读器：目录 + 正文，不把明细铺在页面上', async () => {
     renderPage();
-    const toggle = await screen.findByRole('button', { name: /内置规范包/ });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    const entry = await screen.findByRole('button', { name: /内置规范包/ });
+    // 收起态页面上没有明细
     expect(screen.queryByText('文档排版规范')).toBeNull();
 
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('文档排版规范')).toBeInTheDocument();
+    fireEvent.click(entry);
+    const dialog = await screen.findByRole('dialog', { name: '内置规范包' });
+    expect(within(dialog).getByLabelText('规范包目录')).toBeInTheDocument();
+    expect(within(dialog).getByText(/共 2 段/)).toBeInTheDocument();
+    // 正文按 Markdown 渲染：标题不再带 ##，列表项拆成 li
+    expect(within(dialog).getByText('标题用黑体三号')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/## 文档排版规范/)).toBeNull();
+  });
+
+  it('弹窗里点目录切换正文', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /内置规范包/ }));
+    const dialog = await screen.findByRole('dialog', { name: '内置规范包' });
+    const nav = within(dialog).getByLabelText('规范包目录');
+
+    fireEvent.click(within(nav).getByText('信息收敛与要点整理'));
+    expect(within(dialog).getByText('先给结论，再列依据。')).toBeInTheDocument();
+    expect(within(dialog).queryByText('标题用黑体三号')).toBeNull();
+  });
+
+  it('弹窗关闭按钮把弹窗收掉', async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: /内置规范包/ }));
+    const dialog = await screen.findByRole('dialog', { name: '内置规范包' });
+
+    // 标题栏的关闭图标和页脚「关闭」同名，点页脚那个（最后一个）
+    const closers = within(dialog).getAllByRole('button', { name: '关闭' });
+    fireEvent.click(closers[closers.length - 1] as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 });
