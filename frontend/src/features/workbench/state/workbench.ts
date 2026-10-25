@@ -78,6 +78,8 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           ...state.sessionsMeta,
           total: Math.max(0, state.sessionsMeta.total - 1),
         },
+        // 会话被删了，它的排队任务也没地方跑了
+        queue: state.queue.filter((item) => item.threadId !== action.threadId),
         ...(state.threadId === action.threadId
           ? {
               threadId: null,
@@ -108,6 +110,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         health: state.health,
         mode: state.mode,
         notice: state.notice,
+        // 排队任务是用户亲手写的，换会话不能丢：它记着自己的会话，切回去还能接着跑
+        queue: state.queue,
+        queuePaused: state.queuePaused,
       };
 
     case 'thread/created':
@@ -148,6 +153,8 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           message,
         })),
         status: 'idle',
+        queue: state.queue,
+        queuePaused: state.queuePaused,
       };
     }
 
@@ -356,6 +363,34 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         ...state,
         uploads: state.uploads.filter((upload) => upload.local_id !== action.localId),
       };
+
+    case 'queue/add': {
+      // 素材跟着这条消息走：从输入区摘掉，下一条消息不会再误带上去
+      const moved = new Set(action.item.uploads.map((upload) => upload.local_id));
+      return {
+        ...state,
+        queue: [...state.queue, action.item],
+        // 用户又写了一条：说明他想让它跑，顺手解除「停止」造成的暂停
+        queuePaused: false,
+        uploads: state.uploads.filter((upload) => !moved.has(upload.local_id)),
+      };
+    }
+
+    case 'queue/remove':
+      return { ...state, queue: state.queue.filter((item) => item.id !== action.id) };
+
+    case 'queue/returnUploads': {
+      const existing = new Set(state.uploads.map((upload) => upload.local_id));
+      const back = action.uploads.filter((upload) => !existing.has(upload.local_id));
+      // 接在后面：多次编辑同一条任务时素材顺序不会来回颠倒
+      return { ...state, uploads: [...state.uploads, ...back] };
+    }
+
+    case 'queue/pause':
+      return { ...state, queuePaused: true };
+
+    case 'queue/resume':
+      return { ...state, queuePaused: false };
 
     case 'artifact/metaLoading':
       return {

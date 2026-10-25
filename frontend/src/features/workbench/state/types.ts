@@ -96,6 +96,25 @@ export interface UploadItem {
   file?: File;
 }
 
+/**
+ * 排队中的任务。
+ *
+ * 上一轮还在跑时按下发送：不丢掉这条消息，而是连同样式化参数一起排进队列，
+ * 等当前任务结束自动接着执行（对齐聊天工具的「预处理」体验）。
+ */
+export interface QueuedMessage {
+  id: string;
+  /** 入队时所在的会话：切走再回来仍能发回原会话，不会被别的会话顺手带走 */
+  threadId: string;
+  text: string;
+  output_format?: string;
+  project?: { id: string; name?: string; files?: string[] } | null;
+  approval_mode?: string;
+  /** 跟着这条消息走的素材（入队时从输入区搬过来，下一条不会再带上） */
+  uploads: UploadItem[];
+  created_at: string;
+}
+
 export interface HealthState {
   status: 'unknown' | 'ok' | 'unreachable';
   mode: RunMode | null;
@@ -134,6 +153,10 @@ export interface WorkbenchState {
   notice: Notice | null;
   audit: AuditViewState;
   lastUserMessage: string | null;
+  /** 排队中的任务：当前任务结束后按顺序自动执行 */
+  queue: QueuedMessage[];
+  /** 用户主动「停止」后队列暂停，避免刚点停止它又自己跑起来 */
+  queuePaused: boolean;
 }
 
 export function createInitialState(): WorkbenchState {
@@ -162,6 +185,8 @@ export function createInitialState(): WorkbenchState {
     notice: null,
     audit: { open: false, status: 'idle', data: null, error: null },
     lastUserMessage: null,
+    queue: [],
+    queuePaused: false,
   };
 }
 
@@ -215,6 +240,12 @@ export type WorkbenchAction =
   | { type: 'upload/success'; localId: string; response: UploadResponse }
   | { type: 'upload/error'; localId: string; message: string }
   | { type: 'upload/remove'; localId: string }
+  | { type: 'queue/add'; item: QueuedMessage }
+  | { type: 'queue/remove'; id: string }
+  /** 编辑排队任务：把它的素材还给输入区，用户改完再发 */
+  | { type: 'queue/returnUploads'; uploads: UploadItem[] }
+  | { type: 'queue/pause' }
+  | { type: 'queue/resume' }
   | { type: 'artifact/metaLoading'; artifactId: string }
   | { type: 'artifact/meta'; artifactId: string; sha256?: string; createdAt?: string }
   | { type: 'artifact/metaError'; artifactId: string; message: string }

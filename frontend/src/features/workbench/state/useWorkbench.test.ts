@@ -369,7 +369,7 @@ describe('发送任务', () => {
     expect(mocks.streamRun).toHaveBeenCalledTimes(2);
   });
 
-  it('运行中不允许再发任务，只提示不请求', async () => {
+  it('运行中再发任务：不请求、只进队列（等前一条跑完自己接上）', async () => {
     let release: (() => void) | undefined;
     mocks.streamRun.mockImplementation(
       async (_input: unknown, handlers: { onFrame: (f: SseFrame) => void }) => {
@@ -389,8 +389,10 @@ describe('发送任务', () => {
     await waitFor(() => expect(result.current.state.status).toBe('streaming'));
 
     await act(async () => result.current.sendMessage('插队'));
-    expect(result.current.state.notice?.text).toBe('运行中或等待审批时不能发送新任务');
+    expect(result.current.state.notice?.text).toContain('已加入队列');
+    expect(result.current.state.queue.map((item) => item.text)).toEqual(['插队']);
     expect(mocks.streamRun).toHaveBeenCalledTimes(1);
+    expect(result.current.state.uploads).toHaveLength(0);
 
     await act(async () => {
       release?.();
@@ -711,7 +713,7 @@ describe('审批', () => {
   it('阻塞审批被选出，输入框禁用', async () => {
     const { result } = await hookWithApproval();
     expect(result.current.pendingApproval?.approval_id).toBe('ap1');
-    expect(result.current.inputDisabled).toBe(true);
+    expect(result.current.runBusy).toBe(true);
     expect(result.current.state.status).toBe('waiting_approval');
   });
 
@@ -1428,5 +1430,142 @@ describe('后台任务', () => {
     expect(listBackgroundTasks()).toHaveLength(0);
     expect(mocks.cancelRun).toHaveBeenCalled();
     await running;
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 任务队列：运行中发的消息不丢弃，跑完自动接着执行                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 可控流：第一轮跑到一半挂住，调用 release() 才发 run.completed；
+ * 之后的轮次一律挂住（用例只关心「有没有被发起」）。
+ */
+function controlledStream() {
+  let release: (() => void) | null = null;
+  let calls = 0;
+  mocks.streamRun.mockImplementation(
+    async (_input: unknown, handlers: { onOpen?: () => void; onFrame: (f: SseFrame) => void }) => {
+      calls += 1;
+      handlers.onOpen?.();
+      handlers.onFrame(frame('1', 'run.started', startedPayload()));
+      if (calls === 1) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        handlers.onFrame(frame('2', 'run.completed', completedPayload()));
+        return;
+      }
+      await new Promise<void>(() => {
+        /* 后续轮次一直挂着 */
+      });
+    },
+  );
+  return { release: () => release?.(), calls: () => calls };
+}
+
+async function hookRunning() {
+  const { result } = renderHook(() => useWorkbench());
+  await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+  act(() => {
+    void result.current.sendMessage('先把材料整理成周报');
+  });
+  await waitFor(() => expect(result.current.state.status).toBe('streaming'));
+  return result;
+}
+
+describe('任务队列', () => {
+  it('运行中再发一条：不拦截也不丢弃，进队列并给出提示', async () => {
+    controlledStream();
+    const result = await hookRunning();
+
+    await act(async () => {
+      await result.current.sendMessage('顺手再把表格汇总一下');
+    });
+
+    expect(result.current.state.queue).toHaveLength(1);
+    expect(first(result.current.state.queue).text).toBe('顺手再把表格汇总一下');
+    expect(result.current.state.notice?.text).toContain('已加入队列');
+    // 当前这条还在跑，队列那条不能抢跑
+    expect(mocks.streamRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('前一条跑完：队列里那条自动接着执行，不用再点发送', async () => {
+    const stream = controlledStream();
+    const result = await hookRunning();
+
+    await act(async () => {
+      await result.current.sendMessage('再汇总表格');
+    });
+
+    await act(async () => {
+      stream.release();
+    });
+
+    await waitFor(() => expect(stream.calls()).toBe(2));
+    const second = mocks.streamRun.mock.calls[1]?.[0] as { message: string };
+    expect(second.message).toBe('再汇总表格');
+    await waitFor(() => expect(result.current.state.queue).toHaveLength(0));
+  });
+
+  it('排队任务的素材跟着它走：输入区清空，编辑时再还回来', async () => {
+    controlledStream();
+    const result = await hookRunning();
+
+    await act(async () => {
+      await result.current.uploadFile(new File(['x'], '台账.docx'));
+    });
+    await act(async () => {
+      await result.current.sendMessage('把台账也并进来');
+    });
+
+    expect(result.current.state.uploads).toHaveLength(0);
+    const item = first(result.current.state.queue);
+    expect(item.uploads.map((upload) => upload.filename)).toEqual(['台账.docx']);
+
+    let text: string | null = null;
+    act(() => {
+      text = result.current.editQueued(item.id);
+    });
+    expect(text).toBe('把台账也并进来');
+    expect(result.current.state.queue).toHaveLength(0);
+    expect(result.current.state.uploads.map((upload) => upload.filename)).toEqual(['台账.docx']);
+  });
+
+  it('删除排队任务：它的素材一并从服务端软删，不会留在会话里', async () => {
+    controlledStream();
+    const result = await hookRunning();
+    await act(async () => {
+      await result.current.uploadFile(new File(['x'], '台账.docx'));
+    });
+    await act(async () => {
+      await result.current.sendMessage('把台账也并进来');
+    });
+
+    const item = first(result.current.state.queue);
+    await act(async () => {
+      await result.current.removeQueued(item.id);
+    });
+
+    expect(mocks.deleteFile).toHaveBeenCalledWith('f1');
+    expect(result.current.state.queue).toHaveLength(0);
+  });
+
+  it('按停止：队列先歇着，点「继续执行」才接着跑', async () => {
+    const stream = controlledStream();
+    const result = await hookRunning();
+    await act(async () => {
+      await result.current.sendMessage('再汇总表格');
+    });
+
+    act(() => result.current.stopRun());
+    expect(result.current.state.queuePaused).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stream.calls()).toBe(1);
+
+    await act(async () => {
+      result.current.resumeQueue();
+    });
+    await waitFor(() => expect(stream.calls()).toBe(2));
   });
 });

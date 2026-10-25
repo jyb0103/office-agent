@@ -9,7 +9,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { Composer } from './Composer';
 import type { OutputFormat } from '../../../shared/config/output-formats';
-import type { UploadItem } from '../state/workbench';
+import type { QueuedMessage, UploadItem } from '../state/workbench';
 
 vi.mock('../../settings', () => ({
   settingsApi: {
@@ -36,7 +36,17 @@ function upload(patch: Partial<UploadItem> = {}): UploadItem {
 }
 
 function renderComposer(
-  patch: { value?: string; disabled?: boolean; uploads?: UploadItem[] } = {},
+  patch: {
+    value?: string;
+    disabled?: boolean;
+    uploads?: UploadItem[];
+    isStreaming?: boolean;
+    queue?: QueuedMessage[];
+    queuePaused?: boolean;
+    onEditQueued?: (id: string) => void;
+    onRemoveQueued?: (id: string) => void;
+    onResumeQueue?: () => void;
+  } = {},
 ) {
   const onSubmit = vi.fn();
   const onChange = vi.fn();
@@ -51,13 +61,18 @@ function renderComposer(
         uploads={patch.uploads ?? []}
         onRemoveUpload={vi.fn()}
         disabled={patch.disabled ?? false}
-        isStreaming={false}
+        isStreaming={patch.isStreaming ?? false}
         waitingApproval={false}
         onOpenApproval={vi.fn()}
         outputFormat={'docx' as OutputFormat}
         onOutputFormatChange={vi.fn()}
         model="mock-scripted"
         isMock
+        queue={patch.queue ?? []}
+        queuePaused={patch.queuePaused ?? false}
+        {...(patch.onEditQueued ? { onEditQueued: patch.onEditQueued } : {})}
+        {...(patch.onRemoveQueued ? { onRemoveQueued: patch.onRemoveQueued } : {})}
+        {...(patch.onResumeQueue ? { onResumeQueue: patch.onResumeQueue } : {})}
       />
     </MemoryRouter>,
   );
@@ -174,5 +189,70 @@ describe('Composer 审批策略与技能', () => {
     // 正常素材卡片只显示文件名，不渲染 tooltip 文本节点
     expect(screen.getByText('周会记录.txt')).toBeInTheDocument();
     expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+});
+
+describe('Composer 排队', () => {
+  /** 取第 index 个元素并断言存在（项目开启了 noUncheckedIndexedAccess）。 */
+  function pick(items: HTMLElement[], index: number): HTMLElement {
+    const element = items[index];
+    if (!element) throw new Error(`第 ${index} 个按钮不存在`);
+    return element;
+  }
+
+  function queued(patch: Partial<QueuedMessage> = {}): QueuedMessage {
+    return {
+      id: 'q1',
+      threadId: 't1',
+      text: '再把表格汇总成台账',
+      uploads: [],
+      created_at: '2026-10-25T10:00:00.000Z',
+      ...patch,
+    };
+  }
+
+  it('没有排队任务时不占位置', () => {
+    renderComposer();
+    expect(screen.queryByLabelText('排队中的任务')).toBeNull();
+  });
+
+  it('运行中：主按钮变「排队」，停止按钮同时在场', () => {
+    renderComposer({ value: '再补一版', isStreaming: true });
+    expect(screen.getByRole('button', { name: /排队/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /停止/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /发送/ })).toBeNull();
+  });
+
+  it('队列卡片：显示序号、正文与素材名，编辑/删除回调带 id', () => {
+    const onEditQueued = vi.fn();
+    const onRemoveQueued = vi.fn();
+    renderComposer({
+      queue: [
+        queued({ uploads: [upload({ local_id: 'u9', filename: '台账.xlsx' })] }),
+        queued({ id: 'q2', text: '顺手再画个饼图' }),
+      ],
+      onEditQueued,
+      onRemoveQueued,
+    });
+
+    expect(screen.getByLabelText('排队中的任务')).toBeInTheDocument();
+    expect(screen.getByText('2 条任务排队中')).toBeInTheDocument();
+    expect(screen.getByText('再把表格汇总成台账')).toBeInTheDocument();
+    expect(screen.getByText('台账.xlsx')).toBeInTheDocument();
+    expect(screen.getByText('顺手再画个饼图')).toBeInTheDocument();
+
+    fireEvent.click(pick(screen.getAllByRole('button', { name: '编辑这条排队任务' }), 0));
+    expect(onEditQueued).toHaveBeenCalledWith('q1');
+    fireEvent.click(pick(screen.getAllByRole('button', { name: '删除这条排队任务' }), 1));
+    expect(onRemoveQueued).toHaveBeenCalledWith('q2');
+  });
+
+  it('队列暂停时给「继续执行」出口', () => {
+    const onResumeQueue = vi.fn();
+    renderComposer({ queue: [queued()], queuePaused: true, onResumeQueue });
+
+    expect(screen.getByText(/已暂停/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /继续执行/ }));
+    expect(onResumeQueue).toHaveBeenCalled();
   });
 });

@@ -194,6 +194,36 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByText('已思考').first()).toBeVisible({ timeout: 20_000 });
   });
 
+  test('输入框：运行中发的任务排进队列，跑完自动接着执行', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto('/?mock=1');
+
+    await page.getByLabel('任务输入框').fill('先把材料整理成周报');
+    await page.getByRole('button', { name: '发送' }).click();
+
+    // 运行中输入框不再被锁死：主按钮变「排队」，停止按钮同时在场
+    await expect(page.getByRole('button', { name: '排队' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: '停止' })).toBeVisible();
+
+    await page.getByLabel('任务输入框').fill('再把这些汇总成台账');
+    await page.getByRole('button', { name: '排队' }).click();
+
+    const queue = page.getByLabel('排队中的任务');
+    await expect(queue).toBeVisible();
+    await expect(queue.getByText('再把这些汇总成台账')).toBeVisible();
+    await expect(page.getByText('1 条任务排队中')).toBeVisible();
+
+    // 第一条卡在审批：审批没过之前，队列那条不能抢跑
+    const approve = page.getByRole('button', { name: /批准并继续/ });
+    await expect(approve).toBeVisible({ timeout: 20_000 });
+    await expect(queue).toBeVisible();
+    await approve.click();
+
+    // 前一条跑完：队列自己清空，第二条直接进入对话流（不用再点发送）
+    await expect(queue).toBeHidden({ timeout: 60_000 });
+    await expect(page.getByText('再把这些汇总成台账').first()).toBeVisible();
+  });
+
   test('审计用量页：dsh 风格总览与趋势图', async ({ page }) => {
     await page.goto('/audit');
 

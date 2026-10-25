@@ -11,8 +11,8 @@ export function selectBlockingApproval(state: WorkbenchState): ApprovalItem | nu
   return state.approvals.find((approval) => approval.decision === null && !approval.error) ?? null;
 }
 
-/** 中栏输入是否禁用：运行中或等待审批。 */
-export function selectInputDisabled(state: WorkbenchState): boolean {
+/** 当前是否「忙」：运行中或等审批。忙的时候发送不丢弃，而是进队列。 */
+export function selectRunBusy(state: WorkbenchState): boolean {
   return state.status === 'streaming' || state.status === 'waiting_approval';
 }
 

@@ -13,6 +13,7 @@ import { formatBytes } from '../../../shared/lib/format';
 import {
   IconAlertTriangle,
   IconCheckCircle,
+  IconClock,
   IconFile,
   IconFolder,
   IconPaperclip,
@@ -26,9 +27,10 @@ import { Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { Select } from '../../../shared/ui/Select';
 import { uploadTypeLabel } from '../../artifacts';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
+import { QueuedMessages } from './QueuedMessages';
 import type { ApprovalMode } from '../../../shared/config/approval-modes';
 import type { OutputFormat } from '../../../shared/config/output-formats';
-import type { UploadItem } from '../state/workbench';
+import type { QueuedMessage, UploadItem } from '../state/workbench';
 import type { ChangeEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 
 const ACCEPT = '.docx,.txt,.pdf,.xlsx';
@@ -119,7 +121,7 @@ export function Composer({
   onUploadFiles,
   uploads,
   onRemoveUpload,
-  disabled,
+  disabled = false,
   isStreaming,
   waitingApproval,
   onOpenApproval,
@@ -134,6 +136,11 @@ export function Composer({
   approvalMode,
   onApprovalModeChange,
   skillsSlot,
+  queue = [],
+  queuePaused = false,
+  onEditQueued,
+  onRemoveQueued,
+  onResumeQueue,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -142,7 +149,7 @@ export function Composer({
   onUploadFiles: (files: File[]) => void;
   uploads: UploadItem[];
   onRemoveUpload: (localId: string) => void;
-  disabled: boolean;
+  disabled?: boolean;
   isStreaming: boolean;
   waitingApproval: boolean;
   onOpenApproval: () => void;
@@ -164,6 +171,12 @@ export function Composer({
   onApprovalModeChange?: (mode: ApprovalMode) => void;
   /** 技能弹层（技能已从左栏搬到输入框）。 */
   skillsSlot?: ReactNode;
+  /** 排队中的任务：当前任务结束后自动按顺序执行。 */
+  queue?: QueuedMessage[];
+  queuePaused?: boolean;
+  onEditQueued?: (id: string) => void;
+  onRemoveQueued?: (id: string) => void;
+  onResumeQueue?: () => void;
 }) {
   const innerRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = externalTextareaRef ?? innerRef;
@@ -237,6 +250,14 @@ export function Composer({
 
   return (
     <div className="mx-auto w-full max-w-[51.25rem] px-gutter pt-1 pb-[clamp(0.75rem,2.2vh,1.25rem)]">
+      {/* 排队中的任务：上一个任务跑完后自动接着执行，先在这儿让用户看得见、改得动 */}
+      <QueuedMessages
+        items={queue}
+        paused={queuePaused}
+        onEdit={(id) => onEditQueued?.(id)}
+        onRemove={(id) => onRemoveQueued?.(id)}
+        onResume={() => onResumeQueue?.()}
+      />
       <div
         onDragOver={(event) => {
           event.preventDefault();
@@ -320,9 +341,9 @@ export function Composer({
           disabled={disabled}
           placeholder={
             waitingApproval
-              ? '等待审批中，暂不能发送新任务…'
+              ? '等待审批中：也可以先写下一条，确认后自动接着执行…'
               : isStreaming
-                ? '正在运行，可点击右下角停止…'
+                ? '任务运行中：发送后会排进队列，跑完自动接着执行…'
                 : project
                   ? `项目「${project.name}」已就位，说说要做什么？例如：把最近修改的合同汇总成台账`
                   : uploads.length > 0
@@ -398,31 +419,31 @@ export function Composer({
             onModelChanged={onModelChanged}
           />
           <span className="ml-auto hidden text-caption text-faint md:inline">
-            Enter 发送 · Shift + Enter 换行
+            {isStreaming ? 'Enter 排队 · Shift + Enter 换行' : 'Enter 发送 · Shift + Enter 换行'}
           </span>
+          {/* 运行中两个动作都要在：停止当前任务，或者把这条排到下一位 */}
           {isStreaming ? (
             <Button
-              variant="danger"
+              variant="ghost"
               size="sm"
               onClick={onStop}
               leading={<IconStop size={13} />}
-              className="ml-2"
+              className="ml-2 text-danger hover:bg-danger-soft hover:text-danger"
             >
               停止
             </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={submit}
-              disabled={disabled}
-              aria-disabled={!canSend}
-              leading={<IconSend size={13} />}
-              className="ml-2"
-            >
-              发送
-            </Button>
-          )}
+          ) : null}
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={submit}
+            disabled={disabled}
+            aria-disabled={!canSend}
+            leading={isStreaming ? <IconClock size={13} /> : <IconSend size={13} />}
+            className={isStreaming ? 'ml-1.5' : 'ml-2'}
+          >
+            {isStreaming ? '排队' : '发送'}
+          </Button>
         </div>
       </div>
       <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-faint">

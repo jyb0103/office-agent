@@ -102,7 +102,7 @@ export function WorkbenchPage() {
 
   const submit = () => {
     const text = draft;
-    if (!text.trim() || controller.inputDisabled) return;
+    if (!text.trim()) return;
     setDraft('');
     void controller.sendMessage(
       text,
@@ -121,6 +121,9 @@ export function WorkbenchPage() {
   };
 
   const canAudit = state.threadId !== null && (state.usage !== null || state.artifacts.length > 0);
+
+  // 队列按会话分：别的会话里排着的任务，不该出现在这个会话的输入框上方
+  const queuedHere = state.queue.filter((item) => item.threadId === state.threadId);
 
   /** 审计入口始终可点：没有可审计的运行时不静默失败，而是给一条明确提示。 */
   const openAudit = () => {
@@ -232,7 +235,6 @@ export function WorkbenchPage() {
             onUploadFiles={(files) => void controller.uploadFiles(files)}
             uploads={state.uploads}
             onRemoveUpload={controller.removeUpload}
-            disabled={controller.inputDisabled}
             isStreaming={controller.isStreaming}
             waitingApproval={state.status === 'waiting_approval'}
             onOpenApproval={() => {
@@ -270,9 +272,18 @@ export function WorkbenchPage() {
                 onToggle={(name, enabled) => void skills.toggle(name, enabled)}
                 onRemove={(name) => void skills.remove(name)}
                 onImport={(file) => void skills.importFile(file)}
-                disabled={controller.inputDisabled}
               />
             }
+            queue={queuedHere}
+            queuePaused={state.queuePaused}
+            onEditQueued={(id) => {
+              const text = controller.editQueued(id);
+              if (text === null) return;
+              setDraft(text);
+              textareaRef.current?.focus();
+            }}
+            onRemoveQueued={(id) => void controller.removeQueued(id)}
+            onResumeQueue={controller.resumeQueue}
           />
         </main>
 

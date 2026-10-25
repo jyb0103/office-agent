@@ -410,6 +410,14 @@ export function IconPlay(props: IconProps) {
   );
 }
 
+export function IconPause(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M9 5.5v13M15 5.5v13" />
+    </svg>
+  );
+}
+
 export function IconRotate(props: IconProps) {
   return (
     <svg {...base(props)}>

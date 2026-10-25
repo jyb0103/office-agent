@@ -4,7 +4,7 @@ import { parseRunEvent } from '../../../shared/types/events';
 import {
   createInitialState,
   selectBlockingApproval,
-  selectInputDisabled,
+  selectRunBusy,
   workbenchReducer,
 } from './workbench';
 import type { WorkbenchAction, WorkbenchState } from './workbench';
@@ -49,7 +49,7 @@ describe('workbench reducer 状态机', () => {
   it('初始为 idle：输入可用、没有待审批', () => {
     const state = createInitialState();
     expect(state.status).toBe('idle');
-    expect(selectInputDisabled(state)).toBe(false);
+    expect(selectRunBusy(state)).toBe(false);
     expect(selectBlockingApproval(state)).toBeNull();
     expect(state.timeline).toHaveLength(0);
   });
@@ -57,7 +57,7 @@ describe('workbench reducer 状态机', () => {
   it('run.started 进入 streaming，message.delta 增量追加并在 completed 固化', () => {
     let state = startStreaming();
     expect(state.status).toBe('streaming');
-    expect(selectInputDisabled(state)).toBe(true);
+    expect(selectRunBusy(state)).toBe(true);
 
     state = dispatch(state, {
       type: 'run/event',
@@ -216,7 +216,7 @@ describe('workbench reducer 状态机', () => {
 
     expect(state.status).toBe('waiting_approval');
     expect(selectBlockingApproval(state)?.approval_id).toBe('a_1');
-    expect(selectInputDisabled(state)).toBe(true);
+    expect(selectRunBusy(state)).toBe(true);
 
     state = dispatch(state, {
       type: 'approval/decided',
@@ -250,7 +250,7 @@ describe('workbench reducer 状态机', () => {
     expect(state.status).toBe('done');
     expect(state.usage?.tokens).toBe(8123);
     expect(state.usage?.status).toBe('completed');
-    expect(selectInputDisabled(state)).toBe(false);
+    expect(selectRunBusy(state)).toBe(false);
   });
 
   it('run.completed 且出了产物：附件自动清掉，消耗写到产物卡上', () => {

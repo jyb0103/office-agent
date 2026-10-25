@@ -35,11 +35,11 @@ import {
 import {
   createInitialState,
   selectBlockingApproval,
-  selectInputDisabled,
   selectIsStreaming,
+  selectRunBusy,
   workbenchReducer,
 } from './workbench';
-import type { WorkbenchAction } from './types';
+import type { QueuedMessage, UploadItem, WorkbenchAction } from './types';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { SseFrame } from '../../runs';
 
@@ -451,6 +451,23 @@ export function useWorkbench() {
     [performUpload],
   );
 
+  /**
+   * 队列任务用的上传：素材是入队时摘下来的那一批（可能已经传过），
+   * 不能从 state.uploads 里找——那份列表早就搬空了。
+   */
+  const flushUploads = useCallback(
+    async (uploads: UploadItem[], threadId: string): Promise<boolean> => {
+      for (const upload of uploads) {
+        if (upload.status === 'parsed' || upload.file_id) continue; // 已经传过
+        if (upload.status === 'error' || !upload.file) continue; // 传失败的没必要拦住整条任务
+        const ok = await performUpload(upload.local_id, upload.file, threadId);
+        if (!ok) return false;
+      }
+      return true;
+    },
+    [performUpload],
+  );
+
   /* ---------------------------------------------------------------- */
   /* 运行                                                              */
   /* ---------------------------------------------------------------- */
@@ -644,10 +661,35 @@ export function useWorkbench() {
     ) => {
       const message = rawMessage.trim();
       if (!message) return;
-      if (selectInputDisabled(state)) {
-        notify('info', '运行中或等待审批时不能发送新任务');
+
+      /**
+       * 上一个任务还在跑：不拦人、也不丢弃，直接排进队列。
+       * 之前这里是「运行中不能发送」，用户写好的话只能先存到别处，很不顺。
+       */
+      if (selectRunBusy(stateRef.current)) {
+        const threadId = threadIdRef.current;
+        if (!threadId) {
+          notify('info', '会话还没准备好，请稍等一秒再发');
+          return;
+        }
+        const carried = stateRef.current.uploads.filter(
+          (upload) => upload.status === 'parsed' || upload.status === 'staged',
+        );
+        const item: QueuedMessage = {
+          id: `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          threadId,
+          text: message,
+          ...(outputFormat ? { output_format: outputFormat } : {}),
+          project: project ?? null,
+          ...(approvalMode ? { approval_mode: approvalMode } : {}),
+          uploads: carried,
+          created_at: new Date().toISOString(),
+        };
+        dispatch({ type: 'queue/add', item });
+        notify('info', '当前任务还在跑，已加入队列：结束后自动接着执行');
         return;
       }
+
       const threadId = await ensureThread(summarizeTitle(message));
       if (!threadId) return;
       // 首次提交才会真正上传暂存素材（上传需要会话 id，但不能因此提前建会话）
@@ -659,14 +701,94 @@ export function useWorkbench() {
       dispatch({ type: 'run/begin', threadId, message, at: new Date().toISOString() });
       await runStream(threadId, message, outputFormat, project ?? null, approvalMode);
     },
-    [ensureThread, flushStagedUploads, notify, runStream, state],
+    [ensureThread, flushStagedUploads, notify, runStream],
   );
+
+  /**
+   * 队列出队：当前没有任务在跑时，取本会话最早的一条直接执行。
+   * 用 ref 加锁，避免 effect 重复触发把同一条发两遍。
+   */
+  const drainingRef = useRef(false);
+  const drainQueue = useCallback(async () => {
+    if (drainingRef.current) return;
+    const current = stateRef.current;
+    if (current.queuePaused) return;
+    if (selectRunBusy(current)) return;
+    const next = current.queue.find((item) => item.threadId === current.threadId);
+    if (!next) return;
+
+    drainingRef.current = true;
+    try {
+      const threadId = current.threadId;
+      if (!threadId) return;
+      // 素材先落地：上传失败就跳过这条（否则任务会在缺素材的情况下跑出错误结果）
+      const uploaded = await flushUploads(next.uploads, threadId);
+      if (!uploaded) {
+        dispatch({ type: 'queue/remove', id: next.id });
+        notify('error', '队列任务的素材上传失败，已跳过该条');
+        return;
+      }
+      dispatch({ type: 'queue/remove', id: next.id });
+      dispatch({
+        type: 'run/begin',
+        threadId,
+        message: next.text,
+        at: new Date().toISOString(),
+      });
+      await runStream(
+        threadId,
+        next.text,
+        next.output_format,
+        next.project ?? null,
+        next.approval_mode,
+      );
+    } finally {
+      drainingRef.current = false;
+    }
+  }, [flushUploads, notify, runStream]);
+
+  // 状态一空下来就看看队列里还有没有活：这就是「上一个任务完成后自动接着执行」
+  useEffect(() => {
+    void drainQueue();
+  }, [drainQueue, state.status, state.queue, state.queuePaused, state.threadId]);
+
+  /** 编辑排队任务：拿回输入框改，素材也一并还回去。 */
+  const editQueued = useCallback((id: string) => {
+    const item = stateRef.current.queue.find((entry) => entry.id === id);
+    if (!item) return null;
+    dispatch({ type: 'queue/remove', id });
+    if (item.uploads.length > 0) dispatch({ type: 'queue/returnUploads', uploads: item.uploads });
+    return item.text;
+  }, []);
+
+  /** 删除排队任务：已经传上去的素材顺手软删，免得它留在会话素材里。 */
+  const removeQueued = useCallback(
+    async (id: string) => {
+      const item = stateRef.current.queue.find((entry) => entry.id === id);
+      if (!item) return;
+      dispatch({ type: 'queue/remove', id });
+      for (const upload of item.uploads) {
+        if (!upload.file_id) continue;
+        try {
+          await artifactsApi.deleteFile(upload.file_id);
+        } catch {
+          // 删不掉也不该拦住用户，素材最多留在会话里
+        }
+      }
+      notify('info', '已从队列移除');
+    },
+    [notify],
+  );
+
+  const resumeQueue = useCallback(() => dispatch({ type: 'queue/resume' }), []);
 
   const stopRun = useCallback(() => {
     const runId = state.runId;
     abortRef.current?.abort();
     abortRef.current = null;
     dispatch({ type: 'run/stopped', at: new Date().toISOString() });
+    // 用户按了停止就是想停下来：队列里有活也先歇着，别刚停就自己又跑起来
+    if (stateRef.current.queue.length > 0) dispatch({ type: 'queue/pause' });
 
     // 先本地停流，再通知后端取消（后端取消接口可能尚未上线，404 时优雅提示）
     if (runId && !isMockMode()) {
@@ -880,13 +1002,13 @@ export function useWorkbench() {
   const dismissNotice = useCallback(() => dispatch({ type: 'notice', notice: null }), []);
 
   const pendingApproval = selectBlockingApproval(state);
-  const inputDisabled = selectInputDisabled(state);
+  const runBusy = selectRunBusy(state);
   const isStreaming = selectIsStreaming(state);
 
   return {
     state,
     pendingApproval,
-    inputDisabled,
+    runBusy,
     isStreaming,
     sendMessage,
     stopRun,
@@ -896,6 +1018,9 @@ export function useWorkbench() {
     uploadFile,
     uploadFiles,
     removeUpload,
+    editQueued,
+    removeQueued,
+    resumeQueue,
     renameThread,
     toggleThreadPin,
     deleteThread,
