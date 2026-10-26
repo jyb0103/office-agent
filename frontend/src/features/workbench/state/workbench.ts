@@ -90,6 +90,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
               approvals: [],
               artifacts: [],
               uploads: [],
+              threadUploads: [],
               subagents: [],
               usage: null,
               runError: null,
@@ -124,6 +125,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
               approvals: [],
               artifacts: [],
               uploads: [],
+              threadUploads: [],
               subagents: [],
               usage: null,
               runError: null,
@@ -181,7 +183,10 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         threadTitle: action.title,
         artifacts: action.artifacts ?? [],
         approvals: action.approvals ?? [],
-        uploads: action.uploads ?? [],
+        // 输入框只放「还没发出去」的文件：历史素材进 threadUploads 给右栏用，
+        // 不能挂回输入框——那会让用户以为素材还没发、占着地方
+        uploads: [],
+        threadUploads: action.threadUploads ?? [],
         timeline: action.history.map((message) => ({
           kind: 'message' as const,
           id: message.id,

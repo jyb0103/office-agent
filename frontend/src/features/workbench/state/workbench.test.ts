@@ -304,6 +304,39 @@ describe('workbench reducer 状态机', () => {
     expect(state.artifacts[0]?.cost_cny).toBe(0.06);
   });
 
+  it('run.completed 只收走已发出的附件，运行期间新挑的文件留着', () => {
+    let state = startStreaming();
+    // 这一轮已经发出去的（parsed）
+    state = dispatch(state, {
+      type: 'upload/start',
+      item: { local_id: 'u1', filename: '已发出.docx', size: 1024, status: 'parsed', error: null },
+    });
+    // 运行中用户又挑了一个，还没发（staged）
+    state = dispatch(state, {
+      type: 'upload/start',
+      item: { local_id: 'u2', filename: '下一轮.pdf', size: 2048, status: 'staged', error: null },
+    });
+
+    state = dispatch(state, {
+      type: 'run/event',
+      parsed: event('run.completed', {
+        version: EVENT_VERSION,
+        run_id: RUN_ID,
+        status: 'completed',
+        tokens: 100,
+        cost_cny: 0.001,
+        elapsed_ms: 1000,
+        artifact_ids: [],
+        approvals: [],
+        degraded: false,
+      }),
+      frameId: '2',
+      at: AT,
+    });
+
+    expect(state.uploads.map((item) => item.local_id)).toEqual(['u2']);
+  });
+
   it('run.failed 进入 error，并把进行中的 todo 与待审批标记失效', () => {
     let state = startStreaming();
     state = dispatch(state, {

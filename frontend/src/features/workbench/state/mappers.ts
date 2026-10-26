@@ -40,10 +40,16 @@ export function toHistoryMessages(detail: ThreadDetailEnvelope): ChatMessage[] {
     }));
 }
 
-/** 会话详情里的产物/素材 → 右栏数据。 */
+/**
+ * 会话详情里的产物/素材 → 右栏数据。
+ *
+ * `threadUploads` 是**会话自带**的素材，只给右栏用：它不是「待发的附件」，
+ * 不能被塞回输入框（否则跑完一轮、刷新或切回会话时，素材 chip 又挂在输入框里，
+ * 看着像还没发出去）。
+ */
 export function toThreadAssets(detail: ThreadDetailEnvelope): {
   artifacts: ArtifactItem[];
-  uploads: UploadItem[];
+  threadUploads: UploadItem[];
 } {
   const now = new Date().toISOString();
   const artifacts: ArtifactItem[] = [];
@@ -97,7 +103,7 @@ export function toThreadAssets(detail: ThreadDetailEnvelope): {
     });
   }
 
-  return { artifacts, uploads };
+  return { artifacts, threadUploads: uploads };
 }
 
 /** 审计接口里的审批记录 → 右栏历史审批。 */

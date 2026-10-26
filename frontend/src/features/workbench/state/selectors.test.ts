@@ -49,6 +49,13 @@ describe('selectMaterials', () => {
     expect(materials[0].filename).toBe('排队中的素材.docx');
   });
 
+  it('输入框空了就用到会话自带的素材（打开历史会话也看得到）', () => {
+    const materials = selectMaterials(
+      state({ uploads: [], threadUploads: [upload({ filename: '历史素材.docx' })] }),
+    );
+    expect(materials.map((item) => item.filename)).toEqual(['历史素材.docx']);
+  });
+
   it('发出去之后回落到最近一次 file.list 的清单', () => {
     const materials = selectMaterials(
       state({

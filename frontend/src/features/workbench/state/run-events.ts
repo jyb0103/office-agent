@@ -276,8 +276,9 @@ export function applyRunEvent(
         connection: 'closed',
         degraded: event.degraded,
         runError: null,
-        // 任务结束了，附件完成了它的使命：无条件从输入框收走（不再以「有没有产物」为条件）
-        uploads: [],
+        // 任务结束了，发给这一轮的附件完成了它的使命：从输入框收走。
+        // 只收「已经传上去（parsed）」的——运行期间用户新挑的文件还是 staged，不能连坐清掉。
+        uploads: state.uploads.filter((upload) => upload.status !== 'parsed'),
         // 产物卡要显示这一轮花了多少（token / 钱），只有运行结束才知道
         artifacts: state.artifacts.map((artifact) =>
           artifact.run_id === event.run_id

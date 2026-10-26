@@ -1138,7 +1138,12 @@ describe('会话操作', () => {
 
     await act(async () => result.current.selectThread('t1'));
 
-    expect(first(result.current.state.uploads)).toMatchObject({ filename: '素材.docx', chars: 50 });
+    // 会话自带的素材进右栏；输入框保持空（那是「待发附件」，不是历史素材）
+    expect(first(result.current.state.threadUploads)).toMatchObject({
+      filename: '素材.docx',
+      chars: 50,
+    });
+    expect(result.current.state.uploads).toEqual([]);
     expect(first(result.current.state.artifacts)).toMatchObject({
       artifact_id: 'a1',
       download_url: '/dl/a1',

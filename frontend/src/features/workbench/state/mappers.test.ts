@@ -74,7 +74,7 @@ describe('toHistoryMessages', () => {
 
 describe('toThreadAssets', () => {
   it('upload 类型进 uploads，其余进 artifacts，并补默认字段', () => {
-    const { artifacts, uploads } = toThreadAssets(
+    const { artifacts, threadUploads: uploads } = toThreadAssets(
       detail({
         artifacts: [
           {

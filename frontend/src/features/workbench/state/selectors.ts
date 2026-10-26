@@ -29,11 +29,12 @@ export function selectHasContent(state: WorkbenchState): boolean {
  * 右栏「本次素材」的数据源。
  *
  * 优先用输入区还在手上的素材（还没发出去时能看到马上要喂什么）；
- * 发出去之后上传区就清空了，这时候回放到最近一次 file.list 的结果——
- * 它记着这轮真正读到的文件名和字数，刷新页面、切回历史会话都还在。
+ * 发出去之后输入框就清空了，这时候先看会话自带的素材（打开历史会话也有），
+ * 再回落到最近一次 file.list 的结果——它记着这轮真正读到的文件名和字数。
  */
 export function selectMaterials(state: WorkbenchState): UploadItem[] {
   if (state.uploads.length > 0) return state.uploads;
+  if (state.threadUploads.length > 0) return state.threadUploads;
 
   for (let index = state.timeline.length - 1; index >= 0; index -= 1) {
     const item = state.timeline[index];

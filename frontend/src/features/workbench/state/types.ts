@@ -155,7 +155,11 @@ export interface WorkbenchState {
   plan: PlanSnapshot | null;
   approvals: ApprovalItem[];
   artifacts: ArtifactItem[];
+  /** 输入框里待发的附件：只放用户刚挑、还没发出去的文件。
+   *  跑完一轮就清空——素材已经进了会话，再挂在输入框里像「还没发」。 */
   uploads: UploadItem[];
+  /** 会话里已有的素材（服务端 uploads）：右栏「本次素材」用，永远不进输入框 */
+  threadUploads: UploadItem[];
   subagents: SubagentItem[];
   runId: string | null;
   mode: RunMode | null;
@@ -189,6 +193,7 @@ export function createInitialState(): WorkbenchState {
     approvals: [],
     artifacts: [],
     uploads: [],
+    threadUploads: [],
     subagents: [],
     runId: null,
     mode: null,
@@ -237,7 +242,8 @@ export type WorkbenchAction =
       history: ChatMessage[];
       artifacts?: ArtifactItem[];
       approvals?: ApprovalItem[];
-      uploads?: UploadItem[];
+      /** 历史会话自带的素材：进 threadUploads（右栏用），不进输入框 */
+      threadUploads?: UploadItem[];
       /** 历史会话最近一次运行（审计里带回来），没有就不传 */
     }
   | { type: 'thread/title'; title: string }

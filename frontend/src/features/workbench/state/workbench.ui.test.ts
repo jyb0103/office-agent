@@ -279,7 +279,7 @@ describe('thread 新建 / 选择 / 重命名', () => {
     expect(state.sessionsStatus).toBe('ready');
   });
 
-  it('thread/selected 用历史消息重建时间线，并带入产物/审批/素材', () => {
+  it('thread/selected 用历史消息重建时间线，素材只进右栏、不挂回输入框', () => {
     const state = dispatch(createInitialState(), {
       type: 'thread/selected',
       threadId: 'a',
@@ -290,7 +290,7 @@ describe('thread 新建 / 选择 / 重命名', () => {
       ],
       artifacts: [artifact('art1')],
       approvals: [approval('ap1')],
-      uploads: [upload('u1')],
+      threadUploads: [upload('u1')],
     });
     expect(state.threadId).toBe('a');
     expect(state.status).toBe('idle');
@@ -298,7 +298,9 @@ describe('thread 新建 / 选择 / 重命名', () => {
     expect(first(state.timeline).kind).toBe('message');
     expect(state.artifacts).toHaveLength(1);
     expect(state.approvals).toHaveLength(1);
-    expect(state.uploads).toHaveLength(1);
+    // 历史素材归右栏；输入框必须空着，否则跑完一轮后 chip 又挂回来
+    expect(state.threadUploads).toHaveLength(1);
+    expect(state.uploads).toEqual([]);
   });
 
   it('thread/selected 缺省集合时为空数组', () => {
