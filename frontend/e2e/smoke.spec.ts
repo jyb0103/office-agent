@@ -89,14 +89,18 @@ test.describe('Mock 模式：新交互', () => {
     await expect(rail.getByText('本次运行')).toHaveCount(0);
   });
 
-  test('顶栏太阳/月亮切换整页配色', async ({ page }) => {
+  test('默认深色，顶栏太阳/月亮可来回切', async ({ page }) => {
     await page.goto('/?mock=1');
     const html = page.locator('html');
 
-    await page.getByRole('button', { name: '切换到深色' }).click();
+    // 没存过偏好：默认深色（白底整片刺眼，办公界面给暗底）
     await expect(html).toHaveClass(/dark/);
+    await expect(page.getByRole('button', { name: '切换到浅色' })).toBeVisible();
+
     await page.getByRole('button', { name: '切换到浅色' }).click();
     await expect(html).not.toHaveClass(/dark/);
+    await page.getByRole('button', { name: '切换到深色' }).click();
+    await expect(html).toHaveClass(/dark/);
   });
 
   test('顶栏不再放审计入口，审计回到右栏「本次会话」', async ({ page }) => {

@@ -123,8 +123,10 @@ html.dark {
      Tailwind 的字号/间距/圆角全部走 rem，改这一处即可整体缩放；
      布局里写死 px 的宽度都已换成 rem（如 max-w-[51.25rem]），避免只有字变小、容器不变。
      设置页「外观」可在 85%~100% 之间调（写到 --ui-scale，默认 90%）。 */
+  /* html 也铺上底色：拖到顶/底的越界回弹区域不会再漏白 */
   html {
     font-size: var(--ui-scale, 90%);
+    background: var(--color-canvas);
   }
 
   html,

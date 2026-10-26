@@ -643,7 +643,10 @@ export function SettingsPage() {
 
             {section === 'appearance' ? (
               <SettingSection title="外观" description="只影响这台电脑上的当前浏览器。">
-                <SettingRow title="主题" description="深色适合长时间盯屏，浅色适合投屏演示">
+                <SettingRow
+                  title="主题"
+                  description="默认深色（长时间盯屏更省眼），浅色适合投屏演示；改过之后按本地记忆走"
+                >
                   <ThemeSwitch
                     value={theme}
                     onChange={(next) => setTheme(next)}

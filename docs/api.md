@@ -87,13 +87,13 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/artifacts` | 跨会话产物列表：`thread_id` / `run_id` / `type` 过滤 + 分页 |
+| GET | `/artifacts` | 跨会话产物列表：`thread_id` / `run_id` / `type` 过滤 + 分页。**只列 Agent 生成的产物**：上传素材（`type=upload`）默认被排除，要连素材一起看就带 `include_uploads=true`（或直接 `type=upload`） |
 | GET | `/artifacts/{artifact_id}` | 元数据（含 `sha256`、`download_url`、`preview_url`） |
 | GET | `/artifacts/{artifact_id}/download` | 下载文件（软删后 404）。默认 `Content-Disposition: attachment`；带 `?inline=1` 时改成 `inline`，供 PDF / HTML 预览 iframe 内嵌（不带会被浏览器当成附件直接落盘） |
 | GET | `/artifacts/{artifact_id}/preview` | HTML 片段预览 |
 | DELETE | `/artifacts/{artifact_id}` | 软删（文件移入 `data/trash`；下载/预览 404） |
 | POST | `/artifacts/batch-delete` | 批量软删（body `{artifact_ids: []}`，单次上限 200；部分成功语义） |
-| GET | `/artifacts/trash` | 回收站列表（已软删，按删除时间倒序，带 `deleted_at` / `restorable`） |
+| GET | `/artifacts/trash` | 回收站列表（已软删，按删除时间倒序，带 `deleted_at` / `restorable`）；同样默认不含上传素材，需要时带 `include_uploads=true` |
 | POST | `/artifacts/{artifact_id}/restore` | 从回收站恢复（文件挪回原目录，记录恢复） |
 | DELETE | `/artifacts/{artifact_id}/purge` | 彻底删除（清回收站文件 + 记录，不可恢复） |
 | POST | `/artifacts/{artifact_id}/open` | 用系统默认程序打开产物（装了 WPS 即用 WPS） |

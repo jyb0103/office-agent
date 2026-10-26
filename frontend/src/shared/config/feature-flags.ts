@@ -61,7 +61,8 @@ export const NAV_ITEMS: NavItem[] = [
     label: '插件与技能',
     short: '技能',
     path: '/skills',
-    description: '查看已启用的插件、添加技能，内置规范包也在这里',
+    // 气泡只补一句做什么：条目本身已经写着「插件与技能」，没必要再复述一遍
+    description: '查看插件、添加技能',
     real: true,
   },
   {

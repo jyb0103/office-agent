@@ -3,7 +3,32 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
+    <meta name="color-scheme" content="dark light" />
+    <style>
+      /* JS/CSS 到位之前先把底色铺上：默认深色，避免首屏白一下。
+         index.html 里的脚本会把 html.dark 的准确性定下来，这条样式跟着它走。 */
+      html {
+        background: #141416;
+      }
+      html:not(.dark) {
+        background: #f5f6f8;
+      }
+    </style>
+    <script>
+      // 与 shared/lib/theme.ts 同一套规则（默认深色、存了偏好就听偏好），
+      // 提前到首屏之前执行，滚动条/表单这些原生控件也跟着走深色。
+      (function () {
+        var dark = true;
+        try {
+          var stored = localStorage.getItem('oa:theme');
+          dark = stored !== 'light';
+        } catch (error) {
+          /* 隐私模式读不到 localStorage：仍按默认的深色 */
+        }
+        document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      })();
+    </script>
     <link
       rel="icon"
       type="image/svg+xml"

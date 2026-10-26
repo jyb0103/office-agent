@@ -110,6 +110,7 @@ class ArtifactRepository(Protocol):
         limit: int = 200,
         offset: int = 0,
         deleted_only: bool = False,
+        exclude_type: str | None = None,
     ) -> list[Artifact]: ...
 
     def count(
@@ -119,6 +120,7 @@ class ArtifactRepository(Protocol):
         type: str | None = None,
         include_deleted: bool = False,
         deleted_only: bool = False,
+        exclude_type: str | None = None,
     ) -> int: ...
 
     def count_by_thread(self, thread_id: str) -> int: ...

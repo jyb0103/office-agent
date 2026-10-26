@@ -33,12 +33,12 @@
 产物文件（默认与素材同格式：docx/pdf/xlsx/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
-- **契约可校验**：`contracts/openapi.v1.json`（48 paths / 60 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
+- **契约可校验**：`contracts/openapi.v1.json`（51 paths / 63 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
 - **真实模型**：DeepSeek 默认（OpenAI 兼容），千问/GLM 可切换，fallback 链 + 降级；无 Key 自动 mock。
 - **代码执行**：`code.run_python` 在受控目录跑 Python 脚本（`$OA_INPUTS` 读素材、`$OA_OUTPUT_DIR` 写产物），
   执行完自动登记为产物，适合「用 python-docx 改既有文档 / 用 pandas 汇总表格」这类模板做不了的加工；
   高风险，默认走审批，子进程不继承任何 Key。
-- **界面**：浅色/深色主题（顶栏太阳/月亮，本地记忆）、90% 基准缩放（设置→外观可在 85–100% 微调）、
+- **界面**：默认深色背景（浅色可切，顶栏太阳/月亮，选择记在本地）、90% 基准缩放（设置→外观可在 85–100% 微调）、
   自绘圆角下拉（原生 select 的系统弹层无法圆角化）、所有可交互元素都有对比明显的 hover 反馈
   （`--color-surface-hover` / `--color-brand-solid` 两个令牌统一控制，深浅色各一套）。
 - **本机存储可访问**：设置 → 数据与路径 显示上传/产物目录的绝对路径，点「打开」直接唤起系统文件管理器

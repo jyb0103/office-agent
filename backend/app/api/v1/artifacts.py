@@ -31,6 +31,9 @@ async def list_artifacts(
     type: str | None = Query(default=None, description="docx | pdf | txt | xlsx | upload"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    include_uploads: bool = Query(
+        default=False, description="是否把上传的素材也列出来（产物中心默认只列生成的产物）"
+    ),
 ) -> dict[str, Any]:
     result = container.artifacts.list_artifacts(
         thread_id=thread_id,
@@ -38,6 +41,7 @@ async def list_artifacts(
         type_filter=type,
         page=page,
         page_size=page_size,
+        include_uploads=include_uploads,
     )
     return {"trace_id": request.state.trace_id, **result}
 
@@ -52,8 +56,13 @@ async def list_trash(
     container: ContainerDep,
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    include_uploads: bool = Query(
+        default=False, description="是否把上传素材也算进来（默认只列生成的产物）"
+    ),
 ) -> dict[str, Any]:
-    result = container.artifacts.list_trash(page=page, page_size=page_size)
+    result = container.artifacts.list_trash(
+        page=page, page_size=page_size, include_uploads=include_uploads
+    )
     return {"trace_id": request.state.trace_id, **result}
 
 

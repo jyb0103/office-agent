@@ -67,8 +67,9 @@ class SqlArtifactRepository:
         limit: int = 200,
         offset: int = 0,
         deleted_only: bool = False,
+        exclude_type: str | None = None,
     ) -> list[Artifact]:
-        stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only)
+        stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only, exclude_type)
         # 回收站按「删除时间倒序」更有意义（最近删的在最上面），普通列表仍按创建升序
         order = (
             (ArtifactModel.deleted_at.desc(), ArtifactModel.id.desc())
@@ -87,9 +88,10 @@ class SqlArtifactRepository:
         type: str | None = None,
         include_deleted: bool = False,
         deleted_only: bool = False,
+        exclude_type: str | None = None,
     ) -> int:
         """分页总数用 SQL COUNT，避免把整表读进内存再切片。"""
-        stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only)
+        stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only, exclude_type)
         count_stmt = select(func.count()).select_from(stmt.subquery())
         with session_scope(self._sf) as session:
             return int(session.scalar(count_stmt) or 0)
@@ -101,6 +103,7 @@ class SqlArtifactRepository:
         type: str | None,
         include_deleted: bool,
         deleted_only: bool = False,
+        exclude_type: str | None = None,
     ) -> Select[Any]:
         stmt = select(ArtifactModel)
         if thread_id:
@@ -109,6 +112,9 @@ class SqlArtifactRepository:
             stmt = stmt.where(ArtifactModel.run_id == run_id)
         if type:
             stmt = stmt.where(ArtifactModel.type == type)
+        # 产物中心只列 Agent 生成的东西：上传素材（type=upload）默认被这条排除
+        if exclude_type:
+            stmt = stmt.where(ArtifactModel.type != exclude_type)
         if deleted_only:
             stmt = stmt.where(ArtifactModel.deleted_at.is_not(None))
         elif not include_deleted:

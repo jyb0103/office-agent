@@ -350,3 +350,24 @@ describe('ArtifactsPage 筛选与回收站', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('ArtifactsPage 只列产物', () => {
+  it('类型筛选里不再有「上传文件」：上传素材不是产物', async () => {
+    listMock.mockResolvedValue({
+      data: { artifacts: [artifact()], total: 1, page: 1, page_size: 12 },
+      traceId: null,
+    } as never);
+    trashMock.mockResolvedValue({
+      data: { artifacts: [], total: 0, page: 1, page_size: 100 },
+      traceId: null,
+    } as never);
+
+    renderPage();
+    await screen.findByText('报告.txt');
+
+    fireEvent.click(screen.getByLabelText('按类型筛选'));
+    const options = screen.getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual(['全部类型', 'Word 文档', 'Excel 表格', 'PDF', '文本']);
+    expect(options).not.toContain('上传文件');
+  });
+});

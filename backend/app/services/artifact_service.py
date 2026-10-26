@@ -257,19 +257,27 @@ class ArtifactService:
         type_filter: str | None = None,
         page: int = 1,
         page_size: int = 20,
+        include_uploads: bool = False,
     ) -> dict[str, Any]:
         if thread_id:
             self._ensure_thread(thread_id)
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
+        # 产物中心是「Agent 生成的东西」，上传素材（type=upload）默认不掺进来：
+        # 两者的文件名一模一样（比如 cet4成绩.pdf），混在一起用户分不清哪个是产物。
+        # 明着筛 type=upload 时照旧能查，工作台取素材走的就是这条。
+        exclude_type = None if include_uploads or type_filter == "upload" else "upload"
         # 分页下推到 SQL：COUNT 取总数，LIMIT/OFFSET 只取当前页
-        total = self.artifacts.count(thread_id=thread_id, run_id=run_id, type=type_filter)
+        total = self.artifacts.count(
+            thread_id=thread_id, run_id=run_id, type=type_filter, exclude_type=exclude_type
+        )
         selected = self.artifacts.list(
             thread_id=thread_id,
             run_id=run_id,
             type=type_filter,
             limit=page_size,
             offset=(page - 1) * page_size,
+            exclude_type=exclude_type,
         )
         return {
             "artifacts": [self.metadata(artifact) for artifact in selected],
@@ -470,15 +478,22 @@ class ArtifactService:
         self.artifacts.soft_delete(artifact_id, now_iso(), extra)
         return {"artifact_id": artifact_id, "deleted": True, "trashed": trashed}
 
-    def list_trash(self, page: int = 1, page_size: int = 20) -> dict[str, Any]:
-        """回收站列表：只列已软删的记录，按删除时间倒序。"""
+    def list_trash(
+        self, page: int = 1, page_size: int = 20, include_uploads: bool = False
+    ) -> dict[str, Any]:
+        """回收站列表：只列已软删的记录，按删除时间倒序。
+
+        同样不列上传素材——回收站是「产物」的回收站，素材只在会话里管。
+        """
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
-        total = self.artifacts.count(deleted_only=True)
+        exclude_type = None if include_uploads else "upload"
+        total = self.artifacts.count(deleted_only=True, exclude_type=exclude_type)
         selected = self.artifacts.list(
             limit=page_size,
             offset=(page - 1) * page_size,
             deleted_only=True,
+            exclude_type=exclude_type,
         )
         items = []
         for artifact in selected:

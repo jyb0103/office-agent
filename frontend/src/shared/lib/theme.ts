@@ -1,6 +1,7 @@
 /**
  * 主题与界面基准字号（浅色 / 深色、85%~100% 缩放）。
  *
+ * 默认深色（首次进入、没存过偏好时）；用户一旦切换就把选择写进本地。
  * 只改 `html` 上的一个 class 与一个 CSS 变量：颜色与字号全部由
  * `styles/tokens.css` 的令牌派生，组件不用感知当前主题。
  * 用 useSyncExternalStore 暴露给 React，多个入口（顶栏、设置页）天然同步。
@@ -66,8 +67,10 @@ export function initTheme() {
   const stored = readStorage(THEME_KEY);
   if (stored === 'light' || stored === 'dark') {
     theme = stored;
-  } else if (typeof window !== 'undefined' && window.matchMedia) {
-    theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  } else {
+    // 没存过偏好就按深色起步：长时间盯着的办公界面，暗底更省眼；
+    // 用户在顶栏/设置页改过之后，一律听他的。
+    theme = 'dark';
   }
   const storedScale = Number(readStorage(SCALE_KEY));
   scale = storedScale ? clampScale(storedScale) : UI_SCALE_DEFAULT;

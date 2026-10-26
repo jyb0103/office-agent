@@ -68,10 +68,15 @@ export const ACCEPTED_UPLOAD_EXTENSIONS = ['.docx', '.txt', '.pdf', '.xlsx'] as 
 /** 单文件大小上限 20MB（与后端 max_upload_mb 默认值一致）。 */
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 
-/** 产物/素材类型全集：只列普通用户会遇到的类型（md/csv 已下线，历史记录仍按下表兜底显示）。 */
-export const ARTIFACT_TYPES = ['docx', 'xlsx', 'pdf', 'txt', 'upload'] as const;
+/**
+ * 产物类型：产物中心只列 Agent 生成的文件。
+ * 上传素材（type=upload）不是产物——文件名经常撞车（上传 cet4成绩.pdf → 生成 cet4成绩.pdf），
+ * 混进产物列表根本分不清哪个是结果；素材在工作台右侧「本次素材」里看。
+ */
+export const ARTIFACT_TYPES = ['docx', 'xlsx', 'pdf', 'txt'] as const;
 
-/** 每个类型都要有中文标明，缺失时回退为类型名本身。 */
+/** 每个类型都要有中文标明，缺失时回退为类型名本身。
+ *  upload 只出现在素材列表（工作台右栏），产物中心用不到，但标签留着兜底。 */
 export const ARTIFACT_TYPE_LABELS: Record<string, string> = {
   docx: 'Word 文档',
   xlsx: 'Excel 表格',

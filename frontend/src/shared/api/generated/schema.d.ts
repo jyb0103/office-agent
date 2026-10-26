@@ -3213,6 +3213,8 @@ export interface operations {
                 type?: string | null;
                 page?: number;
                 page_size?: number;
+                /** @description 是否把上传的素材也列出来（产物中心默认只列生成的产物） */
+                include_uploads?: boolean;
             };
             header?: never;
             path?: never;
@@ -3245,6 +3247,8 @@ export interface operations {
             query?: {
                 page?: number;
                 page_size?: number;
+                /** @description 是否把上传素材也算进来（默认只列生成的产物） */
+                include_uploads?: boolean;
             };
             header?: never;
             path?: never;

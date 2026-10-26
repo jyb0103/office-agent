@@ -1032,6 +1032,18 @@
               "default": 20,
               "title": "Page Size"
             }
+          },
+          {
+            "name": "include_uploads",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否把上传的素材也列出来（产物中心默认只列生成的产物）",
+              "default": false,
+              "title": "Include Uploads"
+            },
+            "description": "是否把上传的素材也列出来（产物中心默认只列生成的产物）"
           }
         ],
         "responses": {
@@ -1088,6 +1100,18 @@
               "default": 20,
               "title": "Page Size"
             }
+          },
+          {
+            "name": "include_uploads",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "是否把上传素材也算进来（默认只列生成的产物）",
+              "default": false,
+              "title": "Include Uploads"
+            },
+            "description": "是否把上传素材也算进来（默认只列生成的产物）"
           }
         ],
         "responses": {

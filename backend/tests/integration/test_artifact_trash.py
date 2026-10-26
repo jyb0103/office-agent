@@ -22,13 +22,42 @@ def _upload(client: httpx.Client, thread_id: str, filename: str, text: str = "�
     return response.json()["artifact_id"]
 
 
+def test_uploads_stay_out_of_the_artifact_center(client: httpx.Client):
+    """上传素材不是产物：默认查不到，显式要（或按 type=upload 筛）才出现。
+
+    文件名常常一模一样（上传 cet4成绩.pdf → 生成 cet4成绩.pdf），混在产物里用户分不清。
+    """
+    thread_id = _make_thread(client, "产物中心-不要素材")
+    artifact_id = _upload(client, thread_id, "素材不要冒充产物.txt")
+
+    listed = client.get(f"/api/v1/artifacts?thread_id={thread_id}").json()
+    assert listed["total"] == 0
+    assert [item["artifact_id"] for item in listed["artifacts"]] == []
+
+    # 明着要：素材本身还能查到（工作台的素材列表走的就是这条）
+    with_uploads = client.get(
+        f"/api/v1/artifacts?thread_id={thread_id}&include_uploads=true"
+    ).json()
+    assert with_uploads["total"] == 1
+    assert with_uploads["artifacts"][0]["artifact_id"] == artifact_id
+
+    # 按类型筛也照旧生效
+    by_type = client.get(f"/api/v1/artifacts?thread_id={thread_id}&type=upload").json()
+    assert by_type["total"] == 1
+
+    # 回收站同理：默认是「产物」的回收站
+    client.delete(f"/api/v1/artifacts/{artifact_id}")
+    assert client.get("/api/v1/artifacts/trash").json()["total"] == 0
+    assert client.get("/api/v1/artifacts/trash?include_uploads=true").json()["total"] >= 1
+
+
 def test_deleted_artifact_appears_in_trash(client: httpx.Client):
     thread_id = _make_thread(client, "回收站-列表")
     artifact_id = _upload(client, thread_id, "回收站A.txt")
 
     assert client.delete(f"/api/v1/artifacts/{artifact_id}").status_code == 200
 
-    body = client.get("/api/v1/artifacts/trash").json()
+    body = client.get("/api/v1/artifacts/trash?include_uploads=true").json()
     assert body["total"] >= 1
     entry = next(item for item in body["artifacts"] if item["artifact_id"] == artifact_id)
     assert entry["deleted_at"]
@@ -53,7 +82,8 @@ def test_restore_brings_file_back(client: httpx.Client):
     assert "恢复后还能下载" in download.text
 
     trash_ids = {
-        item["artifact_id"] for item in client.get("/api/v1/artifacts/trash").json()["artifacts"]
+        item["artifact_id"]
+        for item in client.get("/api/v1/artifacts/trash?include_uploads=true").json()["artifacts"]
     }
     assert artifact_id not in trash_ids
 
@@ -68,7 +98,8 @@ def test_purge_removes_record_and_file(client: httpx.Client):
     assert response.json()["purged"] is True
 
     trash_ids = {
-        item["artifact_id"] for item in client.get("/api/v1/artifacts/trash").json()["artifacts"]
+        item["artifact_id"]
+        for item in client.get("/api/v1/artifacts/trash?include_uploads=true").json()["artifacts"]
     }
     assert artifact_id not in trash_ids
     # 记录已删：连回收站口径也查不到
