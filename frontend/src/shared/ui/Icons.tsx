@@ -86,6 +86,20 @@ export function IconDots(props: IconProps) {
   );
 }
 
+/** 拖拽手柄（两列六点）：卡片可拖动排序时的抓手。 */
+export function IconGrip(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <circle cx="9" cy="6" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="12" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="12" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="9" cy="18" r="1.5" fill="currentColor" stroke="none" />
+      <circle cx="15" cy="18" r="1.5" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
 /** 用量仪表（环形 + 指针）。 */
 export function IconGauge(props: IconProps) {
   return (

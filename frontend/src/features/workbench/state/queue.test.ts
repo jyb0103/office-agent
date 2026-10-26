@@ -88,6 +88,29 @@ describe('队列 reducer', () => {
     expect(state.queuePaused).toBe(false);
   });
 
+  it('优先执行：挪到队首并解除暂停，其余顺序不变', () => {
+    let state = createInitialState();
+    state = dispatch(state, { type: 'queue/add', item: queued('q1') });
+    state = dispatch(state, { type: 'queue/add', item: queued('q2') });
+    state = dispatch(state, { type: 'queue/add', item: queued('q3') });
+    state = dispatch(state, { type: 'queue/pause' });
+
+    state = dispatch(state, { type: 'queue/promote', id: 'q2' });
+    // 出队取「本会话最早的一条」，排第一 = 下一个就轮到它
+    expect(state.queue.map((item) => item.id)).toEqual(['q2', 'q1', 'q3']);
+    expect(state.queuePaused).toBe(false);
+  });
+
+  it('优先执行：id 已经不在队列里时什么都不改（连点两下不会打乱顺序）', () => {
+    let state = createInitialState();
+    state = dispatch(state, { type: 'queue/add', item: queued('q1') });
+    state = dispatch(state, { type: 'queue/pause' });
+
+    const next = dispatch(state, { type: 'queue/promote', id: 'q_missing' });
+    expect(next.queue.map((item) => item.id)).toEqual(['q1']);
+    expect(next.queuePaused).toBe(true);
+  });
+
   it('换会话不丢队列：任务记着自己的会话，切回去还能接着跑', () => {
     let state = createInitialState();
     state = dispatch(state, { type: 'queue/add', item: queued('q1') });

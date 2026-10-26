@@ -266,6 +266,8 @@ export type WorkbenchAction =
   | { type: 'upload/remove'; localId: string }
   | { type: 'queue/add'; item: QueuedMessage }
   | { type: 'queue/remove'; id: string }
+  /** 优先执行：把这条挪到队首（同时解除暂停），下一条就先跑它 */
+  | { type: 'queue/promote'; id: string }
   /** 编辑排队任务：把它的素材还给输入区，用户改完再发 */
   | { type: 'queue/returnUploads'; uploads: UploadItem[] }
   | { type: 'queue/pause' }

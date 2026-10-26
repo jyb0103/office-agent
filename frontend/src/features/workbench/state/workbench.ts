@@ -419,6 +419,18 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
     case 'queue/remove':
       return { ...state, queue: state.queue.filter((item) => item.id !== action.id) };
 
+    case 'queue/promote': {
+      // 挪到最前面：出队按「本会话最早的一条」取，排第一就等于「下一个跑它」。
+      // 顺手解除暂停——用户点了「优先执行」显然是想让活儿跑起来。
+      const item = state.queue.find((entry) => entry.id === action.id);
+      if (!item) return state;
+      return {
+        ...state,
+        queue: [item, ...state.queue.filter((entry) => entry.id !== action.id)],
+        queuePaused: false,
+      };
+    }
+
     case 'queue/returnUploads': {
       const existing = new Set(state.uploads.map((upload) => upload.local_id));
       const back = action.uploads.filter((upload) => !existing.has(upload.local_id));

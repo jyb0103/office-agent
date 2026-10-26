@@ -836,6 +836,22 @@ export function useWorkbench() {
     [notify],
   );
 
+  /** 优先执行排队任务：提到队首，当前任务一结束就先跑它。 */
+  const promoteQueued = useCallback(
+    (id: string) => {
+      const item = stateRef.current.queue.find((entry) => entry.id === id);
+      if (!item) return;
+      dispatch({ type: 'queue/promote', id });
+      notify(
+        'info',
+        stateRef.current.status === 'streaming' || stateRef.current.status === 'waiting_approval'
+          ? '已提到队首：当前任务结束后立刻执行这条'
+          : '已解除暂停，马上接着执行这条',
+      );
+    },
+    [notify],
+  );
+
   const resumeQueue = useCallback(() => dispatch({ type: 'queue/resume' }), []);
 
   const stopRun = useCallback(() => {
@@ -1076,6 +1092,7 @@ export function useWorkbench() {
     removeUpload,
     editQueued,
     removeQueued,
+    promoteQueued,
     resumeQueue,
     renameThread,
     toggleThreadPin,

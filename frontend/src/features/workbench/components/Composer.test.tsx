@@ -45,6 +45,7 @@ function renderComposer(
     queuePaused?: boolean;
     onEditQueued?: (id: string) => void;
     onRemoveQueued?: (id: string) => void;
+    onPromoteQueued?: (id: string) => void;
     onResumeQueue?: () => void;
   } = {},
 ) {
@@ -72,6 +73,7 @@ function renderComposer(
         queuePaused={patch.queuePaused ?? false}
         {...(patch.onEditQueued ? { onEditQueued: patch.onEditQueued } : {})}
         {...(patch.onRemoveQueued ? { onRemoveQueued: patch.onRemoveQueued } : {})}
+        {...(patch.onPromoteQueued ? { onPromoteQueued: patch.onPromoteQueued } : {})}
         {...(patch.onResumeQueue ? { onResumeQueue: patch.onResumeQueue } : {})}
       />
     </MemoryRouter>,
@@ -223,9 +225,10 @@ describe('Composer 排队', () => {
     expect(screen.queryByRole('button', { name: /发送/ })).toBeNull();
   });
 
-  it('队列卡片：显示序号、正文与素材名，编辑/删除回调带 id', () => {
+  it('队列卡片：一枚计数胶囊 + 每条一张卡，正文与素材名都在，三个动作带对 id', () => {
     const onEditQueued = vi.fn();
     const onRemoveQueued = vi.fn();
+    const onPromoteQueued = vi.fn();
     renderComposer({
       queue: [
         queued({ uploads: [upload({ local_id: 'u9', filename: '台账.xlsx' })] }),
@@ -233,14 +236,21 @@ describe('Composer 排队', () => {
       ],
       onEditQueued,
       onRemoveQueued,
+      onPromoteQueued,
     });
 
     expect(screen.getByLabelText('排队中的任务')).toBeInTheDocument();
-    expect(screen.getByText('2 条任务排队中')).toBeInTheDocument();
+    // 计数胶囊只说「几条在等」，不再是大卡片的表头
+    expect(screen.getByText('2 条排队中')).toBeInTheDocument();
+    // 每条排队消息各占一张卡
+    expect(screen.getAllByTestId('queued-message')).toHaveLength(2);
     expect(screen.getByText('再把表格汇总成台账')).toBeInTheDocument();
     expect(screen.getByText('台账.xlsx')).toBeInTheDocument();
     expect(screen.getByText('顺手再画个饼图')).toBeInTheDocument();
+    expect(screen.getByText('下一个')).toBeInTheDocument();
 
+    fireEvent.click(pick(screen.getAllByRole('button', { name: '优先执行这条排队任务' }), 1));
+    expect(onPromoteQueued).toHaveBeenCalledWith('q2');
     fireEvent.click(pick(screen.getAllByRole('button', { name: '编辑这条排队任务' }), 0));
     expect(onEditQueued).toHaveBeenCalledWith('q1');
     fireEvent.click(pick(screen.getAllByRole('button', { name: '删除这条排队任务' }), 1));
@@ -252,6 +262,8 @@ describe('Composer 排队', () => {
     renderComposer({ queue: [queued()], queuePaused: true, onResumeQueue });
 
     expect(screen.getByText(/已暂停/)).toBeInTheDocument();
+    // 暂停时没有「下一个」：谁都不算马上要跑
+    expect(screen.queryByText('下一个')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /继续执行/ }));
     expect(onResumeQueue).toHaveBeenCalled();
   });

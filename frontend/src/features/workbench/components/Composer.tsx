@@ -140,6 +140,7 @@ export function Composer({
   queuePaused = false,
   onEditQueued,
   onRemoveQueued,
+  onPromoteQueued,
   onResumeQueue,
 }: {
   value: string;
@@ -176,6 +177,8 @@ export function Composer({
   queuePaused?: boolean;
   onEditQueued?: (id: string) => void;
   onRemoveQueued?: (id: string) => void;
+  /** 优先执行某条排队任务（提到队首） */
+  onPromoteQueued?: (id: string) => void;
   onResumeQueue?: () => void;
 }) {
   const innerRef = useRef<HTMLTextAreaElement>(null);
@@ -256,6 +259,7 @@ export function Composer({
         paused={queuePaused}
         onEdit={(id) => onEditQueued?.(id)}
         onRemove={(id) => onRemoveQueued?.(id)}
+        onPromote={(id) => onPromoteQueued?.(id)}
         onResume={() => onResumeQueue?.()}
       />
       <div

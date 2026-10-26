@@ -290,6 +290,7 @@ export function WorkbenchPage() {
               textareaRef.current?.focus();
             }}
             onRemoveQueued={(id) => void controller.removeQueued(id)}
+            onPromoteQueued={controller.promoteQueued}
             onResumeQueue={controller.resumeQueue}
           />
         </main>

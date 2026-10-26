@@ -309,7 +309,7 @@ test.describe('Mock 模式：新交互', () => {
     const queue = page.getByLabel('排队中的任务');
     await expect(queue).toBeVisible();
     await expect(queue.getByText('再把这些汇总成台账')).toBeVisible();
-    await expect(page.getByText('1 条任务排队中')).toBeVisible();
+    await expect(page.getByText('1 条排队中')).toBeVisible();
 
     // 第一条卡在审批：审批没过之前，队列那条不能抢跑
     const approve = page.getByRole('button', { name: /批准并继续/ });
@@ -320,6 +320,31 @@ test.describe('Mock 模式：新交互', () => {
     // 前一条跑完：队列自己清空，第二条直接进入对话流（不用再点发送）
     await expect(queue).toBeHidden({ timeout: 60_000 });
     await expect(page.getByText('再把这些汇总成台账').first()).toBeVisible();
+  });
+
+  test('输入框：优先执行把那条排队任务提到队首', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    await page.getByLabel('任务输入框').fill('先把材料整理成周报');
+    await page.getByRole('button', { name: '发送' }).click();
+    await expect(page.getByRole('button', { name: '排队', exact: true })).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByLabel('任务输入框').fill('再把这些汇总成台账');
+    await page.getByRole('button', { name: '排队', exact: true }).click();
+    await page.getByLabel('任务输入框').fill('顺手再画个饼图');
+    await page.getByRole('button', { name: '排队', exact: true }).click();
+
+    const queue = page.getByLabel('排队中的任务');
+    await expect(queue.getByText('2 条排队中')).toBeVisible();
+    await expect(queue.getByTestId('queued-message').first()).toContainText('再把这些汇总成台账');
+
+    // 点第二条的「优先执行」：它挪到队首，编号顺序跟着换
+    await queue.getByRole('button', { name: '优先执行这条排队任务' }).nth(1).click();
+    await expect(queue.getByTestId('queued-message').first()).toContainText('顺手再画个饼图');
+    await expect(queue.getByTestId('queued-message').last()).toContainText('再把这些汇总成台账');
+    await expect(queue.getByText('下一个')).toBeVisible();
   });
 
   test('审计用量页：dsh 风格总览与趋势图', async ({ page }) => {
