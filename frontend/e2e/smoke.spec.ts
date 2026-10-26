@@ -161,6 +161,34 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('tooltip')).toHaveCount(0);
   });
 
+  test('复制会话标题弹出轻提示：操作不再静默', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 先发一条任务建出会话（空列表没有 ⋮ 可点）
+    const box = page.locator('textarea').first();
+    await box.fill('把这份材料整理成 600 字周报');
+    await box.press('Enter');
+
+    await page.getByRole('button', { name: '更多操作' }).first().click();
+    await page.getByRole('menuitem', { name: /复制标题/ }).click();
+
+    // 剪贴板权限可能被拒，成功/失败都得给反馈（以前点了没有任何提示）
+    const toast = page.getByRole('status').filter({ hasText: /已复制会话标题|复制失败/ });
+    await expect(toast).toBeVisible();
+
+    // 提示挂在 body 上、落在视口内右下角，不会被左栏的 overflow 裁掉
+    const toastBox = await toast.boundingBox();
+    const viewport = page.viewportSize();
+    expect(toastBox).not.toBeNull();
+    if (toastBox && viewport) {
+      expect(toastBox.x + toastBox.width).toBeLessThanOrEqual(viewport.width);
+      expect(toastBox.y + toastBox.height).toBeLessThanOrEqual(viewport.height);
+    }
+
+    // 自动消失，不需要用户手动关
+    await expect(toast).toHaveCount(0, { timeout: 8000 });
+  });
+
   test('输入框：技能弹层（勾选 / 删除 / 导入）与审批策略', async ({ page }) => {
     await page.goto('/?mock=1');
 

@@ -8,6 +8,7 @@
  *   - 滚动 / 缩放时收起，避免与目标错位。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   Badge,
@@ -282,6 +283,49 @@ describe('Modal', () => {
     );
     fireEvent.click(screen.getByLabelText('关闭弹窗'));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('打开即把焦点搬进弹窗，关闭后还给原来的触发按钮', () => {
+    // 弹窗以前不接管焦点：键盘用户按开之后还在背后页面上，Tab 半天进不来
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            打开
+          </button>
+          {open ? (
+            <Modal title="测试" onClose={() => setOpen(false)}>
+              <button type="button">弹窗里的按钮</button>
+            </Modal>
+          ) : null}
+        </>
+      );
+    }
+
+    render(<Host />);
+    const trigger = screen.getByRole('button', { name: '打开' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    // 焦点落在弹窗容器上（读屏会念标题），而不是遮罩、也不是头部的「关闭」
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('Tab 走到最后一个元素时绕回弹窗内第一个（焦点不外泄）', () => {
+    render(
+      <Modal title="测试" onClose={() => undefined}>
+        <button type="button">第一个</button>
+        <button type="button">最后一个</button>
+      </Modal>,
+    );
+    // 弹窗内可聚焦元素依次是：头部「关闭」→ 第一个 → 最后一个
+    screen.getByRole('button', { name: '最后一个' }).focus();
+    fireEvent.keyDown(window, { key: 'Tab' });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭' }));
   });
 
   it('无 footer 时不渲染底栏，有 footer 时渲染', () => {

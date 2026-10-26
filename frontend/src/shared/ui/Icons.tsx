@@ -487,3 +487,33 @@ export function IconMoon(props: IconProps) {
     </svg>
   );
 }
+
+/* 比赛版新增：语音输入 / 朗读输出 / 多方案选择（统一 24 viewBox、1.8 描边、对读屏隐藏） */
+
+export function IconMic(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 15.5a3.5 3.5 0 0 0 3.5-3.5V6.5a3.5 3.5 0 1 0-7 0v5.5a3.5 3.5 0 0 0 3.5 3.5Z" />
+      <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18.5V21" />
+    </svg>
+  );
+}
+
+export function IconVolume(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M11 5 6.5 9H3.5v6h3L11 19V5Z" />
+      <path d="M15 9.5a3.5 3.5 0 0 1 0 5M17.8 7a7 7 0 0 1 0 10" />
+    </svg>
+  );
+}
+
+export function IconOptions(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3.5" y="4" width="7" height="16" rx="2" />
+      <rect x="14" y="4" width="6.5" height="6.5" rx="2" />
+      <rect x="14" y="13.5" width="6.5" height="6.5" rx="2" />
+    </svg>
+  );
+}

@@ -76,7 +76,8 @@ const BADGE_TONES: Record<BadgeTone, string> = {
   ok: 'bg-ok-soft text-ok border-ok-line',
   warn: 'bg-warn-soft text-warn border-warn-line',
   danger: 'bg-danger-soft text-danger border-danger-line',
-  accent: 'bg-accent-soft text-accent border-[#ddd6fe]',
+  // 紫色描边以前写死成 #ddd6fe（暗色下会变成一圈突兀的亮紫），现在走 accent-line 令牌
+  accent: 'bg-accent-soft text-accent border-accent-line',
 };
 
 export function Badge({
@@ -311,6 +312,10 @@ export function Tooltip({
 /* Modal（居中弹窗：Esc / 点击遮罩关闭）                                */
 /* ------------------------------------------------------------------ */
 
+/** 弹窗内可聚焦元素：焦点陷阱与初始焦点都按这个顺序取 */
+const FOCUSABLE =
+  'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
+
 export function Modal({
   title,
   onClose,
@@ -325,16 +330,43 @@ export function Modal({
   /** sm：确认类小弹窗；lg：文档预览这类需要横向空间的内容 */
   size?: 'sm' | 'lg';
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   // 注意：这里监听的是 window 原生事件，必须用 DOM 的 KeyboardEvent，
   // 不能用 React 的合成事件类型（两者结构不兼容）。
   const onKeyDown = (event: globalThis.KeyboardEvent) => {
-    if (event.key === 'Escape') onClose();
+    if (event.key === 'Escape') {
+      onClose();
+      return;
+    }
+    // 焦点陷阱：Tab 走到头就绕回弹窗内第一个元素，焦点不会跑到背后的页面上
+    if (event.key !== 'Tab') return;
+    const nodes = dialogRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE);
+    if (!nodes || nodes.length === 0) return;
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === dialogRef.current)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
   };
   useEffect(() => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onKeyDown 每次渲染重建，依赖 onClose 即可
   }, [onClose]);
+
+  // 打开时把焦点搬进弹窗容器（不是第一个按钮：多数弹窗第一个可聚焦元素是「关闭」，
+  // 焦点落那儿既念不出标题、回车还容易误关），关闭后还给原来的触发元素
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialogRef.current?.focus();
+    return () => previous?.focus?.();
+  }, []);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -345,6 +377,8 @@ export function Modal({
         onClick={onClose}
       />
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}

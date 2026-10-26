@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-26 第二十八轮：比赛版 UI 基础层——AI 语义令牌、Toast、焦点管理）
+
+按 `competition-ui-style-plan-2026-10-25.md` 的提示词 1 落地，只动基础层，不改业务功能。
+
+- **AI / 工具语义令牌**：新增 `--color-ai`（AI 产出：回复/思考/推荐）与 `--color-tool`（工具调用这类中性过程）
+  两族（含 soft / line，深色各一套），分别对齐 brand 与 accent，保持「一个主强调 + 一个副强调」。
+  顺手补了 `--color-accent-line`，把 Badge 紫色描边写死的 `#ddd6fe` 收进令牌（深色下不再是一圈突兀亮紫）。
+- **动效常量**：`:root` 新增 `--dur-feedback`(160ms) / `--dur-enter`(220ms) / `--ease-out`，
+  `.rise-in`、`.card-lift`、`.composer-glow` 里写死的时长全部改走变量。
+- **prefers-reduced-motion**：末尾统一的 media 块把两个时长压到 1ms、循环动画停掉（caret / shimmer）、
+  卡片悬浮位移取消——系统开了「减少动态效果」，全站动效一次关闭，不用逐个组件改。实测 `--dur-feedback`
+  在 reduced 下由 160ms 变 1ms。
+- **Toast 轻提示**（新增 `shared/ui/Toast.tsx` + `toast-context.ts`）：portal + fixed 挂 body、容器常驻
+  （aria-live 区域必须先在 DOM 里，读屏才会播报）、危险提示用 `role=alert`、默认 3.2s 自动消失、
+  同屏最多 3 条、卸载清计时器；没有 Provider 时 `useToast()` 静默降级，单独渲染组件不会崩。
+  宿主挂在 `app/providers.tsx`，首个真实用法是「复制会话标题」——以前点了完全没反馈，现在成功/被拒都有提示。
+- **Modal 升级为 Dialog 语义**：打开时焦点进弹窗容器（不是头部「关闭」，否则念不出标题、回车易误关），
+  Tab / Shift+Tab 在弹窗内循环不外泄，关闭后焦点还给触发元素。不再另造一个 Dialog 组件。
+- **图标**：补 `IconMic`（语音输入）、`IconVolume`（朗读）、`IconOptions`（多方案），共 54 个。
+- 测试：Toast 8 条（aria-live 常驻 / 自动消失 / duration=0 常驻 / alert 语义 / 最多 3 条 / 卸载清计时器 /
+  无 Provider 降级）、Modal 焦点 2 条、e2e 新增「复制标题弹轻提示」。
+
 ### 变更（2026-10-25 第二十七轮：产物中心只留产物、默认深色背景、导航提示缩短）
 
 - **产物中心只列产物，不再混上传素材**：以前上传的 `cet4成绩.pdf` 和生成的 `cet4成绩.pdf` 并排躺在同一页，

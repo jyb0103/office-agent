@@ -45,6 +45,18 @@
   --color-danger-line: #fecdca;
   --color-accent: #6941c6;
   --color-accent-soft: #f4f3ff;
+  --color-accent-line: #ddd6fe;
+
+  /* AI 语义色：整套 AI 交互只认这两个名字，不再各写各的色值。
+     ai = AI 产出的内容（回复/思考/推荐），用品牌蓝同族；
+     tool = 工具调用这类中性过程，用 accent 紫同族——保持「一个主强调 + 一个副强调」。
+     两组都是语义别名（值分别对齐 brand / accent），换皮时只改这里即可整体换调。 */
+  --color-ai: #2563eb;
+  --color-ai-soft: #eff4ff;
+  --color-ai-line: #c7d7fe;
+  --color-tool: #6941c6;
+  --color-tool-soft: #f4f3ff;
+  --color-tool-line: #ddd6fe;
 
   /* 字号（正文 13/14，卡片标题 14，页面标题 16）
      说明性小字（caption/mini）按 90% 基准缩完只有 9.9/10.8px，屏幕上偏吃力，
@@ -113,9 +125,27 @@ html.dark {
   --color-danger-line: #5c2a2c;
   --color-accent: #c4b5fd;
   --color-accent-soft: #241f36;
+  --color-accent-line: #3f3570;
+  --color-ai: #7cb2ff;
+  --color-ai-soft: #1b2a44;
+  --color-ai-line: #2b4066;
+  --color-tool: #c4b5fd;
+  --color-tool-soft: #241f36;
+  --color-tool-line: #3f3570;
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
   --shadow-pop: 0 14px 36px -10px rgba(0, 0, 0, 0.75);
+}
+
+/* ------------------------------------------------------------------
+   动效常量（frontend-studio 铁律：反馈 ≤200ms、入场/布局 ≤300ms）。
+   组件里不要写裸时长，统一走这两个变量：系统开了「减少动态效果」时，
+   末尾的 media 块把它们压到 0，全站动效一次关闭，不用逐个组件改。
+   ------------------------------------------------------------------ */
+:root {
+  --dur-feedback: 160ms; /* 反馈类：hover/按下/描边变化 */
+  --dur-enter: 220ms; /* 入场类：气泡淡入、卡片浮现、面板开合 */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
@@ -254,7 +284,7 @@ html.dark {
   }
 }
 .rise-in {
-  animation: rise-in 160ms ease-out both;
+  animation: rise-in var(--dur-enter) var(--ease-out) both;
 }
 
 /* 进程中的浅色扫光（子智能体运行态） */
@@ -286,10 +316,10 @@ html.dark {
    写成类而不是 Tailwind 任意值，多个阴影叠加时更可控，也避免逗号被解析错。 */
 .card-lift {
   transition:
-    box-shadow 160ms ease,
-    border-color 160ms ease,
-    background-color 160ms ease,
-    transform 160ms ease;
+    box-shadow var(--dur-feedback) var(--ease-out),
+    border-color var(--dur-feedback) var(--ease-out),
+    background-color var(--dur-feedback) var(--ease-out),
+    transform var(--dur-feedback) var(--ease-out);
 }
 .card-lift:hover {
   border-color: var(--color-brand-border);
@@ -307,8 +337,8 @@ html.dark {
    聚焦时（光标进去）再亮一档并加一层外发光。 */
 .composer-glow {
   transition:
-    box-shadow 160ms ease,
-    border-color 160ms ease;
+    box-shadow var(--dur-feedback) var(--ease-out),
+    border-color var(--dur-feedback) var(--ease-out);
 }
 .composer-glow:hover {
   border-color: var(--color-brand-border);
@@ -400,4 +430,35 @@ html.dark {
 }
 .prose-docx a {
   color: var(--color-brand-strong);
+}
+
+/* ------------------------------------------------------------------
+   尊重系统「减少动态效果」：全站动效一次性关掉，退化成瞬时切换。
+   光标闪烁、shimmer 扫光这类循环动画也必须停（前庭敏感用户会被持续闪动困扰），
+   所以这里不只压时长，还把循环次数归 1，并去掉卡片悬浮位移。
+   ------------------------------------------------------------------ */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-feedback: 1ms;
+    --dur-enter: 1ms;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .caret {
+    animation: none;
+  }
+  .shimmer {
+    animation: none;
+  }
+  .card-lift:hover {
+    transform: none;
+  }
 }

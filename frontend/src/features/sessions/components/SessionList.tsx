@@ -29,6 +29,7 @@ import {
   Skeleton,
   Tooltip,
 } from '../../../shared/ui/primitives';
+import { useToast } from '../../../shared/ui/toast-context';
 import type { ThreadSummary } from '../../../shared/types/api';
 import type { ReactNode } from 'react';
 
@@ -80,6 +81,17 @@ function SessionRowMenu({
 }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
+  const toast = useToast();
+
+  // 复制以前是静默的：点了根本不知道成没成（浏览器还可能直接拒掉剪贴板权限）
+  const copyTitle = async () => {
+    try {
+      await navigator.clipboard.writeText(title);
+      toast.show('已复制会话标题', { tone: 'ok' });
+    } catch {
+      toast.show('复制失败：浏览器拒绝了剪贴板权限', { tone: 'warn' });
+    }
+  };
 
   const itemClass =
     'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-hover';
@@ -136,7 +148,7 @@ function SessionRowMenu({
           className={itemClass}
           onClick={() => {
             setOpen(false);
-            void navigator.clipboard?.writeText(title).catch(() => undefined);
+            void copyTitle();
           }}
         >
           <IconFile size={12} className="text-muted" />
