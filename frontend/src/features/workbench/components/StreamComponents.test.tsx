@@ -277,6 +277,47 @@ describe('ChatStream', () => {
     expect(screen.getByText('文档智能体')).toBeInTheDocument();
   });
 
+  it('旁白收进执行过程：对话里只剩一条正式回复，不再每条都挂「Office Agent」抬头', () => {
+    const itemsWithNote: TimelineItem[] = [
+      { kind: 'message', id: 'u1', message: message({ role: 'user', content: '整理素材' }) },
+      { kind: 'thinking', id: 't1', thinking: thinking({ content: '先读素材' }) },
+      {
+        kind: 'note',
+        id: 'n1',
+        note: {
+          id: 'n1',
+          content: '我先把素材读出来，再看它适不适合套周报。',
+          streaming: false,
+          created_at: AT,
+        },
+      },
+      {
+        kind: 'tool',
+        id: 'to1',
+        tool: {
+          id: 'to1',
+          run_id: 'r1',
+          tool: 'file.list',
+          ok: true,
+          risk: 'low',
+          summary: '共 1 个素材文件',
+          duration_ms: 0,
+          created_at: AT,
+        },
+      },
+      { kind: 'message', id: 'm9', message: message({ content: '摘要已生成，可在产物中心下载。' }) },
+    ];
+
+    render(<ChatStream items={itemsWithNote} status="done" emptyState={null} />);
+
+    // 折叠态只看得到一行「执行过程」，旁白不占对话区
+    expect(screen.queryByText('我先把素材读出来，再看它适不适合套周报。')).toBeNull();
+    expect(screen.getAllByText('Office Agent')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: /执行过程/ }));
+    expect(screen.getByText('我先把素材读出来，再看它适不适合套周报。')).toBeInTheDocument();
+  });
+
   it('等待审批时提示「确认上方审批后自动继续」', () => {
     render(<ChatStream items={items} status="waiting_approval" emptyState={null} />);
     expect(screen.getByText('运行已暂停，确认上方审批后自动继续')).toBeInTheDocument();

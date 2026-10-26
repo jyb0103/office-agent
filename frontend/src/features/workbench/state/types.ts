@@ -67,8 +67,23 @@ export interface ThinkingItem {
   created_at: string;
 }
 
+/**
+ * 中间旁白（v1.3 message.* 的 channel=process）。
+ *
+ * 跟消息的区别只在展示位置：不进对话气泡、不带头像，而是收进「执行过程」。
+ * 一次运行常有「先读素材 → 看结构 → 换模板 → 出稿」几段旁白，全按气泡渲染时
+ * 每条都带一遍「Office Agent + 时间」，一屏全是抬头，正文反而没了。
+ */
+export interface NoteItem {
+  id: string;
+  content: string;
+  streaming: boolean;
+  created_at: string;
+}
+
 export type TimelineItem =
   | { kind: 'message'; id: string; message: ChatMessage }
+  | { kind: 'note'; id: string; note: NoteItem }
   | { kind: 'thinking'; id: string; thinking: ThinkingItem }
   | { kind: 'plan'; id: string; plan: PlanSnapshot }
   | { kind: 'tool'; id: string; tool: ToolCallItem }

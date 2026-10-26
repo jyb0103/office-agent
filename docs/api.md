@@ -251,13 +251,15 @@
 ### 2.6 产物元数据
 
 ```json
-{"trace_id":"tr_x","artifact_id":"art_01","type":"docx","filename":"周报_会议记录_2026-W43.docx",
+{"trace_id":"tr_x","artifact_id":"art_01","type":"docx","filename":"会议记录_工作周报_2026-W43.docx",
  "size":18234,"sha256":"9f2c...","created_at":"...","thread_id":"th_001","run_id":"r_001",
  "download_url":"/api/v1/artifacts/art_01/download","preview_url":"/api/v1/artifacts/art_01/preview",
  "sources":["会议记录.docx"]}
 ```
 
-- `filename`：`<类别>_<素材名>_<日期>`，同名再排 `(2)(3)`；同一天生成多份也能一眼区分。
+- `filename`：`<素材名>_<产物类型>_<日期>`（类型 ∈ 文件摘要 / 工作周报 / 会议纪要），同名再排 `(2)(3)`。
+  素材名放在最前面：右栏窄、文件名从尾部截断，能区分「是哪份材料出的稿」的部分必须落在前半段；
+  素材名末尾的日期会去掉，截断时也不切出「（智慧能源」这种半截括号。
 - `sources`：生成该产物的素材文件名，产物中心与会话详情的产物列表都会带上。
 
 ### 2.7 设置（来源 + 密钥引用）
@@ -280,7 +282,7 @@
    "provider":"deepseek","model":"deepseek-chat","tokens":14800,"cost_cny":0.036,
    "started_at":"...","finished_at":"...","elapsed_ms":41700,
    "approvals":[{"approval_id":"a_01","tool":"doc.generate_report","decision":"approved"}],
-   "artifacts":[{"artifact_id":"art_01","type":"docx","filename":"周报_2026-W43.docx"}]}]}
+   "artifacts":[{"artifact_id":"art_01","type":"docx","filename":"会议记录_工作周报_2026-W43.docx"}]}]}
 ```
 
 ## 3. 错误码

@@ -35,9 +35,10 @@ from ..core.events import (
 )
 from ..core.logging import get_logger
 from ..core.security import sanitize
-from ..core.utils import count_chars, new_id, now_iso, week_label
+from ..core.utils import count_chars, new_id, now_iso
 from ..domain.entities import Message
 from ..domain.enums import Decision, MessageRole, Risk, RunStatus
+from ..tools.builtin.doc import doc_title_for
 from ..tools.registry import ToolContext, ToolSpec
 from .engine_protocol import EngineEvent, RunContext, needs_approval
 
@@ -133,19 +134,13 @@ class MockEngine:
         )
         if ctx.degraded:
             opening += "（模型不可用，已切换演示模式）"
-        async for delta_event in self._stream_message(ctx, event, opening, speed, "m_open"):
+        # 旁白走 channel=process：前端收进「执行过程」，不单独占一个气泡；
+        # 也不落 messages 表——重开会话时只该看到「你的问题 + 最终回复」。
+        async for delta_event in self._stream_message(
+            ctx, event, opening, speed, "m_open", channel="process"
+        ):
             yield delta_event
         token_chars += count_chars(opening)
-        ctx.messages.add(
-            Message(
-                id=new_id("m"),
-                thread_id=ctx.thread_id,
-                role=MessageRole.ASSISTANT.value,
-                content=opening,
-                run_id=ctx.run_id,
-                created_at=now_iso(),
-            )
-        )
 
         yield EngineEvent(
             PLAN_UPDATED, event(PLAN_UPDATED, todos=self._plan(tool_ctx, {"t1": "in_progress"}))
@@ -197,21 +192,9 @@ class MockEngine:
         ):
             yield think_event
 
-        if facts:
-            brief = self._facts_brief(facts, template)
-            async for delta_event in self._stream_message(ctx, event, brief, speed, "m_facts"):
-                yield delta_event
-            token_chars += count_chars(brief)
-            ctx.messages.add(
-                Message(
-                    id=new_id("m"),
-                    thread_id=ctx.thread_id,
-                    role=MessageRole.ASSISTANT.value,
-                    content=brief,
-                    run_id=ctx.run_id,
-                    created_at=now_iso(),
-                )
-            )
+        # 「脚本解析完成：…」这段旁白删掉了：内容已经落在 doc.analyze_material 的
+        # 工具卡片里（份数 / 段落 / 字数 / 图片），换个模板的理由也在上面那次思考里。
+        # 一次运行只留一条正式回复，中间过程由「执行过程」折叠条承载。
 
         if ctx.mode == "real":
             await self._enrich(ctx, tool_ctx, title)
@@ -435,12 +418,15 @@ class MockEngine:
 
     # ---------- 模板判定与「怎么想」 ----------
     def _decide_template(self, ctx: RunContext, facts: dict[str, Any]) -> tuple[str, str]:
-        """素材里有周报要素才用周报骨架；没有就换摘要，别硬把散文凑成周报。"""
-        if not facts:
-            return "weekly", f"工作周报（{week_label()}）"
-        if (facts.get("signals") or {}).get("weekly"):
-            return "weekly", f"工作周报（{week_label()}）"
-        return "summary", f"素材摘要（{now_iso()[:10]}）"
+        """素材里有周报要素才用周报骨架；没有就换摘要，别硬把散文凑成周报。
+
+        标题一律带素材名（`24级软件工程（智慧能源）· 素材摘要`），
+        否则一天出几份全是「素材摘要（日期）」，产物列表里根本分不出哪份是哪份。
+        """
+        sources = [{"filename": upload.filename} for upload in ctx.uploads]
+        if facts and not (facts.get("signals") or {}).get("weekly"):
+            return "summary", doc_title_for("summary", sources)
+        return "weekly", doc_title_for("weekly", sources)
 
     def _facts_thought(self, facts: dict[str, Any], template: str) -> str:
         totals = facts.get("totals") or {}
@@ -475,26 +461,6 @@ class MockEngine:
             )
         lines.append("成文只用素材里的句子和脚本统计出的数字；素材没写的，文档里就写没写。")
         return "\n".join(lines)
-
-    def _facts_brief(self, facts: dict[str, Any], template: str) -> str:
-        totals = facts.get("totals") or {}
-        brief = (
-            f"脚本解析完成：{int(totals.get('files') or 0)} 份素材、"
-            f"{int(totals.get('paragraphs') or 0)} 段正文、{int(totals.get('chars') or 0):,} 字"
-        )
-        if totals.get("images"):
-            brief += f"、{int(totals['images'])} 张内嵌图片"
-        if totals.get("tables"):
-            brief += f"、{int(totals['tables'])} 张表格"
-        brief += "。"
-        if template == "summary":
-            brief += (
-                "素材里没有周报要素（进展 / 数据 / 风险 / 计划），硬凑只会写空话，"
-                "所以改用「文件摘要」模板，按原文段落和真实结构出稿。"
-            )
-        else:
-            brief += "素材里有周报要素，按周报骨架成文，缺的章节会如实标注「素材未涉及」。"
-        return brief
 
     # ---------- 内部工具 ----------
     async def _stream_thinking(
@@ -543,7 +509,13 @@ class MockEngine:
         text: str,
         speed: float,
         message_id: str,
+        channel: str = "reply",
     ) -> AsyncIterator[EngineEvent]:
+        """`channel`：reply = 对话里的正式回复；process = 中间旁白，前端收进「执行过程」。
+
+        一次运行会蹦出三四段旁白，全按气泡渲染时每个都带一遍头像和名字，
+        一屏下来光看「Office Agent」就翻了两屏。旁白只该在执行过程里留一行。
+        """
         step = 7
         for index, start in enumerate(range(0, len(text), step)):
             yield EngineEvent(
@@ -553,12 +525,19 @@ class MockEngine:
                     message_id=message_id,
                     delta=text[start : start + step],
                     index=index,
+                    channel=channel,
                 ),
             )
             if speed > 0:
                 await asyncio.sleep(speed * 0.6)
         yield EngineEvent(
-            MESSAGE_COMPLETED, event(MESSAGE_COMPLETED, message_id=message_id, content=text)
+            MESSAGE_COMPLETED,
+            event(
+                MESSAGE_COMPLETED,
+                message_id=message_id,
+                content=text,
+                channel=channel,
+            ),
         )
 
     def _plan(self, tool_ctx: ToolContext, statuses: dict[str, str]) -> list[dict[str, str]]:

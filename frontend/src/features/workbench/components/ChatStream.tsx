@@ -9,18 +9,37 @@ import { InlineApproval } from './InlineApproval';
 import { MessageBubble } from './MessageBubble';
 import { ThinkingBlock } from './ThinkingBlock';
 import type { ApprovalDecision } from '../../../shared/types/events';
-import type { ApprovalItem, TimelineItem, WorkbenchStatus } from '../state/workbench';
+import type { ApprovalItem, NoteItem, TimelineItem, WorkbenchStatus } from '../state/workbench';
 import type { ReactNode } from 'react';
 
 const PIN_THRESHOLD_PX = 140;
 
-/** 哪些时间线条目属于「中间过程」：计划、工具调用、子智能体、思考。 */
+/**
+ * 中间旁白（channel=process）：不带头像、不起气泡，只在执行过程里当一行说明。
+ *
+ * 以前每次「读素材 / 过结构 / 换模板」都发一条 assistant 消息，每条都带一遍
+ * 「Office Agent + 时间」抬头，一次运行下来对话区几乎被抬头占满。
+ */
+function TraceNote({ note }: { note: NoteItem }) {
+  return (
+    <div className="flex gap-2 px-2.5 text-caption leading-relaxed text-muted">
+      <span className="mt-[0.55rem] h-1 w-1 shrink-0 rounded-full bg-faint" />
+      <p className="min-w-0 whitespace-pre-wrap break-words">
+        {note.content}
+        {note.streaming ? <span className="caret" aria-hidden /> : null}
+      </p>
+    </div>
+  );
+}
+
+/** 哪些时间线条目属于「中间过程」：计划、工具调用、子智能体、思考、旁白。 */
 function isTraceItem(item: TimelineItem): boolean {
   return (
     item.kind === 'plan' ||
     item.kind === 'tool' ||
     item.kind === 'subagent' ||
-    item.kind === 'thinking'
+    item.kind === 'thinking' ||
+    item.kind === 'note'
   );
 }
 
@@ -52,6 +71,8 @@ function renderTraceItem(item: TimelineItem): ReactNode {
       return <SubagentCard key={item.id} subagent={item.subagent} />;
     case 'thinking':
       return <ThinkingBlock key={item.id} thinking={item.thinking} />;
+    case 'note':
+      return <TraceNote key={item.id} note={item.note} />;
     default:
       return null;
   }

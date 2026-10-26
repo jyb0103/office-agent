@@ -12,6 +12,7 @@ import {
   settlePendingApprovals,
   settleSubagents,
   updateMessage,
+  updateNote,
   updateThinking,
   upsertSubagent,
   upsertTimeline,
@@ -46,9 +47,28 @@ export function applyRunEvent(
 
     case 'message.delta': {
       const delta = event.delta;
+      const streaming = state.status === 'waiting_approval' ? 'waiting_approval' : 'streaming';
+      // 中间旁白（channel=process）收进「执行过程」，不再单独起一个带头像的气泡
+      if (event.channel === 'process') {
+        return {
+          ...state,
+          status: streaming,
+          timeline: updateNote(
+            state,
+            event.message_id,
+            (note) => ({ ...note, content: note.content + delta, streaming: true }),
+            {
+              id: event.message_id,
+              content: delta,
+              streaming: true,
+              created_at: at,
+            },
+          ),
+        };
+      }
       return {
         ...state,
-        status: state.status === 'waiting_approval' ? 'waiting_approval' : 'streaming',
+        status: streaming,
         timeline: updateMessage(
           state,
           event.message_id,
@@ -65,6 +85,22 @@ export function applyRunEvent(
     }
 
     case 'message.completed':
+      if (event.channel === 'process') {
+        return {
+          ...state,
+          timeline: updateNote(
+            state,
+            event.message_id,
+            (note) => ({ ...note, content: event.content, streaming: false }),
+            {
+              id: event.message_id,
+              content: event.content,
+              streaming: false,
+              created_at: at,
+            },
+          ),
+        };
+      }
       return {
         ...state,
         timeline: updateMessage(

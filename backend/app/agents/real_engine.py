@@ -42,9 +42,10 @@ from ..core.events import (
 )
 from ..core.logging import get_logger
 from ..core.security import sanitize
-from ..core.utils import now_iso, week_label
+from ..core.utils import now_iso
 from ..domain.entities import Message
 from ..domain.enums import Decision, MessageRole, Risk, RunStatus
+from ..tools.builtin.doc import doc_title_for
 from ..tools.registry import ToolContext, ToolSpec
 from .engine_protocol import (
     EngineEvent,
@@ -214,8 +215,13 @@ class RealEngine:
             ctx.model = result.model
             if result.text:
                 last_text = result.text
+                # 后面还有工具调用 → 这段只是旁白，收进执行过程；没有工具了 → 这才是正式回复
                 async for engine_event in self._stream_text(
-                    ctx, event, result.text, self._message_id(ctx, f"step{step}")
+                    ctx,
+                    event,
+                    result.text,
+                    self._message_id(ctx, f"step{step}"),
+                    channel="process" if result.tool_calls else "reply",
                 ):
                     yield engine_event
 
@@ -563,7 +569,10 @@ class RealEngine:
                     tool_ctx,
                     "doc.generate_report",
                     {
-                        "title": self._fallback_title(template),
+                        "title": self._fallback_title(
+                            template,
+                            [{"filename": upload.filename} for upload in ctx.uploads],
+                        ),
                         "template": template,
                         "format": ctx.output_format,
                     },
@@ -861,7 +870,13 @@ class RealEngine:
         event: Any,
         text: str,
         message_id: str,
+        channel: str = "reply",
     ) -> AsyncIterator[EngineEvent]:
+        """`channel`：reply = 对话里的正式回复；process = 中间旁白，前端收进「执行过程」。
+
+        一次运行会有多轮「说话 → 调工具」，全按气泡渲染时每段都带一遍头像和名字，
+        一屏下来光看「Office Agent」就翻了两屏。中间旁白只该在执行过程里留一行。
+        """
         text = (text or "").strip()
         if not text:
             return
@@ -873,22 +888,31 @@ class RealEngine:
                     message_id=message_id,
                     delta=text[start : start + RESPONSE_CHUNK_CHARS],
                     index=index,
+                    channel=channel,
                 ),
             )
             await asyncio.sleep(0)
         yield EngineEvent(
-            MESSAGE_COMPLETED, event(MESSAGE_COMPLETED, message_id=message_id, content=text)
-        )
-        ctx.messages.add(
-            Message(
-                id=message_id,
-                thread_id=ctx.thread_id,
-                role=MessageRole.ASSISTANT.value,
+            MESSAGE_COMPLETED,
+            event(
+                MESSAGE_COMPLETED,
+                message_id=message_id,
                 content=text,
-                run_id=ctx.run_id,
-                created_at=now_iso(),
-            )
+                channel=channel,
+            ),
         )
+        # 旁白（后面还要调工具的中间发言）不落库：重开会话只该看到问题和最终回复
+        if channel == "reply":
+            ctx.messages.add(
+                Message(
+                    id=message_id,
+                    thread_id=ctx.thread_id,
+                    role=MessageRole.ASSISTANT.value,
+                    content=text,
+                    run_id=ctx.run_id,
+                    created_at=now_iso(),
+                )
+            )
         self._emitted_text = True
 
     # ================= 内部工具 =================
@@ -968,13 +992,9 @@ class RealEngine:
         return "weekly"
 
     @staticmethod
-    def _fallback_title(template: str) -> str:
-        today = now_iso()[:10]
-        if template == "meeting":
-            return f"会议纪要（{today}）"
-        if template == "summary":
-            return f"文件摘要（{today}）"
-        return f"工作周报（{week_label()}）"
+    def _fallback_title(template: str, sources: list[dict[str, Any]] | None = None) -> str:
+        """兜底交付用的标题：优先「素材名 · 类型」，一天出多份也分得清。"""
+        return doc_title_for(template, sources)
 
     def _material_observation(self, base: dict[str, Any], material: str) -> dict[str, Any]:
         """把 file.read 的正文（`_material`）注入模型观察；超长截断并标注。"""

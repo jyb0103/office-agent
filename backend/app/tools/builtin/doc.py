@@ -160,18 +160,67 @@ def _strip_heading_prefix(line: str) -> str:
     return candidate
 
 
-def _source_tag(sources: list[dict[str, Any]]) -> str:
-    """把素材名接进文件名：同一天出两份摘要时，光看日期分不清哪份对哪份。
+# 素材名结尾常见的日期尾巴：`报告_2026-10-26`、`周记2026年10月` 这类信息已经在文件名后半段
+# 出现过（产物的日期），留着只会把真正能区分的部分挤掉。
+_DATE_TAIL = re.compile(r"[\s_\-—]*\d{4}\s*[-年./]?\s*\d{1,2}\s*[-月./]?\s*\d{1,2}\s*日?$")
+_BRACKETS: tuple[tuple[str, str], ...] = (
+    ("（", "）"),
+    ("(", ")"),
+    ("【", "】"),
+    ("《", "》"),
+    ("[", "]"),
+)
 
-    一份素材直接用原名（截断到 12 字）；多份取第一份 + 「等 N 份」。
-    刻意放在日期**前面**：右栏窄，文件名从尾部截断，关键信息不能落在后半截。
+
+def _trim_bracket(name: str, limit: int) -> str:
+    """按字数截断，但不把括号切成一半。
+
+    「24级软件工程（智慧能源」这种半截括号看起来像文件名坏了；
+    截断点落在未闭合的左括号里时，退回到括号前再截一次。
     """
-    names = [Path(str(source.get("filename") or "")).stem.strip() for source in sources]
-    names = [name for name in names if name]
+    if len(name) <= limit:
+        return name
+    cut = limit
+    for left, right in _BRACKETS:
+        if name.rfind(left, 0, cut) > name.rfind(right, 0, cut):
+            cut = name.rfind(left, 0, cut)
+    return name[:cut].rstrip(" _-—·（(【《[、,，")
+
+
+def _source_name(source: dict[str, Any], limit: int = 16) -> str:
+    """一份素材的可读名：去扩展名、去日期尾巴、截断时不破括号。"""
+    name = Path(str(source.get("filename") or "")).stem.strip()
+    name = _DATE_TAIL.sub("", name).strip(" _-—·")
+    return _trim_bracket(name, limit)
+
+
+def sources_label(sources: list[dict[str, Any]] | None, limit: int = 16) -> str:
+    """素材名标签：一份直接用原名，多份取第一份 + 「等 N 份」。
+
+    放在文件名的**最前面**：右栏窄、从尾部截断，能区分的部分必须落在前半段。
+    以前是「摘要_日期」开头，产物列表里每份都以「摘要」打头，看着全一样。
+    """
+    names = [name for name in (_source_name(source, limit) for source in sources or []) if name]
     if not names:
         return ""
-    head = names[0][:12]
-    return head if len(names) == 1 else f"{head}等{len(names)}份"
+    return names[0] if len(names) == 1 else f"{names[0]}等{len(names)}份"
+
+
+# 跟模板目录里的内置名保持一致（文件摘要 / 工作周报 / 会议纪要）
+TYPE_LABEL = {"weekly": "工作周报", "meeting": "会议纪要", "summary": "文件摘要"}
+
+
+def doc_title_for(template: str, sources: list[dict[str, Any]] | None) -> str:
+    """文档标题（也进文件名）：素材名 · 产物类型，没素材时才退回「类型（日期）」。
+
+    标题里原来只有「文件摘要（2026-10-26）」，一天里出几份就长得一模一样。
+    """
+    label = TYPE_LABEL.get(template, "素材报告")
+    when = f"（{week_label()}）" if template == "weekly" else ""
+    name = sources_label(sources)
+    if name:
+        return f"{name} · {label}{when}"
+    return f"{label}（{week_label() if template == 'weekly' else now_iso()[:10]}）"
 
 
 def _canonical_section(title: str) -> str | None:
@@ -593,19 +642,15 @@ def generate_report(
     if template not in TEMPLATES and custom is None:
         template = "weekly"
     today = now_iso()
-    default_title = {
-        "weekly": f"工作周报（{week_label()}）",
-        "meeting": f"会议纪要（{today[:10]}）",
-        "summary": f"文件摘要（{today[:10]}）",
-    }.get(template, str((custom or {}).get("name") or "自定义模板报告"))
-    doc_title = (title or default_title).strip()
+    sources = ctx.material_sources
+    # 标题默认带素材名：产物列表里「素材摘要（2026-10-26）」这种名字一天能撞出好几份
+    doc_title = (title or doc_title_for(template, sources)).strip()
 
     if not ctx.material_text:
         from .file import read_files
 
         read_files(ctx, files)
 
-    sources = ctx.material_sources
     sections: list[DocSection]
     if custom is not None:
         base = _build_sections("weekly", ctx.material_text, sources, ctx.llm_text, facts)
@@ -629,14 +674,12 @@ def generate_report(
         output_format = DEFAULT_OUTPUT_FORMAT
     format_spec = OUTPUT_FORMATS[output_format]
 
-    prefix = {
-        "weekly": "周报",
-        "meeting": "纪要",
-        "summary": "摘要",
-    }.get(template, safe_filename(str((custom or {}).get("name") or "自定义")))
+    prefix = TYPE_LABEL.get(template, safe_filename(str((custom or {}).get("name") or "自定义")))
     date_part = week_label() if template == "weekly" else today[:10]
-    source_tag = _source_tag(sources)
-    stem = safe_filename("_".join(part for part in (prefix, source_tag, date_part) if part))
+    # 顺序：素材名_类型_日期。素材名打头，产物列表里一眼就知道是哪份材料出的稿
+    stem = safe_filename(
+        "_".join(part for part in (sources_label(sources), prefix, date_part) if part)
+    )
     path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
     meta = {
         "generated_at": today,

@@ -7,6 +7,7 @@
 import type {
   ApprovalItem,
   ChatMessage,
+  NoteItem,
   PlanSnapshot,
   ThinkingItem,
   TimelineItem,
@@ -42,10 +43,34 @@ export function updateMessage(
   return next;
 }
 
+/**
+ * 旁白（channel=process）的增量更新：跟消息一样按 message_id 定位，
+ * 只是落在 `note` 条目上——它属于「执行过程」，不属于对话气泡。
+ */
+export function updateNote(
+  state: WorkbenchState,
+  noteId: string,
+  update: (note: NoteItem) => NoteItem,
+  fallback: NoteItem,
+): TimelineItem[] {
+  const index = state.timeline.findIndex((item) => item.kind === 'note' && item.id === noteId);
+  if (index === -1) {
+    return [...state.timeline, { kind: 'note', id: noteId, note: fallback }];
+  }
+  const current = state.timeline[index];
+  if (!current || current.kind !== 'note') return state.timeline;
+  const next = state.timeline.slice();
+  next[index] = { kind: 'note', id: noteId, note: update(current.note) };
+  return next;
+}
+
 export function markMessagesSettled(timeline: TimelineItem[]): TimelineItem[] {
   return timeline.map((item) => {
     if (item.kind === 'message' && item.message.streaming) {
       return { ...item, message: { ...item.message, streaming: false } };
+    }
+    if (item.kind === 'note' && item.note.streaming) {
+      return { ...item, note: { ...item.note, streaming: false } };
     }
     // 思考流收尾：停止流式态并自动折叠
     if (item.kind === 'thinking' && item.thinking.streaming) {

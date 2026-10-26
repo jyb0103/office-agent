@@ -18,7 +18,7 @@ const ICON_EXPORTS = Object.entries(Icons).filter(
 
 describe('图标清单', () => {
   it('数量符合预期（新增/删除图标时需同步更新这里）', () => {
-    expect(ICON_EXPORTS.length).toBe(54);
+    expect(ICON_EXPORTS.length).toBe(58);
   });
 });
 

@@ -227,6 +227,48 @@ export function IconFile(props: IconProps) {
   );
 }
 
+/** Word/文档：带折角的纸 + 两行正文（跟「未知文件」的空纸区分开）。 */
+export function IconDoc(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
+      <path d="M14 3v5h5" />
+      <path d="M8.5 12.5h7M8.5 16h5" strokeWidth={2} />
+    </svg>
+  );
+}
+
+/** 表格：纸 + 网格（Excel / CSV）。 */
+export function IconSheet(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
+      <path d="M14 3v5h5M8.5 12h7M8.5 12v6.5M12 12v6.5M15.5 12v6.5M8.5 15.2h7M8.5 18.5h7" />
+    </svg>
+  );
+}
+
+/** PDF：纸 + 一个「P」字花体，比纯色块更容易一眼认出。 */
+export function IconPdf(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
+      <path d="M14 3v5h5" />
+      <path d="M9.6 17.5v-5.2h1.7a1.6 1.6 0 0 1 0 3.2H9.6" strokeWidth={2} />
+    </svg>
+  );
+}
+
+/** 纯文本：纸 + 更密的行。 */
+export function IconText(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
+      <path d="M14 3v5h5M8.5 12h7M8.5 15h7M8.5 18h4" />
+    </svg>
+  );
+}
+
 export function IconMail(props: IconProps) {
   return (
     <svg {...base(props)}>

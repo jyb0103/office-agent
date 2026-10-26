@@ -130,7 +130,9 @@ def test_message_ids_unique_across_threads_and_runs(tmp_path: Path) -> None:
 
         rows = messages.list_by_thread(thread_a) + messages.list_by_thread(thread_b)
         ids = [message.id for message in rows]
-        assert len(ids) == 6  # 3 个 run × 2 条 assistant 消息
+        # 3 个 run × 1 条正式回复：中间旁白（channel=process）只活在本次运行的
+        # 「执行过程」里，不落库——否则重开会话又变回一串带抬头的助手气泡
+        assert len(ids) == 3
         assert len(ids) == len(set(ids)), f"messages.id 冲突：{ids}"
         for run_id in completed_runs:
             assert any(message_id.startswith(f"{run_id}_m") for message_id in ids), run_id
@@ -153,7 +155,14 @@ def test_real_engine_marks_message_ids_with_run_prefix(tmp_path: Path) -> None:
         assert message_ids
         assert all(message_id.startswith(f"{run_id}_m") for message_id in message_ids)
         assert len(message_ids) == len(set(message_ids))
+        # 只有正式回复落库；旁白进「执行过程」，重开会话不该再看到它
+        replies = [
+            str(event.data["message_id"])
+            for event in events
+            if event.event == "message.completed" and event.data.get("channel", "reply") == "reply"
+        ]
         stored = [message.id for message in messages.list_by_thread(thread_id)]
-        assert set(stored) == set(message_ids)
+        assert set(stored) == set(replies)
+        assert len(replies) < len(message_ids)
     finally:
         database.dispose()

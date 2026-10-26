@@ -1,7 +1,9 @@
-"""事件契约 v1.2（只追加）：事件名、data 构造、SSE 帧、JSON Schema。
+"""事件契约 v1.3（只追加）：事件名、data 构造、SSE 帧、JSON Schema。
 
 v1 的 8 类事件语义不变；v1.1 追加 run.cancelled / tool.started / heartbeat；
-v1.2 追加 thinking.delta / thinking.completed（思考过程流，先于 message.* 下发）。
+v1.2 追加 thinking.delta / thinking.completed（思考过程流，先于 message.* 下发）；
+v1.3 给 message.* 追加可选字段 `channel`（reply=对话里的正式回复，缺省值；
+process=中间旁白，前端收进「执行过程」而不再单独起一个气泡）。
 每帧 data 必带 version 与 run_id；SSE 帧 id 与 run_events.seq 一致。
 """
 

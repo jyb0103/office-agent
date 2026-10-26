@@ -35,7 +35,7 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 - JSON 回放：`GET /api/v1/runs/{run_id}/events?after=<seq>`。
 - 30 秒内重连不丢事件（事件先落库再推送）。
 
-## 2. 事件清单（v1.2 = v1 的 6 类 + 2 类文本流 + 3 类 v1.1 追加 + 2 类 v1.2 追加）
+## 2. 事件清单（v1.3 = v1 的 6 类 + 2 类文本流 + 3 类 v1.1 追加 + 2 类 v1.2 追加 + v1.3 可选字段）
 
 | # | 事件 | 触发时机 | 前端用途 | 版本 |
 |---|------|----------|----------|------|
@@ -74,15 +74,21 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 ### 3.2 message.delta
 
 ```json
-{"version":1,"run_id":"r_x","message_id":"m_open","delta":"我先读取你上传的素材，","index":0}
+{"version":1,"run_id":"r_x","message_id":"m_open","delta":"我先读取你上传的素材，","index":0,"channel":"process"}
 ```
 
 - `index` 从 0 递增，前端按 `message_id` 聚合。
+- `channel`（v1.3 追加，可选，缺省 `reply`）：
+  - `reply` = 对话里的**正式回复**，渲染成助手气泡；
+  - `process` = **中间旁白**（「我先读素材…」这类），前端收进「执行过程」折叠条，
+    不单独起气泡、也不落 messages 表——一次运行常有几段旁白，每段都带一遍
+    「Office Agent + 时间」抬头，一屏下来正文就没了。
+  - 旧前端忽略该字段，按普通消息渲染（向后兼容）。
 
 ### 3.3 message.completed
 
 ```json
-{"version":1,"run_id":"r_x","message_id":"m_open","content":"我先读取你上传的素材，然后按周报模板成文。"}
+{"version":1,"run_id":"r_x","message_id":"m_open","content":"我先读取你上传的素材，然后按周报模板成文。","channel":"process"}
 ```
 
 ### 3.4 plan.updated
@@ -227,7 +233,7 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 ```
 run.started
   -> thinking.delta* -> thinking.completed          # v1.2 思考过程（先想后答）
-  -> message.delta* -> message.completed            # 开场说明
+  -> message.delta* -> message.completed            # 开场说明（channel=process，进「执行过程」）
   -> plan.updated
   -> tool.started* / tool.finished(file.list)
   -> plan.updated
@@ -242,7 +248,7 @@ run.started
       超时 -> run.failed(APPROVAL_TIMEOUT)
   -> plan.updated
   -> thinking.delta* -> thinking.completed          # v1.2 收尾前二次思考
-  -> message.delta* -> message.completed            # 结论
+  -> message.delta* -> message.completed            # 结论（channel=reply，唯一的助手气泡）
   -> run.completed(status=completed|rejected)
 ```
 

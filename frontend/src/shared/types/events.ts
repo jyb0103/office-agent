@@ -31,12 +31,20 @@ export interface RunStartedEvent {
 /* 2/3. message.delta / message.completed                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * v1.3：`channel` 区分「对话里的正式回复」和「中间旁白」。
+ * process 的旁白不进气泡，收进「执行过程」折叠条（一次运行会蹦出好几段，
+ * 每段都起一个带头像的气泡，一屏就全是「Office Agent」了）。
+ */
+export type MessageChannel = 'reply' | 'process';
+
 export interface MessageDeltaEvent {
   version: EventVersion;
   run_id: string;
   message_id: string;
   delta: string;
   index: number;
+  channel?: MessageChannel;
 }
 
 export interface MessageCompletedEvent {
@@ -44,6 +52,7 @@ export interface MessageCompletedEvent {
   run_id: string;
   message_id: string;
   content: string;
+  channel?: MessageChannel;
 }
 
 /* ------------------------------------------------------------------ */

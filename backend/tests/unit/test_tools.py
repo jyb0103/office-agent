@@ -13,6 +13,7 @@ from app.tools.builtin.doc import (
     _build_sections,
     _data_points,
     _split_sections,
+    doc_title_for,
     generate_report,
 )
 from app.tools.registry import REGISTRY, build_schema
@@ -279,16 +280,34 @@ ESSAY = "走观秋\n秋日午后，路旁的水杉不知什么时候就黄了。
 
 
 def test_artifact_filename_carries_source_name(tmp_path: Path):
-    """文件名带素材名：同一天生成两份摘要，靠名字就能分清哪份对哪份。"""
+    """文件名以素材名打头：同一天生成两份摘要，靠名字就能分清哪份对哪份。"""
     first = generate_report(_doc_context(tmp_path, ESSAY, ["随笔.docx"]), template="summary")
     second = generate_report(_doc_context(tmp_path, ESSAY, ["周记.docx"]), template="summary")
 
     assert "随笔" in first["filename"]
     assert "周记" in second["filename"]
     assert first["filename"] != second["filename"]
-    # 形如 摘要_随笔_2026-10-26.docx：素材名紧跟在类别后面、排在日期之前，
+    # 形如 随笔_文件摘要_2026-10-26.docx：素材名排在最前，
     # 右栏窄、文件名从尾部截断时，区分两份产物的那几个字不会被切掉
-    assert first["filename"].split("_")[:2] == ["摘要", "随笔"]
+    assert first["filename"].split("_")[:2] == ["随笔", "文件摘要"]
+
+
+def test_source_name_drops_date_tail_and_keeps_brackets_whole(tmp_path: Path):
+    """素材名末尾的日期去掉；截断时不把括号切成「（智慧能源」那种半截。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["24级软件工程（智慧能源）2026-10-26.docx"])
+    result = generate_report(ctx, template="summary")
+    artifact = ctx.artifacts.items[0]  # type: ignore[attr-defined]
+
+    assert result["filename"].startswith("24级软件工程（智慧能源）_文件摘要_")
+    assert artifact.filename == result["filename"]
+
+
+def test_doc_title_uses_source_name():
+    """文档标题也带素材名，不再是千人一面的「素材摘要（日期）」。"""
+    assert doc_title_for("summary", [{"filename": "随笔.docx"}]) == "随笔 · 文件摘要"
+    # 没有素材时才退回「类型（日期）」
+    assert doc_title_for("summary", []).startswith("文件摘要（")
+    assert doc_title_for("weekly", [{"filename": "周报.docx"}]).startswith("周报 · 工作周报（")
 
 
 def test_artifact_filename_dedupes_with_number(tmp_path: Path):

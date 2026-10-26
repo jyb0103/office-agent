@@ -430,8 +430,17 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByText('产物中心').first()).toBeVisible({ timeout: 15_000 });
     await expect(page.getByLabel('按类型筛选')).toBeVisible();
 
+    // 等列表加载完再开下拉：加载中页面还在长高，滚动会让自绘下拉自动收起（组件行为：
+    // 页面一滚就关，避免弹层跟触发器错位），抢在加载完之前点就会出现「点了但没展开」。
+    await expect(page.getByText(/共 \d+ 个/).first()).toBeVisible();
+
     // 类型下拉覆盖全部在售类型：自绘下拉要先展开才拿得到 option（md / csv 已下线）
-    await page.getByLabel('按类型筛选').click();
+    // 组件行为：页面一滚就收起（避免弹层与触发器错位）。列表刚渲染完还会有一次布局落位，
+    // 顶掉刚打开的下拉，所以这里允许重点一次——跟真人遇到「点了没反应」会再点一下一致。
+    await expect(async () => {
+      await page.getByLabel('按类型筛选').click();
+      await expect(page.getByRole('listbox')).toBeVisible({ timeout: 1500 });
+    }).toPass({ timeout: 10_000 });
     const options = await page.getByRole('option').allTextContents();
     await page.keyboard.press('Escape');
     expect(options).toEqual(
