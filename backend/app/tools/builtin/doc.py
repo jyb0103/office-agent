@@ -160,6 +160,20 @@ def _strip_heading_prefix(line: str) -> str:
     return candidate
 
 
+def _source_tag(sources: list[dict[str, Any]]) -> str:
+    """把素材名接进文件名：同一天出两份摘要时，光看日期分不清哪份对哪份。
+
+    一份素材直接用原名（截断到 12 字）；多份取第一份 + 「等 N 份」。
+    刻意放在日期**前面**：右栏窄，文件名从尾部截断，关键信息不能落在后半截。
+    """
+    names = [Path(str(source.get("filename") or "")).stem.strip() for source in sources]
+    names = [name for name in names if name]
+    if not names:
+        return ""
+    head = names[0][:12]
+    return head if len(names) == 1 else f"{head}等{len(names)}份"
+
+
 def _canonical_section(title: str) -> str | None:
     clean = re.sub(r"^[\s\-—–·#【\[]+", "", title.strip())
     clean = re.sub(r"[（(][^）)]*[）)]\s*$", "", clean).strip()
@@ -620,7 +634,9 @@ def generate_report(
         "meeting": "纪要",
         "summary": "摘要",
     }.get(template, safe_filename(str((custom or {}).get("name") or "自定义")))
-    stem = safe_filename(f"{prefix}_{week_label() if template == 'weekly' else today[:10]}")
+    date_part = week_label() if template == "weekly" else today[:10]
+    source_tag = _source_tag(sources)
+    stem = safe_filename("_".join(part for part in (prefix, source_tag, date_part) if part))
     path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
     meta = {
         "generated_at": today,

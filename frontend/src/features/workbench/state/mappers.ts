@@ -90,6 +90,10 @@ export function toThreadAssets(detail: ThreadDetailEnvelope): {
       meta_status: 'idle',
       meta_error: null,
       meta: raw.sha256 ? { sha256: raw.sha256, created_at: raw.created_at } : null,
+      // 快照里带着生成时的素材来源，历史产物也能说明「这一份是哪一份」
+      sources: Array.isArray(raw.sources)
+        ? raw.sources.map((name) => String(name)).filter(Boolean)
+        : [],
     });
   }
 

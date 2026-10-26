@@ -140,13 +140,17 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 
 ```json
 {"version":1,"run_id":"r_x","artifact_id":"art_01","type":"docx",
- "filename":"周报_2026-W43.docx","size":18234,
+ "filename":"周报_会议记录_2026-W43.docx","size":18234,
  "download_url":"/api/v1/artifacts/art_01/download",
- "preview_url":"/api/v1/artifacts/art_01/preview"}
+ "preview_url":"/api/v1/artifacts/art_01/preview",
+ "sources":["会议记录.docx"]}
 ```
 
 - `type ∈ docx | pdf | txt | xlsx | upload`
 - `preview_url` 返回 HTML 片段（DOCX 渲染为只读 HTML），供右栏预览。
+- `filename` 带素材名（`周报_会议记录_2026-W43.docx`），同名再加 `(2)(3)`：同一天出多份产物时，
+  右栏不用点开就能分清哪份对哪份。
+- `sources`（可选）是生成该产物的素材文件名，右栏 hover 提示用它说明「这份从哪来」。
 
 ### 3.9 run.completed
 

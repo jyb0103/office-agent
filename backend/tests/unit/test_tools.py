@@ -2,10 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.agents.runtime import load_skills
+from app.core.config import Settings
+from app.domain.entities import Artifact
+from app.infra.storage import LocalFileStorage
 from app.subagents.registry import REGISTRY as SUBAGENTS
-from app.tools.builtin.doc import _build_sections, _data_points, _split_sections
+from app.tools.builtin.doc import (
+    _build_sections,
+    _data_points,
+    _split_sections,
+    generate_report,
+)
 from app.tools.registry import REGISTRY, build_schema
+from app.tools.spec import ToolContext
 
 BASE_TOOLS = {
     "file.list",
@@ -231,3 +242,72 @@ def test_todo_write_empty_plan_is_not_error():
     assert result["ok"] is True
     assert result["_summary"] == "计划为空，已忽略"
     assert result["todos"] == ctx.todos
+
+
+# ---------- 产物文件名：同一天多份也得一眼分得清 ----------
+
+
+class _ArtifactRepo:
+    def __init__(self) -> None:
+        self.items: list[Artifact] = []
+
+    def add(self, artifact: Artifact) -> Artifact:
+        self.items.append(artifact)
+        return artifact
+
+
+def _doc_context(tmp_path: Path, text: str, sources: list[str]) -> ToolContext:
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'db.sqlite'}",
+        artifact_dir=str(tmp_path / "artifacts"),
+        upload_dir=str(tmp_path / "uploads"),
+    )
+    settings.ensure_dirs()
+    return ToolContext(
+        thread_id="th_1",
+        run_id="run_1",
+        trace_id="tr_1",
+        settings=settings,
+        artifacts=_ArtifactRepo(),  # type: ignore[arg-type]
+        storage=LocalFileStorage(settings),
+        material_text=text,
+        material_sources=[{"filename": name, "text": text} for name in sources],
+    )
+
+
+ESSAY = "走观秋\n秋日午后，路旁的水杉不知什么时候就黄了。\n图1 杉道晴光"
+
+
+def test_artifact_filename_carries_source_name(tmp_path: Path):
+    """文件名带素材名：同一天生成两份摘要，靠名字就能分清哪份对哪份。"""
+    first = generate_report(_doc_context(tmp_path, ESSAY, ["随笔.docx"]), template="summary")
+    second = generate_report(_doc_context(tmp_path, ESSAY, ["周记.docx"]), template="summary")
+
+    assert "随笔" in first["filename"]
+    assert "周记" in second["filename"]
+    assert first["filename"] != second["filename"]
+    # 形如 摘要_随笔_2026-10-26.docx：素材名紧跟在类别后面、排在日期之前，
+    # 右栏窄、文件名从尾部截断时，区分两份产物的那几个字不会被切掉
+    assert first["filename"].split("_")[:2] == ["摘要", "随笔"]
+
+
+def test_artifact_filename_dedupes_with_number(tmp_path: Path):
+    """同一份素材同一天再生成一次：第二名用 (2)，不用随机串。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["随笔.docx"])
+    first = generate_report(ctx, template="summary")
+    ctx2 = _doc_context(tmp_path, ESSAY, ["随笔.docx"])
+    ctx2.storage = ctx.storage  # 同一个产物目录
+    second = generate_report(ctx2, template="summary")
+
+    assert first["filename"] != second["filename"]
+    assert "(2).docx" in second["filename"]
+
+
+def test_artifact_records_sources_for_right_panel(tmp_path: Path):
+    """产物 extra 里留素材来源：右栏提示要说明「这份从哪来」。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["随笔.docx", "周记.docx"])
+    generate_report(ctx, template="summary")
+    artifact = ctx.artifacts.items[0]  # type: ignore[attr-defined]
+
+    assert artifact.extra["sources"] == ["随笔.docx", "周记.docx"]
+    assert "等2份" in artifact.filename

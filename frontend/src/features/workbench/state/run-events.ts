@@ -205,6 +205,7 @@ export function applyRunEvent(
                   download_url: event.download_url,
                   preview_url: event.preview_url,
                   run_id: event.run_id,
+                  sources: event.sources ?? artifact.sources,
                 }
               : artifact,
           ),
@@ -226,6 +227,7 @@ export function applyRunEvent(
             meta_status: 'idle',
             meta_error: null,
             meta: null,
+            sources: event.sources ?? [],
           },
         ],
       };

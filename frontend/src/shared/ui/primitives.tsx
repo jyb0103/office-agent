@@ -207,17 +207,28 @@ type TipPlacement = 'top' | 'bottom';
  *
  * 用 fixed + portal 渲染：顶栏按钮、被 `overflow-hidden` 裁剪的卡片里的提示
  * 都不会再被裁掉或顶出视口；上方空间不足时自动翻到下方。
+ *
+ * 两种形态：
+ * - 默认单行（label）：按钮/图标用，居中、单行截断；
+ * - 富内容（content）：传 ReactNode，渲染成左上对齐的圆角小卡片，支持多行元信息；
+ *   相比浏览器原生 title，圆角/内边距/配色都跟主题走，不会蹦出一块白底直角系统气泡。
  */
 export function Tooltip({
   label,
+  content,
   shortcut,
   side = 'bottom',
+  delayMs = 0,
   className = 'inline-flex',
   children,
 }: {
-  label: string;
+  label?: string;
+  /** 多行富提示：给了它就忽略 label（原生 title 做不到圆角与多行排版） */
+  content?: ReactNode;
   shortcut?: string;
   side?: 'bottom' | 'top';
+  /** 出现前的迟疑时间：整行/大块区域用 200ms 上下，鼠标划过时才不会一路弹气泡 */
+  delayMs?: number;
   /** 包裹层样式：默认 inline-flex（跟按钮/链接同宽）；
    *  包整行按钮时传 `block w-full`，否则内部 w-full 只有文字那么宽，
    *  鼠标划过的底色会短一截（这就是「框架那么宽、背景阴影那么短」的原因）。 */
@@ -226,6 +237,7 @@ export function Tooltip({
 }) {
   const anchorRef = useRef<HTMLSpanElement>(null);
   const tipRef = useRef<HTMLSpanElement>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number; placement: TipPlacement } | null>(
     null,
   );
@@ -258,7 +270,29 @@ export function Tooltip({
     });
   };
 
-  const show = () => place();
+  const clearTimer = () => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const show = () => {
+    clearTimer();
+    if (delayMs <= 0) {
+      place();
+      return;
+    }
+    timerRef.current = setTimeout(place, delayMs);
+  };
+
+  const hide = () => {
+    clearTimer();
+    setPos(null);
+  };
+
+  // 卸载时清掉未触发的延时，避免对已卸载组件 setState
+  useEffect(() => clearTimer, []);
 
   // 首次渲染后气泡才有宽度：布局阶段再夹一次，避免贴边裁切（不会闪烁）
   useLayoutEffect(() => {
@@ -269,38 +303,49 @@ export function Tooltip({
   // 滚动/缩放时直接收起，避免气泡与目标错位
   useEffect(() => {
     if (!pos) return;
-    const hide = () => setPos(null);
-    window.addEventListener('scroll', hide, true);
-    window.addEventListener('resize', hide);
+    const hideOnMove = () => setPos(null);
+    window.addEventListener('scroll', hideOnMove, true);
+    window.addEventListener('resize', hideOnMove);
     return () => {
-      window.removeEventListener('scroll', hide, true);
-      window.removeEventListener('resize', hide);
+      window.removeEventListener('scroll', hideOnMove, true);
+      window.removeEventListener('resize', hideOnMove);
     };
   }, [pos]);
+
+  const placementClass = pos?.placement === 'top' ? '-translate-y-full' : '';
 
   return (
     <span
       ref={anchorRef}
       className={className}
       onMouseEnter={show}
-      onMouseLeave={() => setPos(null)}
+      onMouseLeave={hide}
       onFocus={show}
-      onBlur={() => setPos(null)}
+      onBlur={hide}
     >
       {children}
       {pos
         ? createPortal(
-            <span
-              ref={tipRef}
-              role="tooltip"
-              style={{ top: pos.top, left: pos.left }}
-              className={`pointer-events-none fixed z-[80] inline-flex max-w-[300px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-tooltip px-2.5 py-1.5 text-mini font-medium leading-snug text-tooltip-ink shadow-pop ring-1 ring-black/10 ${
-                pos.placement === 'top' ? '-translate-y-full' : ''
-              }`}
-            >
-              <span className="truncate">{label}</span>
-              {shortcut ? <span className="shrink-0 text-faint">{shortcut}</span> : null}
-            </span>,
+            content ? (
+              <span
+                ref={tipRef}
+                role="tooltip"
+                style={{ top: pos.top, left: pos.left }}
+                className={`tip-in pointer-events-none fixed z-[80] block w-max max-w-[260px] -translate-x-1/2 rounded-[10px] bg-tooltip px-3 py-2 text-left text-caption leading-relaxed text-tooltip-ink shadow-pop ring-1 ring-black/25 ${placementClass}`}
+              >
+                {content}
+              </span>
+            ) : (
+              <span
+                ref={tipRef}
+                role="tooltip"
+                style={{ top: pos.top, left: pos.left }}
+                className={`pointer-events-none fixed z-[80] inline-flex max-w-[300px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-tooltip px-2.5 py-1.5 text-mini font-medium leading-snug text-tooltip-ink shadow-pop ring-1 ring-black/10 ${placementClass}`}
+              >
+                <span className="truncate">{label}</span>
+                {shortcut ? <span className="shrink-0 text-faint">{shortcut}</span> : null}
+              </span>
+            ),
             document.body,
           )
         : null}

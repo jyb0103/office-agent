@@ -251,10 +251,14 @@
 ### 2.6 产物元数据
 
 ```json
-{"trace_id":"tr_x","artifact_id":"art_01","type":"docx","filename":"周报_2026-W43.docx",
+{"trace_id":"tr_x","artifact_id":"art_01","type":"docx","filename":"周报_会议记录_2026-W43.docx",
  "size":18234,"sha256":"9f2c...","created_at":"...","thread_id":"th_001","run_id":"r_001",
- "download_url":"/api/v1/artifacts/art_01/download","preview_url":"/api/v1/artifacts/art_01/preview"}
+ "download_url":"/api/v1/artifacts/art_01/download","preview_url":"/api/v1/artifacts/art_01/preview",
+ "sources":["会议记录.docx"]}
 ```
+
+- `filename`：`<类别>_<素材名>_<日期>`，同名再排 `(2)(3)`；同一天生成多份也能一眼区分。
+- `sources`：生成该产物的素材文件名，产物中心与会话详情的产物列表都会带上。
 
 ### 2.7 设置（来源 + 密钥引用）
 

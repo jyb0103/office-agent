@@ -114,6 +114,10 @@ class ArtifactOut(BaseModel):
     download_url: str
     preview_url: str
     extra: dict[str, Any] = Field(default_factory=dict)
+    sources: list[str] = Field(
+        default_factory=list,
+        description="生成该产物的素材文件名；同一天多份产物靠它区分是哪一份",
+    )
     has_preview_file: bool = False
     has_text: bool = False
 

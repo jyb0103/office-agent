@@ -162,6 +162,8 @@ export interface ArtifactReadyEvent {
   size: number;
   download_url: string;
   preview_url: string;
+  /** 这份产物由哪些素材生成（来自 doc.generate_report 的 extra.sources），用于区分同名产物 */
+  sources?: string[];
 }
 
 /* ------------------------------------------------------------------ */

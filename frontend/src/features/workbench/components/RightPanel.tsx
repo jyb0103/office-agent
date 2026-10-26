@@ -5,7 +5,7 @@ import {
   IconPaperclip,
   IconShield,
 } from '../../../shared/ui/Icons';
-import { Badge, IconButton } from '../../../shared/ui/primitives';
+import { Badge, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { ArtifactCard } from '../../artifacts';
 import type { ArtifactItem, UploadItem } from '../state/workbench';
 
@@ -113,20 +113,26 @@ export function RightPanel({
             {materials.map((item) => (
               <li
                 key={item.local_id}
-                className="flex items-center gap-1.5 rounded-control px-1.5 py-1 transition-colors hover:bg-surface-hover"
-                title={`${item.filename}${item.chars ? ` · 解析 ${item.chars} 字` : ''}`}
+                className="rounded-control px-1.5 py-1 transition-colors hover:bg-surface-hover"
               >
-                <IconFile size={11} className="shrink-0 text-faint" />
-                <span className="min-w-0 flex-1 truncate text-caption text-ink-soft">
-                  {item.filename}
-                </span>
-                <span
-                  className={`shrink-0 text-[11px] tabular-nums ${
-                    item.status === 'error' ? 'text-danger' : 'text-faint'
-                  }`}
+                {/* 提示用统一的深色圆角气泡：原生 title 是白底直角系统气泡，暗色界面里很扎眼 */}
+                <Tooltip
+                  label={`${item.filename} · ${materialMeta(item)}`}
+                  delayMs={200}
+                  className="flex min-w-0 items-center gap-1.5"
                 >
-                  {materialMeta(item)}
-                </span>
+                  <IconFile size={11} className="shrink-0 text-faint" />
+                  <span className="min-w-0 flex-1 truncate text-caption text-ink-soft">
+                    {item.filename}
+                  </span>
+                  <span
+                    className={`shrink-0 text-[11px] tabular-nums ${
+                      item.status === 'error' ? 'text-danger' : 'text-faint'
+                    }`}
+                  >
+                    {materialMeta(item)}
+                  </span>
+                </Tooltip>
               </li>
             ))}
           </ul>

@@ -84,6 +84,8 @@ export interface ArtifactItem {
   /** 产出这一份产物的那次运行花了多少（运行结束时才知道，历史产物可能为空） */
   tokens?: number;
   cost_cny?: number;
+  /** 由哪些素材生成：同一天出多份摘要时，靠它说明「这一份是哪一份」 */
+  sources?: string[];
   meta_status: 'idle' | 'loading' | 'ready' | 'error';
   meta_error: string | null;
   meta?: {

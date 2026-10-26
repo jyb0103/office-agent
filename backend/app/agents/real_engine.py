@@ -706,6 +706,8 @@ class RealEngine:
                 size=artifact.size,
                 download_url=f"/api/v1/artifacts/{artifact.id}/download",
                 preview_url=f"/api/v1/artifacts/{artifact.id}/preview",
+                # 与 mock 引擎保持一致：带上素材来源，右栏才能说明这份产物从哪来
+                sources=list((artifact.extra or {}).get("sources") or [])[:5],
             ),
         )
 

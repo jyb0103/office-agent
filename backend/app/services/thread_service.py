@@ -189,6 +189,7 @@ class ThreadService:
 
     @staticmethod
     def _artifact_dict(artifact: Any) -> dict[str, Any]:
+        extra = artifact.extra or {}
         return {
             "artifact_id": artifact.id,
             "type": artifact.type,
@@ -200,4 +201,6 @@ class ThreadService:
             "run_id": artifact.run_id,
             "download_url": f"/api/v1/artifacts/{artifact.id}/download",
             "preview_url": f"/api/v1/artifacts/{artifact.id}/preview",
+            # 只回吐素材名：右栏要说明「这份产物从哪来」，其它 extra（预览路径等）不往外带
+            "sources": [str(name) for name in (extra.get("sources") or [])],
         }

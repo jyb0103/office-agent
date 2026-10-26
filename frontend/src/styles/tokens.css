@@ -287,6 +287,20 @@ html.dark {
   animation: rise-in var(--dur-enter) var(--ease-out) both;
 }
 
+/* hover 气泡淡入：只动透明度，不碰 transform —— 气泡靠 translate 定位，
+   一旦在关键帧里写 transform，贴边翻转或居中偏移就会被冲掉 */
+@keyframes tip-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.tip-in {
+  animation: tip-in var(--dur-feedback) var(--ease-out) both;
+}
+
 /* 进程中的浅色扫光（子智能体运行态） */
 @keyframes shimmer {
   0% {

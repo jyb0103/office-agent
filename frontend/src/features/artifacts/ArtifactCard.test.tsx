@@ -64,19 +64,44 @@ beforeEach(() => {
 /* ------------------------------------------------------------------ */
 
 describe('ArtifactCard', () => {
-  it('一行只放文件名：类型、大小、时间收进 hover 提示', () => {
+  /** hover 整行才能拿到提示：文件名的父节点就是 Tooltip 的包裹层 */
+  async function hoverRow(filename: string): Promise<HTMLElement> {
+    fireEvent.mouseEnter(screen.getByText(filename).parentElement as HTMLElement);
+    return screen.findByRole('tooltip');
+  }
+
+  it('一行只放文件名：类型、大小、时间收进 hover 提示', async () => {
     render(<ArtifactCard artifact={artifact()} />);
-    const name = screen.getByText('周报_2026-W43.docx');
-    expect(name.getAttribute('title')).toContain('Word 文档');
-    expect(name.getAttribute('title')).toContain('17.8 KB');
     // 列表行里不再有第二行元信息
     expect(screen.queryByText('Word 文档')).toBeNull();
     expect(screen.queryByText('17.8 KB')).toBeNull();
+
+    const tip = await hoverRow('周报_2026-W43.docx');
+    expect(tip.textContent).toContain('Word 文档');
+    expect(tip.textContent).toContain('17.8 KB');
   });
 
-  it('未知类型在 hover 提示里回落展示原始扩展名', () => {
+  it('提示是自绘圆角卡片，不再用浏览器原生 title（原生气泡白底直角）', async () => {
+    render(<ArtifactCard artifact={artifact()} />);
+    expect(screen.getByText('周报_2026-W43.docx').getAttribute('title')).toBeNull();
+
+    const tip = await hoverRow('周报_2026-W43.docx');
+    // portal 到 body，圆角/深色背景跟主题一致
+    expect(tip.parentElement).toBe(document.body);
+    expect(tip.className).toContain('rounded-[10px]');
+    expect(tip.className).toContain('bg-tooltip');
+  });
+
+  it('同一批产物的「源自」素材列在提示里，用户能分清哪份是哪份', async () => {
+    render(<ArtifactCard artifact={artifact({ sources: ['随笔.docx', '周记.docx'] })} />);
+    const tip = await hoverRow('周报_2026-W43.docx');
+    expect(tip.textContent).toContain('源自 随笔.docx、周记.docx');
+  });
+
+  it('未知类型在 hover 提示里回落展示原始扩展名', async () => {
     render(<ArtifactCard artifact={artifact({ type: 'pptx' })} />);
-    expect(screen.getByText('周报_2026-W43.docx').getAttribute('title')).toContain('pptx');
+    const tip = await hoverRow('周报_2026-W43.docx');
+    expect(tip.textContent).toContain('pptx');
   });
 
   it('不再展示 SHA256 校验值（用户看不懂那串字符）', () => {
@@ -88,9 +113,13 @@ describe('ArtifactCard', () => {
     expect(screen.queryByText(/SHA256/)).toBeNull();
   });
 
-  it('运行结束后展示这次消耗的 tokens，并可查看花费明细', () => {
+  it('运行结束后展示这次消耗的 tokens，并可查看花费明细', async () => {
     render(<ArtifactCard artifact={artifact({ tokens: 1234, cost_cny: 0.0033 })} />);
     expect(screen.getByText('1,234 tokens')).toBeInTheDocument();
+
+    // 提示里用「用了多少 / 约多少钱」的人话，不用「共消耗」这种报账口径
+    const tip = await hoverRow('周报_2026-W43.docx');
+    expect(tip.textContent).toContain('生成这份文件用了 1,234 tokens，约 ¥0.0033');
   });
 
   it('历史产物没有用量数据时不显示消耗行', () => {

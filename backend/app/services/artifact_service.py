@@ -246,6 +246,8 @@ class ArtifactService:
             "download_url": f"/api/v1/artifacts/{artifact.id}/download",
             "preview_url": f"/api/v1/artifacts/{artifact.id}/preview",
             "extra": extra,
+            # 与会话详情一致：素材名单独给一份，方便列表/右栏说明产物从哪来
+            "sources": [str(name) for name in (extra.get("sources") or [])],
             "has_preview_file": bool(preview_path and self.storage.exists(str(preview_path))),
             "has_text": bool(text_path and self.storage.exists(str(text_path))),
         }

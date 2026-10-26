@@ -7,7 +7,7 @@
  *   - 视口上方空间不足时自动翻到下方；
  *   - 滚动 / 缩放时收起，避免与目标错位。
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -197,6 +197,47 @@ describe('Tooltip', () => {
     );
     fireEvent.mouseEnter(screen.getByText('新建').parentElement as HTMLElement);
     expect(screen.getByText('⌘N')).toBeTruthy();
+  });
+
+  it('content 走富提示：多行、圆角卡片、左对齐（原生 title 做不到）', () => {
+    render(
+      <Tooltip
+        content={
+          <span>
+            <span>摘要_随笔_2026-10-26.docx</span>
+            <span>源自 随笔.docx</span>
+          </span>
+        }
+      >
+        <button type="button">产物</button>
+      </Tooltip>,
+    );
+    fireEvent.mouseEnter(screen.getByText('产物').parentElement as HTMLElement);
+    const bubble = tip();
+    expect(bubble?.className).toContain('rounded-[10px]');
+    expect(bubble?.className).toContain('text-left');
+    expect(bubble?.textContent).toContain('源自 随笔.docx');
+  });
+
+  it('delayMs 让提示晚一点出现，快速划过不弹气泡', () => {
+    vi.useFakeTimers();
+    render(
+      <Tooltip label="提示" delayMs={200}>
+        <button type="button">目标</button>
+      </Tooltip>,
+    );
+    const anchor = screen.getByText('目标').parentElement as HTMLElement;
+    fireEvent.mouseEnter(anchor);
+    expect(tip()).toBeNull();
+    // 还没到点就移出：计时器被清掉，永远不出现
+    fireEvent.mouseLeave(anchor);
+    act(() => vi.advanceTimersByTime(500));
+    expect(tip()).toBeNull();
+    // 正常停留够时间才出现
+    fireEvent.mouseEnter(anchor);
+    act(() => vi.advanceTimersByTime(200));
+    expect(tip()).not.toBeNull();
+    vi.useRealTimers();
   });
 
   it('滚动时收起，避免气泡与按钮错位', () => {

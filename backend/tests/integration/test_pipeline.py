@@ -126,6 +126,15 @@ def test_full_run_approved(client: httpx.Client):
     assert audit_run["approvals"][0]["decision"] == "approved"
     assert audit_run["artifacts"][0]["artifact_id"] == artifact_id
 
+    # 产物名带素材名、事件和快照都带来源：同一天多份产物，右栏才分得清哪份对哪份
+    artifact_event = next(data for name, data in events if name == "artifact.ready")
+    assert artifact_event["sources"] == ["会议记录.docx"]
+    assert "会议记录" in artifact_event["filename"]
+    assert meta["sources"] == ["会议记录.docx"]
+    detail = client.get(f"/api/v1/threads/{thread_id}").json()
+    generated = [item for item in detail["artifacts"] if item["type"] not in ("upload",)]
+    assert generated[0]["sources"] == ["会议记录.docx"]
+
     replay = client.get(f"/api/v1/runs/{run_id}/events", params={"after": 0}).json()
     assert len(replay["events"]) == len(events)
 

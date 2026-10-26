@@ -50,10 +50,17 @@ class LocalFileStorage:
         return text_path
 
     def new_artifact_path(self, filename: str) -> Path:
-        target = self.artifacts_root / safe_filename(filename)
-        if target.exists():
-            target = self.artifacts_root / f"{target.stem}_{new_id('d')[-4:]}{target.suffix}"
-        return ensure_within(target, self.artifacts_root)
+        target = ensure_within(self.artifacts_root / safe_filename(filename), self.artifacts_root)
+        if not target.exists():
+            return target
+        # 同名再生成（例如同一天出第二份摘要）：按 (2)(3) 往后排，别塞随机串——
+        # 用户在下载目录里要能一眼看出先后，随机四位看起来像乱码
+        index = 2
+        while True:
+            candidate = target.with_name(f"{target.stem}({index}){target.suffix}")
+            if not candidate.exists():
+                return ensure_within(candidate, self.artifacts_root)
+            index += 1
 
     def preview_path(self, artifact_path: Path) -> Path:
         return artifact_path.with_suffix(".preview.html")

@@ -342,6 +342,8 @@ class MockEngine:
                     size=artifact.size,
                     download_url=f"/api/v1/artifacts/{artifact.id}/download",
                     preview_url=f"/api/v1/artifacts/{artifact.id}/preview",
+                    # 右栏要说明「这份东西是从哪些素材来的」，同一天多份产物才分得清
+                    sources=list((artifact.extra or {}).get("sources") or [])[:5],
                 ),
             )
             conclusion = (

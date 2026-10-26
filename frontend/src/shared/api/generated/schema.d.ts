@@ -1023,6 +1023,11 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Sources
+             * @description 生成该产物的素材文件名；同一天多份产物靠它区分是哪一份
+             */
+            sources?: string[];
+            /**
              * Has Preview File
              * @default false
              */
@@ -1095,6 +1100,11 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Sources
+             * @description 生成该产物的素材文件名；同一天多份产物靠它区分是哪一份
+             */
+            sources?: string[];
+            /**
              * Has Preview File
              * @default false
              */
@@ -1145,6 +1155,11 @@ export interface components {
             extra?: {
                 [key: string]: unknown;
             };
+            /**
+             * Sources
+             * @description 生成该产物的素材文件名；同一天多份产物靠它区分是哪一份
+             */
+            sources?: string[];
             /**
              * Has Preview File
              * @default false

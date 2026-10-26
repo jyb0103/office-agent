@@ -3128,6 +3128,14 @@
             "type": "object",
             "title": "Extra"
           },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "生成该产物的素材文件名；同一天多份产物靠它区分是哪一份"
+          },
           "has_preview_file": {
             "type": "boolean",
             "title": "Has Preview File",
@@ -3254,6 +3262,14 @@
             "type": "object",
             "title": "Extra"
           },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "生成该产物的素材文件名；同一天多份产物靠它区分是哪一份"
+          },
           "has_preview_file": {
             "type": "boolean",
             "title": "Has Preview File",
@@ -3338,6 +3354,14 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Extra"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sources",
+            "description": "生成该产物的素材文件名；同一天多份产物靠它区分是哪一份"
           },
           "has_preview_file": {
             "type": "boolean",
