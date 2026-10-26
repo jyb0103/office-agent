@@ -267,9 +267,9 @@ export function Composer({
         onDrop={onDrop}
         className={`rounded-xl border bg-surface shadow-card transition-all ${
           dragging
-            ? 'border-brand border-dashed ring-4 ring-brand-soft'
+            ? 'composer-lit border-brand border-dashed'
             : hint
-              ? 'border-warn-line ring-4 ring-warn-soft'
+              ? 'composer-lit-warn border-warn-line'
               : waitingApproval
                 ? 'border-warn-line'
                 : 'composer-glow border-line-strong'

@@ -345,28 +345,48 @@ html.dark {
     0 0 0 5px var(--color-brand-soft);
 }
 
-/* 输入框外缘光晕：鼠标划进来就该看得出「这是能打字的地方」。
-   以前只有描边从 line-strong 变 brand-line（#d0d5dd → #c7d7fe），两个都是浅灰蓝、
-   差一眼看不出来，用户以为没有 hover 反馈。现在描边直接用品牌色 + 一圈柔光，
-   聚焦时（光标进去）再亮一档并加一层外发光。 */
+/* 输入框外缘光晕：从边框往外「散射」的柔光，不是套一圈硬描边。
+   上一版是 `0 0 0 5px` 的实心扩散环 —— 模糊半径为 0，等于在输入框外面又画了个蓝框，
+   停下来看很突兀。现在四层都是「大模糊 + 负扩散」：贴着边框只留一道发丝般的亮边，
+   越往外越淡、没有明确边界，像灯打在墙上散开的光。
+   hover 亮一档、聚焦再亮一档，只过渡阴影与描边，不会有「框一下跳出来」的观感。 */
 .composer-glow {
   transition:
-    box-shadow var(--dur-feedback) var(--ease-out),
-    border-color var(--dur-feedback) var(--ease-out);
+    box-shadow var(--dur-enter) var(--ease-out),
+    border-color var(--dur-enter) var(--ease-out);
 }
 .composer-glow:hover {
-  border-color: var(--color-brand-border);
+  border-color: color-mix(in srgb, var(--color-brand) 26%, var(--color-line-strong));
   box-shadow:
     var(--shadow-card),
-    0 0 0 4px color-mix(in srgb, var(--color-brand) 20%, transparent),
-    0 0 18px -6px color-mix(in srgb, var(--color-brand) 45%, transparent);
+    0 0 0 0.5px color-mix(in srgb, var(--color-brand) 8%, transparent),
+    0 0 16px -3px color-mix(in srgb, var(--color-brand) 14%, transparent),
+    0 0 42px -12px color-mix(in srgb, var(--color-brand) 22%, transparent);
 }
 .composer-glow:focus-within {
-  border-color: var(--color-brand);
+  border-color: color-mix(in srgb, var(--color-brand) 44%, var(--color-line-strong));
   box-shadow:
     var(--shadow-card),
-    0 0 0 5px color-mix(in srgb, var(--color-brand) 26%, transparent),
-    0 0 24px -4px color-mix(in srgb, var(--color-brand) 50%, transparent);
+    0 0 0 0.5px color-mix(in srgb, var(--color-brand) 14%, transparent),
+    0 0 20px -4px color-mix(in srgb, var(--color-brand) 22%, transparent),
+    0 0 52px -12px color-mix(in srgb, var(--color-brand) 30%, transparent),
+    0 0 110px -34px color-mix(in srgb, var(--color-brand) 42%, transparent);
+}
+
+/* 拖拽入框 / 输入框需要提醒时的同款散射：别再用 ring-4 那种硬环 */
+.composer-lit {
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 0.5px color-mix(in srgb, var(--color-brand) 14%, transparent),
+    0 0 20px -4px color-mix(in srgb, var(--color-brand) 22%, transparent),
+    0 0 52px -14px color-mix(in srgb, var(--color-brand) 26%, transparent);
+}
+.composer-lit-warn {
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 0.5px color-mix(in srgb, var(--color-warn) 16%, transparent),
+    0 0 18px -4px color-mix(in srgb, var(--color-warn) 20%, transparent),
+    0 0 48px -14px color-mix(in srgb, var(--color-warn) 24%, transparent);
 }
 
 /* 产物预览（mammoth 渲染的 docx HTML）：紧凑文档排版 */
