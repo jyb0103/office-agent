@@ -1,6 +1,7 @@
 /** 产物 feature：产物中心页、产物卡片与产物/上传接口。 */
 export { ArtifactsPage } from './ArtifactsPage';
 export { ArtifactCard } from './ArtifactCard';
+export { artifactTypeStyle, stripExtension } from './type-style';
 export { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 export {
   artifactsApi,

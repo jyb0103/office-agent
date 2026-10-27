@@ -4,11 +4,13 @@ import { Button } from '../../../shared/ui/primitives';
 import { PlanCard } from '../../runs';
 import { ToolCard } from '../../runs';
 import { SubagentCard } from '../../runs';
+import { ArtifactDelivery } from './ArtifactDelivery';
 import { ExecutionTrace } from './ExecutionTrace';
 import { InlineApproval } from './InlineApproval';
 import { MessageBubble } from './MessageBubble';
 import { ThinkingBlock } from './ThinkingBlock';
 import type { ApprovalDecision } from '../../../shared/types/events';
+import type { ArtifactItem } from '../../../shared/types/view';
 import type { ApprovalItem, NoteItem, TimelineItem, WorkbenchStatus } from '../state/workbench';
 import type { ReactNode } from 'react';
 
@@ -81,12 +83,15 @@ function renderTraceItem(item: TimelineItem): ReactNode {
 export function ChatStream({
   items,
   status,
+  artifacts = [],
   emptyState,
   approvals = [],
   onDecision = () => {},
 }: {
   items: TimelineItem[];
   status: WorkbenchStatus;
+  /** 本轮/本会话生成的文件：直接摆在对话末尾，能预览能下载 */
+  artifacts?: ArtifactItem[];
   emptyState: ReactNode;
   /** 审批卡内联在对话流里（右栏不再放审批）。 */
   approvals?: ApprovalItem[];
@@ -148,6 +153,9 @@ export function ChatStream({
             );
           })}
           <InlineApproval approvals={approvals} onDecision={onDecision} />
+
+          {/* 交付物跟在回复后面：跑完就能点开看、点一下下载，不用再跑去右栏找 */}
+          <ArtifactDelivery artifacts={artifacts} />
 
           {status === 'waiting_approval' ? (
             <div className="flex justify-center">

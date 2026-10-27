@@ -2,15 +2,15 @@
  * 右栏（RightPanel）单元测试。
  *
  * 守护的产品约束：
- * 1. 右栏 = 产物（输出）+ 本次素材（输入）两块，产物独占而不给素材留位置；
- * 2. 产物为空时不是一大块虚线空盒子，而是一行说明 + 可直接用的示例；
- * 3. 「本次运行」的耗时/用量/花费已经撤掉（那是审计页的活儿），不再出现在右栏；
- * 4. 「审计用量」是另一块东西（抽屉），这里只给一个入口，无运行记录时禁用。
+ * 1. 右栏是「产物仓库」：一行一个产物，可查看全部；
+ * 2. 「本次素材」已撤掉（素材在输入框和对话里都看得见，这里再列一遍只是重复）；
+ * 3. 「本次运行」的耗时/用量/花费、审批区都不在右栏（那是审计页和对话流的活儿）；
+ * 4. 「审计用量」只给一个入口，无运行记录时禁用。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RightPanel } from './RightPanel';
-import type { ArtifactItem, UploadItem } from '../state/workbench';
+import type { ArtifactItem } from '../state/workbench';
 
 vi.mock('../../artifacts', () => ({
   ArtifactCard: ({ artifact }: { artifact: ArtifactItem }) => (
@@ -34,25 +34,12 @@ function makeArtifact(overrides: Partial<ArtifactItem> = {}): ArtifactItem {
   };
 }
 
-function makeUpload(overrides: Partial<UploadItem> = {}): UploadItem {
-  return {
-    local_id: 'up_1',
-    filename: '会议记录.docx',
-    size: 2048,
-    status: 'parsed',
-    chars: 742,
-    error: null,
-    ...overrides,
-  };
-}
-
 function renderPanel(
   props: Partial<React.ComponentProps<typeof RightPanel>> = {},
 ): ReturnType<typeof render> {
   return render(
     <RightPanel
       artifacts={[]}
-      materials={[]}
       canAudit={false}
       onOpenAudit={() => {}}
       onOpenAllArtifacts={() => {}}
@@ -62,11 +49,11 @@ function renderPanel(
 }
 
 describe('RightPanel', () => {
-  it('只渲染产物与素材两块，不再有审批区与运行用量', () => {
+  it('只渲染产物仓库一块，素材区与审批区都不在', () => {
     renderPanel();
 
-    expect(screen.getByText('产物')).toBeTruthy();
-    expect(screen.getByLabelText('本次素材')).toBeTruthy();
+    expect(screen.getByText('产物仓库')).toBeTruthy();
+    expect(screen.queryByLabelText('本次素材')).toBeNull();
     expect(screen.queryByLabelText('本次运行')).toBeNull();
     expect(screen.queryByText('审批')).toBeNull();
     expect(screen.queryByText('当前无待审批动作')).toBeNull();
@@ -74,7 +61,7 @@ describe('RightPanel', () => {
 
   it('无产物时只留一行灰字，不再挂起步示例（示例属于输入框的活儿）', () => {
     renderPanel();
-    const empty = screen.getByText(/暂无产物/);
+    const empty = screen.getByText(/这个会话还没有文件/);
     expect(empty.tagName).toBe('P');
     expect(empty.className).toContain('text-faint');
     expect(screen.queryByText(/border-dashed/)).toBeNull();
@@ -90,44 +77,6 @@ describe('RightPanel', () => {
     expect(screen.getByText('1')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /查看全部产物/ }));
     expect(onOpenAllArtifacts).toHaveBeenCalledTimes(1);
-  });
-
-  it('本次素材列出文件名与解析字数，合计算在标题右侧', () => {
-    renderPanel({
-      materials: [
-        makeUpload(),
-        makeUpload({ local_id: 'up_2', filename: '数据.xlsx', chars: 1200 }),
-      ],
-    });
-
-    expect(screen.getByText('会议记录.docx')).toBeTruthy();
-    expect(screen.getByText('数据.xlsx')).toBeTruthy();
-    expect(screen.getByText('742 字')).toBeTruthy();
-    expect(screen.getByText('1,200 字')).toBeTruthy();
-    // 1,942 字合计
-    expect(screen.getByText(/共 1,942 字/)).toBeTruthy();
-  });
-
-  it('没有素材时说明这轮按模板成文，不铺空列表', () => {
-    renderPanel();
-    expect(screen.getByText(/这轮没传素材/)).toBeTruthy();
-  });
-
-  it('解析失败 / 上传中的素材给出对应状态，而不是显示 0 字', () => {
-    renderPanel({
-      materials: [
-        makeUpload({ local_id: 'up_2', filename: '坏文件.pdf', status: 'error', chars: 0 }),
-        makeUpload({
-          local_id: 'up_3',
-          filename: '上传中.docx',
-          status: 'uploading',
-          progress: 42,
-        }),
-      ],
-    });
-
-    expect(screen.getByText('解析失败')).toBeTruthy();
-    expect(screen.getByText('42%')).toBeTruthy();
   });
 
   it('可审计时点「审计用量」触发回调，无运行记录时禁用', () => {

@@ -28,15 +28,18 @@ test.describe('冒烟：页面可达', () => {
     await expect(page.getByRole('link', { name: /返回首页/ }).first()).toBeVisible();
   });
 
-  test('右栏只保留产物（素材框与审批区都已移除）', async ({ page }) => {
+  test('右栏默认收起，展开后是产物仓库（素材区已删）', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    await expect(page.getByText('产物', { exact: true }).first()).toBeVisible();
+    // 交付物已经摆在对话里，右栏是「回头翻」的次要视图，默认不占宽度
+    await expect(page.getByRole('button', { name: '展开右栏' })).toBeVisible();
+    await expect(page.locator('aside')).toHaveCount(1); // 只有左栏
+
+    await page.getByRole('button', { name: '展开右栏' }).click();
+    await expect(page.getByText('产物仓库')).toBeVisible();
+    await expect(page.getByText('本次素材')).toHaveCount(0);
     // 审批已内联进对话流，右栏不再有独立审批区
     await expect(page.getByText('审批', { exact: true })).toHaveCount(0);
-    // 素材区已按需求删除，不应再渲染空态框
-    await expect(page.getByText('暂无素材')).toBeHidden();
-    await expect(page.getByText('点击输入区回形针上传会议记录或素材')).toBeHidden();
   });
 
   test('顶栏 hover 提示不被视口裁切', async ({ page }) => {
@@ -65,8 +68,9 @@ test.describe('冒烟：页面可达', () => {
 test.describe('Mock 模式：新交互', () => {
   test('右栏只放产物（审批已搬进对话流）', async ({ page }) => {
     await page.goto('/?mock=1');
+    await page.getByRole('button', { name: '展开右栏' }).click();
 
-    await expect(page.getByText('产物', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('产物仓库')).toBeVisible();
     // 审批独立面板与「无待办」徽标都从右栏撤掉，审批卡只在对话流里出现
     await expect(page.getByText('审批', { exact: true })).toHaveCount(0);
     await expect(page.getByText('当前无待审批动作')).toHaveCount(0);
@@ -75,17 +79,16 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('button', { name: '充值', exact: true })).toHaveCount(0);
   });
 
-  test('右栏：产物空态一句说明，底部是「本次素材」', async ({ page }) => {
+  test('产物仓库：空态一句话，不再有「本次素材」', async ({ page }) => {
     await page.goto('/?mock=1');
+    await page.getByRole('button', { name: '展开右栏' }).click();
     const rail = page.locator('aside').last();
 
     // 产物空态：一行说明就够，起步示例已经撤掉（那是输入框的活儿）
-    await expect(rail.getByText(/暂无产物/)).toBeVisible();
+    await expect(rail.getByText(/这个会话还没有文件/)).toBeVisible();
     await expect(rail.getByText('可以先让我做这些')).toHaveCount(0);
-    // 底部改成「本次素材」：耗时/用量/花费那套已撤（属于审计页），
-    // 这里只回答「这轮读了什么」
-    await expect(rail.getByText('本次素材')).toBeVisible();
-    await expect(rail.getByText(/这轮没传素材/)).toBeVisible();
+    // 底部「本次素材」已按需求删除：素材在输入框和对话里都看得见
+    await expect(rail.getByText('本次素材')).toHaveCount(0);
     await expect(rail.getByText('本次运行')).toHaveCount(0);
   });
 
@@ -108,6 +111,7 @@ test.describe('Mock 模式：新交互', () => {
     await page.goto('/?mock=1');
     // 顶栏那个「审计」按钮已删：它跟主题、右栏开关挤在一起，且右栏本来就有按会话的入口
     await expect(page.getByRole('button', { name: '审计', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '展开右栏' }).click();
     await expect(page.getByRole('button', { name: '打开审计用量' })).toBeVisible();
   });
 
@@ -118,7 +122,8 @@ test.describe('Mock 模式：新交互', () => {
     // 模板区回来了：三个内置模板 + 添加个人模板
     await expect(page.getByText('模板', { exact: true })).toBeVisible();
     for (const label of ['周报', '会议纪要', '文件摘要']) {
-      await expect(page.getByRole('button', { name: new RegExp(label) })).toBeVisible();
+      // 以模板名开头：行的删除键叫「删除模板「周报」」，不加锚点会命中两个
+      await expect(page.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
     }
     await expect(page.getByRole('button', { name: '添加个人模板' })).toBeVisible();
 
@@ -172,11 +177,27 @@ test.describe('Mock 模式：新交互', () => {
     expect(box?.y ?? 0).toBeGreaterThan(4);
   });
 
+  test('模板：hover 出现删除，两步确认后消失，还能从「恢复默认」找回', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const rail = page.locator('aside').first();
+    const row = rail.locator('div.group', { hasText: '600 字周报草稿' }).first();
+
+    await row.hover();
+    await row.getByRole('button', { name: '删除模板「周报」' }).click();
+    // 先问一句再删，避免手滑
+    await row.getByRole('button', { name: '确认删除模板「周报」' }).click();
+    await expect(rail.getByRole('button', { name: /^周报/ })).toHaveCount(0);
+
+    // 删的是内置模板：给一条能找回来的路
+    await rail.getByRole('button', { name: /恢复默认（1）/ }).click();
+    await expect(rail.getByRole('button', { name: /^周报/ })).toBeVisible();
+  });
+
   test('模板：点「周报」把提示词填进输入框，不直接发送', async ({ page }) => {
     await page.goto('/?mock=1');
     const rail = page.locator('aside').first();
 
-    await rail.getByRole('button', { name: /周报/ }).click();
+    await rail.getByRole('button', { name: /^周报/ }).click();
     await expect(page.getByLabel('任务输入框')).toHaveValue(/600 字周报/);
     // 只填不发：用户还得补素材、改措辞
     await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0);
@@ -184,8 +205,9 @@ test.describe('Mock 模式：新交互', () => {
 
   test('右栏底部有桌面端入口，点开给安装指引', async ({ page }) => {
     await page.goto('/?mock=1');
+    await page.getByRole('button', { name: '展开右栏' }).click();
 
-    const entry = page.getByRole('button', { name: /下载桌面端|桌面端已就绪/ });
+    const entry = page.getByRole('button', { name: /安装桌面端|桌面端已就绪/ });
     await expect(entry).toBeVisible();
     await entry.click();
 
@@ -198,6 +220,35 @@ test.describe('Mock 模式：新交互', () => {
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('桌面端是真的可安装：manifest 有效 + Service Worker 已接管', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // manifest 能被浏览器解析，且带 192/512 图标——少了这两条，Chrome 不给安装入口
+    const manifest = await page.evaluate(async () => {
+      const response = await fetch('/manifest.webmanifest');
+      return response.json() as Promise<{ display?: string; icons?: { sizes?: string }[] }>;
+    });
+    expect(manifest.display).toBe('standalone');
+    const sizes = (manifest.icons ?? []).map((icon) => icon.sizes ?? '');
+    expect(sizes).toContain('192x192');
+    expect(sizes).toContain('512x512');
+
+    // SW 注册成功才有安装资格
+    await page.waitForFunction(
+      async () => Boolean(await navigator.serviceWorker.getRegistration()),
+      undefined,
+      { timeout: 15_000 },
+    );
+
+    // 用浏览器自己的可安装性检查来判分：除了「无痕窗口」这一条，
+    // 不允许有任何错误（少了图标/display/start_url/SW 都会在这里报出来）
+    const client = await page.context().newCDPSession(page);
+    const { installabilityErrors } = (await client.send('Page.getInstallabilityErrors')) as {
+      installabilityErrors: { errorId: string }[];
+    };
+    expect(installabilityErrors.map((item) => item.errorId)).toEqual(['in-incognito']);
   });
 
   test('最近会话可分享：五个渠道 + 导出 .md', async ({ page }) => {
@@ -312,6 +363,23 @@ test.describe('Mock 模式：新交互', () => {
     await page.getByRole('button', { name: '模型选择' }).click();
     await expect(page.getByText('本地 mock', { exact: true })).toBeVisible();
     await expect(page.getByRole('link', { name: /前往设置管理/ })).toBeVisible();
+  });
+
+  test('跑完一轮：对话里直接给出产物卡，能预览能下载', async ({ page }) => {
+    await page.goto('/?mock=1');
+    await page.getByLabel('任务输入框').fill('把这份材料整理成 600 字周报');
+    await page.getByRole('button', { name: '发送' }).click();
+
+    const approve = page.getByRole('button', { name: /批准并继续/ });
+    await expect(approve).toBeVisible({ timeout: 20_000 });
+    await approve.click();
+    await expect(page.getByText('运行完成')).toBeVisible({ timeout: 20_000 });
+
+    // 交付物不再只写在回复里：回复下面直接摆一张能操作的卡
+    const delivery = page.getByLabel('本次产物');
+    await expect(delivery).toBeVisible();
+    await expect(delivery.getByRole('link', { name: /下载/ })).toBeVisible();
+    await expect(delivery.getByRole('button', { name: /预览/ })).toBeVisible();
   });
 
   test('会话条目 ⋮ 菜单：置顶 / 重命名 / 删除', async ({ page }) => {

@@ -17,7 +17,7 @@
  * - 添加按钮自己说状态：点完直接变「已添加」，不再靠顶部横幅确认；
  * - 启用/停用、移除收成行内小图标（移除是软删，技能库里还能再加回来）。
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   IconBook,
   IconCheck,
@@ -41,6 +41,7 @@ import { Markdown } from '../../shared/ui/Markdown';
 import { PageShell } from '../../shared/ui/PageShell';
 import { Button, CardError, CardLoading, IconButton, Modal } from '../../shared/ui/primitives';
 import { promptPacksApi } from './api';
+import { SkillImportGuide } from './components/SkillImportGuide';
 import { usePlugins } from './usePlugins';
 import { useSkills } from './useSkills';
 import type { CatalogSkill, PromptPack, SkillItem } from './api';
@@ -48,7 +49,7 @@ import type { PluginInfo } from './usePlugins';
 import type { ReactNode } from 'react';
 
 // 340px 起：1280 宽下排三列（和参考的商店列表一致），再窄自动降到两列/一列
-const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-x-3';
+const GRID_CLASS = 'grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-2.5';
 
 /** 图标键 → 图标组件（SKILL.md 里写 `icon: doc` 这种）。 */
 const GLYPHS: Record<string, typeof IconFile> = {
@@ -123,12 +124,16 @@ function StoreRow({
 }) {
   return (
     <article
-      className="group flex items-start gap-2.5 rounded-control px-2.5 py-2.5 transition-colors hover:bg-surface-hover"
+      className="group flex h-full items-start gap-2.5 rounded-card border border-line bg-surface px-3 py-3 transition-colors hover:border-line-strong hover:shadow-card"
       title={hint}
     >
       <Glyph icon={icon} tone={tone} />
-      <div className="min-w-0 flex-1">
-        <div className="flex min-h-6 items-center gap-2">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/*
+          动作槽固定 28px 高（h-7）：技能行里「添加」是 28px 的按钮、「已添加」只是一行字，
+          两种状态高度不一样，同一行的标题就会被顶得高低不齐——之前看着像栅格错位。
+        */}
+        <div className="flex h-7 items-center gap-2">
           <h3 className="min-w-0 flex-1 truncate text-mini font-semibold text-ink" title={title}>
             {title}
           </h3>
@@ -138,7 +143,7 @@ function StoreRow({
         <p className="mt-0.5 line-clamp-2 min-h-[2.6em] text-caption leading-snug text-muted">
           {description}
         </p>
-        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-faint">
+        <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1 text-[11px] text-faint">
           {meta}
         </div>
       </div>
@@ -400,7 +405,7 @@ export function SkillsPage() {
   const [tab, setTab] = useState<StoreTab>('skills');
   const [keyword, setKeyword] = useState('');
   const [category, setCategory] = useState(ALL);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const loadPacks = useCallback(async () => {
     try {
@@ -495,21 +500,10 @@ export function SkillsPage() {
       description="插件是 Agent 的工具能力，随应用发布、常驻启用；技能是可复用的做法包，添加后才写进系统提示词——不添加就不占上下文。"
       actions={
         <span className="flex items-center gap-2">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".md,.markdown"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) void skills.importFile(file);
-            }}
-          />
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => fileRef.current?.click()}
+            onClick={() => setImportOpen(true)}
             leading={<IconPlus size={13} />}
           >
             导入技能
@@ -686,6 +680,19 @@ export function SkillsPage() {
       )}
 
       {packsOpen ? <PacksModal packs={packs} onClose={() => setPacksOpen(false)} /> : null}
+
+      {/* 导入技能：不再是「直接弹系统文件框」，先给三步引导 + 可下载的模板 */}
+      {importOpen ? (
+        <SkillImportGuide
+          importing={skills.busyName === '__import__'}
+          notice={skills.notice}
+          onImport={(file) => void skills.importFile(file)}
+          onClose={() => {
+            setImportOpen(false);
+            skills.dismissNotice();
+          }}
+        />
+      ) : null}
     </PageShell>
   );
 }

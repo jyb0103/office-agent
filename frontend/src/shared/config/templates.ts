@@ -16,7 +16,7 @@ export const TASK_TEMPLATES: TaskTemplate[] = [
     label: '周报',
     hint: '600 字周报草稿',
     icon: 'doc',
-    prompt: '把这份材料整理成 600 字周报，发我邮箱草稿',
+    prompt: '把这份材料整理成 600 字周报，输出成 Word 文档',
   },
   {
     id: 'minutes',

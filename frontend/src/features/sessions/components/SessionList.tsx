@@ -4,6 +4,11 @@ import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
 import {
+  hideTemplate,
+  loadHiddenTemplates,
+  restoreTemplates,
+} from '../../../shared/lib/template-prefs';
+import {
   addUserTemplate,
   loadUserTemplates,
   MAX_LABEL_LENGTH,
@@ -259,6 +264,7 @@ export function SessionList({
   onLoadAllIds,
   projectsSlot,
 }: SessionListProps) {
+  const toast = useToast();
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -271,6 +277,10 @@ export function SessionList({
   /** 会话搜索：只过滤标题，条数一多（26+）靠翻页找太慢 */
   const [query, setQuery] = useState('');
   const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(() => loadUserTemplates());
+  /** 内置模板的隐藏名单：可以删，但要能找回来（标题右侧「恢复默认」） */
+  const [hiddenTemplates, setHiddenTemplates] = useState<string[]>(() => loadHiddenTemplates());
+  /** 哪条模板正在二次确认删除 */
+  const [confirmTemplateId, setConfirmTemplateId] = useState<string | null>(null);
   const [addingTemplate, setAddingTemplate] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
@@ -439,23 +449,27 @@ export function SessionList({
     setRenamingId(null);
   };
 
-  /** 模板行：图标 + 名称 + 一句说明；右边可选挂一个删除键。 */
+  /** 模板行：图标 + 名称 + 一句说明；右边 hover 才出现的删除键（两步确认）。 */
   const renderTemplateRow = (
     key: string,
     icon: (typeof TEMPLATE_ICON)[keyof typeof TEMPLATE_ICON],
     label: string,
     hint: string,
     onClick: () => void,
-    trailing?: ReactNode,
+    onDelete?: () => void,
+    deleteLabel?: string,
   ) => {
     const Icon = icon;
+    const confirming = confirmTemplateId === key;
     return (
       <div key={key} className="group relative">
-        <Tooltip label={hint} side="top">
+        {/* 包整行按钮必须给 `block w-full`：Tooltip 默认是 inline-flex，
+            里面的 w-full 会退化成「文字那么宽」，悬停底色就短一截、盖不满整行。 */}
+        <Tooltip label={hint} side="top" className="block w-full">
           <button
             type="button"
             onClick={onClick}
-            className="flex w-full items-center gap-2 rounded-control py-1 pr-6 pl-2 text-left transition-colors hover:bg-surface-hover"
+            className="flex w-full items-center gap-2 rounded-control py-1 pr-8 pl-2 text-left transition-colors hover:bg-surface-hover"
           >
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
               <Icon size={12} />
@@ -468,7 +482,42 @@ export function SessionList({
             </span>
           </button>
         </Tooltip>
-        {trailing}
+
+        {/* 删除：跟最近会话同一种形态——hover 才出现，点开先问一句，✓ 才真删 */}
+        {onDelete ? (
+          <div className="absolute top-1/2 right-1 -translate-y-1/2">
+            {confirming ? (
+              <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-0.5 py-0.5 shadow-card">
+                <IconButton
+                  label={`确认删除模板「${label}」`}
+                  tone="danger"
+                  className="h-6 w-6"
+                  onClick={() => {
+                    onDelete();
+                    setConfirmTemplateId(null);
+                  }}
+                >
+                  <IconCheck size={11} />
+                </IconButton>
+                <IconButton
+                  label="取消删除"
+                  className="h-6 w-6"
+                  onClick={() => setConfirmTemplateId(null)}
+                >
+                  <IconX size={11} />
+                </IconButton>
+              </div>
+            ) : (
+              <IconButton
+                label={deleteLabel ?? `删除模板「${label}」`}
+                className="h-6 w-6 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 hover:text-danger max-sm:opacity-100"
+                onClick={() => setConfirmTemplateId(key)}
+              >
+                <IconTrash size={11} />
+              </IconButton>
+            )}
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -512,16 +561,38 @@ export function SessionList({
       </div>
 
       <div className="px-3 pt-2">
-        <SectionLabel className="mb-1">模板</SectionLabel>
+        <div className="mb-1 flex items-center justify-between gap-1">
+          <SectionLabel>模板</SectionLabel>
+          {/* 删掉的内置模板可以从这里找回来：不做「删了就没了」的死路 */}
+          {hiddenTemplates.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                setHiddenTemplates(restoreTemplates());
+                toast.show('已恢复默认模板', { tone: 'ok' });
+              }}
+              className="shrink-0 rounded-chip px-1 py-0.5 text-[10px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+            >
+              恢复默认（{hiddenTemplates.length}）
+            </button>
+          ) : null}
+        </div>
         <div className="space-y-0.5">
-          {TASK_TEMPLATES.map((template) =>
-            renderTemplateRow(
-              template.id,
-              TEMPLATE_ICON[template.icon],
-              template.label,
-              template.hint,
-              () => onTemplate(template),
-            ),
+          {TASK_TEMPLATES.filter((template) => !hiddenTemplates.includes(template.id)).map(
+            (template) =>
+              renderTemplateRow(
+                template.id,
+                TEMPLATE_ICON[template.icon],
+                template.label,
+                template.hint,
+                () => onTemplate(template),
+                () => {
+                  setHiddenTemplates(hideTemplate(template.id));
+                  toast.show(`已删除模板「${template.label}」，可在「恢复默认」里找回`, {
+                    tone: 'info',
+                  });
+                },
+              ),
           )}
 
           {userTemplates.map((template) =>
@@ -538,13 +609,10 @@ export function SessionList({
                   icon: 'user',
                   prompt: template.prompt,
                 }),
-              <IconButton
-                label={`删除模板「${template.label}」`}
-                className="absolute top-1/2 right-0 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
-                onClick={() => setUserTemplates(removeUserTemplate(template.id))}
-              >
-                <IconX size={11} />
-              </IconButton>,
+              () => {
+                setUserTemplates(removeUserTemplate(template.id));
+                toast.show(`已删除模板「${template.label}」`, { tone: 'info' });
+              },
             ),
           )}
 

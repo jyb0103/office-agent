@@ -305,7 +305,11 @@ describe('ChatStream', () => {
           created_at: AT,
         },
       },
-      { kind: 'message', id: 'm9', message: message({ content: '摘要已生成，可在产物中心下载。' }) },
+      {
+        kind: 'message',
+        id: 'm9',
+        message: message({ content: '摘要已生成，可在产物中心下载。' }),
+      },
     ];
 
     render(<ChatStream items={itemsWithNote} status="done" emptyState={null} />);

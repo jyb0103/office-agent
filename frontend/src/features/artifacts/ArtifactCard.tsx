@@ -1,67 +1,26 @@
 import { useState } from 'react';
 import { formatBytes, formatCost, formatDateTime, formatNumber } from '../../shared/lib/format';
-import {
-  IconDoc,
-  IconDownload,
-  IconEye,
-  IconFile,
-  IconPdf,
-  IconSheet,
-  IconText,
-} from '../../shared/ui/Icons';
+import { IconDownload, IconEye } from '../../shared/ui/Icons';
 import { IconButton, Tooltip } from '../../shared/ui/primitives';
 import { ARTIFACT_TYPE_LABELS, artifactsApi } from './api';
 import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
+import { artifactTypeStyle, stripExtension } from './type-style';
 import type { ArtifactItem } from '../../shared/types/view';
-import type { ComponentType } from 'react';
 
 /**
  * 产物行（工作台右栏）。
  *
  * 参照文件浏览器的做法：一行一个文件，只有「类型图标 + 文件名 + 类型标签」，
- * 类型/大小/来源/花费收进 hover 提示。以前所有产物都用同一个文件图标 + 同一个蓝色块，
- * 一列 DOCX / PDF / TXT 长得完全一样，只能靠读文件名尾巴猜。
+ * 类型/大小/来源/花费收进 hover 提示。
  *
  * 提示不用浏览器原生 title：那是白底直角系统气泡，跟暗色界面格格不入，
  * 也没法排版「从哪份素材来、花了多少」这类多行信息。
  */
-const TYPE_STYLE: Record<
-  string,
-  { tile: string; chip: string; icon: ComponentType<{ size?: number }> }
-> = {
-  docx: { tile: 'bg-brand-soft text-brand', chip: 'bg-brand-soft text-brand', icon: IconDoc },
-  xlsx: { tile: 'bg-ok-soft text-ok', chip: 'bg-ok-soft text-ok', icon: IconSheet },
-  pdf: { tile: 'bg-danger-soft text-danger', chip: 'bg-danger-soft text-danger', icon: IconPdf },
-  txt: {
-    tile: 'bg-surface-sunken text-muted',
-    chip: 'bg-surface-sunken text-muted',
-    icon: IconText,
-  },
-  md: { tile: 'bg-accent-soft text-accent', chip: 'bg-accent-soft text-accent', icon: IconText },
-  upload: {
-    tile: 'bg-accent-soft text-accent',
-    chip: 'bg-accent-soft text-accent',
-    icon: IconFile,
-  },
-};
-
-const FALLBACK_STYLE = {
-  tile: 'bg-surface-sunken text-muted',
-  chip: 'bg-surface-sunken text-muted',
-  icon: IconFile,
-};
-
-/** `周报_2026-W43.docx` → `周报_2026-W43`：扩展名交给右侧的类型标签，别在名字里重复一遍。 */
-function stripExtension(filename: string): string {
-  const dot = filename.lastIndexOf('.');
-  return dot > 0 ? filename.slice(0, dot) : filename;
-}
-
 export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const tokens = artifact.tokens ?? 0;
   const typeLabel = ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type;
-  const style = TYPE_STYLE[artifact.type] ?? FALLBACK_STYLE;
+  const style = artifactTypeStyle(artifact.type);
   const Icon = style.icon;
   const ext = artifact.filename.split('.').pop() ?? artifact.type;
   const metaHint = `${typeLabel} · ${formatBytes(artifact.size)} · ${formatDateTime(artifact.created_at)}`;

@@ -15,7 +15,6 @@ import { EmptyState } from './components/EmptyState';
 import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
-import { selectMaterials } from './state/selectors';
 import { useWorkbench } from './state/useWorkbench';
 import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { OutputFormat } from '../../shared/config/output-formats';
@@ -41,10 +40,8 @@ export function WorkbenchPage() {
   const [activeProject, setActiveProject] = useState<ProjectSummary | null>(null);
   const [projectFiles, setProjectFiles] = useState<string[] | null>(null);
   const [draft, setDraft] = useState('');
-  // <1024px 默认收起右栏（转为抽屉），桌面默认展开
-  const [rightOpen, setRightOpen] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 1024,
-  );
+  // 右栏默认收起：交付物已经摆在对话里，仓库是「回头翻」时才展开的次要视图
+  const [rightOpen, setRightOpen] = useState(false);
   // 断位跟踪：桌面渲染常驻侧栏，移动端渲染抽屉；两者只挂载一份，避免重复控件
   const [isDesktop, setIsDesktop] = useState(
     () => typeof window === 'undefined' || window.matchMedia('(min-width: 1024px)').matches,
@@ -69,6 +66,14 @@ export function WorkbenchPage() {
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
   }, []);
+
+  // 桌面端图标的「新建会话」快捷方式：/?new=1 进来直接开一张空白会话，再把参数抹掉
+  const newThreadShortcut = controller.newThread;
+  useEffect(() => {
+    if (new URLSearchParams(location.search).get('new') !== '1') return;
+    newThreadShortcut();
+    navigate('/', { replace: true });
+  }, [location.search, newThreadShortcut, navigate]);
 
   const isMock = isMockMode();
 
@@ -138,8 +143,6 @@ export function WorkbenchPage() {
   const rightPanel = (
     <RightPanel
       artifacts={state.artifacts}
-      // 素材跟会话走：发出去之后输入区会清空，这里回落到最近一次读到的素材清单
-      materials={selectMaterials(state)}
       canAudit={canAudit}
       onOpenAudit={openAudit}
       onOpenAllArtifacts={() => navigate('/artifacts')}
@@ -212,6 +215,7 @@ export function WorkbenchPage() {
         <ChatStream
           items={state.timeline}
           status={state.status}
+          artifacts={state.artifacts}
           approvals={state.approvals}
           onDecision={(approvalId, decision) =>
             void controller.submitApproval(approvalId, decision)

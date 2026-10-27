@@ -390,6 +390,8 @@ export function Modal({
     if (!nodes || nodes.length === 0) return;
     const first = nodes[0];
     const last = nodes[nodes.length - 1];
+    // noUncheckedIndexedAccess：查不到节点就当作没有可聚焦元素
+    if (!first || !last) return;
     const active = document.activeElement;
     if (event.shiftKey && (active === first || active === dialogRef.current)) {
       event.preventDefault();

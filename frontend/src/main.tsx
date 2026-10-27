@@ -17,3 +17,17 @@ createRoot(container).render(
     <App />
   </StrictMode>,
 );
+
+/**
+ * 注册 Service Worker：安装成桌面端的前提（浏览器要求有 SW + manifest 才允许安装）。
+ *
+ * 开发态也注册：不然在 localhost 上看不到「一键安装」，无从验证。
+ * sw.js 里对 /src/、/@vite、HMR 带 ?t= 的请求一律直连不缓存，改代码照样即时生效。
+ */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* 注册失败（隐私模式 / 老浏览器）：安装入口自动回落到手动指引 */
+    });
+  });
+}

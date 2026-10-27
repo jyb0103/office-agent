@@ -20,7 +20,7 @@ export interface SkillItem {
 }
 
 /** 技能库里「可以添加」的技能：已安装的不再重复出现在可添加列表里。 */
-export interface CatalogSkill extends Omit<SkillItem, 'enabled'> {
+export interface CatalogSkill extends SkillItem {
   slug: string;
   installed: boolean;
 }

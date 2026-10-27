@@ -70,6 +70,7 @@ function mockCatalog(patch: Record<string, unknown> = {}) {
     icon: 'minutes',
     badge: '必备精选',
     content_chars: 640,
+    enabled: true,
     installed: false,
     ...patch,
   };

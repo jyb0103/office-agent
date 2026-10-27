@@ -36,6 +36,7 @@ function renderList(patch: Partial<SessionListProps> = {}) {
     onNew: vi.fn(),
     onSelect: vi.fn(),
     onRetry: vi.fn(),
+    onTemplate: vi.fn(),
     onRename: vi.fn(),
     onTogglePin: vi.fn(),
     onDelete: vi.fn(),
@@ -123,8 +124,10 @@ describe('最近会话：批量清理', () => {
     expect(boxes).toHaveLength(3);
     expect(boxes.every((box) => box.getAttribute('aria-checked') === 'false')).toBe(true);
 
-    fireEvent.click(boxes[0]);
-    expect(boxes[0].getAttribute('aria-checked')).toBe('true');
+    const firstBox = boxes[0];
+    expect(firstBox).toBeDefined();
+    fireEvent.click(firstBox!);
+    expect(firstBox!.getAttribute('aria-checked')).toBe('true');
     // 选择模式下点行是「勾选」，不能顺手把会话切走
     expect(props.onSelect).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /删除选中（1）/ })).toBeInTheDocument();
@@ -176,5 +179,57 @@ describe('最近会话：批量清理', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+});
+
+describe('模板：删除与恢复', () => {
+  const HIDDEN_KEY = 'office-agent.hidden-templates.v1';
+
+  function reset() {
+    window.localStorage.removeItem(HIDDEN_KEY);
+    window.localStorage.removeItem('office-agent.user-templates.v1');
+  }
+
+  it('内置模板走两步确认：点垃圾桶先问，确认后才消失', () => {
+    reset();
+    renderList();
+
+    expect(screen.getByText('周报')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '删除模板「周报」' }));
+    // 先出 ✓ / ✕，不直接删
+    expect(screen.getByRole('button', { name: '确认删除模板「周报」' })).toBeTruthy();
+    expect(screen.getByText('周报')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '确认删除模板「周报」' }));
+    expect(screen.queryByText('周报')).toBeNull();
+    // 记进本地：下次打开还是删掉的状态
+    expect(window.localStorage.getItem(HIDDEN_KEY)).toContain('weekly');
+    reset();
+  });
+
+  it('删了的内置模板能从「恢复默认」找回来', () => {
+    reset();
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['weekly']));
+    renderList();
+
+    expect(screen.queryByText('周报')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /恢复默认（1）/ }));
+    expect(screen.getByText('周报')).toBeTruthy();
+    reset();
+  });
+
+  it('个人模板删除后不再出现在列表里', () => {
+    reset();
+    window.localStorage.setItem(
+      'office-agent.user-templates.v1',
+      JSON.stringify([{ id: 'utpl_1', label: '我的模板', prompt: '按我的格式写', created_at: '' }]),
+    );
+    renderList();
+
+    expect(screen.getByText('我的模板')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '删除模板「我的模板」' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认删除模板「我的模板」' }));
+    expect(screen.queryByText('我的模板')).toBeNull();
+    reset();
   });
 });
