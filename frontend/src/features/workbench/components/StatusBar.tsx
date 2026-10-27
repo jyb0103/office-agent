@@ -1,8 +1,11 @@
+import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import {
   IconAlertTriangle,
   IconInfo,
+  IconMoon,
   IconPanelRight,
   IconRefresh,
+  IconSun,
   IconX,
 } from '../../../shared/ui/Icons';
 import { Badge, Button, IconButton } from '../../../shared/ui/primitives';
@@ -46,6 +49,8 @@ export function StatusBar({
 }) {
   const effectiveMode = mode ?? health.mode;
   const connectionMeta = CONNECTION[connection];
+  const theme = useTheme();
+  const themeLabel = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
 
   return (
     <header className="shrink-0 border-b border-line bg-surface">
@@ -53,7 +58,7 @@ export function StatusBar({
         标题行：产品名 + 运行模式。
         以前这条横跨整个窗口，左栏被压到下面一截；现在它属于**对话区**，
         左栏从顶端直接开始（对齐参考软件的窗口结构）。
-        主题切换挪到左栏底部工具条，这里只留「右栏开关」——一行里塞太多开关会抢注意力。
+        右侧只放两枚图标：主题（太阳/月亮）+ 右栏开关——都是「切一下」的即时动作。
       */}
       <div className="flex h-12 items-center gap-2.5 px-4">
         <span className="truncate text-mini font-semibold tracking-tight text-ink">
@@ -86,6 +91,11 @@ export function StatusBar({
         ) : null}
 
         <div className="ml-auto flex items-center gap-1">
+          {/* 主题：只留一枚太阳/月亮图标，跟右栏开关同排。
+              不上文字标签——标题行是「静默」的一行，图标一眼够用。 */}
+          <IconButton label={themeLabel} onClick={toggleTheme}>
+            {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
+          </IconButton>
           <IconButton
             label={rightOpen ? '收起右栏' : '展开右栏'}
             onClick={onToggleRightPanel}

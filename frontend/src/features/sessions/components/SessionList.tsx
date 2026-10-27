@@ -3,7 +3,6 @@ import { NavLink } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
-import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import {
   addUserTemplate,
   loadUserTemplates,
@@ -21,7 +20,6 @@ import {
   IconDots,
   IconFile,
   IconList,
-  IconMoon,
   IconPencil,
   IconPin,
   IconPlus,
@@ -29,7 +27,6 @@ import {
   IconSearch,
   IconSettings,
   IconSparkle,
-  IconSun,
   IconText,
   IconTrash,
   IconWand,
@@ -275,7 +272,6 @@ export function SessionList({
   const [query, setQuery] = useState('');
   const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(() => loadUserTemplates());
   const [addingTemplate, setAddingTemplate] = useState(false);
-  const theme = useTheme();
   const moreRef = useRef<HTMLDivElement>(null);
 
   const keyword = query.trim().toLowerCase();
@@ -428,8 +424,9 @@ export function SessionList({
   }, [activeSession, onTogglePin, onDelete, selecting]);
 
   const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
-  // 底部工具条按参考软件排成一行：产物 / 用量 / 设置 / 主题 + 「更多」收剩下的入口。
-  // 主题不跳页，所以单独作为一个按钮；技能、知识库进「更多」，不再和常用入口抢格子。
+  // 底部工具条按参考软件排成一行：产物 / 用量 / 设置 + 「更多」收剩下的入口。
+  // 主题不在这一行：它是「切外观」不是「去哪」，跟这几个入口并排会被当成页面入口，
+  // 已挪回对话区标题行右侧，和右栏开关做成一排图标。
   const dockKeys = ['artifacts', 'audit', 'settings'] as const;
   const dockItems = dockKeys
     .map((key) => navItems.find((item) => item.key === key))
@@ -477,7 +474,9 @@ export function SessionList({
   };
 
   return (
-    <aside className="flex h-full w-rail shrink-0 flex-col border-r border-line bg-surface">
+    /* 卡片式布局：左栏是浮在画布上的一块独立圆角面板（边框 + 细阴影），
+       不再用一条竖线与对话区硬拼——三块面板各自成卡片，靠间隙分段。 */
+    <aside className="flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
       <div className="space-y-2 px-3 pt-2.5 pb-1">
         <Button
           variant="primary"
@@ -845,9 +844,9 @@ export function SessionList({
         ) : null}
       </div>
 
-      {/* 底部工具条：产物 / 用量 / 设置 / 主题 + 「更多」。
-          主题放在这里是刻意的——它跟这几个入口一样是「随手切一下」的东西，
-          塞进顶栏会跟右栏开关挤成一堆小图标。 */}
+      {/* 底部工具条：产物 / 用量 / 设置 + 「更多」。
+          主题不在这一行：它是「切外观」不是「去哪」，跟这几个入口并排会被当成页面入口，
+          已挪到对话区标题行右侧，和右栏开关做成一排图标。 */}
       <nav
         className="relative flex items-stretch gap-0.5 border-t border-line px-1.5 py-1.5"
         aria-label="功能导航"
@@ -881,24 +880,6 @@ export function SessionList({
             </Tooltip>
           );
         })}
-
-        <Tooltip
-          side="top"
-          className="block flex-1"
-          label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-        >
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
-            className="flex w-full flex-col items-center gap-0.5 rounded-control py-1 text-muted transition-colors hover:bg-surface-hover hover:text-ink"
-          >
-            {theme === 'dark' ? <IconSun size={15} /> : <IconMoon size={15} />}
-            <span className="w-full truncate text-center text-caption font-medium leading-tight">
-              主题
-            </span>
-          </button>
-        </Tooltip>
 
         <div className="relative flex-1" ref={moreRef}>
           <button

@@ -89,12 +89,13 @@ test.describe('Mock 模式：新交互', () => {
     await expect(rail.getByText('本次运行')).toHaveCount(0);
   });
 
-  test('默认深色，左栏底部「主题」可来回切', async ({ page }) => {
+  test('默认深色，对话区标题行的太阳/月亮可来回切', async ({ page }) => {
     await page.goto('/?mock=1');
     const html = page.locator('html');
 
     // 没存过偏好：默认深色（白底整片刺眼，办公界面给暗底）
     await expect(html).toHaveClass(/dark/);
+    // 主题是标题行右侧的一枚图标，不是左栏底部那颗带文字的入口
     await expect(page.getByRole('button', { name: '切换到浅色主题' })).toBeVisible();
 
     await page.getByRole('button', { name: '切换到浅色主题' }).click();
@@ -125,16 +126,50 @@ test.describe('Mock 模式：新交互', () => {
     await expect(rail.getByLabel('搜索会话')).toBeVisible();
     // 项目区常驻
     await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
-    // 底部工具条：产物 / 用量 / 设置 / 主题 + 更多
+    // 底部工具条：产物 / 用量 / 设置 + 更多（主题已挪到对话区标题行，不在这条里）
     for (const label of ['产物', '用量', '设置']) {
       await expect(rail.getByRole('link', { name: label })).toBeVisible();
     }
-    await expect(rail.getByRole('button', { name: /切换到(浅色|深色)主题/ })).toBeVisible();
+    await expect(rail.getByRole('button', { name: /切换到(浅色|深色)主题/ })).toHaveCount(0);
+    await expect(rail.getByText('主题', { exact: true })).toHaveCount(0);
 
     // 技能与知识库收进「更多」，点开才出现
     await rail.getByRole('button', { name: '更多', exact: true }).click();
     await expect(rail.getByRole('menuitem', { name: /插件与技能/ })).toBeVisible();
     await expect(rail.getByRole('menuitem', { name: /知识库/ })).toBeVisible();
+  });
+
+  test('卡片式外壳：三块面板各自圆角成卡，外壳留边与间隙', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    const cardStyle = (selector: string) =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el) => {
+          const style = getComputedStyle(el);
+          return {
+            radius: parseFloat(style.borderTopLeftRadius),
+            borderWidth: parseFloat(style.borderTopWidth),
+            shadow: style.boxShadow,
+          };
+        });
+
+    const rail = page.locator('aside').first();
+    const railStyle = await cardStyle('aside');
+    const mainStyle = await cardStyle('main');
+
+    // 面板各自是圆角 + 有边框 + 有投影的「卡片」，不再是靠一条竖线切开的整页
+    for (const style of [railStyle, mainStyle]) {
+      expect(style.radius).toBeGreaterThan(8);
+      expect(style.borderWidth).toBeGreaterThan(0);
+      expect(style.shadow).not.toBe('none');
+    }
+
+    // 外壳有留边：面板不贴窗口边缘
+    const box = await rail.boundingBox();
+    expect(box?.x ?? 0).toBeGreaterThan(4);
+    expect(box?.y ?? 0).toBeGreaterThan(4);
   });
 
   test('模板：点「周报」把提示词填进输入框，不直接发送', async ({ page }) => {

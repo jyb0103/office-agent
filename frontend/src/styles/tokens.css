@@ -13,6 +13,9 @@
 
   /* 颜色 */
   --color-canvas: #f5f6f8;
+  /* 卡片式外壳的底：比 canvas 再深一档，面板浮上去才有「卡片」的分量。
+     只给工作台三栏壳用，其他页面继续用 canvas。 */
+  --color-shell: #ebeff4;
   --color-surface: #ffffff;
   --color-surface-soft: #fbfbfc;
   --color-surface-sunken: #f2f4f7;
@@ -81,9 +84,14 @@
 
   /* 圆角 / 阴影 */
   --radius-card: 0.75rem;
+  /* 卡片式外壳：三块面板（左栏 / 对话区 / 右栏）各自的圆角，
+     比卡片的 12px 再大一档，浮在画布上才不像「切出来的方块」 */
+  --radius-panel: 0.875rem;
   --radius-control: 0.5rem;
   --radius-chip: 0.375rem;
   --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  /* 面板投影：卡片式布局里面板要「浮起来」一点，比卡片阴影更柔更淡 */
+  --shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 14px -6px rgba(16, 24, 40, 0.1);
   --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18);
 }
 
@@ -95,6 +103,7 @@ html.dark {
   color-scheme: dark;
 
   --color-canvas: #141416;
+  --color-shell: #0e0e10;
   --color-surface: #1c1c1f;
   --color-surface-soft: #222225;
   --color-surface-sunken: #2a2a2e;
@@ -134,6 +143,7 @@ html.dark {
   --color-tool-line: #3f3570;
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45), 0 6px 18px -8px rgba(0, 0, 0, 0.6);
   --shadow-pop: 0 14px 36px -10px rgba(0, 0, 0, 0.75);
 }
 

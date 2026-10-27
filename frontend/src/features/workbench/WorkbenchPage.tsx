@@ -147,9 +147,10 @@ export function WorkbenchPage() {
   );
 
   return (
-    /* 三栏直通到顶：左栏 / 对话区 / 右栏 各自撑满窗口高度。
-       标题行归对话区（见 StatusBar），左栏不再被一条横贯全宽的顶栏压在下面。 */
-    <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
+    /* 卡片式外壳：画布上三块独立圆角面板（左栏 / 对话区 / 右栏），
+       之间靠 10px 间隙 + 细边 + 淡投影分段，不再用一条竖线把窗口切开。
+       面板内部还是原来的结构，圆角裁切由各自的 overflow-hidden 负责。 */
+    <div className="flex h-dvh gap-2.5 overflow-hidden bg-shell p-2.5 text-ink">
       <div className="hidden md:flex">
         <SessionList
           sessions={state.sessions}
@@ -193,7 +194,7 @@ export function WorkbenchPage() {
         />
       </div>
 
-      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
         <StatusBar
           health={state.health}
           mode={state.mode}
@@ -300,21 +301,21 @@ export function WorkbenchPage() {
       </main>
 
       {rightOpen && isDesktop ? (
-        <aside className="hidden w-panel shrink-0 border-l border-line bg-surface lg:flex lg:flex-col">
+        <aside className="hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel lg:flex">
           {rightPanel}
         </aside>
       ) : null}
 
       {/* <1024px：右栏转抽屉（与桌面侧栏只挂载一份） */}
       {rightOpen && !isDesktop ? (
-        <div className="fixed inset-0 z-40 flex justify-end lg:hidden">
+        <div className="fixed inset-0 z-40 flex justify-end p-2 lg:hidden">
           <button
             type="button"
             aria-label="关闭右栏"
             className="absolute inset-0 cursor-default bg-[#101828]/35 backdrop-blur-[1px]"
             onClick={() => setRightOpen(false)}
           />
-          <div className="relative flex h-full w-panel max-w-[92vw] flex-col border-l border-line bg-surface shadow-pop">
+          <div className="relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-pop">
             {rightPanel}
           </div>
         </div>
