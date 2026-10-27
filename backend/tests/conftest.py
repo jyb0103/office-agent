@@ -50,6 +50,7 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         artifact_dir=str(root / "artifacts"),
         trash_dir=str(root / "trash"),
         templates_file=str(root / "templates.json"),
+        feedback_dir=str(root / "feedback"),
         auto_migrate=True,
         log_level="WARNING",
         log_format="text",

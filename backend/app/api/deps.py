@@ -11,6 +11,7 @@ from ..agents.runtime import AgentRuntime
 from ..core.config import Settings
 from ..services.approval_service import ApprovalService
 from ..services.artifact_service import ArtifactService
+from ..services.feedback_service import FeedbackService
 from ..services.model_service import ModelService
 from ..services.project_service import ProjectService
 from ..services.prompt_packs import PromptPackService
@@ -37,6 +38,7 @@ class AppContainer:
     skills: SkillService
     projects: ProjectService
     prompt_packs: PromptPackService
+    feedback: FeedbackService
     database: Any
 
 

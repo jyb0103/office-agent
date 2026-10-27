@@ -1,5 +1,5 @@
 /**
- * 输入框技能弹层：勾选启用 / 删除二次确认 / 导入 SKILL.md / Esc 关闭。
+ * 输入框技能弹层：勾选启用 / 删除二次确认 / 导入引导入口 / Esc 关闭。
  * 这些动作都会改后端状态，交互上要防手滑（删除必须点两下）。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -27,7 +27,7 @@ function renderMenu(props: Partial<React.ComponentProps<typeof SkillsMenu>> = {}
   const handlers = {
     onToggle: vi.fn(),
     onRemove: vi.fn(),
-    onImport: vi.fn(),
+    onImportGuide: vi.fn(),
   };
   render(
     <MemoryRouter>
@@ -91,20 +91,22 @@ describe('SkillsMenu', () => {
     expect(screen.getByRole('button', { name: '删除技能 周报助手' })).toBeTruthy();
   });
 
-  it('导入 SKILL.md 走文件选择回调', () => {
-    const { onImport } = renderMenu();
+  it('点「导入技能」走引导，不在弹层里直接弹系统文件框', () => {
+    const { onImportGuide } = renderMenu();
     openPanel();
 
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-    const file = new File(['---\nname: 新技能\n---\n正文'], 'SKILL.md', { type: 'text/markdown' });
-    fireEvent.change(input, { target: { files: [file] } });
-    expect(onImport).toHaveBeenCalledWith(file);
+    // 直接弹文件框等于把「文件该长什么样」的门槛留给了用户，导入要先给引导
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '导入技能' }));
+    expect(onImportGuide).toHaveBeenCalledTimes(1);
+    // 引导是独立弹窗，技能弹层自己先收起，避免两个浮层叠着
+    expect(screen.queryByRole('dialog', { name: '技能' })).toBeNull();
   });
 
   it('没有技能时给导入提示', () => {
     renderMenu({ items: [] });
     openPanel();
-    expect(screen.getByText(/还没有技能，导入一个 SKILL.md 试试/)).toBeTruthy();
+    expect(screen.getByText(/还没有技能，点下面「导入技能」建一个试试/)).toBeTruthy();
   });
 
   it('按 Esc 收起面板', () => {

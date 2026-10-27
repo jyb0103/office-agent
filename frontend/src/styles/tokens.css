@@ -520,3 +520,32 @@ html.dark {
     transform: none;
   }
 }
+
+/* ------------------------------------------------------------------
+   桌面端独立窗口：标题栏让位（逻辑见 shared/lib/titlebar.ts）
+   --titlebar-h 默认 0，网页态布局与之前完全一致；装到本机后由 JS 改成真实高度，
+   各页面外壳的 padding-top 加上它，外壳底色就能一直铺到窗口最上沿，
+   浏览器画的窗口按钮浮在这条底色上，不再有一条「另一套配色」的标题栏。
+   ------------------------------------------------------------------ */
+:root {
+  --titlebar-h: 0px;
+}
+
+/* 老版本 Chromium：拿不到 navigator.windowControlsOverlay，但确实处于 overlay 模式 */
+@media (display-mode: window-controls-overlay) {
+  :root[data-titlebar='browser'] {
+    --titlebar-h: env(titlebar-area-height, 0px);
+  }
+}
+
+.titlebar-drag-band {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  height: var(--titlebar-h);
+  /* 原生标题栏没了，这条透明区负责「拖窗口」；高度为 0 时自然不挡任何点击 */
+  -webkit-app-region: drag;
+  app-region: drag;
+}

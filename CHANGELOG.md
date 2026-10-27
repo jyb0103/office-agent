@@ -5,6 +5,40 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-27 第四十轮：导入技能说人话、独立窗口标题栏融进外壳、设置页意见反馈）
+
+- **「导入技能」改成照着做就行的三步**：原来的引导上来就是 `title / description / triggers /
+  category / icon` 五个字段的含义，用户得先懂 frontmatter 才能动手。现在用「一张便签」的比喻开头，
+  第 2 步直接给一份带高亮与旁注的示例文件（只标三处要改的行、外加「怎么做」的步骤），
+  `category / icon` 收进「进阶（可以不看）」折叠区；主按钮「选文件导入」跟着第 3 步走，
+  不再藏在底部工具条里。弹窗从 380px 加宽到 520px（`Modal size="md"`），正文超过窗口高度时自己滚，
+  标题与底部按钮始终在。
+- **输入框的技能弹层不再直接弹系统文件框**：和三处入口统一走同一个引导（`onImportGuide`），
+  弹层自己先收起再开引导，避免两个浮层叠着。文案也从「导入 SKILL.md」改成「导入技能」。
+- **独立窗口的标题栏融进外壳**：以 `standalone` 打开时，浏览器会画一条自己的标题栏（图标 + 名字 +
+  窗口按钮），它在外壳的卡片面板之外、配色也不归界面管，看着像「网页被塞进了套子」。
+  现在 manifest 声明 `display_override: ["window-controls-overlay", "standalone"]`，
+  由 `shared/lib/titlebar.ts` 量出 `env` 之外的真实标题栏高度写进 `--titlebar-h`
+  （监听 `geometrychange`，拖到另一块屏/改缩放会跟着变），工作台与 `PageShell` 的 `padding-top`
+  吃这个变量，外壳底色一路铺到窗口最上沿，窗口按钮直接浮在壳色上；顶上补一条
+  `.titlebar-drag-band`（`app-region: drag`）保住拖窗口。网页态变量是 0，布局与之前完全一致；
+  不支持 overlay 的浏览器回落 `standalone`，老版本 Chromium 由
+  `@media (display-mode: window-controls-overlay)` + `env(titlebar-area-height)` 兜底。
+  `isStandalone()` 同时认 overlay 模式，装好的人不会再看到「安装桌面端」。
+- **设置 → 关于 → 意见反馈**（新接口 `POST /api/v1/feedback`）：写一段话 + 选类型（遇到问题 /
+  想要新功能 / 其他）+ 可选联系方式，勾选是否附带版本、引擎、窗口形态等环境信息（不含文档内容）。
+  后端**不发信、不联网**：先写一条本机存档 `data/feedback/feedback.jsonl`，再把标题与正文拼成
+  `mailto:` 链接交给系统邮件程序；开发者邮箱用 `FEEDBACK_EMAIL` 配置（默认留空 = 只存档，
+  界面退化成「复制内容自己发」）。正文编码后超过 1900 字符会自动收短并置 `truncated=true`
+  （存档里保留全文），避免邮件程序悄悄截断半句话。
+- 契约：`contracts/openapi.v1.json` 重导（52 路径 / 64 操作），`schema.d.ts` 重生成。
+- 测试：`titlebar` 单测 6 条（高度边界 / 封顶 / geometrychange / 无能力时不写内联变量）、
+  `FeedbackCard` 5 条（空内容禁用 / 类型与内容透传 / 勾掉环境信息 / 复制到剪贴板 / 后端报错可见）、
+  `test_feedback_service.py` 9 条 + `test_feedback_api.py` 3 条（存档、mailto 编码、超长收短、
+  空内容拒绝、多条追加）；e2e 把「不声明 WCO」改成「声明 WCO 就必须自己让位」（断言
+  `--titlebar-h` 与 `padding-top` 联动、拖拽区 `app-region: drag`），技能弹层用例改走引导弹窗。
+  前端 1062 条单测、后端 332 条、e2e 35 条全绿。
+
 ### 变更（2026-10-26 第二十八轮：比赛版 UI 基础层——AI 语义令牌、Toast、焦点管理）
 
 按 `competition-ui-style-plan-2026-10-25.md` 的提示词 1 落地，只动基础层，不改业务功能。

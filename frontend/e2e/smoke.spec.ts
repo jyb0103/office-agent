@@ -287,17 +287,53 @@ test.describe('Mock 模式：新交互', () => {
     expect(installabilityErrors.map((item) => item.errorId)).toEqual(['in-incognito']);
   });
 
-  test('桌面端窗口不和系统按钮打架：不声明 WCO，标题栏颜色跟着界面主题走', async ({ page }) => {
+  test('桌面端窗口融进外壳：声明 WCO 就必须自己让位，标题栏颜色跟着主题走', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    // window-controls-overlay 要页面自己用 env(titlebar-area-*) 让位；
-    // 一旦声明了却没让位，右栏标题行的「⋯」就会顶进 — □ ✕ 里，顶部还会被
-    // theme-color 刷成一条。产品不做这套适配，就老老实实用标准 standalone。
+    // 上一版因为「声明了 window-controls-overlay 却没让位，右栏标题行的「⋯」顶进 — □ ✕」
+    // 退回标准 standalone，结果是窗口顶部多一条浏览器画的标题栏，和卡片式外壳割裂。
+    // 现在两头一起做：声明 overlay，同时由 --titlebar-h 给窗口按钮让位、补顶部拖拽区。
     const manifest = await page.evaluate(async () => {
       const response = await fetch('/manifest.webmanifest');
       return response.json() as Promise<{ display?: string; display_override?: string[] }>;
     });
-    expect(manifest.display_override ?? []).not.toContain('window-controls-overlay');
+    expect(manifest.display_override?.[0]).toBe('window-controls-overlay');
+    // 不支持 overlay 的浏览器/系统必须还能装，所以保留 standalone 兜底
+    expect(manifest.display_override).toContain('standalone');
+
+    // 让位机制：变量默认 0（网页态布局不变），外壳顶部只有原来的 10px 内边距
+    // （界面缩放下根字号会变，所以只断言这个区间，不锁死 10px）
+    const shell = page.getByTestId('workbench-shell');
+    expect(
+      await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h').trim(),
+      ),
+    ).toBe('0px');
+    const basePadding = Number.parseFloat(
+      await shell.evaluate((node) => getComputedStyle(node).paddingTop),
+    );
+    expect(basePadding).toBeGreaterThan(4);
+    expect(basePadding).toBeLessThan(16);
+
+    // 装上之后 JS 会把真实高度写进这个变量：外壳跟着下移，窗口按钮不再压住内容
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--titlebar-h', '34px');
+    });
+    expect(
+      Number.parseFloat(await shell.evaluate((node) => getComputedStyle(node).paddingTop)),
+    ).toBe(basePadding + 34);
+
+    // 原生标题栏不在了，顶部这条透明区负责拖窗口
+    const band = page.getByTestId('titlebar-drag-band');
+    const dragRegion = await band.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return { height: style.height, region: style.getPropertyValue('-webkit-app-region') };
+    });
+    expect(dragRegion.height).toBe('34px');
+    expect(dragRegion.region).toBe('drag');
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--titlebar-h');
+    });
 
     // 标题栏颜色不能是品牌蓝：它会涂满整条系统标题栏，压在近黑界面上非常扎眼
     const themeColors = () =>
@@ -409,8 +445,14 @@ test.describe('Mock 模式：新交互', () => {
     const panel = page.getByRole('dialog', { name: '技能' });
     await expect(panel).toBeVisible();
     await expect(panel.getByText(/启用 · 提示词/)).toBeVisible();
-    await expect(panel.getByRole('button', { name: /导入 SKILL.md/ })).toBeVisible();
+    // 导入走「引导弹窗」，不是直接弹系统文件框
+    await panel.getByRole('button', { name: '导入技能' }).click();
+    const guide = page.getByRole('dialog', { name: '做一个自己的技能' });
+    await expect(guide).toBeVisible();
+    await expect(guide.getByRole('button', { name: /下载便签/ })).toBeVisible();
+    await expect(guide.getByRole('button', { name: /选文件导入/ })).toBeVisible();
     await page.keyboard.press('Escape');
+    await expect(guide).toHaveCount(0);
     await expect(panel).toHaveCount(0);
 
     // 审批策略：始终询问 / 按需确认 / 全部允许

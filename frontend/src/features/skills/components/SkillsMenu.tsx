@@ -2,6 +2,8 @@
  * 输入框里的「技能」弹层（第十二轮：技能不再占左栏）。
  *
  * 参考 WorkBuddy 的做法：就在输入框上方，一个小圆角面板，能勾选启用、能删、能导入。
+ * 「导入」不再直接弹系统文件框：和三处入口一样走 SkillImportGuide（先说清文件长什么样，
+ * 再选文件），否则同一个动作在两个地方是两种难度。
  * 尺寸刻意压到 22rem —— 技能多了也能滚动，但不至于糊住半个屏幕；
  * 圆角用 rounded-2xl，边框一档浅描边，避免「方方正正的表格感」。
  */
@@ -25,7 +27,8 @@ export interface SkillsMenuProps {
   notice: string | null;
   onToggle: (name: string, enabled: boolean) => void;
   onRemove: (name: string) => void;
-  onImport: (file: File) => void;
+  /** 打开「导入技能」引导（文件选择在引导里做，不在这个弹层里） */
+  onImportGuide: () => void;
   disabled?: boolean;
 }
 
@@ -37,13 +40,12 @@ export function SkillsMenu({
   notice,
   onToggle,
   onRemove,
-  onImport,
+  onImportGuide,
   disabled = false,
 }: SkillsMenuProps) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // 点外面 / Esc 收起（和左栏「更多」菜单同一套交互）
   useEffect(() => {
@@ -121,7 +123,7 @@ export function SkillsMenu({
               </p>
             ) : items.length === 0 ? (
               <p className="px-3 py-6 text-center text-caption text-faint">
-                还没有技能，导入一个 SKILL.md 试试
+                还没有技能，点下面「导入技能」建一个试试
               </p>
             ) : (
               items.map((skill) => (
@@ -181,25 +183,18 @@ export function SkillsMenu({
           </div>
 
           <footer className="flex items-center gap-2 border-t border-line px-3 py-2">
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".md,.markdown"
-              className="hidden"
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = '';
-                if (file) onImport(file);
-              }}
-            />
             <button
               type="button"
-              onClick={() => fileRef.current?.click()}
+              onClick={() => {
+                // 先收起弹层：引导弹窗要占住视线，两个浮层叠着会互相打架
+                setOpen(false);
+                onImportGuide();
+              }}
               disabled={importing}
               className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-soft px-2.5 py-1 text-caption text-ink-soft transition-colors hover:border-brand-line hover:text-ink disabled:opacity-50"
             >
               {importing ? <IconSpinner size={11} /> : <IconPlus size={11} />}
-              导入 SKILL.md
+              导入技能
             </button>
             <span className="min-w-0 truncate text-caption text-faint">
               {notice ?? '启用后写进系统提示词，下一轮生效'}

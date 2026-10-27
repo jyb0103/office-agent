@@ -86,6 +86,10 @@ class Settings(BaseSettings):
     artifact_dir: str = "./data/artifacts"
     trash_dir: str = "./data/trash"
     templates_file: str = "./data/templates.json"
+    # 意见反馈：本机存档目录 + 开发者收件邮箱。
+    # 邮箱留空 = 不拼 mailto，界面退化成「复制内容自己发」（还没配邮箱时的默认状态）。
+    feedback_dir: str = "./data/feedback"
+    feedback_email: str = ""
 
     # ---- 审批 / 业务 ----
     # 只有「不可逆 / 会动到用户文件」的动作才拦下来等确认：

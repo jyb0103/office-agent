@@ -40,6 +40,14 @@ describe('isStandalone', () => {
     expect(isStandalone()).toBe(true);
   });
 
+  it('window-controls-overlay 也算已安装（现在桌面端默认这个形态）', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({ matches: query.includes('window-controls-overlay') })),
+    );
+    expect(isStandalone()).toBe(true);
+  });
+
   it('iOS 的 navigator.standalone 也算', () => {
     vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
     vi.stubGlobal('navigator', { ...navigator, standalone: true });

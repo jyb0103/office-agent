@@ -8,6 +8,7 @@ from . import (
     approvals,
     artifacts,
     extensions,
+    feedback,
     files,
     health,
     models,
@@ -36,5 +37,6 @@ api_router.include_router(projects.router)
 api_router.include_router(storage.router)
 api_router.include_router(extensions.router)
 api_router.include_router(usage.router)
+api_router.include_router(feedback.router)
 
 __all__ = ["api_router"]

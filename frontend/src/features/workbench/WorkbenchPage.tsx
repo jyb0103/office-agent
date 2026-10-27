@@ -7,7 +7,7 @@ import { isMockMode } from '../../shared/config/runtime';
 import { AuditDrawer } from '../audit';
 import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
-import { SkillsMenu, useSkills } from '../skills';
+import { SkillImportGuide, SkillsMenu, useSkills } from '../skills';
 import { BackgroundTasksBar } from './components/BackgroundTasksBar';
 import { ChatStream } from './components/ChatStream';
 import { Composer } from './components/Composer';
@@ -42,6 +42,8 @@ export function WorkbenchPage() {
   const [draft, setDraft] = useState('');
   // 右栏默认收起：交付物已经摆在对话里，仓库是「回头翻」时才展开的次要视图
   const [rightOpen, setRightOpen] = useState(false);
+  // 导入技能的引导：输入框的技能弹层和技能页共用同一个（说明 + 下载模板 + 选文件）
+  const [importGuideOpen, setImportGuideOpen] = useState(false);
   // 断位跟踪：桌面渲染常驻侧栏，移动端渲染抽屉；两者只挂载一份，避免重复控件
   const [isDesktop, setIsDesktop] = useState(
     () => typeof window === 'undefined' || window.matchMedia('(min-width: 1024px)').matches,
@@ -152,8 +154,13 @@ export function WorkbenchPage() {
   return (
     /* 卡片式外壳：画布上三块独立圆角面板（左栏 / 对话区 / 右栏），
        之间靠 10px 间隙 + 细边 + 淡投影分段，不再用一条竖线把窗口切开。
-       面板内部还是原来的结构，圆角裁切由各自的 overflow-hidden 负责。 */
-    <div className="flex h-dvh gap-2.5 overflow-hidden bg-shell p-2.5 text-ink">
+       面板内部还是原来的结构，圆角裁切由各自的 overflow-hidden 负责。
+       顶部额外让出标题栏高度（独立窗口里窗口按钮浮在壳色上，网页态是 0）。 */
+    <div
+      data-testid="workbench-shell"
+      className="flex h-dvh gap-2.5 overflow-hidden bg-shell p-2.5 text-ink"
+      style={{ paddingTop: 'calc(var(--titlebar-h, 0px) + 0.625rem)' }}
+    >
       <div className="hidden md:flex">
         <SessionList
           sessions={state.sessions}
@@ -287,7 +294,7 @@ export function WorkbenchPage() {
               notice={skills.notice}
               onToggle={(name, enabled) => void skills.toggle(name, enabled)}
               onRemove={(name) => void skills.remove(name)}
-              onImport={(file) => void skills.importFile(file)}
+              onImportGuide={() => setImportGuideOpen(true)}
             />
           }
           queue={queuedHere}
@@ -323,6 +330,15 @@ export function WorkbenchPage() {
             {rightPanel}
           </div>
         </div>
+      ) : null}
+
+      {importGuideOpen ? (
+        <SkillImportGuide
+          onClose={() => setImportGuideOpen(false)}
+          onImport={(file) => void skills.importFile(file)}
+          importing={skills.busyName === '__import__'}
+          notice={skills.notice}
+        />
       ) : null}
 
       <AuditDrawer

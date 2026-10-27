@@ -1,4 +1,5 @@
 import { BrowserRouter } from 'react-router-dom';
+import { TitlebarDock } from '../shared/ui/TitlebarDock';
 import { AppProviders } from './providers';
 import { AppRouter } from './router';
 
@@ -7,6 +8,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <AppProviders>
+        {/* 独立窗口的标题栏让位层：挂在路由外面，任何页面都只有一条拖拽区 */}
+        <TitlebarDock />
         <AppRouter />
       </AppProviders>
     </BrowserRouter>

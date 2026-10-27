@@ -17,6 +17,7 @@ import { Badge, Button, Card, CardError, CardLoading } from '../../shared/ui/pri
 import { Select } from '../../shared/ui/Select';
 import { settingsApi } from './api';
 import { DirPickerModal } from './components/DirPickerModal';
+import { FeedbackCard } from './components/FeedbackCard';
 import { KeyRefModal } from './components/KeyRefModal';
 import { ModelListCard } from './components/ModelListCard';
 import { SettingRow, SettingSection, ThemeSwitch, Toggle } from './components/SettingRows';
@@ -713,40 +714,45 @@ export function SettingsPage() {
             ) : null}
 
             {section === 'about' ? (
-              <SettingSection title="关于" description="本机部署信息与引擎实际生效状态。">
-                <SettingRow title="版本" description="当前安装的版本与提交">
-                  <span className="font-mono text-caption text-ink-soft">
-                    {health ? `${health.version} · ${health.git_sha.slice(0, 7)}` : '—'}
-                  </span>
-                </SettingRow>
-                <SettingRow title="引擎" description="配置值 / 实际生效值">
-                  <span className="flex items-center gap-1.5 text-caption">
-                    <span className="rounded-chip border border-line bg-surface-soft px-1.5 py-[1px] font-mono text-ink-soft">
-                      {health?.engine ?? '—'}
+              <>
+                <SettingSection title="关于" description="本机部署信息与引擎实际生效状态。">
+                  <SettingRow title="版本" description="当前安装的版本与提交">
+                    <span className="font-mono text-caption text-ink-soft">
+                      {health ? `${health.version} · ${health.git_sha.slice(0, 7)}` : '—'}
                     </span>
-                    <span className="text-faint">→</span>
-                    <span
-                      className={`rounded-chip border px-1.5 py-[1px] font-mono ${
-                        health && health.engine_effective === health.engine
-                          ? 'border-ok-line bg-ok-soft text-ok'
-                          : 'border-warn-line bg-warn-soft text-warn'
-                      }`}
-                    >
-                      {health?.engine_effective ?? '—'}
+                  </SettingRow>
+                  <SettingRow title="引擎" description="配置值 / 实际生效值">
+                    <span className="flex items-center gap-1.5 text-caption">
+                      <span className="rounded-chip border border-line bg-surface-soft px-1.5 py-[1px] font-mono text-ink-soft">
+                        {health?.engine ?? '—'}
+                      </span>
+                      <span className="text-faint">→</span>
+                      <span
+                        className={`rounded-chip border px-1.5 py-[1px] font-mono ${
+                          health && health.engine_effective === health.engine
+                            ? 'border-ok-line bg-ok-soft text-ok'
+                            : 'border-warn-line bg-warn-soft text-warn'
+                        }`}
+                      >
+                        {health?.engine_effective ?? '—'}
+                      </span>
                     </span>
-                  </span>
-                </SettingRow>
-                <SettingRow title="运行模式" description="当前供应商与模型">
-                  <span className="truncate text-caption text-ink-soft">
-                    {health ? `${health.mode} · ${health.provider}/${health.model}` : '—'}
-                  </span>
-                </SettingRow>
-                <SettingRow title="能力" description="已注册的工具与子智能体数量">
-                  <span className="text-caption text-ink-soft">
-                    {health ? `${health.tools} 个工具 · ${health.subagents} 个子智能体` : '—'}
-                  </span>
-                </SettingRow>
-              </SettingSection>
+                  </SettingRow>
+                  <SettingRow title="运行模式" description="当前供应商与模型">
+                    <span className="truncate text-caption text-ink-soft">
+                      {health ? `${health.mode} · ${health.provider}/${health.model}` : '—'}
+                    </span>
+                  </SettingRow>
+                  <SettingRow title="能力" description="已注册的工具与子智能体数量">
+                    <span className="text-caption text-ink-soft">
+                      {health ? `${health.tools} 个工具 · ${health.subagents} 个子智能体` : '—'}
+                    </span>
+                  </SettingRow>
+                </SettingSection>
+
+                {/* 意见反馈：本机存档 + 系统邮件程序，内容不经过任何第三方服务器 */}
+                <FeedbackCard />
+              </>
             ) : null}
           </div>
         </div>

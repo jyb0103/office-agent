@@ -334,6 +334,16 @@ export function IconMail(props: IconProps) {
   );
 }
 
+/** 复制：两张叠起来的纸（后一张只留折角，20px 下也不会糊成一团）。 */
+export function IconCopy(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="9" y="9" width="11" height="11" rx="2.2" />
+      <path d="M6.5 15H5.6A1.6 1.6 0 0 1 4 13.4V5.6A1.6 1.6 0 0 1 5.6 4h7.8A1.6 1.6 0 0 1 15 5.6v.9" />
+    </svg>
+  );
+}
+
 export function IconShield(props: IconProps) {
   return (
     <svg {...base(props)}>

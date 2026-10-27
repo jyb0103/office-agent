@@ -2833,6 +2833,47 @@
           }
         }
       }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "提交意见反馈（本机存档 + 生成邮件）",
+        "operationId": "submit_feedback_api_v1_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3786,6 +3827,115 @@
           "error"
         ],
         "title": "ErrorResponse"
+      },
+      "FeedbackIn": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "反馈类型：bug | idea | other",
+            "default": "idea"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 1500,
+            "minLength": 1,
+            "title": "Message",
+            "description": "反馈内容（上限 1500 字，超出的部分会被截断）"
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Contact",
+            "description": "可选：邮箱或微信，便于回访",
+            "default": ""
+          },
+          "include_diagnostics": {
+            "type": "boolean",
+            "title": "Include Diagnostics",
+            "description": "是否附带版本/引擎/窗口形态等环境信息（便于定位问题）",
+            "default": true
+          },
+          "client": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Client",
+            "description": "前端上报的窗口形态/系统/屏幕等展示信息，只用于邮件正文"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "FeedbackIn"
+      },
+      "FeedbackOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "反馈编号（本机存档的文件里也有）"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved",
+            "description": "是否已写入本机存档"
+          },
+          "saved_path": {
+            "type": "string",
+            "title": "Saved Path",
+            "description": "本机存档文件路径"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target",
+            "description": "开发者收件邮箱；空串表示还没配置"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject",
+            "description": "邮件标题"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body",
+            "description": "邮件正文（可直接复制粘贴）"
+          },
+          "mailto": {
+            "type": "string",
+            "title": "Mailto",
+            "description": "mailto 链接；target 为空时也是空串"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "正文是否因过长被截断",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "id",
+          "kind",
+          "saved",
+          "saved_path",
+          "target",
+          "subject",
+          "body",
+          "mailto"
+        ],
+        "title": "FeedbackOut"
       },
       "FileListOut": {
         "properties": {

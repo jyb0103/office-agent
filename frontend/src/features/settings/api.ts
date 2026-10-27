@@ -159,6 +159,33 @@ export interface StorageSetOut {
   error: string | null;
 }
 
+/** 意见反馈：后端只落本机存档 + 拼邮件素材，真正的「发送」由邮件客户端完成。 */
+export type FeedbackKind = 'bug' | 'idea' | 'other';
+
+export interface FeedbackIn {
+  kind: FeedbackKind;
+  message: string;
+  contact?: string;
+  /** 附带版本/引擎/窗口形态等环境信息（不含任何文档内容） */
+  include_diagnostics?: boolean;
+  /** 只用于邮件正文的展示信息 */
+  client?: Record<string, string>;
+}
+
+export interface FeedbackOut {
+  trace_id: string;
+  id: string;
+  kind: string;
+  saved: boolean;
+  saved_path: string;
+  /** 开发者收件邮箱；空串 = 还没配置，此时 mailto 也是空 */
+  target: string;
+  subject: string;
+  body: string;
+  mailto: string;
+  truncated: boolean;
+}
+
 export const settingsApi = {
   /** 健康检查 + 当前模式（mock/real）。 */
   async health(signal?: AbortSignal): Promise<ApiResponse<HealthOut>> {
@@ -280,6 +307,35 @@ export const settingsApi = {
     return requestV1<StorageSetOut>('/storage/paths', 'PUT', {
       signal,
       body: JSON.stringify({ kind, path }),
+    });
+  },
+
+  /**
+   * 提交意见反馈：后端写一条本机存档，并返回邮件素材（标题/正文/mailto）。
+   * 邮箱没配时 `target`/`mailto` 为空，界面走「复制内容自己发」。
+   */
+  async sendFeedback(payload: FeedbackIn, signal?: AbortSignal): Promise<ApiResponse<FeedbackOut>> {
+    if (isMockMode()) {
+      const body = `${payload.message}\n\n—— 演示模式：不会真的发信 ——`;
+      return {
+        data: {
+          trace_id: 'mock-trace',
+          id: 'fb_mock',
+          kind: payload.kind,
+          saved: true,
+          saved_path: 'data/feedback/feedback.jsonl',
+          target: '',
+          subject: '[Office Agent] 功能建议',
+          body,
+          mailto: '',
+          truncated: false,
+        },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<FeedbackOut>('/feedback', 'POST', {
+      signal,
+      body: JSON.stringify(payload),
     });
   },
 

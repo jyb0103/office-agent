@@ -45,6 +45,7 @@ from .infra.storage import LocalFileStorage
 from .plugins import load_plugins
 from .services.approval_service import ApprovalService
 from .services.artifact_service import ArtifactService
+from .services.feedback_service import FeedbackService
 from .services.model_service import ModelService
 from .services.project_service import ProjectService
 from .services.prompt_packs import PromptPackService
@@ -80,6 +81,7 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
     skills = SkillService(settings_repo, settings)
     projects = ProjectService(settings_repo)
     prompt_packs = PromptPackService()
+    feedback = FeedbackService(settings)
     templates = TemplateService(
         settings_repo,
         settings,
@@ -120,6 +122,7 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
         skills=skills,
         projects=projects,
         prompt_packs=prompt_packs,
+        feedback=feedback,
         database=database,
     )
     # 启动时应用 DB 覆盖（设置中心/模型 base_url/技能开关），并绑定提示词

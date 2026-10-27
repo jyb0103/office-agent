@@ -57,9 +57,13 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
 /** 已经以桌面端 / 独立窗口方式打开时，不再劝人安装。 */
 export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
+  // window-controls-overlay 是现在桌面端的默认形态（见 shared/lib/titlebar.ts）：
+  // 只认 standalone 的话，装好的人还会看到「安装桌面端」。
+  const overlay =
+    window.matchMedia?.('(display-mode: window-controls-overlay)').matches ?? false;
   const displayStandalone = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
   const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  return displayStandalone || iosStandalone;
+  return overlay || displayStandalone || iosStandalone;
 }
 
 /** 现在能不能一键安装（浏览器抛过 beforeinstallprompt）。 */

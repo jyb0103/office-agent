@@ -634,3 +634,36 @@ class ArtifactListOut(BaseModel):
 
 class ArtifactEnvelope(ArtifactOut):
     trace_id: str
+
+
+# ---------- feedback ----------
+class FeedbackIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    kind: str = Field(default="idea", description="反馈类型：bug | idea | other")
+    message: str = Field(
+        min_length=1,
+        max_length=1500,
+        description="反馈内容（上限 1500 字，超出的部分会被截断）",
+    )
+    contact: str = Field(default="", max_length=120, description="可选：邮箱或微信，便于回访")
+    include_diagnostics: bool = Field(
+        default=True, description="是否附带版本/引擎/窗口形态等环境信息（便于定位问题）"
+    )
+    client: dict[str, str] = Field(
+        default_factory=dict,
+        description="前端上报的窗口形态/系统/屏幕等展示信息，只用于邮件正文",
+    )
+
+
+class FeedbackOut(BaseModel):
+    trace_id: str
+    id: str = Field(description="反馈编号（本机存档的文件里也有）")
+    kind: str
+    saved: bool = Field(description="是否已写入本机存档")
+    saved_path: str = Field(description="本机存档文件路径")
+    target: str = Field(description="开发者收件邮箱；空串表示还没配置")
+    subject: str = Field(description="邮件标题")
+    body: str = Field(description="邮件正文（可直接复制粘贴）")
+    mailto: str = Field(description="mailto 链接；target 为空时也是空串")
+    truncated: bool = Field(default=False, description="正文是否因过长被截断")

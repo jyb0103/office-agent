@@ -372,8 +372,11 @@ export function Modal({
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
-  /** sm：确认类小弹窗；lg：文档预览这类需要横向空间的内容 */
-  size?: 'sm' | 'lg';
+  /**
+   * sm：确认类小弹窗；md：带说明/示例的引导类弹窗（太窄会把每行都挤断）；
+   * lg：文档预览这类需要横向空间的内容
+   */
+  size?: 'sm' | 'md' | 'lg';
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -430,7 +433,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={`rise-in relative w-full rounded-card border border-line bg-surface shadow-pop ${
-          size === 'lg' ? 'max-w-[860px]' : 'max-w-[380px]'
+          size === 'lg' ? 'max-w-[860px]' : size === 'md' ? 'max-w-[520px]' : 'max-w-[380px]'
         }`}
       >
         <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
@@ -439,7 +442,8 @@ export function Modal({
             <IconX size={14} />
           </IconButton>
         </div>
-        <div className="px-4 py-3">{children}</div>
+        {/* 内容可能比窗口高（引导类弹窗），正文自己滚，标题与底部按钮始终可见 */}
+        <div className="max-h-[calc(100dvh-9rem)] overflow-y-auto px-4 py-3">{children}</div>
         {footer ? (
           <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">
             {footer}

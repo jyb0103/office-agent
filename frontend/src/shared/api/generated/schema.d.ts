@@ -881,6 +881,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 提交意见反馈（本机存档 + 生成邮件） */
+        post: operations["submit_feedback_api_v1_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1358,6 +1375,87 @@ export interface components {
              */
             trace_id: string;
             error: components["schemas"]["ErrorDetail"];
+        };
+        /** FeedbackIn */
+        FeedbackIn: {
+            /**
+             * Kind
+             * @description 反馈类型：bug | idea | other
+             * @default idea
+             */
+            kind: string;
+            /**
+             * Message
+             * @description 反馈内容（上限 1500 字，超出的部分会被截断）
+             */
+            message: string;
+            /**
+             * Contact
+             * @description 可选：邮箱或微信，便于回访
+             * @default
+             */
+            contact: string;
+            /**
+             * Include Diagnostics
+             * @description 是否附带版本/引擎/窗口形态等环境信息（便于定位问题）
+             * @default true
+             */
+            include_diagnostics: boolean;
+            /**
+             * Client
+             * @description 前端上报的窗口形态/系统/屏幕等展示信息，只用于邮件正文
+             */
+            client?: {
+                [key: string]: string;
+            };
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Id
+             * @description 反馈编号（本机存档的文件里也有）
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Saved
+             * @description 是否已写入本机存档
+             */
+            saved: boolean;
+            /**
+             * Saved Path
+             * @description 本机存档文件路径
+             */
+            saved_path: string;
+            /**
+             * Target
+             * @description 开发者收件邮箱；空串表示还没配置
+             */
+            target: string;
+            /**
+             * Subject
+             * @description 邮件标题
+             */
+            subject: string;
+            /**
+             * Body
+             * @description 邮件正文（可直接复制粘贴）
+             */
+            body: string;
+            /**
+             * Mailto
+             * @description mailto 链接；target 为空时也是空串
+             */
+            mailto: string;
+            /**
+             * Truncated
+             * @description 正文是否因过长被截断
+             * @default false
+             */
+            truncated: boolean;
         };
         /** FileListOut */
         FileListOut: {
@@ -4607,6 +4705,39 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                     "text/csv": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_feedback_api_v1_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
                 };
             };
             /** @description Validation Error */

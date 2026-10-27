@@ -177,6 +177,12 @@
 | GET | `/usage/summary` | 用量聚合：`range ∈ 7d|30d|today|all`，可选 `thread_id`；按日/供应商/模型 |
 | GET | `/audit/export` | 审计导出：`format ∈ json|csv`，返回文件下载（CSV 带 BOM） |
 
+### 1.11 意见反馈
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/feedback` | 提交意见反馈：写一条本机存档（`data/feedback/feedback.jsonl`），并返回邮件素材 `subject / body / mailto`。后端不发信——`mailto` 交给用户自己的邮件程序；`FEEDBACK_EMAIL` 未配置时 `target`/`mailto` 为空，前端退化成「复制内容」。正文超长（编码后 > 1900 字符）会收短并置 `truncated=true`，全文仍在存档里 |
+
 ## 2. 关键结构示例
 
 ### 2.1 健康检查

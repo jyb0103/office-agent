@@ -49,7 +49,9 @@ export function PageShell({
   const theme = useTheme();
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas">
+    /* 独立窗口里给窗口按钮让位：外壳底色顶到窗口最上沿，不留浏览器画的标题栏
+       （网页态 --titlebar-h 是 0，样式与之前完全一致） */
+    <div className="flex h-dvh flex-col bg-canvas" style={{ paddingTop: 'var(--titlebar-h, 0px)' }}>
       <header className="relative flex h-13 shrink-0 items-center gap-2.5 border-b border-line bg-surface px-4">
         <Tooltip label="回到工作台" side="bottom">
           <Link to="/" className="flex items-center gap-2">
