@@ -177,7 +177,7 @@ test.describe('Mock 模式：新交互', () => {
     expect(box?.y ?? 0).toBeGreaterThan(4);
   });
 
-  test('模板：hover 出现删除，两步确认后消失，还能从「恢复默认」找回', async ({ page }) => {
+  test('模板：hover 出现删除，两步确认后消失', async ({ page }) => {
     await page.goto('/?mock=1');
     const rail = page.locator('aside').first();
     const row = rail.locator('div.group', { hasText: '600 字周报草稿' }).first();
@@ -187,9 +187,28 @@ test.describe('Mock 模式：新交互', () => {
     // 先问一句再删，避免手滑
     await row.getByRole('button', { name: '确认删除模板「周报」' }).click();
     await expect(rail.getByRole('button', { name: /^周报/ })).toHaveCount(0);
+  });
 
-    // 删的是内置模板：给一条能找回来的路
-    await rail.getByRole('button', { name: /恢复默认（1）/ }).click();
+  test('模板：批量删除，勾几条一起删，删完自动退出多选', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const rail = page.locator('aside').first();
+
+    // 平时标题行不摆「恢复默认」那种常驻文字按钮，只有一个多选入口
+    await expect(rail.getByRole('button', { name: /恢复默认（\d+）/ })).toHaveCount(0);
+    await rail.getByRole('button', { name: '批量管理模板' }).click();
+
+    await rail.getByRole('checkbox', { name: '选择模板「周报」' }).click();
+    await rail.getByRole('checkbox', { name: '选择模板「会议纪要」' }).click();
+    await rail.getByRole('button', { name: '全选模板' }).click();
+    // 全选 3 个，再点一次全取消
+    await expect(rail.getByRole('checkbox', { checked: true })).toHaveCount(3);
+
+    await rail.getByRole('button', { name: '删除选中模板' }).click();
+    await rail.getByRole('button', { name: /确认删除选中的 3 个模板/ }).click();
+
+    // 删光后给空态 + 一条恢复的路，不是死路
+    await expect(rail.getByText('模板都删掉了')).toBeVisible();
+    await rail.getByRole('button', { name: /恢复默认模板（3）/ }).click();
     await expect(rail.getByRole('button', { name: /^周报/ })).toBeVisible();
   });
 
@@ -251,7 +270,7 @@ test.describe('Mock 模式：新交互', () => {
     expect(installabilityErrors.map((item) => item.errorId)).toEqual(['in-incognito']);
   });
 
-  test('最近会话可分享：五个渠道 + 导出 .md', async ({ page }) => {
+  test('会话导出：只剩两个真动作，假分享渠道已撤', async ({ page }) => {
     await page.goto('/?mock=1');
 
     // 先发一条任务建出会话（空列表没有行内动作）
@@ -260,14 +279,17 @@ test.describe('Mock 模式：新交互', () => {
     await box.press('Enter');
 
     const rail = page.locator('aside').first();
-    const shareButton = rail.getByRole('button', { name: '分享会话' }).first();
-    await expect(shareButton).toBeVisible({ timeout: 15_000 });
-    await shareButton.click();
+    const exportButton = rail.getByRole('button', { name: '导出会话' }).first();
+    await expect(exportButton).toBeVisible({ timeout: 15_000 });
+    await exportButton.click();
 
-    const menu = page.getByRole('menu', { name: '分享会话' });
+    const menu = page.getByRole('menu', { name: '导出会话' });
     await expect(menu).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /复制 Markdown/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /下载 \.md/ })).toBeVisible();
+    // 六个点不出结果的渠道按钮不该再出现
     for (const label of ['微信', '企业微信', 'QQ', '钉钉', '腾讯文档', '复制链接']) {
-      await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+      await expect(menu.getByRole('menuitem', { name: label, exact: true })).toHaveCount(0);
     }
 
     // 导出 .md 是真的下载文件，不只是弹提示

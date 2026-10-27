@@ -4,7 +4,7 @@ import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
 import {
-  hideTemplate,
+  hideTemplates,
   loadHiddenTemplates,
   restoreTemplates,
 } from '../../../shared/lib/template-prefs';
@@ -29,6 +29,7 @@ import {
   IconPin,
   IconPlus,
   IconRefresh,
+  IconRotate,
   IconSearch,
   IconSettings,
   IconSparkle,
@@ -47,7 +48,7 @@ import {
   Tooltip,
 } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui/toast-context';
-import { ShareMenu } from './ShareMenu';
+import { ExportMenu } from './ExportMenu';
 import type { TaskTemplate } from '../../../shared/config/templates';
 import type { UserTemplate } from '../../../shared/lib/user-templates';
 import type { ThreadSummary } from '../../../shared/types/api';
@@ -277,10 +278,14 @@ export function SessionList({
   /** 会话搜索：只过滤标题，条数一多（26+）靠翻页找太慢 */
   const [query, setQuery] = useState('');
   const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(() => loadUserTemplates());
-  /** 内置模板的隐藏名单：可以删，但要能找回来（标题右侧「恢复默认」） */
+  /** 内置模板的隐藏名单：删掉只是加进名单，不动物理文件 */
   const [hiddenTemplates, setHiddenTemplates] = useState<string[]>(() => loadHiddenTemplates());
-  /** 哪条模板正在二次确认删除 */
+  /** 哪条模板正在二次确认删除（单条删除用） */
   const [confirmTemplateId, setConfirmTemplateId] = useState<string | null>(null);
+  /** 模板多选：与最近会话的批量清理同一套语言，一次删一批 */
+  const [templateSelecting, setTemplateSelecting] = useState(false);
+  const [selectedTemplates, setSelectedTemplates] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmTemplateBulk, setConfirmTemplateBulk] = useState(false);
   const [addingTemplate, setAddingTemplate] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
 
@@ -449,6 +454,56 @@ export function SessionList({
     setRenamingId(null);
   };
 
+  const visibleTemplates = useMemo(
+    () => TASK_TEMPLATES.filter((template) => !hiddenTemplates.includes(template.id)),
+    [hiddenTemplates],
+  );
+
+  const exitTemplateSelecting = () => {
+    setTemplateSelecting(false);
+    setSelectedTemplates(new Set());
+    setConfirmTemplateBulk(false);
+  };
+
+  const startTemplateSelecting = () => {
+    setConfirmTemplateId(null);
+    setConfirmTemplateBulk(false);
+    setSelectedTemplates(new Set());
+    setTemplateSelecting(true);
+  };
+
+  const toggleTemplate = (id: string) => {
+    setConfirmTemplateBulk(false);
+    setSelectedTemplates((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllTemplates = () => {
+    setConfirmTemplateBulk(false);
+    const all = [...visibleTemplates.map((t) => t.id), ...userTemplates.map((t) => t.id)];
+    setSelectedTemplates((current) => (current.size === all.length ? new Set() : new Set(all)));
+  };
+
+  /** 批量删除：内置进隐藏名单、个人直接移出存储，一次处理完再退出多选。 */
+  const deleteSelectedTemplates = () => {
+    const ids = [...selectedTemplates];
+    const builtinIds = visibleTemplates.filter((t) => ids.includes(t.id)).map((t) => t.id);
+    const userIds = userTemplates.filter((t) => ids.includes(t.id)).map((t) => t.id);
+
+    if (builtinIds.length > 0) setHiddenTemplates(hideTemplates(builtinIds));
+    if (userIds.length > 0) {
+      let next = userTemplates;
+      for (const id of userIds) next = removeUserTemplate(id);
+      setUserTemplates(next);
+    }
+    exitTemplateSelecting();
+    toast.show(`已删除 ${ids.length} 个模板`, { tone: 'info' });
+  };
+
   /** 模板行：图标 + 名称 + 一句说明；右边 hover 才出现的删除键（两步确认）。 */
   const renderTemplateRow = (
     key: string,
@@ -461,21 +516,60 @@ export function SessionList({
   ) => {
     const Icon = icon;
     const confirming = confirmTemplateId === key;
+    const checkedTpl = selectedTemplates.has(key);
     return (
       <div key={key} className="group relative">
         {/* 包整行按钮必须给 `block w-full`：Tooltip 默认是 inline-flex，
             里面的 w-full 会退化成「文字那么宽」，悬停底色就短一截、盖不满整行。 */}
-        <Tooltip label={hint} side="top" className="block w-full">
+        <Tooltip
+          label={templateSelecting ? (checkedTpl ? '取消选择' : '选中这个模板') : hint}
+          side="top"
+          className="block w-full"
+        >
           <button
             type="button"
-            onClick={onClick}
-            className="flex w-full items-center gap-2 rounded-control py-1 pr-8 pl-2 text-left transition-colors hover:bg-surface-hover"
+            // 多选模式下整行就是复选框，不再承担「填提示词」——和最近会话的批量清理同一套
+            role={templateSelecting ? 'checkbox' : undefined}
+            aria-checked={templateSelecting ? checkedTpl : undefined}
+            aria-label={templateSelecting ? `选择模板「${label}」` : undefined}
+            onClick={templateSelecting ? () => toggleTemplate(key) : onClick}
+            className={`flex w-full items-center gap-2 rounded-control py-1 pl-2 text-left transition-colors ${
+              templateSelecting
+                ? checkedTpl
+                  ? 'bg-brand-soft text-brand-strong'
+                  : 'hover:bg-surface-hover'
+                : 'pr-8 hover:bg-surface-hover'
+            }`}
           >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
+            {templateSelecting ? (
+              <span
+                aria-hidden
+                className={`grid h-3.5 w-3.5 shrink-0 place-items-center rounded-[4px] border transition-colors ${
+                  checkedTpl
+                    ? 'border-brand-border bg-brand-solid text-white'
+                    : 'border-line-strong bg-surface'
+                }`}
+              >
+                {checkedTpl ? <IconCheck size={9} /> : null}
+              </span>
+            ) : null}
+            <span
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] ${
+                templateSelecting && checkedTpl
+                  ? 'bg-brand-soft text-brand'
+                  : 'bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand'
+              }`}
+            >
               <Icon size={12} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
+              <span
+                className={`block text-mini font-medium ${
+                  templateSelecting && checkedTpl
+                    ? 'text-brand-strong'
+                    : 'text-ink-soft group-hover:text-ink'
+                }`}
+              >
                 {label}
               </span>
               <span className="block truncate text-caption text-faint">{hint}</span>
@@ -483,8 +577,9 @@ export function SessionList({
           </button>
         </Tooltip>
 
-        {/* 删除：跟最近会话同一种形态——hover 才出现，点开先问一句，✓ 才真删 */}
-        {onDelete ? (
+        {/* 删除：跟最近会话同一种形态——hover 才出现，点开先问一句，✓ 才真删。
+            多选模式下藏起来，避免和复选框抢点击。 */}
+        {onDelete && !templateSelecting ? (
           <div className="absolute top-1/2 right-1 -translate-y-1/2">
             {confirming ? (
               <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-0.5 py-0.5 shadow-card">
@@ -562,37 +657,119 @@ export function SessionList({
 
       <div className="px-3 pt-2">
         <div className="mb-1 flex items-center justify-between gap-1">
-          <SectionLabel>模板</SectionLabel>
-          {/* 删掉的内置模板可以从这里找回来：不做「删了就没了」的死路 */}
-          {hiddenTemplates.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => {
-                setHiddenTemplates(restoreTemplates());
-                toast.show('已恢复默认模板', { tone: 'ok' });
-              }}
-              className="shrink-0 rounded-chip px-1 py-0.5 text-[10px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
-            >
-              恢复默认（{hiddenTemplates.length}）
-            </button>
-          ) : null}
+          {templateSelecting ? (
+            <SectionLabel>
+              已选
+              <span className="ml-1 font-normal text-brand">{selectedTemplates.size}</span>
+            </SectionLabel>
+          ) : (
+            <SectionLabel>模板</SectionLabel>
+          )}
+
+          <div className="flex items-center gap-1">
+            {templateSelecting ? (
+              <>
+                {/* 恢复默认只在多选工具条里出现：平时不占标题行、不刺眼，
+                    删狠了还找得到回来的路 */}
+                {hiddenTemplates.length > 0 ? (
+                  <IconButton
+                    label={`恢复默认模板（${hiddenTemplates.length}）`}
+                    className="h-6 w-6"
+                    onClick={() => {
+                      setHiddenTemplates(restoreTemplates());
+                      exitTemplateSelecting();
+                      toast.show('已恢复默认模板', { tone: 'ok' });
+                    }}
+                  >
+                    <IconRotate size={12} />
+                  </IconButton>
+                ) : null}
+                <IconButton label="全选模板" className="h-6 w-6" onClick={selectAllTemplates}>
+                  <IconList size={12} />
+                </IconButton>
+                {confirmTemplateBulk ? (
+                  <div className="flex items-center gap-0.5 rounded-chip bg-surface/95 px-0.5 py-0.5 shadow-card">
+                    <IconButton
+                      label={`确认删除选中的 ${selectedTemplates.size} 个模板`}
+                      tone="danger"
+                      className="h-6 w-6"
+                      onClick={deleteSelectedTemplates}
+                    >
+                      <IconCheck size={12} />
+                    </IconButton>
+                    <IconButton
+                      label="取消删除"
+                      className="h-6 w-6"
+                      onClick={() => setConfirmTemplateBulk(false)}
+                    >
+                      <IconX size={12} />
+                    </IconButton>
+                  </div>
+                ) : (
+                  <IconButton
+                    label="删除选中模板"
+                    className="h-6 w-6"
+                    disabled={selectedTemplates.size === 0}
+                    onClick={() => setConfirmTemplateBulk(true)}
+                  >
+                    <IconTrash size={12} />
+                  </IconButton>
+                )}
+                <IconButton
+                  label="退出模板多选"
+                  className="h-6 w-6"
+                  onClick={exitTemplateSelecting}
+                >
+                  <IconX size={12} />
+                </IconButton>
+              </>
+            ) : (
+              <IconButton
+                label="批量管理模板"
+                className="h-6 w-6 text-faint"
+                onClick={startTemplateSelecting}
+              >
+                <IconList size={12} />
+              </IconButton>
+            )}
+          </div>
         </div>
         <div className="space-y-0.5">
-          {TASK_TEMPLATES.filter((template) => !hiddenTemplates.includes(template.id)).map(
-            (template) =>
-              renderTemplateRow(
-                template.id,
-                TEMPLATE_ICON[template.icon],
-                template.label,
-                template.hint,
-                () => onTemplate(template),
-                () => {
-                  setHiddenTemplates(hideTemplate(template.id));
-                  toast.show(`已删除模板「${template.label}」，可在「恢复默认」里找回`, {
-                    tone: 'info',
-                  });
-                },
-              ),
+          {/* 删光了不能是死路：给一句话 + 一个恢复入口，不用先猜「多选」在哪 */}
+          {visibleTemplates.length === 0 && userTemplates.length === 0 ? (
+            <div className="rounded-control border border-dashed border-line px-2 py-2">
+              <p className="text-caption text-faint">
+                {hiddenTemplates.length > 0 ? '模板都删掉了' : '还没有模板'}
+              </p>
+              {hiddenTemplates.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHiddenTemplates(restoreTemplates());
+                    exitTemplateSelecting();
+                    toast.show('已恢复默认模板', { tone: 'ok' });
+                  }}
+                  className="mt-1 inline-flex items-center gap-1 rounded-chip px-1 py-0.5 text-[10px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+                >
+                  <IconRotate size={10} />
+                  恢复默认模板（{hiddenTemplates.length}）
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {visibleTemplates.map((template) =>
+            renderTemplateRow(
+              template.id,
+              TEMPLATE_ICON[template.icon],
+              template.label,
+              template.hint,
+              () => onTemplate(template),
+              () => {
+                setHiddenTemplates(hideTemplates([template.id]));
+                toast.show(`已删除模板「${template.label}」`, { tone: 'info' });
+              },
+            ),
           )}
 
           {userTemplates.map((template) =>
@@ -827,8 +1004,8 @@ export function SessionList({
                           </div>
                         ) : (
                           <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-                            {/* 分享与 ⋮ 并排：分享是「发给别人」，⋮ 是「改这个会话」，两类动作不混在一个菜单里 */}
-                            <ShareMenu session={session} />
+                            {/* 导出与 ⋮ 并排：导出是「拿走一份」，⋮ 是「改这个会话」，两类动作不混在一个菜单里 */}
+                            <ExportMenu session={session} />
                             <SessionRowMenu
                               title={session.title}
                               pinned={Boolean(session.pinned)}

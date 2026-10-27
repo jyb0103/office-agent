@@ -11,25 +11,28 @@
   --font-mono:
     'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', 'Courier New', monospace;
 
-  /* 颜色 */
-  --color-canvas: #f5f6f8;
+  /* 颜色
+     中性色统一走 slate 系（色相 ~215）：办公场景里偏冷的灰比偏暖的灰显得干净，
+     也不会和白底文档预览打架。明度阶梯（浅色）：canvas < shell < sunken < hover < surface。
+     —— 顺序看着反：亮色下「越白越靠前」，所以面板是纯白，凹陷/悬停才上灰。 */
+  --color-canvas: #f3f5f9;
   /* 卡片式外壳的底：比 canvas 再深一档，面板浮上去才有「卡片」的分量。
      只给工作台三栏壳用，其他页面继续用 canvas。 */
-  --color-shell: #ebeff4;
+  --color-shell: #e8edf4;
   --color-surface: #ffffff;
-  --color-surface-soft: #fbfbfc;
-  --color-surface-sunken: #f2f4f7;
-  --color-surface-hover: #e9edf3; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
-  --color-line: #e4e7ec;
-  --color-line-strong: #d0d5dd;
-  --color-ink: #101828;
-  --color-ink-soft: #344054;
-  --color-muted: #667085;
-  --color-faint: #98a2b3;
+  --color-surface-soft: #f8fafc;
+  --color-surface-sunken: #eef2f7;
+  --color-surface-hover: #e7edf5; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
+  --color-line: #e2e8f0;
+  --color-line-strong: #cbd5e1;
+  --color-ink: #0f172a;
+  --color-ink-soft: #334155;
+  --color-muted: #64748b;
+  --color-faint: #94a3b8;
   --color-brand: #2563eb;
   --color-brand-strong: #1d4ed8;
-  --color-brand-soft: #eff4ff;
-  --color-brand-line: #c7d7fe;
+  --color-brand-soft: #eff5ff;
+  --color-brand-line: #c9dbff;
   /* 实色按钮与实色边框单独走一组：文字用的 brand 在深色下会被提亮，
      直接拿它当按钮底色会在暗色主题里变成「浅蓝发白」 */
   --color-brand-solid: #2563eb;
@@ -102,49 +105,60 @@
 html.dark {
   color-scheme: dark;
 
-  --color-canvas: #141416;
-  --color-shell: #0e0e10;
-  --color-surface: #1c1c1f;
-  --color-surface-soft: #222225;
-  --color-surface-sunken: #2a2a2e;
-  --color-surface-hover: #2c2c31;
-  --color-line: #303035;
-  --color-line-strong: #3d3d43;
-  --color-ink: #f2f2f4;
-  --color-ink-soft: #d3d3da;
-  --color-muted: #9b9ba6;
-  --color-faint: #74747f;
-  --color-brand: #3b82f6;
-  --color-brand-strong: #7cb2ff;
-  --color-brand-soft: #1b2a44;
-  --color-brand-line: #2b4066;
-  --color-brand-solid: #2f6fe0;
-  --color-brand-solid-hover: #2559b8;
-  --color-brand-border: #40649e;
-  --color-tooltip: #34343c;
-  --color-tooltip-ink: #f2f2f4;
-  --color-ok: #4ade80;
-  --color-ok-soft: #12291d;
-  --color-ok-line: #235c3a;
-  --color-warn: #fbbf24;
-  --color-warn-soft: #2a2110;
-  --color-warn-line: #574118;
-  --color-danger: #f87171;
-  --color-danger-soft: #2c1618;
-  --color-danger-line: #5c2a2c;
-  --color-accent: #c4b5fd;
-  --color-accent-soft: #241f36;
-  --color-accent-line: #3f3570;
-  --color-ai: #7cb2ff;
-  --color-ai-soft: #1b2a44;
-  --color-ai-line: #2b4066;
-  --color-tool: #c4b5fd;
-  --color-tool-soft: #241f36;
-  --color-tool-line: #3f3570;
+  /* 明度阶梯（深色，越亮越靠前）：
+     canvas < shell < surface < surface-soft < surface-sunken < surface-hover。
+     外壳压到近黑、面板抬到 #1b1e24，两者明度差翻倍，卡片才真的「浮」得起来；
+     上一版 shell(#0e0e10) 与 surface(#1c1c1f) 挨得太近，三块面板糊成一片。 */
+  --color-canvas: #101317;
+  --color-shell: #090b0d;
+  --color-surface: #1b1e24;
+  --color-surface-soft: #20242b;
+  --color-surface-sunken: #272c33;
+  --color-surface-hover: #2e343c;
+  --color-line: #2a2f37;
+  --color-line-strong: #3b424b;
+  --color-ink: #eef1f6;
+  --color-ink-soft: #c9d0d9;
+  --color-muted: #9199a5;
+  --color-faint: #737b88;
+  /* 品牌蓝降一档饱和：上一版 #3b82f6 在近黑底上会「发光」，
+     图标、选中态、按钮全是同一种高饱和蓝，整页偏吵。文字用的 brand 更淡，
+     实心按钮单独走 brand-solid（保留饱和，按钮要压得住底）。 */
+  --color-brand: #4d8df6;
+  --color-brand-strong: #8dbcff;
+  --color-brand-soft: #16273f;
+  --color-brand-line: #274165;
+  --color-brand-solid: #3a76e0;
+  --color-brand-solid-hover: #3165c4;
+  --color-brand-border: #3f6196;
+  --color-tooltip: #2b303a;
+  --color-tooltip-ink: #eef1f6;
+  /* 语义色统一压到同一明度带（都偏「柔和信号色」，不是霓虹）：
+     绿 #4ade80 → #4ecf9a、黄 #fbbf24 → #e2b04a、红 #f87171 → #f07b7b、
+     紫 #c4b5fd → #b8a4f5。五个颜色同时出现在一个界面时才不会打架。 */
+  --color-ok: #4ecf9a;
+  --color-ok-soft: #10261d;
+  --color-ok-line: #1f5340;
+  --color-warn: #e2b04a;
+  --color-warn-soft: #2a2312;
+  --color-warn-line: #55451d;
+  --color-danger: #f07b7b;
+  --color-danger-soft: #2b1719;
+  --color-danger-line: #5a2b2e;
+  --color-accent: #b8a4f5;
+  --color-accent-soft: #221d33;
+  --color-accent-line: #3b3364;
+  --color-ai: #8dbcff;
+  --color-ai-soft: #16273f;
+  --color-ai-line: #274165;
+  --color-tool: #b8a4f5;
+  --color-tool-soft: #221d33;
+  --color-tool-line: #3b3364;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.35);
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.45), 0 6px 18px -8px rgba(0, 0, 0, 0.6);
-  --shadow-pop: 0 14px 36px -10px rgba(0, 0, 0, 0.75);
+  /* 面板阴影加深：近黑外壳上要靠投影才能读出层级，纯描边会显得「贴纸」 */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -14px rgba(0, 0, 0, 0.85);
+  --shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.8);
 }
 
 /* ------------------------------------------------------------------

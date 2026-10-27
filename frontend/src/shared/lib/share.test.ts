@@ -1,43 +1,25 @@
 /**
- * 分享工具单测。
+ * 会话导出工具单测。
  *
  * 重点不在字符串长什么样，而在两条容易静默失败的路：
  *   - 剪贴板：https 之外没有 clipboard API，必须退回 execCommand（否则「点了没反应」）
  *   - 下载：Blob + a[download] 的链路必须真的触发点击，否则用户拿到空文件
+ *
+ * 曾经的 threadLink / shareText 已随假分享渠道一起删掉：应用里没有 /threads/:id 路由，
+ * 链接发出去对方只会落到首页。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import {
-  buildThreadMarkdown,
-  copyText,
-  downloadTextFile,
-  safeFilename,
-  shareText,
-  threadLink,
-} from './share';
+import { buildThreadMarkdown, copyText, downloadTextFile, safeFilename } from './share';
 
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-describe('threadLink', () => {
-  it('拼出绝对地址：当前 origin + /threads/{id}', () => {
-    expect(threadLink('th_1')).toBe(`${window.location.origin}/threads/th_1`);
-  });
-});
-
-describe('shareText', () => {
-  it('标题 + 链接两行，空标题兜底', () => {
-    expect(shareText('周报', 'https://x/y')).toBe('周报\nhttps://x/y');
-    expect(shareText('', 'https://x/y')).toBe('未命名会话\nhttps://x/y');
-  });
-});
-
 describe('buildThreadMarkdown', () => {
-  it('带上时间、消息数、产物数与链接', () => {
+  it('带上时间、消息数、产物数', () => {
     const md = buildThreadMarkdown({
       title: '周报',
-      link: 'https://x/y',
       updatedAt: '10/26 15:11',
       messageCount: 3,
       artifactCount: 1,
@@ -46,12 +28,17 @@ describe('buildThreadMarkdown', () => {
     expect(md).toContain('最近更新：10/26 15:11');
     expect(md).toContain('消息数：3');
     expect(md).toContain('产物数：1');
-    expect(md).toContain('https://x/y');
   });
 
   it('没有产物时不写产物行', () => {
-    const md = buildThreadMarkdown({ title: 't', link: 'l', artifactCount: 0 });
+    const md = buildThreadMarkdown({ title: 't', artifactCount: 0 });
     expect(md).not.toContain('产物数');
+  });
+
+  it('空标题兜底，不再写死链', () => {
+    const md = buildThreadMarkdown({ title: '' });
+    expect(md).toContain('# 未命名会话');
+    expect(md).not.toContain('/threads/');
   });
 });
 

@@ -207,14 +207,89 @@ describe('模板：删除与恢复', () => {
     reset();
   });
 
-  it('删了的内置模板能从「恢复默认」找回来', () => {
+  it('模板删光了不是死路：空态里给「恢复默认模板」入口', () => {
     reset();
-    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['weekly']));
+    // 三个内置全藏起来 = 列表一条不剩
+    window.localStorage.setItem(HIDDEN_KEY, JSON.stringify(['weekly', 'minutes', 'summary']));
     renderList();
 
     expect(screen.queryByText('周报')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /恢复默认（1）/ }));
+    expect(screen.getByText('模板都删掉了')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /恢复默认模板（3）/ }));
     expect(screen.getByText('周报')).toBeTruthy();
+    reset();
+  });
+
+  it('批量删除：进多选、勾两条、两步确认后一起消失', () => {
+    reset();
+    renderList();
+
+    // 平时标题行只有一个「批量管理模板」入口，不摆「恢复默认」那种常驻按钮
+    fireEvent.click(screen.getByRole('button', { name: '批量管理模板' }));
+    expect(screen.getByText('已选')).toBeTruthy();
+    // 删除按钮在没勾选时是禁用的
+    expect(screen.getByRole('button', { name: '删除选中模板' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择模板「周报」' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择模板「会议纪要」' }));
+    // 点行只是勾选，不能顺手把提示词填进输入框
+    expect(window.localStorage.getItem(HIDDEN_KEY)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: '删除选中模板' }));
+    // 先问一句，别一键删干净
+    expect(screen.getByText('会议纪要')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '确认删除选中的 2 个模板' }));
+
+    expect(screen.queryByText('周报')).toBeNull();
+    expect(screen.queryByText('会议纪要')).toBeNull();
+    expect(screen.getByText('文件摘要')).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem(HIDDEN_KEY) ?? '[]')).toEqual([
+      'weekly',
+      'minutes',
+    ]);
+    // 删完自动退出多选
+    expect(screen.queryByText('已选')).toBeNull();
+    reset();
+  });
+
+  it('批量删除：全选按钮一把勾上，再点一次全取消', () => {
+    reset();
+    renderList();
+
+    fireEvent.click(screen.getByRole('button', { name: '批量管理模板' }));
+    fireEvent.click(screen.getByRole('button', { name: '全选模板' }));
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+    expect(
+      screen.getAllByRole('checkbox').every((box) => box.getAttribute('aria-checked') === 'true'),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '全选模板' }));
+    expect(
+      screen.getAllByRole('checkbox').every((box) => box.getAttribute('aria-checked') === 'false'),
+    ).toBe(true);
+    reset();
+  });
+
+  it('批量删除同时清掉内置与个人模板，两种来源都进对地方', () => {
+    reset();
+    window.localStorage.setItem(
+      'office-agent.user-templates.v1',
+      JSON.stringify([{ id: 'utpl_1', label: '我的模板', prompt: '按我的格式写', created_at: '' }]),
+    );
+    renderList();
+
+    fireEvent.click(screen.getByRole('button', { name: '批量管理模板' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择模板「周报」' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '选择模板「我的模板」' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除选中模板' }));
+    fireEvent.click(screen.getByRole('button', { name: '确认删除选中的 2 个模板' }));
+
+    expect(screen.queryByText('周报')).toBeNull();
+    expect(screen.queryByText('我的模板')).toBeNull();
+    // 内置进隐藏名单
+    expect(window.localStorage.getItem(HIDDEN_KEY)).toContain('weekly');
+    // 个人模板直接从存储里消失
+    expect(window.localStorage.getItem('office-agent.user-templates.v1')).not.toContain('我的模板');
     reset();
   });
 
