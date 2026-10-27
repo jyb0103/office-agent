@@ -124,10 +124,10 @@ describe('最近会话：批量清理', () => {
     expect(boxes).toHaveLength(3);
     expect(boxes.every((box) => box.getAttribute('aria-checked') === 'false')).toBe(true);
 
-    const firstBox = boxes[0];
-    expect(firstBox).toBeDefined();
-    fireEvent.click(firstBox!);
-    expect(firstBox!.getAttribute('aria-checked')).toBe('true');
+    const firstBox = boxes.at(0);
+    if (!firstBox) throw new Error('没有渲染出会话复选框');
+    fireEvent.click(firstBox);
+    expect(firstBox.getAttribute('aria-checked')).toBe('true');
     // 选择模式下点行是「勾选」，不能顺手把会话切走
     expect(props.onSelect).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /删除选中（1）/ })).toBeInTheDocument();

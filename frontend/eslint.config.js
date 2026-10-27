@@ -19,6 +19,8 @@ export default tseslint.config(
       'playwright-report/**',
       'test-results/**',
       'node_modules/**',
+      // 静态资源（manifest / service worker / 图标）：原样发布，不参与 TS 工程与 lint
+      'public/**',
       'src/shared/api/generated/**',
     ],
   },
