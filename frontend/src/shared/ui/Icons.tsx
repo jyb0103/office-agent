@@ -100,6 +100,39 @@ export function IconGrip(props: IconProps) {
   );
 }
 
+/** 分享（向上箭头出框）：把会话/产物发给别人。 */
+export function IconShare(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 15.5V4.2" />
+      <path d="M8.2 7.6 12 3.8l3.8 3.8" />
+      <path d="M5.5 13.4v4.4a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-4.4" />
+    </svg>
+  );
+}
+
+/** 链接（两节链条）：复制链接类动作。 */
+export function IconLink(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M9.2 14.8 14.8 9.2" />
+      <path d="M11 7.4 12.6 5.8a3.6 3.6 0 1 1 5.1 5.1L16.1 12.5" />
+      <path d="M13 16.6l-1.6 1.6a3.6 3.6 0 1 1-5.1-5.1l1.6-1.6" />
+    </svg>
+  );
+}
+
+/** 桌面端（显示器）：装到本机直接读写文件夹。 */
+export function IconMonitor(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="4.5" width="18" height="12" rx="2" />
+      <path d="M9 20h6" />
+      <path d="M12 16.5V20" />
+    </svg>
+  );
+}
+
 /** 用量仪表（环形 + 指针）。 */
 export function IconGauge(props: IconProps) {
   return (

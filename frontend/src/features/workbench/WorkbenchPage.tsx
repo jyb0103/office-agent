@@ -147,160 +147,163 @@ export function WorkbenchPage() {
   );
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
-      <StatusBar
-        health={state.health}
-        mode={state.mode}
-        isMockMode={isMock}
-        degraded={state.degraded}
-        connection={state.connection}
-        runError={state.runError}
-        notice={state.notice}
-        onRetryRun={() => controller.retryRun(outputFormat)}
-        onRetryHealth={() => void controller.checkHealth()}
-        onDismissNotice={controller.dismissNotice}
-        rightOpen={rightOpen}
-        onToggleRightPanel={() => setRightOpen((value) => !value)}
-      />
+    /* 三栏直通到顶：左栏 / 对话区 / 右栏 各自撑满窗口高度。
+       标题行归对话区（见 StatusBar），左栏不再被一条横贯全宽的顶栏压在下面。 */
+    <div className="flex h-dvh overflow-hidden bg-canvas text-ink">
+      <div className="hidden md:flex">
+        <SessionList
+          sessions={state.sessions}
+          sessionsStatus={state.sessionsStatus}
+          sessionsError={state.sessionsError}
+          activeThreadId={state.threadId}
+          total={state.sessionsMeta.total}
+          page={state.sessionsMeta.page}
+          pageSize={state.sessionsMeta.pageSize}
+          onNew={controller.newThread}
+          onSelect={(threadId) => void controller.selectThread(threadId)}
+          onRetry={() => void controller.loadSessions()}
+          onTemplate={(template) => {
+            setDraft(template.prompt);
+            textareaRef.current?.focus();
+          }}
+          onRename={(threadId, title) => void controller.renameThread(threadId, title)}
+          onTogglePin={(threadId, pinned) => void controller.toggleThreadPin(threadId, pinned)}
+          onDelete={(threadId) => void controller.deleteThread(threadId)}
+          onBulkDelete={controller.cleanupThreads}
+          onLoadAllIds={controller.listAllThreadIds}
+          onPage={(page) => controller.goToSessionsPage(page)}
+          projectsSlot={
+            <ProjectsSection
+              projects={projects.items}
+              status={projects.status}
+              error={projects.error}
+              activeId={activeProject?.id ?? null}
+              onSelect={(project) => {
+                setActiveProject(project);
+                setProjectFiles(null);
+              }}
+              onOpenPage={(project) => navigate(`/projects/${project.id}`)}
+              onAdd={projects.add}
+              onRemove={projects.remove}
+              onRename={projects.rename}
+              onReveal={projects.reveal}
+              onNotice={controller.notify}
+            />
+          }
+        />
+      </div>
 
-      <div className="flex min-h-0 flex-1">
-        <div className="hidden md:flex">
-          <SessionList
-            sessions={state.sessions}
-            sessionsStatus={state.sessionsStatus}
-            sessionsError={state.sessionsError}
-            activeThreadId={state.threadId}
-            total={state.sessionsMeta.total}
-            page={state.sessionsMeta.page}
-            pageSize={state.sessionsMeta.pageSize}
-            onNew={controller.newThread}
-            onSelect={(threadId) => void controller.selectThread(threadId)}
-            onRetry={() => void controller.loadSessions()}
-            onRename={(threadId, title) => void controller.renameThread(threadId, title)}
-            onTogglePin={(threadId, pinned) => void controller.toggleThreadPin(threadId, pinned)}
-            onDelete={(threadId) => void controller.deleteThread(threadId)}
-            onBulkDelete={controller.cleanupThreads}
-            onLoadAllIds={controller.listAllThreadIds}
-            onPage={(page) => controller.goToSessionsPage(page)}
-            projectsSlot={
-              <ProjectsSection
-                projects={projects.items}
-                status={projects.status}
-                error={projects.error}
-                activeId={activeProject?.id ?? null}
-                onSelect={(project) => {
-                  setActiveProject(project);
-                  setProjectFiles(null);
-                }}
-                onOpenPage={(project) => navigate(`/projects/${project.id}`)}
-                onAdd={projects.add}
-                onRemove={projects.remove}
-                onRename={projects.rename}
-                onReveal={projects.reveal}
-                onNotice={controller.notify}
-              />
-            }
+      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+        <StatusBar
+          health={state.health}
+          mode={state.mode}
+          isMockMode={isMock}
+          degraded={state.degraded}
+          connection={state.connection}
+          runError={state.runError}
+          notice={state.notice}
+          onRetryRun={() => controller.retryRun(outputFormat)}
+          onRetryHealth={() => void controller.checkHealth()}
+          onDismissNotice={controller.dismissNotice}
+          rightOpen={rightOpen}
+          onToggleRightPanel={() => setRightOpen((value) => !value)}
+        />
+        <ChatStream
+          items={state.timeline}
+          status={state.status}
+          approvals={state.approvals}
+          onDecision={(approvalId, decision) =>
+            void controller.submitApproval(approvalId, decision)
+          }
+          emptyState={<EmptyState onUploadRequest={() => uploadInputRef.current?.click()} />}
+        />
+
+        {state.usage ? (
+          <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter pt-1">
+            <RunSummaryCard
+              usage={state.usage}
+              artifactCount={state.artifacts.length}
+              model={state.model}
+              auditEnabled={FEATURE_FLAGS.audit}
+              onOpenAudit={openAudit}
+            />
+          </div>
+        ) : null}
+
+        {/* 后台任务指示条：切走会话后任务继续跑，这里能看到进度并随时回去 */}
+        <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter">
+          <BackgroundTasksBar
+            onOpenThread={(threadId) => void controller.selectThread(threadId)}
+            onStopTask={controller.stopBackgroundTask}
           />
         </div>
 
-        <main className="flex min-w-0 flex-1 flex-col bg-canvas">
-          <ChatStream
-            items={state.timeline}
-            status={state.status}
-            approvals={state.approvals}
-            onDecision={(approvalId, decision) =>
-              void controller.submitApproval(approvalId, decision)
-            }
-            emptyState={<EmptyState onUploadRequest={() => uploadInputRef.current?.click()} />}
-          />
-
-          {state.usage ? (
-            <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter pt-1">
-              <RunSummaryCard
-                usage={state.usage}
-                artifactCount={state.artifacts.length}
-                model={state.model}
-                auditEnabled={FEATURE_FLAGS.audit}
-                onOpenAudit={openAudit}
-              />
-            </div>
-          ) : null}
-
-          {/* 后台任务指示条：切走会话后任务继续跑，这里能看到进度并随时回去 */}
-          <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter">
-            <BackgroundTasksBar
-              onOpenThread={(threadId) => void controller.selectThread(threadId)}
-              onStopTask={controller.stopBackgroundTask}
+        <Composer
+          value={draft}
+          onChange={setDraft}
+          onSubmit={submit}
+          onStop={controller.stopRun}
+          onUploadFiles={(files) => void controller.uploadFiles(files)}
+          uploads={state.uploads}
+          onRemoveUpload={controller.removeUpload}
+          isStreaming={controller.isStreaming}
+          waitingApproval={state.status === 'waiting_approval'}
+          onOpenApproval={() => {
+            // 审批卡在对话流里：滚到底部就能看到（对话区自己跟随，这里只兜底一次）
+            document
+              .querySelector('[data-testid="chat-stream"]')
+              ?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: 'smooth' });
+          }}
+          outputFormat={outputFormat}
+          onOutputFormatChange={(format) => {
+            setFormatTouched(true);
+            setOutputFormat(format);
+          }}
+          model={state.model}
+          isMock={isMock}
+          onModelChanged={() => void controller.checkHealth()}
+          textareaRef={textareaRef}
+          project={activeProject}
+          onClearProject={() => {
+            setActiveProject(null);
+            setProjectFiles(null);
+          }}
+          approvalMode={approvalMode}
+          onApprovalModeChange={(mode) => {
+            setApprovalMode(mode);
+            writeApprovalMode(mode);
+          }}
+          skillsSlot={
+            <SkillsMenu
+              items={skills.items}
+              status={skills.status}
+              promptChars={skills.promptChars}
+              busyName={skills.busyName}
+              notice={skills.notice}
+              onToggle={(name, enabled) => void skills.toggle(name, enabled)}
+              onRemove={(name) => void skills.remove(name)}
+              onImport={(file) => void skills.importFile(file)}
             />
-          </div>
+          }
+          queue={queuedHere}
+          queuePaused={state.queuePaused}
+          onEditQueued={(id) => {
+            const text = controller.editQueued(id);
+            if (text === null) return;
+            setDraft(text);
+            textareaRef.current?.focus();
+          }}
+          onRemoveQueued={(id) => void controller.removeQueued(id)}
+          onPromoteQueued={controller.promoteQueued}
+          onResumeQueue={controller.resumeQueue}
+        />
+      </main>
 
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSubmit={submit}
-            onStop={controller.stopRun}
-            onUploadFiles={(files) => void controller.uploadFiles(files)}
-            uploads={state.uploads}
-            onRemoveUpload={controller.removeUpload}
-            isStreaming={controller.isStreaming}
-            waitingApproval={state.status === 'waiting_approval'}
-            onOpenApproval={() => {
-              // 审批卡在对话流里：滚到底部就能看到（对话区自己跟随，这里只兜底一次）
-              document
-                .querySelector('[data-testid="chat-stream"]')
-                ?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: 'smooth' });
-            }}
-            outputFormat={outputFormat}
-            onOutputFormatChange={(format) => {
-              setFormatTouched(true);
-              setOutputFormat(format);
-            }}
-            model={state.model}
-            isMock={isMock}
-            onModelChanged={() => void controller.checkHealth()}
-            textareaRef={textareaRef}
-            project={activeProject}
-            onClearProject={() => {
-              setActiveProject(null);
-              setProjectFiles(null);
-            }}
-            approvalMode={approvalMode}
-            onApprovalModeChange={(mode) => {
-              setApprovalMode(mode);
-              writeApprovalMode(mode);
-            }}
-            skillsSlot={
-              <SkillsMenu
-                items={skills.items}
-                status={skills.status}
-                promptChars={skills.promptChars}
-                busyName={skills.busyName}
-                notice={skills.notice}
-                onToggle={(name, enabled) => void skills.toggle(name, enabled)}
-                onRemove={(name) => void skills.remove(name)}
-                onImport={(file) => void skills.importFile(file)}
-              />
-            }
-            queue={queuedHere}
-            queuePaused={state.queuePaused}
-            onEditQueued={(id) => {
-              const text = controller.editQueued(id);
-              if (text === null) return;
-              setDraft(text);
-              textareaRef.current?.focus();
-            }}
-            onRemoveQueued={(id) => void controller.removeQueued(id)}
-            onPromoteQueued={controller.promoteQueued}
-            onResumeQueue={controller.resumeQueue}
-          />
-        </main>
-
-        {rightOpen && isDesktop ? (
-          <aside className="hidden w-panel shrink-0 border-l border-line bg-surface lg:flex lg:flex-col">
-            {rightPanel}
-          </aside>
-        ) : null}
-      </div>
+      {rightOpen && isDesktop ? (
+        <aside className="hidden w-panel shrink-0 border-l border-line bg-surface lg:flex lg:flex-col">
+          {rightPanel}
+        </aside>
+      ) : null}
 
       {/* <1024px：右栏转抽屉（与桌面侧栏只挂载一份） */}
       {rightOpen && !isDesktop ? (

@@ -7,6 +7,7 @@ import {
 } from '../../../shared/ui/Icons';
 import { Badge, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { ArtifactCard } from '../../artifacts';
+import { DesktopAppCard } from './DesktopAppCard';
 import type { ArtifactItem, UploadItem } from '../state/workbench';
 
 /**
@@ -138,6 +139,9 @@ export function RightPanel({
           </ul>
         )}
       </section>
+      {/* 桌面端入口贴在最底下：它是「换一种更顺手的方式用这个产品」，
+          不是本轮任务的一部分，所以不跟产物/素材抢上面的位置。 */}
+      <DesktopAppCard />
     </div>
   );
 }

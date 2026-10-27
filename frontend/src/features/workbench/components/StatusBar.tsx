@@ -1,12 +1,8 @@
-import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import {
   IconAlertTriangle,
   IconInfo,
-  IconLogo,
-  IconMoon,
   IconPanelRight,
   IconRefresh,
-  IconSun,
   IconX,
 } from '../../../shared/ui/Icons';
 import { Badge, Button, IconButton } from '../../../shared/ui/primitives';
@@ -50,52 +46,46 @@ export function StatusBar({
 }) {
   const effectiveMode = mode ?? health.mode;
   const connectionMeta = CONNECTION[connection];
-  const theme = useTheme();
 
   return (
     <header className="shrink-0 border-b border-line bg-surface">
-      <div className="flex h-12 items-center gap-3 px-4">
-        <div className="flex items-center gap-2">
-          <IconLogo size={22} />
-          <span className="text-regular font-semibold tracking-tight text-ink">Office Agent</span>
-          <Badge tone="neutral" className="hidden sm:inline-flex">
-            MVP
+      {/*
+        标题行：产品名 + 运行模式。
+        以前这条横跨整个窗口，左栏被压到下面一截；现在它属于**对话区**，
+        左栏从顶端直接开始（对齐参考软件的窗口结构）。
+        主题切换挪到左栏底部工具条，这里只留「右栏开关」——一行里塞太多开关会抢注意力。
+      */}
+      <div className="flex h-12 items-center gap-2.5 px-4">
+        <span className="truncate text-mini font-semibold tracking-tight text-ink">
+          office agent
+        </span>
+
+        {isMockMode ? (
+          <Badge tone="brand" dot>
+            本地 mock 事件流
           </Badge>
-        </div>
-        <span className="h-4 w-px bg-line" />
-        <span className="text-mini text-muted">工作台</span>
+        ) : effectiveMode === 'mock' ? (
+          <Badge tone="warn" dot>
+            mock 连接器
+          </Badge>
+        ) : effectiveMode === 'real' ? (
+          <Badge tone="ok" dot>
+            real 模型
+          </Badge>
+        ) : (
+          <Badge tone="neutral" dot>
+            模式未知
+          </Badge>
+        )}
 
-        <div className="ml-2 flex items-center gap-2">
-          {isMockMode ? (
-            <Badge tone="brand" dot>
-              本地 mock 事件流
-            </Badge>
-          ) : effectiveMode === 'mock' ? (
-            <Badge tone="warn" dot>
-              mock 连接器
-            </Badge>
-          ) : effectiveMode === 'real' ? (
-            <Badge tone="ok" dot>
-              real 模型
-            </Badge>
-          ) : (
-            <Badge tone="neutral" dot>
-              模式未知
-            </Badge>
-          )}
+        {connectionMeta ? (
+          <span className="hidden items-center gap-1.5 text-caption text-muted md:inline-flex">
+            <span className={`h-1.5 w-1.5 rounded-full ${connectionMeta.className}`} />
+            {connectionMeta.label}
+          </span>
+        ) : null}
 
-          {connectionMeta ? (
-            <span className="hidden items-center gap-1.5 text-caption text-muted md:inline-flex">
-              <span className={`h-1.5 w-1.5 rounded-full ${connectionMeta.className}`} />
-              {connectionMeta.label}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="ml-auto flex items-center gap-1.5">
-          <IconButton label={theme === 'dark' ? '切换到浅色' : '切换到深色'} onClick={toggleTheme}>
-            {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
-          </IconButton>
+        <div className="ml-auto flex items-center gap-1">
           <IconButton
             label={rightOpen ? '收起右栏' : '展开右栏'}
             onClick={onToggleRightPanel}

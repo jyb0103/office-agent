@@ -1,23 +1,38 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
+import { TASK_TEMPLATES } from '../../../shared/config/templates';
 import { timeAgo } from '../../../shared/lib/format';
+import { toggleTheme, useTheme } from '../../../shared/lib/theme';
+import {
+  addUserTemplate,
+  loadUserTemplates,
+  MAX_LABEL_LENGTH,
+  MAX_PROMPT_LENGTH,
+  removeUserTemplate,
+} from '../../../shared/lib/user-templates';
 import { FloatingMenu } from '../../../shared/ui/FloatingMenu';
 import {
   IconBook,
   IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconDoc,
   IconDots,
   IconFile,
   IconList,
+  IconMoon,
   IconPencil,
   IconPin,
   IconPlus,
   IconRefresh,
+  IconSearch,
   IconSettings,
   IconSparkle,
+  IconSun,
+  IconText,
   IconTrash,
+  IconWand,
   IconX,
 } from '../../../shared/ui/Icons';
 import {
@@ -30,8 +45,18 @@ import {
   Tooltip,
 } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui/toast-context';
+import { ShareMenu } from './ShareMenu';
+import type { TaskTemplate } from '../../../shared/config/templates';
+import type { UserTemplate } from '../../../shared/lib/user-templates';
 import type { ThreadSummary } from '../../../shared/types/api';
 import type { ReactNode } from 'react';
+
+const TEMPLATE_ICON = {
+  doc: IconDoc,
+  meeting: IconList,
+  summary: IconText,
+  user: IconWand,
+} as const;
 
 const NAV_ICON = {
   settings: IconSettings,
@@ -52,6 +77,8 @@ export interface SessionListProps {
   onNew: () => void;
   onSelect: (threadId: string) => void;
   onRetry: () => void;
+  /** 点模板：把模板的提示词填进输入框（不直接发送，用户还得补素材/改措辞）。 */
+  onTemplate: (template: TaskTemplate) => void;
   onRename: (threadId: string, title: string) => void;
   onTogglePin: (threadId: string, pinned: boolean) => void;
   onDelete: (threadId: string) => void;
@@ -172,6 +199,49 @@ function SessionRowMenu({
   );
 }
 
+/** 用户自定义模板：行内添加表单（名称 + 提示词），存本地，不进后端。 */
+function AddTemplateForm({
+  onCancel,
+  onSave,
+}: {
+  onCancel: () => void;
+  onSave: (label: string, prompt: string) => void;
+}) {
+  const [label, setLabel] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const valid = label.trim().length > 0 && prompt.trim().length > 0;
+
+  return (
+    <div className="space-y-1.5 rounded-control border border-brand-line bg-surface p-2">
+      <input
+        value={label}
+        onChange={(event) => setLabel(event.target.value)}
+        placeholder={`模板名称（${MAX_LABEL_LENGTH} 字内）`}
+        maxLength={MAX_LABEL_LENGTH}
+        aria-label="模板名称"
+        className="h-7 w-full rounded-control border border-line bg-surface-soft px-2 text-caption text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+      />
+      <textarea
+        value={prompt}
+        onChange={(event) => setPrompt(event.target.value)}
+        placeholder="提示词，如：把这份材料整理成…"
+        rows={2}
+        maxLength={MAX_PROMPT_LENGTH}
+        aria-label="模板提示词"
+        className="w-full resize-none rounded-control border border-line bg-surface-soft px-2 py-1 text-caption text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+      />
+      <div className="flex items-center justify-end gap-1">
+        <Button variant="ghost" size="sm" onClick={onCancel}>
+          取消
+        </Button>
+        <Button variant="primary" size="sm" disabled={!valid} onClick={() => onSave(label, prompt)}>
+          保存
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function SessionList({
   sessions,
   sessionsStatus,
@@ -183,6 +253,7 @@ export function SessionList({
   onNew,
   onSelect,
   onRetry,
+  onTemplate,
   onRename,
   onTogglePin,
   onDelete,
@@ -200,7 +271,23 @@ export function SessionList({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmBulk, setConfirmBulk] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  /** 会话搜索：只过滤标题，条数一多（26+）靠翻页找太慢 */
+  const [query, setQuery] = useState('');
+  const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(() => loadUserTemplates());
+  const [addingTemplate, setAddingTemplate] = useState(false);
+  const theme = useTheme();
   const moreRef = useRef<HTMLDivElement>(null);
+
+  const keyword = query.trim().toLowerCase();
+  const visibleSessions = useMemo(
+    () =>
+      keyword
+        ? sessions.filter((session) =>
+            (session.title || '未命名会话').toLowerCase().includes(keyword),
+          )
+        : sessions,
+    [sessions, keyword],
+  );
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -341,14 +428,13 @@ export function SessionList({
   }, [activeSession, onTogglePin, onDelete, selecting]);
 
   const navItems = NAV_ITEMS.filter((item) => FEATURE_FLAGS[item.key]);
-  // 常用三项留在坞里，其余收进「更多」：与参考软件的「更多」分级一致
-  const primaryKeys = ['artifacts', 'skills', 'settings'] as const;
-  const primaryItems = primaryKeys
+  // 底部工具条按参考软件排成一行：产物 / 用量 / 设置 / 主题 + 「更多」收剩下的入口。
+  // 主题不跳页，所以单独作为一个按钮；技能、知识库进「更多」，不再和常用入口抢格子。
+  const dockKeys = ['artifacts', 'audit', 'settings'] as const;
+  const dockItems = dockKeys
     .map((key) => navItems.find((item) => item.key === key))
     .filter((item): item is (typeof navItems)[number] => Boolean(item));
-  const moreItems = navItems.filter(
-    (item) => !(primaryKeys as readonly string[]).includes(item.key),
-  );
+  const moreItems = navItems.filter((item) => !(dockKeys as readonly string[]).includes(item.key));
 
   const submitRename = (threadId: string) => {
     const title = renameDraft.trim();
@@ -356,9 +442,43 @@ export function SessionList({
     setRenamingId(null);
   };
 
+  /** 模板行：图标 + 名称 + 一句说明；右边可选挂一个删除键。 */
+  const renderTemplateRow = (
+    key: string,
+    icon: (typeof TEMPLATE_ICON)[keyof typeof TEMPLATE_ICON],
+    label: string,
+    hint: string,
+    onClick: () => void,
+    trailing?: ReactNode,
+  ) => {
+    const Icon = icon;
+    return (
+      <div key={key} className="group relative">
+        <Tooltip label={hint} side="top">
+          <button
+            type="button"
+            onClick={onClick}
+            className="flex w-full items-center gap-2 rounded-control py-1 pr-6 pl-2 text-left transition-colors hover:bg-surface-hover"
+          >
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
+              <Icon size={12} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-mini font-medium text-ink-soft group-hover:text-ink">
+                {label}
+              </span>
+              <span className="block truncate text-caption text-faint">{hint}</span>
+            </span>
+          </button>
+        </Tooltip>
+        {trailing}
+      </div>
+    );
+  };
+
   return (
     <aside className="flex h-full w-rail shrink-0 flex-col border-r border-line bg-surface">
-      <div className="px-3 pt-2.5 pb-2">
+      <div className="space-y-2 px-3 pt-2.5 pb-1">
         <Button
           variant="primary"
           size="sm"
@@ -368,6 +488,88 @@ export function SessionList({
         >
           新建会话
         </Button>
+
+        {/* 会话搜索：只在标题里找，本地过滤，不占后端 */}
+        <label className="flex h-7 items-center gap-1.5 rounded-control border border-line bg-surface-soft px-2 focus-within:border-brand">
+          <IconSearch size={12} className="shrink-0 text-faint" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜索会话或对话内容…"
+            aria-label="搜索会话"
+            className="min-w-0 flex-1 bg-transparent text-caption text-ink placeholder:text-faint focus:outline-none"
+          />
+          {query ? (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              onClick={() => setQuery('')}
+              className="shrink-0 rounded-chip p-0.5 text-faint transition-colors hover:text-ink"
+            >
+              <IconX size={10} />
+            </button>
+          ) : null}
+        </label>
+      </div>
+
+      <div className="px-3 pt-2">
+        <SectionLabel className="mb-1">模板</SectionLabel>
+        <div className="space-y-0.5">
+          {TASK_TEMPLATES.map((template) =>
+            renderTemplateRow(
+              template.id,
+              TEMPLATE_ICON[template.icon],
+              template.label,
+              template.hint,
+              () => onTemplate(template),
+            ),
+          )}
+
+          {userTemplates.map((template) =>
+            renderTemplateRow(
+              template.id,
+              TEMPLATE_ICON.user,
+              template.label,
+              template.prompt,
+              () =>
+                onTemplate({
+                  id: template.id,
+                  label: template.label,
+                  hint: template.prompt,
+                  icon: 'user',
+                  prompt: template.prompt,
+                }),
+              <IconButton
+                label={`删除模板「${template.label}」`}
+                className="absolute top-1/2 right-0 h-6 w-6 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 hover:text-danger"
+                onClick={() => setUserTemplates(removeUserTemplate(template.id))}
+              >
+                <IconX size={11} />
+              </IconButton>,
+            ),
+          )}
+
+          {addingTemplate ? (
+            <AddTemplateForm
+              onCancel={() => setAddingTemplate(false)}
+              onSave={(label, prompt) => {
+                setUserTemplates(addUserTemplate(label, prompt));
+                setAddingTemplate(false);
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAddingTemplate(true)}
+              className="flex w-full items-center gap-2 rounded-control border border-dashed border-line-strong py-1 pr-2 pl-2 text-left transition-colors hover:border-brand-line hover:bg-brand-soft/40"
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] bg-surface-sunken text-muted">
+                <IconPlus size={12} />
+              </span>
+              <span className="text-caption text-muted">添加个人模板</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {projectsSlot}
@@ -427,9 +629,20 @@ export function SessionList({
               <div className="text-caption text-muted">还没有会话</div>
               <div className="mt-1 text-caption text-faint">发送第一条任务即可创建</div>
             </div>
+          ) : visibleSessions.length === 0 ? (
+            <div className="rounded-control border border-dashed border-line px-2.5 py-4 text-center">
+              <div className="text-caption text-muted">没有匹配的会话</div>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="mt-1 text-caption text-brand underline underline-offset-2"
+              >
+                清空搜索
+              </button>
+            </div>
           ) : (
             <ul className="space-y-0.5">
-              {sessions.map((session) => {
+              {visibleSessions.map((session) => {
                 const active = session.thread_id === activeThreadId;
                 const renaming = renamingId === session.thread_id;
                 const confirming = confirmDeleteId === session.thread_id;
@@ -475,7 +688,7 @@ export function SessionList({
                             : onSelect(session.thread_id)
                         }
                         className={`w-full rounded-control px-2.5 py-2 text-left transition-colors ${
-                          selecting ? 'pr-2.5' : 'pr-7'
+                          selecting ? 'pr-2.5' : 'pr-12'
                         } ${
                           selecting
                             ? checked
@@ -546,7 +759,9 @@ export function SessionList({
                             </IconButton>
                           </div>
                         ) : (
-                          <div className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                          <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                            {/* 分享与 ⋮ 并排：分享是「发给别人」，⋮ 是「改这个会话」，两类动作不混在一个菜单里 */}
+                            <ShareMenu session={session} />
                             <SessionRowMenu
                               title={session.title}
                               pinned={Boolean(session.pinned)}
@@ -630,13 +845,14 @@ export function SessionList({
         ) : null}
       </div>
 
-      {/* 底部导航：三个常用入口 + 「更多」弹出菜单。
-          以前是 5 格平铺，设置/知识库/用量挤在一行把字压得很小；现在按使用频率分级。 */}
+      {/* 底部工具条：产物 / 用量 / 设置 / 主题 + 「更多」。
+          主题放在这里是刻意的——它跟这几个入口一样是「随手切一下」的东西，
+          塞进顶栏会跟右栏开关挤成一堆小图标。 */}
       <nav
         className="relative flex items-stretch gap-0.5 border-t border-line px-1.5 py-1.5"
         aria-label="功能导航"
       >
-        {primaryItems.map((item) => {
+        {dockItems.map((item) => {
           const Icon = NAV_ICON[item.key];
           return (
             <Tooltip
@@ -665,6 +881,24 @@ export function SessionList({
             </Tooltip>
           );
         })}
+
+        <Tooltip
+          side="top"
+          className="block flex-1"
+          label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+        >
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            className="flex w-full flex-col items-center gap-0.5 rounded-control py-1 text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+          >
+            {theme === 'dark' ? <IconSun size={15} /> : <IconMoon size={15} />}
+            <span className="w-full truncate text-center text-caption font-medium leading-tight">
+              主题
+            </span>
+          </button>
+        </Tooltip>
 
         <div className="relative flex-1" ref={moreRef}>
           <button

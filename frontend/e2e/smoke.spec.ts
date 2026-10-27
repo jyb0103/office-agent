@@ -89,17 +89,17 @@ test.describe('Mock 模式：新交互', () => {
     await expect(rail.getByText('本次运行')).toHaveCount(0);
   });
 
-  test('默认深色，顶栏太阳/月亮可来回切', async ({ page }) => {
+  test('默认深色，左栏底部「主题」可来回切', async ({ page }) => {
     await page.goto('/?mock=1');
     const html = page.locator('html');
 
     // 没存过偏好：默认深色（白底整片刺眼，办公界面给暗底）
     await expect(html).toHaveClass(/dark/);
-    await expect(page.getByRole('button', { name: '切换到浅色' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '切换到浅色主题' })).toBeVisible();
 
-    await page.getByRole('button', { name: '切换到浅色' }).click();
+    await page.getByRole('button', { name: '切换到浅色主题' }).click();
     await expect(html).not.toHaveClass(/dark/);
-    await page.getByRole('button', { name: '切换到深色' }).click();
+    await page.getByRole('button', { name: '切换到深色主题' }).click();
     await expect(html).toHaveClass(/dark/);
   });
 
@@ -110,28 +110,84 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('button', { name: '打开审计用量' })).toBeVisible();
   });
 
-  test('左栏只留项目 + 最近会话 + 常用入口（技能已搬到输入框）', async ({ page }) => {
+  test('左栏：新建会话 + 搜索 + 模板 + 项目 + 最近会话 + 底部工具条', async ({ page }) => {
     await page.goto('/?mock=1');
 
     await expect(page.getByRole('button', { name: '新建会话' })).toBeVisible();
-    // 模板整块下线：入口和标题都不该再出现
-    await expect(page.getByRole('button', { name: '添加个人模板' })).toHaveCount(0);
-    await expect(page.getByText('模板', { exact: true })).toHaveCount(0);
+    // 模板区回来了：三个内置模板 + 添加个人模板
+    await expect(page.getByText('模板', { exact: true })).toBeVisible();
+    for (const label of ['周报', '会议纪要', '文件摘要']) {
+      await expect(page.getByRole('button', { name: new RegExp(label) })).toBeVisible();
+    }
+    await expect(page.getByRole('button', { name: '添加个人模板' })).toBeVisible();
 
     const rail = page.locator('aside').first();
-    // 项目区常驻，不再让最近会话占满整栏
+    await expect(rail.getByLabel('搜索会话')).toBeVisible();
+    // 项目区常驻
     await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
-    for (const label of ['产物', '技能', '设置']) {
+    // 底部工具条：产物 / 用量 / 设置 / 主题 + 更多
+    for (const label of ['产物', '用量', '设置']) {
       await expect(rail.getByRole('link', { name: label })).toBeVisible();
     }
-    // 技能区已从左栏撤掉：左栏不再有「技能 1/1 启用」那行摘要
-    await expect(rail.getByText(/启用 · 提示词/)).toHaveCount(0);
+    await expect(rail.getByRole('button', { name: /切换到(浅色|深色)主题/ })).toBeVisible();
 
-    // 用量与知识库收进「更多」，点开才出现
+    // 技能与知识库收进「更多」，点开才出现
     await rail.getByRole('button', { name: '更多', exact: true }).click();
-    // 菜单项是带 role=menuitem 的链接，按菜单语义断言
-    await expect(rail.getByRole('menuitem', { name: '审计用量' })).toBeVisible();
+    await expect(rail.getByRole('menuitem', { name: /插件与技能/ })).toBeVisible();
     await expect(rail.getByRole('menuitem', { name: /知识库/ })).toBeVisible();
+  });
+
+  test('模板：点「周报」把提示词填进输入框，不直接发送', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const rail = page.locator('aside').first();
+
+    await rail.getByRole('button', { name: /周报/ }).click();
+    await expect(page.getByLabel('任务输入框')).toHaveValue(/600 字周报/);
+    // 只填不发：用户还得补素材、改措辞
+    await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0);
+  });
+
+  test('右栏底部有桌面端入口，点开给安装指引', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    const entry = page.getByRole('button', { name: /下载桌面端|桌面端已就绪/ });
+    await expect(entry).toBeVisible();
+    await entry.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    // 三条手动添加指引（浏览器不支持一键安装时照这个做）
+    await expect(dialog.getByText(/Chrome \/ Edge/)).toBeVisible();
+    await expect(dialog.getByText(/iPhone \/ iPad/)).toBeVisible();
+    await expect(dialog.getByText(/Android/)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('最近会话可分享：五个渠道 + 导出 .md', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // 先发一条任务建出会话（空列表没有行内动作）
+    const box = page.locator('textarea').first();
+    await box.fill('把这份材料整理成 600 字周报');
+    await box.press('Enter');
+
+    const rail = page.locator('aside').first();
+    const shareButton = rail.getByRole('button', { name: '分享会话' }).first();
+    await expect(shareButton).toBeVisible({ timeout: 15_000 });
+    await shareButton.click();
+
+    const menu = page.getByRole('menu', { name: '分享会话' });
+    await expect(menu).toBeVisible();
+    for (const label of ['微信', '企业微信', 'QQ', '钉钉', '腾讯文档', '复制链接']) {
+      await expect(menu.getByRole('menuitem', { name: label, exact: true })).toBeVisible();
+    }
+
+    // 导出 .md 是真的下载文件，不只是弹提示
+    const download = page.waitForEvent('download');
+    await menu.getByRole('menuitem', { name: /下载 \.md/ }).click();
+    expect((await download).suggestedFilename()).toContain('.md');
   });
 
   test('会话 ⋮ 菜单一次显示全（不被列表容器裁切）', async ({ page }) => {
