@@ -287,6 +287,37 @@ test.describe('Mock 模式：新交互', () => {
     expect(installabilityErrors.map((item) => item.errorId)).toEqual(['in-incognito']);
   });
 
+  test('桌面端窗口不和系统按钮打架：不声明 WCO，标题栏颜色跟着界面主题走', async ({ page }) => {
+    await page.goto('/?mock=1');
+
+    // window-controls-overlay 要页面自己用 env(titlebar-area-*) 让位；
+    // 一旦声明了却没让位，右栏标题行的「⋯」就会顶进 — □ ✕ 里，顶部还会被
+    // theme-color 刷成一条。产品不做这套适配，就老老实实用标准 standalone。
+    const manifest = await page.evaluate(async () => {
+      const response = await fetch('/manifest.webmanifest');
+      return response.json() as Promise<{ display?: string; display_override?: string[] }>;
+    });
+    expect(manifest.display_override ?? []).not.toContain('window-controls-overlay');
+
+    // 标题栏颜色不能是品牌蓝：它会涂满整条系统标题栏，压在近黑界面上非常扎眼
+    const themeColors = () =>
+      page.evaluate(() =>
+        Array.from(document.querySelectorAll('meta[name="theme-color"]')).map((meta) =>
+          meta.getAttribute('content'),
+        ),
+      );
+    expect(await themeColors()).toEqual(['#090b0d', '#090b0d']);
+
+    await page.getByRole('button', { name: '切换到浅色主题' }).click();
+    expect(await themeColors()).toEqual(['#e8edf4', '#e8edf4']);
+    // 与 tokens.css 的 --color-shell 保持同一值，否则标题栏会和界面差一条缝
+    expect(
+      await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--color-shell').trim(),
+      ),
+    ).toBe('#e8edf4');
+  });
+
   test('会话导出：只剩两个真动作，假分享渠道已撤', async ({ page }) => {
     await page.goto('/?mock=1');
 

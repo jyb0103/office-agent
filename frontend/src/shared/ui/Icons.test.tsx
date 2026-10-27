@@ -42,10 +42,14 @@ describe('图标公共契约', () => {
     expect(container.querySelector('svg')?.getAttribute('height')).toBe('32');
   });
 
-  it.each(ICON_EXPORTS)('%s 使用统一的 24x24 viewBox', (_name, Icon) => {
-    const { container } = render(<Icon />);
-    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
-  });
+  // IconLogo 是品牌标识，直接沿用应用图标的 512 viewBox（见下面的专项断言）
+  it.each(ICON_EXPORTS.filter(([name]) => name !== 'IconLogo'))(
+    '%s 使用统一的 24x24 viewBox',
+    (_name, Icon) => {
+      const { container } = render(<Icon />);
+      expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
+    },
+  );
 
   it.each(ICON_EXPORTS)('%s 允许外部覆盖 className 与事件', (_name, Icon) => {
     const onClick = { current: 0 };
@@ -80,12 +84,21 @@ describe('描边类图标的统一样式', () => {
 });
 
 describe('IconLogo 品牌图形', () => {
-  it('带渐变填充与对勾路径，且不参与描边约定', () => {
+  it('与桌面端应用图标同源：深墨底板 + 白色文档 + 蓝色星，且不参与描边约定', () => {
     const { container } = render(<Icons.IconLogo />);
     const svg = container.querySelector('svg') as SVGSVGElement;
-    expect(svg.innerHTML).toContain('oaLogoGradient');
-    expect(svg.querySelector('path')).not.toBeNull();
+    // 直接复用 512 的 viewBox，改图标时两边不会走偏
+    expect(svg.getAttribute('viewBox')).toBe('0 0 512 512');
     expect(svg.getAttribute('stroke')).toBeNull();
+    // 底板 / 文档 / 星：三个填充色必须都在
+    const fills = Array.from(svg.querySelectorAll('rect, path')).map((el) =>
+      el.getAttribute('fill'),
+    );
+    expect(fills).toContain('#0d1526');
+    expect(fills).toContain('#ffffff');
+    expect(fills).toContain('#2563eb');
+    // 21px 下只留两条文字行，多了会糊
+    expect(svg.querySelectorAll('rect[height="30"]')).toHaveLength(2);
   });
 });
 

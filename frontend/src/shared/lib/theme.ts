@@ -50,10 +50,29 @@ function writeStorage(key: string, value: string) {
   }
 }
 
+/** 浏览器 UI 的颜色（PWA 标题栏、移动端状态栏）：取界面最外层的壳色 --color-shell */
+const THEME_COLOR: Record<ThemeMode, string> = {
+  light: '#e8edf4',
+  dark: '#090b0d',
+};
+
 function applyTheme(next: ThemeMode) {
   const root = document.documentElement;
   root.classList.toggle('dark', next === 'dark');
   root.dataset.theme = next;
+  applyThemeColor(next);
+}
+
+/**
+ * 把 `meta[name=theme-color]` 改成当前主题的壳色。
+ *
+ * index.html 里写了两条 media 查询的 meta 兜住「JS 还没跑」的首屏；
+ * 但用户可以在应用内手动切主题，和系统主题不一致时 media 就会选错，
+ * 于是装成桌面端后标题栏是一条与界面不同的颜色——这里统一改掉。
+ */
+function applyThemeColor(next: ThemeMode) {
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  metas.forEach((meta) => meta.setAttribute('content', THEME_COLOR[next]));
 }
 
 function applyScale(next: number) {

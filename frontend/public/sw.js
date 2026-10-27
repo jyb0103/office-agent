@@ -12,7 +12,9 @@
  * - /api/ 一律不缓存（数据必须实时，缓存了会看到旧会话/旧产物）。
  */
 
-const VERSION = 'v1';
+/* v2：换掉了应用图标、去掉了 window-controls-overlay，bump 一次让老缓存的
+   图标 / manifest 失效——否则装过的机器会一直拿着旧图。 */
+const VERSION = 'v2';
 const SHELL_CACHE = `office-agent-shell-${VERSION}`;
 const ASSET_CACHE = `office-agent-assets-${VERSION}`;
 const SHELL_FILES = ['/', '/index.html', '/manifest.webmanifest'];

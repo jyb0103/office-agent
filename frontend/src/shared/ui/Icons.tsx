@@ -19,30 +19,39 @@ function base({ size = 16, ...props }: IconProps): SVGProps<SVGSVGElement> {
   };
 }
 
+/**
+ * 品牌标识：与桌面端应用图标同一个符号（白底深墨的文档 + 蓝色星）。
+ *
+ * 这里用 512 的 viewBox 直接缩放，好处是跟 `public/icons/icon.svg` 永远同源。
+ * 两个必须的差异：
+ *   - 顶栏只显示 21px，省掉第三条文字行、剩下两条加粗，否则会糊成一片灰；
+ *   - 白底落在白色顶栏上会「消失」，所以补一圈描边。
+ */
 export function IconLogo({ size = 20, ...props }: IconProps) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden {...props}>
-      <rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="url(#oaLogoGradient)" />
-      <path
-        d="M7 12.6l3 3 6.6-7"
-        stroke="#fff"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+    <svg width={size} height={size} viewBox="0 0 512 512" fill="none" aria-hidden {...props}>
+      <rect width="512" height="512" rx="112" fill="#ffffff" />
+      <rect
+        x="6"
+        y="6"
+        width="500"
+        height="500"
+        rx="106"
+        fill="none"
+        stroke="#cbd5e1"
+        strokeWidth="12"
       />
-      <defs>
-        <linearGradient
-          id="oaLogoGradient"
-          x1="2.5"
-          y1="2.5"
-          x2="21.5"
-          y2="21.5"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop stopColor="#3b82f6" />
-          <stop offset="1" stopColor="#1d4ed8" />
-        </linearGradient>
-      </defs>
+      <path
+        d="M186 96H280L356 172V386A30 30 0 0 1 326 416H186A30 30 0 0 1 156 386V126A30 30 0 0 1 186 96Z"
+        fill="#0d1526"
+      />
+      <path d="M280 96L356 172H288A8 8 0 0 1 280 164Z" fill="#eef2f7" />
+      <rect x="194" y="250" width="124" height="30" rx="15" fill="#ffffff" />
+      <rect x="194" y="318" width="82" height="30" rx="15" fill="#ffffff" />
+      <path
+        d="M398 282C404 334 412 342 466 348C412 354 404 362 398 414C392 362 384 354 330 348C384 342 392 334 398 282Z"
+        fill="#2563eb"
+      />
     </svg>
   );
 }
