@@ -232,13 +232,30 @@ test.describe('Mock 模式：新交互', () => {
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
-    // 三条手动添加指引（浏览器不支持一键安装时照这个做）
-    await expect(dialog.getByText(/Chrome \/ Edge/)).toBeVisible();
-    await expect(dialog.getByText(/iPhone \/ iPad/)).toBeVisible();
-    await expect(dialog.getByText(/Android/)).toBeVisible();
+    // 只给电脑端的步骤：手机 / 平板拿不到本机文件夹，装上去也用不了
+    await expect(dialog.getByText('Chrome / Edge（Windows、macOS）')).toBeVisible();
+    await expect(dialog.getByText('Safari（macOS 14 及以上）')).toBeVisible();
+    await expect(dialog.getByText(/iPhone|iPad|Android|添加到主屏幕/)).toHaveCount(0);
 
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test.describe('手机 / 平板不给桌面端入口', () => {
+    // UA 按 iPhone 走，但视口留成桌面宽度：这样右栏是挂在 DOM 里的，
+    // 断言「没有这个入口」才是真被平台判断挡住，而不是整块压根没渲染。
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+      viewport: { width: 1280, height: 800 },
+    });
+
+    test('iPhone 上不渲染「安装桌面端」', async ({ page }) => {
+      await page.goto('/?mock=1');
+      // 手机拿不到本机文件夹，装了也只是个用不了的壳子
+      await expect(page.locator('[aria-label="桌面端"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /安装桌面端|桌面端已就绪/ })).toHaveCount(0);
+    });
   });
 
   test('桌面端是真的可安装：manifest 有效 + Service Worker 已接管', async ({ page }) => {
