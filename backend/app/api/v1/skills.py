@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, File, Request, UploadFile, status
 
+from ...core.errors import AppError, ErrorCode
 from ...services.skill_drafter import draft_skill as draft_skill_doc
 from ..deps import ContainerDep
 from .schemas import (
@@ -81,10 +82,14 @@ async def draft_skill(
     产物是一份合法的 SKILL.md，前端拿走后仍然走 /skills/import 落盘，
     所以这里不写任何文件，也不改任何运行期状态。
     """
+    idea = body.idea.strip()
+    if not idea:
+        # "   " 能过 min_length=1，但对模型和本地骨架都是纯噪声：当场拒掉比生成垃圾好
+        raise AppError(ErrorCode.BAD_REQUEST, "先用一句话说清这个技能要做什么")
     draft = await draft_skill_doc(
         container.runtime.router,
         container.settings,
-        body.idea,
+        idea,
         taken={item["name"] for item in container.skills.list_skills()},
     )
     return {"trace_id": request.state.trace_id, **draft}

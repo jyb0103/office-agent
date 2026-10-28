@@ -59,8 +59,7 @@ export function isStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   // window-controls-overlay 是现在桌面端的默认形态（见 shared/lib/titlebar.ts）：
   // 只认 standalone 的话，装好的人还会看到「安装桌面端」。
-  const overlay =
-    window.matchMedia?.('(display-mode: window-controls-overlay)').matches ?? false;
+  const overlay = window.matchMedia?.('(display-mode: window-controls-overlay)').matches ?? false;
   const displayStandalone = window.matchMedia?.('(display-mode: standalone)').matches ?? false;
   const iosStandalone = (navigator as Navigator & { standalone?: boolean }).standalone === true;
   return overlay || displayStandalone || iosStandalone;

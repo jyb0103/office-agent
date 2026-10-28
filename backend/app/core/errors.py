@@ -113,6 +113,25 @@ def _trace(request: Request) -> str:
     return str(getattr(request.state, "trace_id", "") or "")
 
 
+def _jsonable(value: Any) -> Any:
+    """把校验错误里的任意对象转成可 JSON 序列化的形态。
+
+    FastAPI 的 `RequestValidationError.errors()` 会带两类不可序列化的东西：
+    - `input`：请求体解析失败时是原始 bytes；
+    - `ctx.error`：pydantic 塞进去的异常实例。
+    直接 json.dumps 会抛 TypeError，把本该 400 的请求变成 500。
+    """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, bytes):
+        return f"<{len(value)} bytes>"
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(item) for item in value]
+    return str(value)
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
@@ -136,7 +155,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 _trace(request),
                 ErrorCode.BAD_REQUEST,
                 "参数校验失败",
-                details=exc.errors()[:3],
+                details=_jsonable(exc.errors()[:3]),
             ),
             status_code=400,
         )

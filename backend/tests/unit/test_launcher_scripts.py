@@ -55,7 +55,7 @@ def test_mac_脚本是_lf_且有_shebang():
 
 def test_找_python_先试项目自带环境再试_path():
     text = CMD.read_text(encoding="ascii")
-    venv = text.find('.venv\\Scripts\\python.exe')
+    venv = text.find(".venv\\Scripts\\python.exe")
     path_lookup = text.find("where python")
     assert venv > 0 and path_lookup > 0
     assert venv < path_lookup, "PATH 里的 python 可能是商店存根，必须先试 .venv"

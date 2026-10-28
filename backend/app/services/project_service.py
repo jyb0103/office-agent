@@ -43,6 +43,7 @@ DOC_EXTS = frozenset(
         ".xlsx",
         ".xls",
         ".txt",
+        ".md",
         ".pptx",
         ".ppt",
     }

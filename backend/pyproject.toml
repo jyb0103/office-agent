@@ -27,7 +27,11 @@ dependencies = [
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = ""
-filterwarnings = ["ignore::DeprecationWarning"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+    # TestClient 不接受 timeout 参数（矩阵用例统一传了，方便将来换回真 httpx）
+    "ignore:You should not use the 'timeout' argument with the TestClient.*",
+]
 markers = [
     "e2e: 真起 uvicorn 的端到端用例",
     "real: 真实模型集成测试（需要 RUN_REAL_MODEL_TEST=1 与 DeepSeek Key，默认跳过）",

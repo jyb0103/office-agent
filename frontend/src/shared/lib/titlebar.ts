@@ -48,9 +48,8 @@ export function titlebarInset(overlay: WindowControlsOverlayLike | null | undefi
 export function applyTitlebarInset(): () => void {
   if (typeof document === 'undefined') return () => {};
   const root = document.documentElement;
-  const overlay = (
-    navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayLike }
-  ).windowControlsOverlay;
+  const overlay = (navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayLike })
+    .windowControlsOverlay;
 
   // 浏览器根本没有这个能力：不写内联变量，留给 CSS 的 env() 兜底
   if (!overlay) {

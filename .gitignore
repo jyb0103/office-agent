@@ -86,6 +86,9 @@ scratch/
 /tmp*
 # pytest 会话临时根（conftest 写入 .pytest-tmp/<pid>）
 .pytest-tmp/
+# UI 巡检的逐页截图（几十张、每轮都重拍）：只留 sweep.json 与报告入库，
+# 截图留在本地供人眼复核，避免仓库被二进制证据撑大
+docs/test-evidence-*/shots/
 
 # ---- WorkBuddy 工作区数据（会话记录 / 记忆，不入库）----
 .workbuddy/
