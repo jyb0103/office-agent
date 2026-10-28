@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from ..core.config import PROJECT_ROOT, Settings
+from ..core.config import DATA_ROOT, Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.net_guard import UnsafeUrlError, validate_outbound_url
 from ..core.security import masked_secret
@@ -305,4 +305,4 @@ class ModelService:
 
     @staticmethod
     def workdir() -> str:  # pragma: no cover - 仅用于调试
-        return str(PROJECT_ROOT)
+        return str(DATA_ROOT)

@@ -5,6 +5,53 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-28 第五十轮：交付形态改成单文件 exe）
+
+**1. 别再发 248 MB 的整仓 zip：改成 37 MB 的单文件 exe**
+
+- 新增 `make exe`（`packaging/office_agent.spec`，PyInstaller `--onefile`），
+  产物 `dist/Office Agent.exe`：双击即用，**对方不用装 Python，也不用装 Node**。
+- 体积对比：整仓 zip **248.6 MB**（里面躺着 310 MB 的 `frontend/node_modules` 和 199 MB 的 `.venv`）
+  → exe **36.6 MB**（只带运行时真正 import 到的依赖 + 1 MB 的前端构建产物）。
+- 不加 UPX：省不了多少体积，反而常见杀软误报。
+
+**2. 打包安全：资源根与数据根拆开（核心改动）**
+
+- 新增 `backend/app/core/paths.py`：`RESOURCE_ROOT`（只读资源：前端 dist、提示词、技能库、
+  迁移脚本）与 `DATA_ROOT`（可写数据：SQLite、上传、产物、模板、`.env`）。
+  源码态两者都是仓库根（行为不变）；打包态资源根 = exe 解压目录，数据根 =
+  `%LOCALAPPDATA%\Office Agent`（`OA_DATA_DIR` / `--data-dir` 可覆盖）。
+- 不拆的后果很隐蔽：`--onefile` 每次启动解压、退出即删，数据写进去就是
+  「今天用得好好的，明天打开全没了」，而且没有任何报错。
+- 连带调整：`config.resolve_path`（资源）/ `resolve_data_path`（数据）分工，
+  `build_database_url`、`uploads/artifacts/trash/templates/feedback`、`.env` 落数据根；
+  `Settings.frontend_dist_path` 仍走资源根。`project_service.project_root`、
+  `ModelService.workdir()` 跟数据根走；打包态跳过 `git rev-parse`（少 fork 一个进程）。
+
+**3. 打包入口 `scripts/app_entry.py`**
+
+- 与 `scripts/launch.py` 分工明确：后者给「拿到源码的人」（建 venv / 装依赖 / 构建前端），
+  前者给「只拿到一个 exe 的人」——只做：备好数据目录与 `.env`、挑空闲端口、
+  等服务真能访问了再开浏览器、起服务。
+- 参数：`--port` / `--no-browser` / `--data-dir` / `--show-data-dir`；
+  已在运行时不再起第二个进程（与启动脚本一致）。
+
+**4. 测试与文档**
+
+- 新增 `backend/tests/unit/test_paths.py` 8 条，把「打包态数据根 ≠ 解压目录」钉成测试
+  （含 `OA_DATA_DIR` 覆盖、Settings 各路径归属、入口首次复制 `.env` 且第二次不覆盖）。
+- README 新增「给别人一台电脑用：打包成一个 exe」小节与 `make exe` 命令表；
+  Makefile 新增 `exe` 目标（前端未构建时先构建，缺 PyInstaller 时自动装）。
+- 后端全量：`1300 passed / 42 skipped`（新增 8 条）；ruff check + format 通过。
+
+**5. 顺手修一条时红时绿的用例**
+
+- `test_pin_moves_thread_to_top` 原断言「取消置顶后它就不在第一」：排序是
+  `pinned DESC, updated_at DESC, id DESC`，而 `updated_at` 只到秒、`id` 是随机 uuid——
+  同一秒内的先后由随机 id 决定，于是全量跑三次里红了两次。
+- 改成确定性写法：另建一条会话，跨秒后再更新它（时间戳严格更晚），断言这条排第一、
+  被取消置顶的那条仍在列表里。连跑三次全绿。
+
 ### 变更（2026-10-28 第四十九轮：收尾答复收成一张结论卡）
 
 **1. 收尾答复有了硬约束，不再「把过程也写一遍」**

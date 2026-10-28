@@ -19,7 +19,7 @@ MOCK_PID := data/.mock-api.pid
 MOCK_LOG := data/b5_mock.log
 
 .PHONY: help setup venv install start dev api web mock-api mock-stop test coverage lint typecheck \
-	contract contract-check smoke e2e build security verify docker docker-check sample export clean
+	contract contract-check smoke e2e build exe security verify docker docker-check sample export clean
 
 help:
 	@echo "== 环境 =="
@@ -41,6 +41,7 @@ help:
 	@echo "make lock         重新生成 deploy/requirements.lock.txt 并校验清单一致"
 	@echo "make lock-check   校验 pyproject / requirements.api / lock 三份清单一致"
 	@echo "make build        前端生产构建；Docker 可用时构建镜像"
+	@echo "make exe          打包成 dist/Office Agent.exe（单文件，双击即用，不需要 Python/Node）"
 	@echo "make security     secret/PII 扫描（CI 另含 pip-audit/npm audit/bandit）"
 	@echo "make verify       本地等价六门禁：lint + test + contract + smoke + build + security"
 	@echo "== 运维 =="
@@ -161,6 +162,15 @@ build:
 	@if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then \
 		echo ">> docker compose build"; docker compose build; \
 	else echo ">> Docker 不可用：跳过镜像构建（KNOWN_ISSUES #1），本项未验证"; fi
+
+# ---------------------------------------------------------------- 打包
+# 单文件 exe：给「不想装 Python / Node，只想双击就用」的人。
+# 前端 dist 是打包输入（没构建过就先构建），用户数据不进 exe（见 backend/app/core/paths.py）。
+exe:
+	@if [ ! -f frontend/dist/index.html ]; then echo ">> 前端未构建，先构建"; cd frontend && $(NPM) run build; fi
+	@$(PY) -c "import PyInstaller" >/dev/null 2>&1 || $(PY) -m pip install --disable-pip-version-check -i $(PIP_INDEX) pyinstaller
+	$(PY) -m PyInstaller packaging/office_agent.spec --noconfirm --distpath dist --workpath build/pyi
+	@echo ">> 产物：dist/Office Agent.exe（数据目录：%LOCALAPPDATA%\\Office Agent，可用 --data-dir 改）"
 
 security:
 	@echo ">> secret 扫描（排除 .env）"

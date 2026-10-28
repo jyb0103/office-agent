@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import PROJECT_ROOT
+from .paths import IS_FROZEN
 
 TZ = timezone(timedelta(hours=8))
 
@@ -99,7 +100,12 @@ def derive_thread_title(message: str, limit: int = 24) -> str:
 
 
 def detect_git_sha() -> str:
-    """读取当前 commit（只读，失败返回空串）。"""
+    """读取当前 commit（只读，失败返回空串）。
+
+    打包版里没有仓库，直接返回空：别为了一个调试字段去 fork 进程（onefile 启动本来就慢）。
+    """
+    if IS_FROZEN:
+        return ""
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607 - 只读调用，git 由 PATH 提供

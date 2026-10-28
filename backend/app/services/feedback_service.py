@@ -120,10 +120,7 @@ class FeedbackService:
         return path
 
     def _path(self) -> Path:
-        folder = Path(self.settings.feedback_dir)
-        if not folder.is_absolute():
-            folder = self.settings.resolve_path(str(folder))
-        return folder / "feedback.jsonl"
+        return self.settings.feedback_path / "feedback.jsonl"
 
     def _compose_body(
         self,
@@ -163,10 +160,7 @@ class FeedbackService:
 
 def local_feedback_path(settings: Settings) -> Path:
     """给设置页展示「反馈存在哪儿」用；不创建目录。"""
-    folder = Path(settings.feedback_dir)
-    if not folder.is_absolute():
-        folder = settings.resolve_path(str(folder))
-    return folder / "feedback.jsonl"
+    return settings.feedback_path / "feedback.jsonl"
 
 
 __all__ = ["KIND_LABELS", "MAX_MESSAGE_CHARS", "FeedbackService", "local_feedback_path"]

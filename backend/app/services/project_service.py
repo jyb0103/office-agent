@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from ..core.config import PROJECT_ROOT
+from ..core.config import DATA_ROOT
 from ..core.errors import AppError, ErrorCode
 from ..core.utils import new_id, now_iso
 from ..domain.entities import SettingItem
@@ -62,7 +62,8 @@ def _norm(path: Path) -> str:
 class ProjectService:
     def __init__(self, repo: SettingsRepository, project_root: Path | None = None):
         self.repo = repo
-        self.project_root = (project_root or PROJECT_ROOT).resolve()
+        # 打包成 exe 后仓库根是只读的解压目录，项目数据跟 DATA_ROOT 走
+        self.project_root = (project_root or DATA_ROOT).resolve()
 
     # ------------------------------------------------------------------ #
     # 存储

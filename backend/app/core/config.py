@@ -17,8 +17,14 @@ from typing import Any, ClassVar
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# backend/app/core/config.py -> 仓库根
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# 显式重导出（`as` 形式）：其它模块从 config 读这两个根是设计意图，不是顺手蹭到的
+from .paths import DATA_ROOT as DATA_ROOT
+from .paths import RESOURCE_ROOT as RESOURCE_ROOT
+
+# 两个根：RESOURCE_ROOT 放只读资源（前端 dist 等），DATA_ROOT 放用户数据（库/上传/产物/.env）。
+# 源码运行两者都是仓库根；打包成 exe 后必须分开，详见 core/paths.py。
+# PROJECT_ROOT 保留为 RESOURCE_ROOT 的旧名，避免一次性改动所有引用点。
+PROJECT_ROOT = RESOURCE_ROOT
 
 # 各供应商的 OpenAI 兼容默认 Base URL（可用环境变量覆盖）
 #
@@ -35,7 +41,8 @@ PROVIDER_DEFAULTS: dict[str, str] = {
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=str(PROJECT_ROOT / ".env"),
+        # .env 属于用户数据：打包版放在数据目录里，用户改完 Key 重启仍然生效
+        env_file=str(DATA_ROOT / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
         case_sensitive=False,
@@ -146,13 +153,22 @@ class Settings(BaseSettings):
         return chain or ["mock"]
 
     def resolve_path(self, value: str) -> Path:
+        """相对路径按「资源根」解析（前端 dist 这类只读产物）。"""
         path = Path(value)
-        return path if path.is_absolute() else PROJECT_ROOT / path
+        return path if path.is_absolute() else RESOURCE_ROOT / path
+
+    def resolve_data_path(self, value: str) -> Path:
+        """相对路径按「数据根」解析（库 / 上传 / 产物 / 模板 / 反馈）。
+
+        打包成 exe 后这两者不是同一个目录：写错地方，用户的数据会在关掉程序时一起消失。
+        """
+        path = Path(value)
+        return path if path.is_absolute() else DATA_ROOT / path
 
     @property
     def storage_overrides_path(self) -> Path:
         """用户改过的存储目录：存这里，避免为了改一个路径去动 .env。"""
-        return self.resolve_path("./data/storage-overrides.json")
+        return self.resolve_data_path("./data/storage-overrides.json")
 
     def storage_overrides(self) -> dict[str, str]:
         path = self.storage_overrides_path
@@ -170,15 +186,17 @@ class Settings(BaseSettings):
         """设置/清除 uploads | artifacts 目录覆盖；返回最终生效的绝对路径。"""
         overrides = self.storage_overrides()
         if value:
-            target = self.resolve_path(value).expanduser()
+            target = self.resolve_data_path(value).expanduser()
             if not target.is_absolute():
-                target = (PROJECT_ROOT / target).resolve()
+                target = (DATA_ROOT / target).resolve()
             target.mkdir(parents=True, exist_ok=True)
             overrides[kind] = str(target)
             final = target
         else:
             overrides.pop(kind, None)
-            final = self.resolve_path(self.upload_dir if kind == "uploads" else self.artifact_dir)
+            final = self.resolve_data_path(
+                self.upload_dir if kind == "uploads" else self.artifact_dir
+            )
         path = self.storage_overrides_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(overrides, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -187,21 +205,26 @@ class Settings(BaseSettings):
     @property
     def uploads_path(self) -> Path:
         override = self.storage_overrides().get("uploads")
-        return Path(override) if override else self.resolve_path(self.upload_dir)
+        return Path(override) if override else self.resolve_data_path(self.upload_dir)
 
     @property
     def artifacts_path(self) -> Path:
         override = self.storage_overrides().get("artifacts")
-        return Path(override) if override else self.resolve_path(self.artifact_dir)
+        return Path(override) if override else self.resolve_data_path(self.artifact_dir)
 
     @property
     def trash_path(self) -> Path:
-        return self.resolve_path(self.trash_dir)
+        return self.resolve_data_path(self.trash_dir)
 
     @property
     def templates_path(self) -> Path:
         """自定义模板注册表：DB 为准，同时镜像成 JSON 供 doc 工具读取。"""
-        return self.resolve_path(self.templates_file)
+        return self.resolve_data_path(self.templates_file)
+
+    @property
+    def feedback_path(self) -> Path:
+        """意见反馈存档目录（本机留底，方便用户导出后自己发邮件）。"""
+        return self.resolve_data_path(self.feedback_dir)
 
     @property
     def frontend_dist_path(self) -> Path | None:
@@ -209,7 +232,7 @@ class Settings(BaseSettings):
         candidate = (
             self.resolve_path(self.frontend_dist)
             if self.frontend_dist
-            else PROJECT_ROOT / "frontend" / "dist"
+            else RESOURCE_ROOT / "frontend" / "dist"
         )
         return candidate if (candidate / "index.html").is_file() else None
 
@@ -222,7 +245,7 @@ class Settings(BaseSettings):
             return Path(":memory:")
         raw = url.split("sqlite:///", 1)[-1]
         path = Path(raw)
-        return path if path.is_absolute() else PROJECT_ROOT / path
+        return path if path.is_absolute() else DATA_ROOT / path
 
     def provider_base_url(self, provider: str) -> str:
         overrides = {
@@ -334,7 +357,7 @@ class Settings(BaseSettings):
 
     @property
     def env_file_path(self) -> Path:
-        return PROJECT_ROOT / ".env"
+        return DATA_ROOT / ".env"
 
     def persist_secret(self, env_name: str, value: str) -> bool:
         """把 Key 落盘到仓库 .env（已 gitignore），重启后仍生效。

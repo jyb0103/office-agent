@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import io
+import time
 
 import pytest
 from tests.api.matrix import MATRIX_PREFIX
@@ -79,14 +80,26 @@ def test_rename_long_title_is_truncated(api_client, fresh_thread: str):
 
 
 def test_pin_moves_thread_to_top(api_client):
+    """置顶压过「最近更新」，取消后置顶特权随即失效。
+
+    排序是 `pinned DESC, updated_at DESC, id DESC`：updated_at 只精确到秒、id 是随机串，
+    所以「取消置顶后它不再第一」必须靠一条**严格更晚更新**的会话来保证——
+    否则同一秒内的先后由随机 id 决定，用例会时红时绿。
+    """
     created = _new_thread(api_client, "置顶候选")
     thread_id = created["thread_id"]
     api_client.patch(f"{THREADS}/{thread_id}", json={"pinned": True})
     listed = api_client.get(f"{THREADS}?page_size=100").json()["threads"]
     assert listed[0]["thread_id"] == thread_id
+
+    newer = _new_thread(api_client, "更新的会话")
     api_client.patch(f"{THREADS}/{thread_id}", json={"pinned": False})
+    time.sleep(1.1)  # 让「更新的会话」的时间戳严格晚于取消置顶那一刻
+    api_client.patch(f"{THREADS}/{newer['thread_id']}", json={"title": "更新的会话（改过标题）"})
+
     listed = api_client.get(f"{THREADS}?page_size=100").json()["threads"]
-    assert listed[0]["thread_id"] != thread_id
+    assert listed[0]["thread_id"] == newer["thread_id"]
+    assert thread_id in [item["thread_id"] for item in listed]
 
 
 @pytest.mark.parametrize("pinned", [True, False])

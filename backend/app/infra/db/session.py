@@ -10,19 +10,22 @@ from typing import Any
 from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 
-from ...core.config import PROJECT_ROOT, Settings
+from ...core.config import DATA_ROOT, Settings
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 
 
 def build_database_url(settings: Settings) -> str:
-    """SQLite 相对路径统一解析为仓库根下绝对路径，避免受启动 cwd 影响。"""
+    """SQLite 相对路径统一解析为数据根下绝对路径，避免受启动 cwd 影响。
+
+    数据根：源码态 = 仓库根，打包态 = 用户数据目录（见 core/paths.py）。
+    """
     url = settings.database_url
     if url.startswith("sqlite:///") and ":memory:" not in url:
         raw = url.split("sqlite:///", 1)[-1]
         path = Path(raw)
         if not path.is_absolute():
-            path = PROJECT_ROOT / path
+            path = DATA_ROOT / path
         path.parent.mkdir(parents=True, exist_ok=True)
         return f"sqlite:///{path.as_posix()}"
     return url

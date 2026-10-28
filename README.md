@@ -15,6 +15,7 @@
 - [架构](#架构)
 - [目录结构](#目录结构)
 - [快速开始（10 分钟）](#快速开始10-分钟)
+- [给别人一台电脑用：打包成一个 exe](#给别人一台电脑用打包成一个-exe)
 - [模型配置（DeepSeek / 千问 / GLM / WorkBuddy）](#模型配置deepseek--千问--glm--workbuddy)
 - [开发命令](#开发命令)
 - [测试与质量门禁](#测试与质量门禁)
@@ -172,6 +173,30 @@ PATH 里的 `python`（跳过 Microsoft Store 的那个转发存根——它在 
 > 这条路径只起**一个**进程：FastAPI 顺带托管 `frontend/dist`（`SERVE_FRONTEND=1`），
 > 所以不需要 Node、不需要开两个终端。开发态仍是下面的双进程流程。
 
+### 给别人一台电脑用：打包成一个 exe
+
+不想让对方装 Python 和 Node 时，把它打成一个**单文件 exe**（约 37 MB，双击即用）：
+
+```bash
+make exe          # 或：./.venv/Scripts/python.exe -m PyInstaller packaging/office_agent.spec --noconfirm
+```
+
+产物是 `dist/Office Agent.exe`。对方双击后的体验和上面的启动脚本一致：起服务、打开浏览器，
+关掉黑窗口即退出。
+
+| 关心的事 | 答案 |
+| --- | --- |
+| 要装 Python / Node 吗 | 都不用，exe 自带运行时和界面文件 |
+| 用户数据存在哪 | `%LOCALAPPDATA%\Office Agent`（数据库、上传、产物、`.env` 里的 Key 都在这） |
+| 换台电脑还能用吗 | 数据在原来那台机器上；想带走就拷贝上面那个目录 |
+| 想指定数据目录 | `Office Agent.exe --data-dir D:\我的数据`；只看路径用 `--show-data-dir` |
+| 其它参数 | `--port 8000`、`--no-browser` |
+
+> 打包最关键的一条纪律：**用户数据不能写进 exe 的解压目录**（`--onefile` 每次启动解压、
+> 退出即删，写进去的东西第二天就没了）。代码里用 `backend/app/core/paths.py` 把
+> 「只读资源根」（前端 dist、提示词、技能、迁移脚本）和「可写数据根」分开，
+> `backend/tests/unit/test_paths.py` 把这条不变量钉成了测试。
+
 ### 开发：从源码跑（双进程）
 
 前置：**Python 3.13**、**Node.js 20+**。Windows 用 PowerShell/Git Bash 均可。
@@ -281,6 +306,7 @@ npm run dev
 | 覆盖率 | `make coverage` | `cd backend && ../.venv/Scripts/python.exe -m pytest --cov=app --cov-fail-under=70`；`cd frontend && npm run test:coverage` |
 | 静态检查 | `make lint` | `cd backend && ruff check . && ruff format --check . && mypy app`；前端 `npm run lint && npm run format:check && npm run typecheck` |
 | 契约快照 | `make contract` | `.venv/Scripts/python.exe scripts/export_openapi.py --check`；重新生成用 `scripts/export_openapi.py` |
+| **打包成 exe** | `make exe` | `./.venv/Scripts/python.exe -m PyInstaller packaging/office_agent.spec --noconfirm` → `dist/Office Agent.exe` |
 | **30 条 smoke** | `make smoke` | 自动起 mock 服务(8004) → `.venv/Scripts/python.exe -m pytest tests -q --base-url=http://127.0.0.1:8004` → 停服务 |
 | Playwright 6 条 | `make e2e` | `cd frontend && npx playwright test`（需 5173 + 8000 已启动） |
 | 本地六门禁 | `make verify` | `lint + test + contract + smoke + build + security` 汇总 |
