@@ -523,18 +523,24 @@ html.dark {
 
 /* ------------------------------------------------------------------
    桌面端独立窗口：标题栏让位（逻辑见 shared/lib/titlebar.ts）
-   --titlebar-h 默认 0，网页态布局与之前完全一致；装到本机后由 JS 改成真实高度，
-   各页面外壳的 padding-top 加上它，外壳底色就能一直铺到窗口最上沿，
-   浏览器画的窗口按钮浮在这条底色上，不再有一条「另一套配色」的标题栏。
+   --titlebar-h 默认取 CSS 的 env()：普通标签页里它是 0，网页态布局与之前一致；
+   装到本机（window-controls-overlay）后浏览器直接给出真实高度，外壳底色就能一直
+   铺到窗口最上沿，窗口按钮浮在这条底色上，不再有一条「另一套配色」的标题栏。
+
+   为什么默认值用 env() 而不是 0px：JS 只负责「量得更准」，不该是唯一来源。
+   一旦 JS 没跑到（旧 bundle、加壳浏览器量不到矩形），0px 会把内容顶到窗口按钮
+   底下——这正是「桌面端右上角按钮被 — □ ✕ 压住」那个 bug。
    ------------------------------------------------------------------ */
 :root {
-  --titlebar-h: 0px;
+  --titlebar-h: env(titlebar-area-height, 0px);
 }
 
-/* 老版本 Chromium：拿不到 navigator.windowControlsOverlay，但确实处于 overlay 模式 */
+/* 兜底：个别 Chromium 版本在 overlay 模式下 env(titlebar-area-height) 会给 0，
+   但 — □ ✕ 照样画在最上面。宁可多留一点，也不能让按钮压住界面。
+   （全屏时显示模式变成 fullscreen，这条不再命中，不会凭空多出一条留白） */
 @media (display-mode: window-controls-overlay) {
-  :root[data-titlebar='browser'] {
-    --titlebar-h: env(titlebar-area-height, 0px);
+  :root {
+    --titlebar-h: max(env(titlebar-area-height, 0px), 32px);
   }
 }
 

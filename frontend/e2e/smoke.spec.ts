@@ -354,6 +354,38 @@ test.describe('Mock 模式：新交互', () => {
     ).toBe('#e8edf4');
   });
 
+  test('独立窗口里浮层也让位：右栏抽屉、弹窗都不钻到 — □ ✕ 底下', async ({ page }) => {
+    // 窄窗口下右栏变成抽屉。抽屉是 fixed inset-0，坐标相对窗口而不是外壳，
+    // 少让这一步就会把面板顶边和「本次会话」一行送到窗口按钮底下（桌面端实测的 bug）。
+    await page.setViewportSize({ width: 900, height: 640 });
+    await page.goto('/?mock=1');
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--titlebar-h', '34px');
+    });
+
+    await page.getByRole('button', { name: '展开右栏' }).click();
+    const drawerLabel = page.getByText('本次会话').first();
+    await expect(drawerLabel).toBeVisible();
+    const drawerBox = await drawerLabel.boundingBox();
+    // 34（标题栏）+ 8（抽屉自己的 p-2）是下限
+    expect(drawerBox?.y ?? 0).toBeGreaterThanOrEqual(34);
+    await page.getByRole('button', { name: '关闭右栏' }).click();
+
+    // 弹窗同样：容器让出标题栏高度，标题行不会被窗口按钮压住
+    await page
+      .getByRole('button', { name: /技能/ })
+      .filter({ hasNotText: '插件' })
+      .first()
+      .click();
+    await page.getByRole('dialog', { name: '技能' }).getByRole('button', { name: '导入技能' }).click();
+    const guide = page.getByRole('dialog', { name: '做一个自己的技能' });
+    await expect(guide).toBeVisible();
+    const containerPadding = await guide.evaluate((node) =>
+      getComputedStyle(node.parentElement as Element).paddingTop,
+    );
+    expect(Number.parseFloat(containerPadding)).toBeGreaterThanOrEqual(34);
+  });
+
   test('会话导出：只剩两个真动作，假分享渠道已撤', async ({ page }) => {
     await page.goto('/?mock=1');
 

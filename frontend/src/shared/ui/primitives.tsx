@@ -419,7 +419,12 @@ export function Modal({
   }, []);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    /* 独立窗口里窗口按钮浮在最上面一条：弹窗容器让出这条高度，
+       否则弹窗标题行会压到 — □ ✕ 底下（遮罩不需要让，background 仍铺满整屏） */
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ paddingTop: 'calc(var(--titlebar-h, 0px) + 1rem)' }}
+    >
       <button
         type="button"
         aria-label="关闭弹窗"

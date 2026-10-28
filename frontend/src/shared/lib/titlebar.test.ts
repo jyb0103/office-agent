@@ -51,12 +51,26 @@ describe('applyTitlebarInset', () => {
     expect(root.style.getPropertyValue('--titlebar-h')).toBe('34px');
     expect(root.dataset.titlebar).toBe('overlay');
 
-    // 用户把窗口拖到另一块屏：高度变成 0（退出 overlay）
+    // 用户把窗口拖到另一块屏：退出 overlay
     Object.defineProperty(fake, 'visible', { value: false, configurable: true });
     fake.dispatchEvent(new Event('geometrychange'));
-    expect(root.style.getPropertyValue('--titlebar-h')).toBe('0px');
+    // 不是写 0px：内联样式会压住 tokens.css 里的 env() 兜底，得把属性删掉
+    expect(root.style.getPropertyValue('--titlebar-h')).toBe('');
     expect(root.dataset.titlebar).toBe('browser');
 
+    dispose();
+  });
+
+  it('量到 0 时清掉内联变量，交给 CSS 的 env() 兜底（桌面端右上角被压住的回归）', () => {
+    // 有些 Chromium 在 overlay 刚生效时 getTitlebarAreaRect().height 还是 0。
+    // 旧实现这时写死 `--titlebar-h: 0px`，内联优先级更高 → env(titlebar-area-height)
+    // 永远不生效 → 界面顶到窗口按钮底下（— □ ✕ 压住主题/右栏按钮）。
+    const fake = overlay(true, 0);
+    vi.stubGlobal('navigator', { ...navigator, windowControlsOverlay: fake });
+    document.documentElement.style.setProperty('--titlebar-h', '34px'); // 上一轮的残留
+
+    const dispose = applyTitlebarInset();
+    expect(document.documentElement.style.getPropertyValue('--titlebar-h')).toBe('');
     dispose();
   });
 

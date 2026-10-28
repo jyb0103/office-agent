@@ -124,6 +124,7 @@ export function AuditDrawer({
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ paddingTop: 'calc(var(--titlebar-h, 0px) + 1rem)' }}
       role="dialog"
       aria-modal
     >

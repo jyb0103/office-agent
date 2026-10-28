@@ -39,6 +39,11 @@ export function titlebarInset(overlay: WindowControlsOverlayLike | null | undefi
 /**
  * 把当前标题栏高度写进 `--titlebar-h`，并在窗口变化（拖到另一块屏、改缩放）时更新。
  * 返回清理函数，供 React effect 卸载时调用。
+ *
+ * 只在量到正数时才写内联变量；量不到（0）就把内联变量删掉，让 tokens.css 里
+ * `--titlebar-h: env(titlebar-area-height, 0px)` 生效。曾经这里无条件写 `0px`，
+ * 内联样式优先级高于样式表，于是 env() 兜底被永久压住——表现就是窗口按钮
+ * 压着界面右上角的按钮，也就是「桌面端右上角有 bug」。
  */
 export function applyTitlebarInset(): () => void {
   if (typeof document === 'undefined') return () => {};
@@ -47,7 +52,7 @@ export function applyTitlebarInset(): () => void {
     navigator as Navigator & { windowControlsOverlay?: WindowControlsOverlayLike }
   ).windowControlsOverlay;
 
-  // 浏览器根本没有这个能力：不写内联变量，留给 CSS 的 env() 兜底规则
+  // 浏览器根本没有这个能力：不写内联变量，留给 CSS 的 env() 兜底
   if (!overlay) {
     root.dataset.titlebar = 'browser';
     return () => {};
@@ -55,7 +60,8 @@ export function applyTitlebarInset(): () => void {
 
   const update = () => {
     const inset = titlebarInset(overlay);
-    root.style.setProperty('--titlebar-h', `${inset}px`);
+    if (inset > 0) root.style.setProperty('--titlebar-h', `${inset}px`);
+    else root.style.removeProperty('--titlebar-h');
     root.dataset.titlebar = inset > 0 ? 'overlay' : 'browser';
   };
   update();

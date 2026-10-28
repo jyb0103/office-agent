@@ -317,9 +317,14 @@ export function WorkbenchPage() {
         </aside>
       ) : null}
 
-      {/* <1024px：右栏转抽屉（与桌面侧栏只挂载一份） */}
+      {/* <1024px：右栏转抽屉（与桌面侧栏只挂载一份）。
+          抽屉是 fixed inset-0，坐标相对窗口而不是外壳，所以必须自己让出标题栏高度，
+          否则面板顶边和「本次会话」那一行会钻到 — □ ✕ 底下（桌面端实测到的 bug）。 */}
       {rightOpen && !isDesktop ? (
-        <div className="fixed inset-0 z-40 flex justify-end p-2 lg:hidden">
+        <div
+          className="fixed inset-0 z-40 flex justify-end p-2 lg:hidden"
+          style={{ paddingTop: 'calc(var(--titlebar-h, 0px) + 0.5rem)' }}
+        >
           <button
             type="button"
             aria-label="关闭右栏"
