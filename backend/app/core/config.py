@@ -91,6 +91,13 @@ class Settings(BaseSettings):
     feedback_dir: str = "./data/feedback"
     feedback_email: str = ""
 
+    # ---- 单端口运行（给「不装开发环境」的人）----
+    # 打开后由 FastAPI 直接托管 frontend/dist，只起一个进程、只开一个地址；
+    # 默认关闭：开发态仍是 uvicorn + vite 双进程，pytest 也不会被静态文件干扰。
+    # 启动脚本（scripts/launch.py）会显式置 True。
+    serve_frontend: bool = False
+    frontend_dist: str = ""  # 留空 = 仓库里的 frontend/dist
+
     # ---- 审批 / 业务 ----
     # 只有「不可逆 / 会动到用户文件」的动作才拦下来等确认：
     # 生成文档写的是产物目录（可覆盖、可重跑），没必要每次都让人点一下。
@@ -188,6 +195,16 @@ class Settings(BaseSettings):
     def templates_path(self) -> Path:
         """自定义模板注册表：DB 为准，同时镜像成 JSON 供 doc 工具读取。"""
         return self.resolve_path(self.templates_file)
+
+    @property
+    def frontend_dist_path(self) -> Path | None:
+        """构建好的前端目录；没构建过返回 None（由启动脚本负责提示去构建）。"""
+        candidate = (
+            self.resolve_path(self.frontend_dist)
+            if self.frontend_dist
+            else PROJECT_ROOT / "frontend" / "dist"
+        )
+        return candidate if (candidate / "index.html").is_file() else None
 
     @property
     def sqlite_path(self) -> Path | None:

@@ -169,4 +169,4 @@ def local_feedback_path(settings: Settings) -> Path:
     return folder / "feedback.jsonl"
 
 
-__all__ = ["FeedbackService", "KIND_LABELS", "local_feedback_path", "MAX_MESSAGE_CHARS"]
+__all__ = ["KIND_LABELS", "MAX_MESSAGE_CHARS", "FeedbackService", "local_feedback_path"]

@@ -5,6 +5,24 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-27 第四十一轮：一键启动 + 单端口托管）
+
+- **双击就能用**：仓库根新增「启动 Office Agent.cmd」（Windows）与「启动 Office Agent.command」
+  （macOS），逻辑都在 `scripts/launch.py`。依次做四件事：查 Python 版本 → 备 `.venv` →
+  装依赖（已装则跳过）→ 确认 `frontend/dist`（没有就用 npm 构建一次）→ 起服务、等真能访问再开浏览器。
+  失败时给「哪一步、为什么、怎么办」，不是黑框一闪。
+- **单端口托管**：新增 `core/static_site.py` 与 `SERVE_FRONTEND` 开关（默认关闭）。打开后由 FastAPI
+  直接端出 `frontend/dist`，用户只访问 `127.0.0.1:8000`，**不需要 Node、不需要开两个终端**。
+  规则：`/assets` 走 StaticFiles（带 ETag）；其它 GET 先找同名文件、找不到回 `index.html`
+  （BrowserRouter 刷新 `/settings` 不 404）；`/api/*` 一律不接管（未知接口仍是 JSON 404）；
+  解析后必须仍在 dist 内（`/../.env` 只会拿到首页）；入口 HTML `no-cache`。
+- **端口冲突自己处理**：占用时自动往后找（最多 20 个）；已经在跑就直接开浏览器，不起第二个进程。
+- **`--check` 体检**：`python scripts/launch.py --check` 逐项报告 Python / 依赖 / 界面产物 / Node / 端口，
+  不启动服务——排错时不用猜。`make start` 与 README「只想用、不改代码」一节同步补上。
+- 契约不变：静态路由 `include_in_schema=False`，`contracts/openapi.v1.json` 保持 52 路径 / 64 操作。
+- 测试：`test_frontend_static.py` 6 条（根路径给界面、子路由不 404、静态文件与 ETag、接口不被兜底吞掉、
+  目录穿越拿不到仓库文件、不开开关时根路径仍是 JSON）。
+
 ### 变更（2026-10-27 第四十轮：导入技能说人话、独立窗口标题栏融进外壳、设置页意见反馈）
 
 - **「导入技能」改成照着做就行的三步**：原来的引导上来就是 `title / description / triggers /

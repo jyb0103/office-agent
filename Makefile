@@ -18,7 +18,7 @@ MOCK_DB := data/b5_mock.db
 MOCK_PID := data/.mock-api.pid
 MOCK_LOG := data/b5_mock.log
 
-.PHONY: help setup venv install dev api web mock-api mock-stop test coverage lint typecheck \
+.PHONY: help setup venv install start dev api web mock-api mock-stop test coverage lint typecheck \
 	contract contract-check smoke e2e build security verify docker docker-check sample export clean
 
 help:
@@ -26,6 +26,7 @@ help:
 	@echo "make setup        创建 .venv + 安装前后端依赖（一条命令准备环境）"
 	@echo "make install      只安装依赖（backend pyproject + frontend npm ci）"
 	@echo "== 开发 =="
+	@echo "make start        一键启动（单端口 8000，自动构建前端并开浏览器；给不改代码的人）"
 	@echo "make dev          提示如何同时启动后端 8000 与前端 5173"
 	@echo "make api          启动后端（backend.app.main:app，127.0.0.1:8000）"
 	@echo "make web          启动前端 vite 5173"
@@ -71,6 +72,10 @@ install:
 	else echo ">> 前端 package.json 未就绪"; fi
 
 # ---------------------------------------------------------------- 开发
+# 一键启动：给「不装 Node、不开两个终端」的人。参数透传给 scripts/launch.py
+start:
+	$(PY) scripts/launch.py $(ARGS)
+
 api:
 	$(PY) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
 

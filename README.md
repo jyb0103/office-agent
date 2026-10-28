@@ -125,6 +125,28 @@ office-agent-mvp/
 
 ## 快速开始（10 分钟）
 
+### 只想用、不改代码：双击启动
+
+**Windows** 双击仓库根目录的 `启动 Office Agent.cmd`；**macOS** 双击 `启动 Office Agent.command`
+（第一次若提示「来自身份不明的开发者」，右键 → 打开）。脚本会自己把环境备齐，然后打开浏览器
+`http://127.0.0.1:8000`：
+
+| 情况 | 脚本会做什么 |
+| --- | --- |
+| 第一次启动 | 建 `.venv`、装依赖、构建界面（要几分钟，窗口里有进度） |
+| 之后启动 | 直接起服务，几秒钟 |
+| 端口被占 | 自动往后找一个（8001、8002…），不用改配置 |
+| 已经启动过 | 直接打开浏览器，不会起第二个进程 |
+| 缺 Python | 明确告诉你装哪个版本、勾哪个选项 |
+
+排错用 `python scripts/launch.py --check`（只体检、不启动）：一眼看出是缺依赖、缺界面产物，
+还是端口被占。命令行党也可以 `make start`。
+
+> 这条路径只起**一个**进程：FastAPI 顺带托管 `frontend/dist`（`SERVE_FRONTEND=1`），
+> 所以不需要 Node、不需要开两个终端。开发态仍是下面的双进程流程。
+
+### 开发：从源码跑（双进程）
+
 前置：**Python 3.13**、**Node.js 20+**。Windows 用 PowerShell/Git Bash 均可。
 
 ### 1. 安装依赖
@@ -221,6 +243,8 @@ npm run dev
 | 目标 | Make | 原始命令（仓库根） |
 |---|---|---|
 | 一次装齐 | `make setup` | 见「快速开始」1–4 步 |
+| **一键启动（单端口）** | `make start` | `.venv/Scripts/python.exe scripts/launch.py`（不带 `--no-browser` 会自动开浏览器） |
+| 环境体检 | — | `.venv/Scripts/python.exe scripts/launch.py --check` |
 | 启动后端 | `make api` | `.venv/Scripts/python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload` |
 | 启动前端 | `make web` | `cd frontend && npm ci && npm run dev` |
 | 后端+前端测试 | `make test` | `cd backend && ../.venv/Scripts/python.exe -m pytest -q`；`cd frontend && npm run test` |

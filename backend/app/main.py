@@ -27,6 +27,7 @@ from .core.logging import (
     reset_log_context,
     setup_logging,
 )
+from .core.static_site import mount_spa
 from .core.utils import new_id
 from .infra.db.repositories import (
     SqlApprovalRepository,
@@ -233,14 +234,23 @@ APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
     # 兼容 v0.1 与前端 B2/B3 联调期间的旧路径；响应头带 Deprecation
     app.include_router(api_router, prefix="/api", include_in_schema=False)
 
-    @app.get("/", include_in_schema=False)
-    async def index() -> JSONResponse:
-        return JSONResponse({"name": settings.app_name, "version": settings.version})
-
     @app.get("/api/v1/openapi.json", include_in_schema=False)
     async def openapi_v1_alias() -> JSONResponse:
         """前端 gen:api 使用的版本化 OpenAPI 快照（仅含 /api/v1 路由）。"""
         return JSONResponse(app.openapi())
+
+    # 单端口运行（启动脚本用）：把构建好的前端一起托管，用户只需要开一个地址。
+    # 默认关闭，开发态仍是 uvicorn + vite 双进程，pytest 也不受静态文件影响。
+    # 必须放在所有 /api 路由之后：兜底路由会吞掉后注册的路径。
+    frontend_dist = settings.frontend_dist_path if settings.serve_frontend else None
+    if frontend_dist is not None:
+        mount_spa(app, frontend_dist)
+        logger.info("前端静态资源已挂载：%s", frontend_dist, extra={"event": "spa_mounted"})
+    else:
+
+        @app.get("/", include_in_schema=False)
+        async def index() -> JSONResponse:
+            return JSONResponse({"name": settings.app_name, "version": settings.version})
 
     return app
 
