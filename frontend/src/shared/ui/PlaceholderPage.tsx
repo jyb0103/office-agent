@@ -29,8 +29,8 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
   const enabled = FEATURE_FLAGS[entry.key];
 
   return (
-    <div className="flex h-dvh flex-col bg-canvas">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+    <div className="flex h-dvh flex-col bg-canvas" style={{ paddingTop: 'var(--titlebar-h, 0px)' }}>
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-canvas px-4">
         <Link to="/" className="flex items-center gap-2">
           <IconLogo size={20} />
           <span className="text-regular font-semibold text-ink">Office Agent</span>

@@ -155,11 +155,12 @@ export function WorkbenchPage() {
     /* 卡片式外壳：画布上三块独立圆角面板（左栏 / 对话区 / 右栏），
        之间靠 10px 间隙 + 细边 + 淡投影分段，不再用一条竖线把窗口切开。
        面板内部还是原来的结构，圆角裁切由各自的 overflow-hidden 负责。
-       顶部额外让出标题栏高度（独立窗口里窗口按钮浮在壳色上，网页态是 0）。 */
+       独立窗口里：窗口按钮浮在右上角，面板不再整体往下挪（上一版在这里加
+       标题栏高度 + 10px，标题栏下面就空出一条，左栏顶部像悬在半空），改成
+       四边一样的 10px，把按钮那一条交给各面板内部的 `.window-inset-top`。 */
     <div
       data-testid="workbench-shell"
       className="flex h-dvh gap-2.5 overflow-hidden bg-shell p-2.5 text-ink"
-      style={{ paddingTop: 'calc(var(--titlebar-h, 0px) + 0.625rem)' }}
     >
       <div className="hidden md:flex">
         <SessionList
@@ -204,7 +205,7 @@ export function WorkbenchPage() {
         />
       </div>
 
-      <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
+      <main className="window-inset-top flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
         <StatusBar
           health={state.health}
           mode={state.mode}
@@ -312,7 +313,7 @@ export function WorkbenchPage() {
       </main>
 
       {rightOpen && isDesktop ? (
-        <aside className="hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel lg:flex">
+        <aside className="window-inset-top hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel lg:flex">
           {rightPanel}
         </aside>
       ) : null}

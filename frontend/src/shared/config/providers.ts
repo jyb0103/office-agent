@@ -20,9 +20,11 @@ export interface ProviderConsole {
 export const PROVIDER_LABELS: Record<string, string> = {
   mock: '演示',
   deepseek: 'deepseek harness',
-  qwen: 'qwen',
-  glm: 'glm',
-  openai: 'openai',
+  // 其余三家保留用户认得出的产品名：把 provider 标识直接摆在界面上（qwen / glm）
+  // 等于让用户自己翻译，配置里的键不动、显示名照旧
+  qwen: '通义千问',
+  glm: '智谱 GLM',
+  openai: 'OpenAI',
   workbuddy: 'WorkBuddy',
 };
 
@@ -40,19 +42,19 @@ export const PROVIDER_CONSOLES: Record<string, ProviderConsole> = {
     keys: 'https://platform.deepseek.com/api_keys',
   },
   qwen: {
-    label: 'qwen',
+    label: '通义千问',
     topUp: 'https://bailian.console.aliyun.com/',
     usage: 'https://bailian.console.aliyun.com/',
     keys: 'https://bailian.console.aliyun.com/?tab=app#/api-key',
   },
   glm: {
-    label: 'glm',
+    label: '智谱 GLM',
     topUp: 'https://open.bigmodel.cn/',
     usage: 'https://open.bigmodel.cn/',
     keys: 'https://open.bigmodel.cn/apiconsole',
   },
   openai: {
-    label: 'openai',
+    label: 'OpenAI',
     topUp: 'https://platform.openai.com/settings/organization/billing/overview',
     usage: 'https://platform.openai.com/usage',
     keys: 'https://platform.openai.com/api-keys',

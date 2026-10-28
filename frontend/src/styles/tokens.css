@@ -16,9 +16,11 @@
      也不会和白底文档预览打架。明度阶梯（浅色）：canvas < shell < sunken < hover < surface。
      —— 顺序看着反：亮色下「越白越靠前」，所以面板是纯白，凹陷/悬停才上灰。 */
   --color-canvas: #f3f5f9;
-  /* 卡片式外壳的底：比 canvas 再深一档，面板浮上去才有「卡片」的分量。
-     只给工作台三栏壳用，其他页面继续用 canvas。 */
-  --color-shell: #e8edf4;
+  /* 窗口最外沿（工作台三栏壳 / 独立窗口标题栏区）用色。
+     刻意与 canvas 同值：从工作台切到设置、审计这类子页面时，整扇窗口的底色
+     不应该变——上一版 shell 比 canvas 深一档，最大化窗口里翻页会看到整片背景
+     「换了一层色」，非常突兀。层级靠面板自己的描边 + 投影表达，不靠底色深浅。 */
+  --color-shell: #f3f5f9;
   --color-surface: #ffffff;
   --color-surface-soft: #f8fafc;
   --color-surface-sunken: #eef2f7;
@@ -110,7 +112,9 @@ html.dark {
      外壳压到近黑、面板抬到 #1b1e24，两者明度差翻倍，卡片才真的「浮」得起来；
      上一版 shell(#0e0e10) 与 surface(#1c1c1f) 挨得太近，三块面板糊成一片。 */
   --color-canvas: #101317;
-  --color-shell: #090b0d;
+  /* 与 canvas 同值：翻页时整扇窗口的底色不能变（见浅色主题同一行的说明）。
+     面板与外壳的层级改由 border-line + shadow-panel 承担。 */
+  --color-shell: #101317;
   --color-surface: #1b1e24;
   --color-surface-soft: #20242b;
   --color-surface-sunken: #272c33;
@@ -554,4 +558,13 @@ html.dark {
   /* 原生标题栏没了，这条透明区负责「拖窗口」；高度为 0 时自然不挡任何点击 */
   -webkit-app-region: drag;
   app-region: drag;
+}
+
+/* 面板版的「让位」：窗口按钮浮在右上角时，面板本身可以一直贴到窗口顶沿
+   （外壳已经给了 10px 内边距），把按钮那一条高度留给面板**内部**的留白。
+   这样标题栏下面不会再出现一条「面板之外的空隙」，视觉上面板是从窗口顶端长出来的；
+   而面板里的按钮、标题仍然落在按钮下沿之下，不会被 — □ ✕ 压住。
+   网页态 --titlebar-h 是 0，max() 兜住负数，等于没加。 */
+.window-inset-top {
+  padding-top: max(calc(var(--titlebar-h, 0px) - 0.625rem), 0px);
 }

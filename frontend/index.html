@@ -34,11 +34,12 @@
     <!-- 可安装（PWA）：有了 manifest + Service Worker，Chrome/Edge 才会认为这个站能装，
          右栏的「一键安装」也才有真实的 beforeinstallprompt 可用。 -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <!-- 标题栏 / 移动端状态栏的颜色跟着界面走，不能用品牌蓝：装成桌面端后，
-         浏览器会用这个颜色涂满整条标题栏，蓝条压在近黑界面上非常扎眼。
+    <!-- 标题栏 / 移动端状态栏的颜色必须与页面最上沿同色（--color-canvas），
+         不能用品牌蓝，也不能用更深的壳色：装成桌面端后浏览器会用这个颜色涂满
+         整条标题栏，与界面差一档就会在屏幕上沿留一条「另一套配色」的横带。
          两条 media 让 JS 还没跑起来时也对，之后由 shared/lib/theme.ts 按应用主题改写。 -->
-    <meta name="theme-color" content="#e8edf4" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#090b0d" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f3f5f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#101317" media="(prefers-color-scheme: dark)" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Office Agent" />

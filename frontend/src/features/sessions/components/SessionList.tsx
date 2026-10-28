@@ -620,8 +620,8 @@ export function SessionList({
   return (
     /* 卡片式布局：左栏是浮在画布上的一块独立圆角面板（边框 + 细阴影），
        不再用一条竖线与对话区硬拼——三块面板各自成卡片，靠间隙分段。 */
-    <aside className="flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
-      <div className="space-y-2 px-3 pt-2.5 pb-1">
+    <aside className="window-inset-top flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
+      <div className="space-y-2 px-3 pt-2 pb-1">
         <Button
           variant="primary"
           size="sm"

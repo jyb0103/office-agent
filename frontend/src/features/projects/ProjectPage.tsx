@@ -100,8 +100,13 @@ export function ProjectPage() {
   };
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink">
-      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-surface px-4 py-2.5">
+    /* 独立窗口里给窗口按钮让位：这一页自带顶栏，顶栏不能钻到 — □ ✕ 底下
+       （网页态 --titlebar-h 是 0，样式与之前一致） */
+    <div
+      className="flex h-dvh flex-col overflow-hidden bg-canvas text-ink"
+      style={{ paddingTop: 'var(--titlebar-h, 0px)' }}
+    >
+      <header className="flex shrink-0 items-center gap-2 border-b border-line bg-canvas px-4 py-2.5">
         <Link
           to="/"
           className="flex items-center gap-1 rounded-control px-1.5 py-1 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink"

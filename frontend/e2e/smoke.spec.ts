@@ -301,7 +301,7 @@ test.describe('Mock 模式：新交互', () => {
     // 不支持 overlay 的浏览器/系统必须还能装，所以保留 standalone 兜底
     expect(manifest.display_override).toContain('standalone');
 
-    // 让位机制：变量默认 0（网页态布局不变），外壳顶部只有原来的 10px 内边距
+    // 让位机制：变量默认 0（网页态布局不变），外壳四边都是原来的 10px 内边距
     // （界面缩放下根字号会变，所以只断言这个区间，不锁死 10px）
     const shell = page.getByTestId('workbench-shell');
     expect(
@@ -315,13 +315,22 @@ test.describe('Mock 模式：新交互', () => {
     expect(basePadding).toBeGreaterThan(4);
     expect(basePadding).toBeLessThan(16);
 
-    // 装上之后 JS 会把真实高度写进这个变量：外壳跟着下移，窗口按钮不再压住内容
+    // 装上之后 JS 会把真实高度写进这个变量。外壳**不再整体下移**（上一版那样会在
+    // 标题栏下面留一条空隙，左栏顶部像悬空），而是由每个面板内部让出按钮高度：
+    // 面板仍贴在窗口顶沿，里面的按钮 / 标题落在 — □ ✕ 下沿之下。
+    const main = page.locator('main').first();
+    const inset = async () =>
+      Number.parseFloat(await main.evaluate((node) => getComputedStyle(node).paddingTop));
+    expect(await inset()).toBe(0);
     await page.evaluate(() => {
       document.documentElement.style.setProperty('--titlebar-h', '34px');
     });
     expect(
       Number.parseFloat(await shell.evaluate((node) => getComputedStyle(node).paddingTop)),
-    ).toBe(basePadding + 34);
+    ).toBe(basePadding);
+    expect(await inset()).toBe(34 - basePadding);
+    // 面板上沿确实还在窗口顶上（10px 边框留白），没有被推到标题栏下面
+    expect(await main.evaluate((node) => node.getBoundingClientRect().top)).toBeLessThan(16);
 
     // 原生标题栏不在了，顶部这条透明区负责拖窗口
     const band = page.getByTestId('titlebar-drag-band');
@@ -335,23 +344,31 @@ test.describe('Mock 模式：新交互', () => {
       document.documentElement.style.removeProperty('--titlebar-h');
     });
 
-    // 标题栏颜色不能是品牌蓝：它会涂满整条系统标题栏，压在近黑界面上非常扎眼
+    // 标题栏颜色不能是品牌蓝（会涂满整条系统标题栏），也不能比页面顶边更深：
+    // 必须是页面最上沿那个色，否则屏幕上沿会出现一条「另一套配色」的横带
     const themeColors = () =>
       page.evaluate(() =>
         Array.from(document.querySelectorAll('meta[name="theme-color"]')).map((meta) =>
           meta.getAttribute('content'),
         ),
       );
-    expect(await themeColors()).toEqual(['#090b0d', '#090b0d']);
+    expect(await themeColors()).toEqual(['#101317', '#101317']);
 
     await page.getByRole('button', { name: '切换到浅色主题' }).click();
-    expect(await themeColors()).toEqual(['#e8edf4', '#e8edf4']);
-    // 与 tokens.css 的 --color-shell 保持同一值，否则标题栏会和界面差一条缝
-    expect(
-      await page.evaluate(() =>
-        getComputedStyle(document.documentElement).getPropertyValue('--color-shell').trim(),
-      ),
-    ).toBe('#e8edf4');
+    expect(await themeColors()).toEqual(['#f3f5f9', '#f3f5f9']);
+    // 窗口最外沿、页面底色、工作台外壳三处同值：翻页时整扇窗口不该变色
+    const tokens = await page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      return {
+        canvas: style.getPropertyValue('--color-canvas').trim(),
+        shell: style.getPropertyValue('--color-shell').trim(),
+        top: style.getPropertyValue('--color-surface').trim(),
+      };
+    });
+    expect(tokens.shell).toBe(tokens.canvas);
+    expect(await themeColors()).toEqual([tokens.canvas, tokens.canvas]);
+    // 面板仍然是比底色亮一档的 surface，卡片层级靠它 + 描边 + 投影撑住
+    expect(tokens.top).not.toBe(tokens.canvas);
   });
 
   test('独立窗口里浮层也让位：右栏抽屉、弹窗都不钻到 — □ ✕ 底下', async ({ page }) => {
@@ -372,16 +389,15 @@ test.describe('Mock 模式：新交互', () => {
     await page.getByRole('button', { name: '关闭右栏' }).click();
 
     // 弹窗同样：容器让出标题栏高度，标题行不会被窗口按钮压住
+    await page.getByRole('button', { name: /技能/ }).filter({ hasNotText: '插件' }).first().click();
     await page
-      .getByRole('button', { name: /技能/ })
-      .filter({ hasNotText: '插件' })
-      .first()
+      .getByRole('dialog', { name: '技能' })
+      .getByRole('button', { name: '导入技能' })
       .click();
-    await page.getByRole('dialog', { name: '技能' }).getByRole('button', { name: '导入技能' }).click();
     const guide = page.getByRole('dialog', { name: '做一个自己的技能' });
     await expect(guide).toBeVisible();
-    const containerPadding = await guide.evaluate((node) =>
-      getComputedStyle(node.parentElement as Element).paddingTop,
+    const containerPadding = await guide.evaluate(
+      (node) => getComputedStyle(node.parentElement as Element).paddingTop,
     );
     expect(Number.parseFloat(containerPadding)).toBeGreaterThanOrEqual(34);
   });
@@ -809,7 +825,7 @@ test.describe('新增交互：回收站与充值供应商', () => {
 
     const menu = page.getByRole('menu', { name: '选择要充值的模型供应商' });
     await expect(menu).toBeVisible();
-    await expect(menu.getByRole('menuitem', { name: /DeepSeek/ })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: /deepseek harness/i })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: /通义千问/ })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: /智谱 GLM/ })).toBeVisible();
   });
@@ -829,5 +845,50 @@ test.describe('新增交互：回收站与充值供应商', () => {
     await page.unroute('**/api/v1/**');
     await banner.getByRole('button', { name: '重试' }).click();
     await expect(page.getByTestId('service-down-banner')).toHaveCount(0, { timeout: 10_000 });
+  });
+
+  test('独立窗口：面板贴到窗口顶沿，但可点元素都让开窗口按钮', async ({ page }) => {
+    await page.goto('/?mock=1');
+    await expect(page.getByRole('heading', { name: /把一份材料/ })).toBeVisible();
+
+    // 模拟装到本机后的 window-controls-overlay：浏览器给出 32px 标题栏
+    await page.evaluate(() => {
+      document.documentElement.style.setProperty('--titlebar-h', '32px');
+      document.documentElement.dataset.titlebar = 'overlay';
+    });
+
+    const shell = page.getByTestId('workbench-shell');
+    const pad = await shell.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        top: Number.parseFloat(style.paddingTop),
+        left: Number.parseFloat(style.paddingLeft),
+      };
+    });
+    // 四边同一档：不再「顶部多让一条」——那正是左栏顶部悬空的那块空隙
+    expect(pad.top).toBe(pad.left);
+
+    // 面板上沿贴着窗口顶（10px 边框留白），不是被推到标题栏下面
+    const sidebarTop = await page
+      .locator('aside')
+      .first()
+      .evaluate((node) => node.getBoundingClientRect().top);
+    expect(sidebarTop).toBeLessThan(16);
+
+    // 窗口按钮画在右上角 32px 内：这块区域里不能有任何可点元素，
+    // 否则点保存/刷新会变成点 ✕（上一版桌面端踩过的坑）
+    const blocked = await page.evaluate(() => {
+      const zone = { left: window.innerWidth - 150, bottom: 32 };
+      const hits: string[] = [];
+      for (const element of document.querySelectorAll('button,a,input,textarea,[role="button"]')) {
+        const rect = element.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) continue;
+        if (rect.left < window.innerWidth && rect.right > zone.left && rect.top < zone.bottom) {
+          hits.push((element.getAttribute('aria-label') || element.textContent || '').trim());
+        }
+      }
+      return hits;
+    });
+    expect(blocked).toEqual([]);
   });
 });

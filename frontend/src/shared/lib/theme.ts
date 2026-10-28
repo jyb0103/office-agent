@@ -50,10 +50,12 @@ function writeStorage(key: string, value: string) {
   }
 }
 
-/** 浏览器 UI 的颜色（PWA 标题栏、移动端状态栏）：取界面最外层的壳色 --color-shell */
+/** 浏览器 UI 的颜色（PWA 标题栏、移动端状态栏）：取窗口最外层的 --color-canvas。
+ *  必须等于页面最上方那一块的颜色，否则装成桌面端后，屏幕上沿会多出一条
+ *  「另一套配色」的横带，和下面的界面明显断层。 */
 const THEME_COLOR: Record<ThemeMode, string> = {
-  light: '#e8edf4',
-  dark: '#090b0d',
+  light: '#f3f5f9',
+  dark: '#101317',
 };
 
 function applyTheme(next: ThemeMode) {
