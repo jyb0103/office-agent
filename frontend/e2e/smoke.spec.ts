@@ -781,4 +781,21 @@ test.describe('新增交互：回收站与充值供应商', () => {
     await expect(menu.getByRole('menuitem', { name: /通义千问/ })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: /智谱 GLM/ })).toBeVisible();
   });
+
+  test('本机服务断开时说人话：去双击启动器，而不是只弹「无法连接后端」', async ({ page }) => {
+    // 模拟「黑窗口被关掉 / 电脑重启后服务没了」：接口全掐掉，页面还能显示旧内容
+    await page.route('**/api/v1/**', (route) => route.abort());
+    await page.goto('/settings');
+
+    const banner = page.getByTestId('service-down-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner).toContainText('本机服务已断开');
+    // 用户得知道具体去双击哪个文件，抽象成「启动器」等于没说
+    await expect(banner).toContainText('启动 Office Agent.cmd');
+
+    // 服务恢复后点「重试」提示自己消失，不用刷新页面
+    await page.unroute('**/api/v1/**');
+    await banner.getByRole('button', { name: '重试' }).click();
+    await expect(page.getByTestId('service-down-banner')).toHaveCount(0, { timeout: 10_000 });
+  });
 });

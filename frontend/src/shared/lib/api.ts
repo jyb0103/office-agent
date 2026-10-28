@@ -7,6 +7,7 @@
  * 组件不直接调用本模块（数据请求只在 hooks / feature api 层）。
  */
 import { API_BASE, API_V1_BASE, REQUEST_TIMEOUT_MS } from '../config/runtime';
+import { emitBackendStatus } from './backend-status';
 import type { ApiResponse } from '../types/api';
 
 export type { ApiResponse } from '../types/api';
@@ -105,6 +106,10 @@ export async function requestWithBase<T>(
       cache: 'no-store',
     });
 
+    // 能收到响应就说明本机服务活着（4xx/5xx 是业务错误，不是「服务没开」）。
+    // 这条广播让「服务断开」提示能自动消失，不需要用户刷新页面。
+    emitBackendStatus('online');
+
     const text = await response.text().catch(() => '');
     let raw: unknown = null;
     if (text) {
@@ -147,6 +152,9 @@ export async function requestWithBase<T>(
         cause: error,
       });
     }
+    // 超时不广播：可能只是某个接口慢（长任务），不代表服务没开。
+    // 这里只处理 fetch 直接失败——连接被拒最常见的原因就是本地服务被关掉了。
+    emitBackendStatus('offline');
     throw new ApiError('无法连接后端（/api 代理未通或服务未启动）', {
       code: 'NETWORK_ERROR',
       retryable: true,

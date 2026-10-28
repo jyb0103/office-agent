@@ -17,6 +17,7 @@ import {
   requestV1,
   requestWithBase,
 } from './api';
+import { onBackendStatus } from './backend-status';
 
 /* ------------------------------------------------------------------ */
 /* 工具                                                                */
@@ -329,5 +330,62 @@ describe('后端版本降级判定', () => {
 
   it('降级提示文案带特性名', () => {
     expect(endpointUnavailableMessage('用量统计')).toContain('用量统计');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+describe('本机服务在线/离线广播', () => {
+  it('收到响应就算在线——500 是业务错误，不等于服务没开', async () => {
+    const seen: string[] = [];
+    const off = onBackendStatus((status) => seen.push(status));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(500, { error: { code: 'BOOM', message: '炸了' } })),
+    );
+
+    await expect(requestV1('/x', 'GET')).rejects.toBeInstanceOf(ApiError);
+    off();
+    expect(seen).toEqual(['online']);
+  });
+
+  it('连不上本地服务（fetch 直接失败）广播离线', async () => {
+    const seen: string[] = [];
+    const off = onBackendStatus((status) => seen.push(status));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+
+    await expect(requestV1('/x', 'GET')).rejects.toMatchObject({ code: 'NETWORK_ERROR' });
+    off();
+    expect(seen).toEqual(['offline']);
+  });
+
+  it('超时不广播离线：可能只是接口慢，不能误报「服务没开」', async () => {
+    const seen: string[] = [];
+    const off = onBackendStatus((status) => seen.push(status));
+    vi.stubGlobal('fetch', vi.fn(hangingFetch));
+
+    await expect(requestV1('/x', 'GET', { timeoutMs: 10 })).rejects.toMatchObject({
+      code: 'TIMEOUT',
+    });
+    off();
+    expect(seen).toEqual([]);
+  });
+
+  it('主动取消也不广播离线', async () => {
+    const seen: string[] = [];
+    const off = onBackendStatus((status) => seen.push(status));
+    vi.stubGlobal('fetch', vi.fn(hangingFetch));
+    const controller = new AbortController();
+
+    const pending = requestV1('/x', 'GET', { signal: controller.signal, timeoutMs: 5000 });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'ABORTED' });
+    off();
+    expect(seen).toEqual([]);
   });
 });
