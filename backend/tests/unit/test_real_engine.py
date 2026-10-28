@@ -13,7 +13,8 @@ from typing import Any
 
 from app.agents.engine_protocol import EngineEvent, RunContext
 from app.agents.model_router import ChatResult, ModelUnavailableError
-from app.agents.real_engine import MATERIAL_OBSERVATION_LIMIT, RealEngine
+from app.agents.real_engine import MATERIAL_OBSERVATION_LIMIT, REPLY_RULES, RealEngine
+from app.agents.runtime import load_prompt
 from app.core.config import Settings
 from app.core.events import validate_event_data
 from app.core.utils import now_iso
@@ -583,9 +584,13 @@ def test_kernel_fallback_generates_artifact_when_model_forgot() -> None:
     note = [
         event.data["content"]
         for event in events
-        if event.event == "message.completed" and "自动补生成" in event.data.get("content", "")
+        if event.event == "message.completed" and "已补生成" in event.data.get("content", "")
     ]
-    assert note, "兜底说明消息缺失"
+    assert note, "兜底交付说明缺失"
+    # 交付说明只讲结果（文件名 + 去哪拿），不写「模型未产出文档」这类运行日志
+    assert "工作周报" in note[0] or "周报" in note[0]
+    assert "内核" not in note[0] and "模型未产出" not in note[0]
+    assert "产物中心" in note[0]
     completed = events[-1]
     assert completed.data["artifact_ids"] == ["art_1"]
     assert completed.data["stop_reason"] == "fallback"
@@ -601,3 +606,64 @@ def test_no_fallback_for_non_document_task() -> None:
     completed = events[-1]
     assert completed.data["fallback_actions"] == []
     assert completed.data["stop_reason"] == "completed"
+
+
+# ---------------- 收尾答复契约 ----------------
+def test_reply_rules_are_the_last_block_of_system_message() -> None:
+    """收尾约束必须排在系统消息末尾：越贴近生成位置越管用。"""
+    engine, _router, _gate, ctx = build_engine_and_ctx([chat_result("好的。")])
+    system = engine._initial_messages(ctx)[0]["content"]
+    assert system.rstrip().endswith(REPLY_RULES.strip())
+    # 产物格式在它前面，模型先知道写什么格式，再知道怎么收尾
+    assert system.index("【产物格式】") < system.index("收尾答复")
+
+
+def test_reply_rules_carry_hard_budget() -> None:
+    """约束要可执行：篇幅、结构、禁写项都得写死，不能只说「简洁」。"""
+    for token in ("120 字", "结论", "依据", "下一步", "不复述素材", "1/2/3", "不报字数"):
+        assert token in REPLY_RULES, token
+
+
+def test_system_prompt_states_reply_budget() -> None:
+    """系统提示词与引擎约束不能两套说法，否则模型会挑松的那条执行。"""
+    body, version = load_prompt()
+    assert "120 字" in body
+    assert "不复述素材原文" in body
+    assert version == "1.5.0"
+
+
+def test_fallback_note_speaks_user_outcome() -> None:
+    """兜底补生成后的说明只讲结果，不带「内核」「模型未产出」这类运行日志。"""
+    script = [
+        chat_result("", [ToolCall(id="c1", name="file_read", arguments={})]),
+        chat_result("素材已读取。"),
+    ]
+    engine, _router, gate, ctx = build_engine_and_ctx(script, message="把这份材料整理成 600 字周报")
+    events = collect_events(engine, ctx, gate)
+    notes = [
+        event.data["content"]
+        for event in events
+        if event.event == "message.completed"
+        and event.data.get("channel") == "reply"
+        and "已补生成" in event.data.get("content", "")
+    ]
+    assert len(notes) == 1
+    assert notes[0].endswith("可在产物中心下载。")
+    assert "内核" not in notes[0]
+    # 补生成发生在说话之前，所以说明里能带上文件名
+    assert "《" in notes[0] and "》" in notes[0]
+
+
+def test_no_fallback_when_model_says_it_cannot() -> None:
+    """模型已说「这份素材做不了」时不再补生成：结论与产物不能互相打脸。"""
+    script = [
+        chat_result("", [ToolCall(id="c1", name="file_read", arguments={})]),
+        chat_result("**结论**：这份素材无法整理成周报，缺本周进展与数据。"),
+    ]
+    engine, _router, gate, ctx = build_engine_and_ctx(script, message="把这份材料整理成 600 字周报")
+    events = collect_events(engine, ctx, gate)
+    completed = events[-1]
+    assert completed.data["artifact_ids"] == []
+    assert completed.data["fallback_actions"] == []
+    assert completed.data["stop_reason"] == "completed"
+    assert not [event for event in events if event.event == "artifact.ready"]

@@ -73,6 +73,23 @@ TOKEN_BUDGET_PER_RUN = 200_000
 # 任务意图识别（仅用于"模型漏做时内核兜底"，不改变模型自主决策）
 DOC_INTENT_KEYWORDS = ("周报", "纪要", "报告", "文档", "整理", "撰写", "生成", "摘要")
 
+# 模型明确表示"做不了"的说法：命中就不补生成，避免结论与产物互相打脸
+MODEL_REFUSAL_MARKERS = (
+    "无法",
+    "做不了",
+    "做不成",
+    "做不出",
+    "没法",
+    "不具备",
+    "缺少",
+    "缺要素",
+    "不匹配",
+    "不是会议",
+    "没有会议",
+    "未产出",
+    "没有产出",
+)
+
 KERNEL_PLAN: tuple[tuple[str, str], ...] = (
     ("t1", "读取并理解会话素材"),
     ("t2", "整理要点、拟定文档结构"),
@@ -93,7 +110,27 @@ TOOL_RULES = """# 工具调用约定
 - 处理纯文本（.txt / 粘贴进来的内容）用 text_utils（read_text 自动识别 UTF-8/GBK/UTF-16、heading_tree 看结构、md_table 生成表格、md_to_docx 重排成 Word）。
 - 改既有文档遵守四条：先 read_report 看现状、backup 出备份、只动用户点名的范围（未点名的段落/样式/页眉页脚不动）、保存后打印改动摘要（改了哪些段落/样式/表格与替换次数）。
 - 每次先看上一次工具返回结果再决定下一步，不要假设工具成功；工具失败时按错误信息调整，不要编造。
-- 回复使用中文，简洁，先结论后依据；引用素材时标注文件名。"""
+- 回复使用中文；收尾答复按文末【收尾答复】的结论卡写，引用素材时标注文件名。"""
+
+REPLY_RULES = """# 收尾答复：只留结论
+用户要看的是「做成了什么」或「卡在哪」，不是过程记录。按三段写，写不下就删：
+1. 结论：一句话，不超过 40 字，说清交付了什么，或者为什么做不了。
+2. 依据：最多 3 条，每条不超过 25 字，只写改变结论的事实（缺哪项要素、素材属于哪类文件）。
+3. 下一步：一句话，给出最省事的动作；两个选项用「或」连成一行，不要列 1/2/3 菜单。
+
+硬约束：
+- 全文 120 字左右。超了先删依据，再删下一步，最后才动结论。
+- 不复述素材内容、不摘抄原文、不逐条介绍素材写了什么、不列读过哪些文件。
+- 不报字数、耗时、步骤数、token；不解释自己怎么想的（思考过程已单独展示）。
+- 不重复用户的要求，不写「我不能编造」这类自我说明，直接说缺什么。
+- 有产物时一行交付：「已生成《文件名》（DOCX），可在产物中心下载」，细节留给文件本身。
+- 只有用户必须二选一时才提问，且只问一句。
+
+合格示例（素材与需求不匹配时）：
+**结论**：这份表格算不了同比，缺去年同期数据。
+- 只有 3 个月的本期数据，无去年同月列。
+- 本轮没有产出文件。
+下一步：补一份去年同期表格，或回复「按月环比」，我改做环比。"""
 
 
 def output_format_label(fmt: str) -> str:
@@ -257,7 +294,9 @@ class RealEngine:
             return
 
         # 模型可能"说完就停"（漏产出/漏发送）：内核按任务意图补做，保证主链路交付
-        async for engine_event in self._reliability_fallback(ctx, tool_ctx, messages, event):
+        async for engine_event in self._reliability_fallback(
+            ctx, tool_ctx, messages, event, last_text
+        ):
             yield engine_event
         if self._abort:
             return
@@ -316,6 +355,9 @@ class RealEngine:
             f"\n\n【产物格式】{output_format_label(ctx.output_format)}"
             f"（format={ctx.output_format}）"
         )
+        # 收尾答复的约束放在最后：越贴近生成位置越管用，前面堆多少规范都压不住
+        # 模型「顺手把过程也写一遍」的惯性（第四十九轮：结论动不动三四百字）。
+        system = f"{system}\n\n{REPLY_RULES}"
         upload_lines: list[str] = []
         for upload in ctx.uploads:
             state = "已解析" if upload.parsed else "未解析"
@@ -544,26 +586,27 @@ class RealEngine:
         tool_ctx: ToolContext,
         messages: list[dict[str, Any]],
         event: Any,
+        last_text: str = "",
     ) -> AsyncIterator[EngineEvent]:
         """可靠性兜底：模型"说完就停"时，内核按任务意图补做交付动作。
 
         - 任务含文档意图 + 无 artifact + 已读到素材 -> 补 doc.generate_report（走审批）。
+        - 模型已经明说「做不了/缺要素」时不补：结论说没产出、下面又冒出一份文件，
+          用户只会觉得前面那段是白说的。
         兜底事件与普通工具调用完全一致（tool.started/tool.finished/artifact.ready/approval.required），
         run.completed 追加 fallback_actions 且 stop_reason=fallback。
         """
         actions: list[str] = []
         template = self._infer_template(ctx.message)
         has_material = bool(tool_ctx.material_text.strip()) or bool(ctx.uploads)
-        if self._has_intent(ctx.message, DOC_INTENT_KEYWORDS) and not tool_ctx.artifact_ids:
+        if self._model_refused(last_text):
+            logger.info(
+                "模型已明确说明做不了，跳过兜底 run_id=%s",
+                ctx.run_id,
+                extra={"event": "kernel_fallback_skipped_refused"},
+            )
+        elif self._has_intent(ctx.message, DOC_INTENT_KEYWORDS) and not tool_ctx.artifact_ids:
             if has_material:
-                note = (
-                    "模型未产出文档，内核按任务要求自动补生成 "
-                    f"{output_format_label(ctx.output_format)} 产物。"
-                )
-                async for engine_event in self._stream_text(
-                    ctx, event, note, self._message_id(ctx, "fallback_doc")
-                ):
-                    yield engine_event
                 async for engine_event in self._run_single_tool(
                     ctx,
                     tool_ctx,
@@ -586,6 +629,14 @@ class RealEngine:
                     return
                 if tool_ctx.artifact_ids:
                     actions.append("doc.generate_report")
+                    # 先补生成、再说话：这样这一句能带上文件名。
+                    # 且只说用户关心的结果——「模型未产出文档、内核补生成」是运行日志，
+                    # 混在结论区里只会让人以为文件是凑出来的（第五十轮）。
+                    note = self._fallback_note(tool_ctx)
+                    async for engine_event in self._stream_text(
+                        ctx, event, note, self._message_id(ctx, "fallback_doc")
+                    ):
+                        yield engine_event
             else:
                 logger.info(
                     "任务含文档意图但无素材/无产物，跳过兜底 run_id=%s",
@@ -983,6 +1034,16 @@ class RealEngine:
         return any(keyword in text for keyword in keywords)
 
     @staticmethod
+    def _model_refused(text: str) -> bool:
+        """模型是否已明确说「这件事做不了」。
+
+        只在兜底前用：模型说做不了、内核却补生成文件，两条消息自相矛盾，
+        用户会以为前面那段解释是编的（第五十轮）。
+        """
+        body = text or ""
+        return any(marker in body for marker in MODEL_REFUSAL_MARKERS)
+
+    @staticmethod
     def _infer_template(message: str) -> str:
         text = message or ""
         if "纪要" in text:
@@ -995,6 +1056,16 @@ class RealEngine:
     def _fallback_title(template: str, sources: list[dict[str, Any]] | None = None) -> str:
         """兜底交付用的标题：优先「素材名 · 类型」，一天出多份也分得清。"""
         return doc_title_for(template, sources)
+
+    @staticmethod
+    def _fallback_note(tool_ctx: ToolContext) -> str:
+        """兜底补生成后的交付说明：只说结果（文件名 + 去哪拿），不解释内核动作。"""
+        filename = ""
+        if tool_ctx.artifact_ids:
+            artifact = tool_ctx.artifacts.get(tool_ctx.artifact_ids[-1])
+            if artifact:
+                filename = f"《{artifact.filename}》"
+        return f"已补生成{filename}，可在产物中心下载。"
 
     def _material_observation(self, base: dict[str, Any], material: str) -> dict[str, Any]:
         """把 file.read 的正文（`_material`）注入模型观察；超长截断并标注。"""
