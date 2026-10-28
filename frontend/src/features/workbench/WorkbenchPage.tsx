@@ -343,6 +343,10 @@ export function WorkbenchPage() {
           onImport={(file) => void skills.importFile(file)}
           importing={skills.busyName === '__import__'}
           notice={skills.notice}
+          onDraft={skills.draft}
+          onUseDraft={(draft) => void skills.importDraft(draft)}
+          drafting={skills.drafting}
+          draftError={skills.draftError}
         />
       ) : null}
 

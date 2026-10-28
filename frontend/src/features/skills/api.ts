@@ -111,6 +111,35 @@ export const skillsApi = {
     };
   },
 
+  /**
+   * 让当前配置的模型把一句话需求写成一张 SKILL.md（后端负责清洗与补字段）。
+   *
+   * 返回的 markdown 不落盘：前端拿它当一份本地文件走 importSkill，
+   * 所以「模型写的」和「手写的」走同一条入库路径，导入失败原因也一致。
+   */
+  async draft(idea: string, signal?: AbortSignal): Promise<ApiResponse<SkillDraft>> {
+    const response = await requestV1<unknown>('/skills/draft', 'POST', {
+      body: JSON.stringify({ idea }),
+      signal,
+    });
+    const record = asRecord(response.data) ?? {};
+    return {
+      data: {
+        markdown: typeof record.markdown === 'string' ? record.markdown : '',
+        name: typeof record.name === 'string' ? record.name : 'my-skill',
+        title: typeof record.title === 'string' ? record.title : '',
+        description: typeof record.description === 'string' ? record.description : '',
+        triggers: Array.isArray(record.triggers)
+          ? record.triggers.filter((item): item is string => typeof item === 'string')
+          : [],
+        model: typeof record.model === 'string' ? record.model : '',
+        source: record.source === 'model' ? 'model' : 'local',
+        note: typeof record.note === 'string' ? record.note : '',
+      },
+      traceId: response.traceId,
+    };
+  },
+
   /** 技能库：可以一键添加的内置技能（未添加的不进提示词）。 */
   async catalog(signal?: AbortSignal): Promise<ApiResponse<SkillCatalog>> {
     const response = await requestV1<unknown>('/skills/catalog', 'GET', { signal });
@@ -167,6 +196,22 @@ export interface ImportedSkill {
   name: string;
   slug: string;
   skill: SkillItem | null;
+}
+
+/** 模型（或本地骨架）写出来的一份技能草稿，还没落盘。 */
+export interface SkillDraft {
+  /** 完整的 SKILL.md 文本，可直接当文件导入 */
+  markdown: string;
+  name: string;
+  title: string;
+  description: string;
+  triggers: string[];
+  /** 生成用的模型名；本地骨架时为空串 */
+  model: string;
+  /** model = 模型写的；local = 没模型时的本地骨架 */
+  source: 'model' | 'local';
+  /** 给用户看的一句说明（要不要改、怎么改） */
+  note: string;
 }
 
 export interface PromptPack {

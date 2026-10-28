@@ -623,6 +623,29 @@ export interface paths {
         patch: operations["patch_skill_api_v1_skills__skill_id__patch"];
         trace?: never;
     };
+    "/api/v1/skills/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 让当前模型把一句话需求写成一张技能便签（没模型时返回本地骨架）
+         * @description 「先让模型写一版，再让人改」比「从空白模板开始」容易得多。
+         *
+         *     产物是一份合法的 SKILL.md，前端拿走后仍然走 /skills/import 落盘，
+         *     所以这里不写任何文件，也不改任何运行期状态。
+         */
+        post: operations["draft_skill_api_v1_skills_draft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skills/import": {
         parameters: {
             query?: never;
@@ -2097,6 +2120,55 @@ export interface components {
              * @description 技能库里出现过的分类，按首见顺序去重
              */
             categories: string[];
+        };
+        /**
+         * SkillDraftIn
+         * @description 「让模型帮你写」的输入：一句话说清这张便签要干什么。
+         */
+        SkillDraftIn: {
+            /**
+             * Idea
+             * @description 用一句大白话说想要的效果，例如「把录音转成会议纪要，只留结论和待办」
+             */
+            idea: string;
+        };
+        /** SkillDraftOut */
+        SkillDraftOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Markdown
+             * @description 完整的 SKILL.md 文本，可直接拿去导入
+             */
+            markdown: string;
+            /**
+             * Name
+             * @description 技能内部标识（同名会自动加数字后缀）
+             */
+            name: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description: string;
+            /** Triggers */
+            triggers: string[];
+            /**
+             * Model
+             * @description 生成用的模型；本地骨架时为空串
+             * @default
+             */
+            model: string;
+            /**
+             * Source
+             * @description model = 模型写的；local = 没模型时的本地骨架
+             */
+            source: string;
+            /**
+             * Note
+             * @description 给用户看的一句说明（要不要改、怎么改）
+             * @default
+             */
+            note: string;
         };
         /** SkillInstallOut */
         SkillInstallOut: {
@@ -4122,6 +4194,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SkillPatchOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    draft_skill_api_v1_skills_draft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillDraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDraftOut"];
+                };
+            };
+            /** @description 没说清楚要什么 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

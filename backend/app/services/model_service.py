@@ -24,10 +24,15 @@ from ..infra.http import build_http_client
 from ..providers.base import API_KEY_ENV, resolve_api_key, resolve_model
 from .settings_service import SettingsService
 
-_KNOWN_PROVIDERS = ("deepseek", "qwen", "glm", "openai")
+_KNOWN_PROVIDERS = ("deepseek", "qwen", "glm", "openai", "workbuddy")
 
 # env 变量名规则（与前端输入校验保持一致）
 _ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+
+# 接口地址没填时的提示：别让用户对着「base_url 不安全」猜半天
+_EMPTY_BASE_URL_HINT = (
+    "还没填接口地址：点「设置接口」，把供应商给的 Base URL 填上（一般以 /v1 结尾）"
+)
 
 
 def _assert_safe_base_url(base_url: str, settings: Settings) -> None:
@@ -36,6 +41,8 @@ def _assert_safe_base_url(base_url: str, settings: Settings) -> None:
     base_url 会与供应商 Key 一起发出，属高风险输入，登记时与调用时都要校验
     （登记后环境变量仍可能被改动，故不能只校验一次）。
     """
+    if not (base_url or "").strip():
+        raise AppError(ErrorCode.BAD_REQUEST, _EMPTY_BASE_URL_HINT)
     try:
         validate_outbound_url(base_url, allowlist=settings.model_base_url_allowlist_hosts or None)
     except UnsafeUrlError as exc:
@@ -94,7 +101,8 @@ class ModelService:
                 "base_url": self.settings.provider_base_url(provider),
                 "model": resolve_model(self.settings, provider),
                 "api_key_ref": f"env:{API_KEY_ENV.get(provider, provider.upper() + '_API_KEY')}",
-                "configured": bool(resolve_api_key(self.settings, provider)),
+                "configured": bool(resolve_api_key(self.settings, provider))
+                and bool(self.settings.provider_base_url(provider)),
                 "enabled": True,
                 "priority": 0,
                 "builtin": True,
@@ -248,8 +256,6 @@ class ModelService:
         item = self.get_model(model_id)
         provider = str(item["provider"])
         base_url = str(item["base_url"]).rstrip("/")
-        # 带 Key 发出请求，出网前再校验一次（登记后 base_url 仍可能被改动）
-        _assert_safe_base_url(base_url, self.settings)
         model = str(item["model"])
         api_key = self._resolved_key(item)
         started = time.perf_counter()
@@ -260,10 +266,18 @@ class ModelService:
             "api_key_ref": item["api_key_ref"],
             "latency_ms": 0,
         }
+        # 先看「填没填」，再看「填得对不对」：缺地址/缺 Key 时直接返回人话原因，
+        # 不抛 400——用户在列表里点一下「测试连接」，最想要的是原因而不是一个红色报错框。
+        if not base_url:
+            status["reason"] = _EMPTY_BASE_URL_HINT
+            self._probe_status[model_id] = status
+            return status
         if not api_key:
             status["reason"] = "环境变量中未找到 Key（仅返回引用，不回显明文）"
             self._probe_status[model_id] = status
             return status
+        # 带 Key 发出请求，出网前再校验一次（登记后 base_url 仍可能被改动）
+        _assert_safe_base_url(base_url, self.settings)
         payload = {
             "model": model,
             "messages": [{"role": "user", "content": "ping"}],

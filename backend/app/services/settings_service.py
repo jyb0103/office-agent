@@ -49,6 +49,7 @@ _PROVIDER_URL_FIELDS = {
     "qwen": "qwen_base_url",
     "glm": "glm_base_url",
     "openai": "openai_base_url",
+    "workbuddy": "workbuddy_base_url",
 }
 
 
@@ -252,6 +253,9 @@ class SettingsService:
             self.runtime.settings = settings
             self.runtime.approval_tools = self.runtime.tools.approval_tools(settings.approval_tools)
             self.runtime.router.settings = settings
+            # 地址 / 模型 / 供应商都可能刚改过：让路由器丢掉旧实例，改完即生效（不用重启）。
+            # provider 构造时把 base_url 拍成了快照，不清缓存就要重启才认新地址。
+            self.runtime.router.reset_providers()
 
     def _apply_model_configs(self, overrides: dict[str, Any]) -> None:
         """把模型登记里的 base_url 热应用到 Settings，供 B4 真实路由复用。"""

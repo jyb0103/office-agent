@@ -21,11 +21,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 # 各供应商的 OpenAI 兼容默认 Base URL（可用环境变量覆盖）
+#
+# workbuddy 故意留空：WorkBuddy 的接口地址按账号/部署而变，写死一个猜测的域名只会让
+# 「测试连接」永远失败。留空 → 模型列表里显示「待填接口」，由用户在「设置接口」里填真地址。
 PROVIDER_DEFAULTS: dict[str, str] = {
     "deepseek": "https://api.deepseek.com/v1",
     "qwen": "https://dashscope.aliyuncs.com/compatible-mode/v1",
     "glm": "https://open.bigmodel.cn/api/paas/v4",
     "openai": "https://api.openai.com/v1",
+    "workbuddy": "",
 }
 
 
@@ -68,12 +72,15 @@ class Settings(BaseSettings):
     dashscope_api_key: str = ""
     glm_api_key: str = ""
     openai_api_key: str = ""
+    # WorkBuddy：接口地址与 Key 都由用户提供（不自带默认端点）
+    workbuddy_api_key: str = ""
     # OpenAI 兼容 Base URL 覆盖（.env 里已有 OPENAI_BASE_URL）
     openai_base_url: str = ""
     # 各供应商 Base URL 覆盖（设置中心/模型管理可热更新）
     deepseek_base_url: str = ""
     qwen_base_url: str = ""
     glm_base_url: str = ""
+    workbuddy_base_url: str = ""
 
     # ---- 代理（统一 HTTP 客户端使用；解决 Windows NO_PROXY=[::1] 问题） ----
     https_proxy: str = ""
@@ -223,6 +230,7 @@ class Settings(BaseSettings):
             "qwen": self.qwen_base_url,
             "glm": self.glm_base_url,
             "openai": self.openai_base_url,
+            "workbuddy": self.workbuddy_base_url,
         }
         if overrides.get(provider):
             return overrides[provider].rstrip("/")
@@ -240,6 +248,8 @@ class Settings(BaseSettings):
             return self.glm_api_key
         if provider == "openai":
             return self.openai_api_key
+        if provider == "workbuddy":
+            return self.workbuddy_api_key
         return ""
 
     def model_for_provider(self, provider: str) -> str:
@@ -259,7 +269,12 @@ class Settings(BaseSettings):
     @property
     def real_model_configured(self) -> bool:
         provider = self.configured_provider
-        return not self.mock_mode and provider != "mock" and bool(self.provider_api_key(provider))
+        return (
+            not self.mock_mode
+            and provider != "mock"
+            and bool(self.provider_api_key(provider))
+            and bool(self.provider_base_url(provider))
+        )
 
     @property
     def mode(self) -> str:
@@ -301,6 +316,7 @@ class Settings(BaseSettings):
         "DASHSCOPE_API_KEY": "dashscope_api_key",
         "GLM_API_KEY": "glm_api_key",
         "OPENAI_API_KEY": "openai_api_key",
+        "WORKBUDDY_API_KEY": "workbuddy_api_key",
     }
 
     def apply_secret(self, env_name: str, value: str) -> None:

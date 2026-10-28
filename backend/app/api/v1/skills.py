@@ -6,9 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter, File, Request, UploadFile, status
 
+from ...services.skill_drafter import draft_skill as draft_skill_doc
 from ..deps import ContainerDep
 from .schemas import (
     SkillCatalogOut,
+    SkillDraftIn,
+    SkillDraftOut,
     SkillInstallOut,
     SkillListOut,
     SkillPatchIn,
@@ -62,6 +65,29 @@ async def patch_skill(
 ) -> dict[str, Any]:
     result = container.skills.set_enabled(skill_id, body.enabled)
     return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post(
+    "/skills/draft",
+    response_model=SkillDraftOut,
+    summary="让当前模型把一句话需求写成一张技能便签（没模型时返回本地骨架）",
+    responses={400: {"description": "没说清楚要什么"}},
+)
+async def draft_skill(
+    body: SkillDraftIn, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    """「先让模型写一版，再让人改」比「从空白模板开始」容易得多。
+
+    产物是一份合法的 SKILL.md，前端拿走后仍然走 /skills/import 落盘，
+    所以这里不写任何文件，也不改任何运行期状态。
+    """
+    draft = await draft_skill_doc(
+        container.runtime.router,
+        container.settings,
+        body.idea,
+        taken={item["name"] for item in container.skills.list_skills()},
+    )
+    return {"trace_id": request.state.trace_id, **draft}
 
 
 @router.post(

@@ -15,7 +15,7 @@
 - [架构](#架构)
 - [目录结构](#目录结构)
 - [快速开始（10 分钟）](#快速开始10-分钟)
-- [模型配置（DeepSeek / 千问 / GLM）](#模型配置deepseek--千问--glm)
+- [模型配置（DeepSeek / 千问 / GLM / WorkBuddy）](#模型配置deepseek--千问--glm--workbuddy)
 - [开发命令](#开发命令)
 - [测试与质量门禁](#测试与质量门禁)
 - [Docker Compose 启动](#docker-compose-启动)
@@ -33,7 +33,7 @@
 产物文件（默认与素材同格式：docx/pdf/xlsx/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
-- **契约可校验**：`contracts/openapi.v1.json`（51 paths / 63 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
+- **契约可校验**：`contracts/openapi.v1.json`（53 paths / 65 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
 - **真实模型**：DeepSeek 默认（OpenAI 兼容），千问/GLM 可切换，fallback 链 + 降级；无 Key 自动 mock。
 - **代码执行**：`code.run_python` 在受控目录跑 Python 脚本（`$OA_INPUTS` 读素材、`$OA_OUTPUT_DIR` 写产物），
   执行完自动登记为产物，适合「用 python-docx 改既有文档 / 用 pandas 汇总表格」这类模板做不了的加工；
@@ -248,14 +248,17 @@ npm run dev
 # data/samples/meeting_notes.docx
 ```
 
-## 模型配置（DeepSeek / 千问 / GLM）
+## 模型配置（DeepSeek / 千问 / GLM / WorkBuddy）
 
 | 供应商 | 变量 | 默认模型 | 说明 |
 |---|---|---|---|
-| **DeepSeek（默认）** | `DEEPSEEK_API_KEY` | `deepseek-chat` | Base URL `https://api.deepseek.com/v1` |
+| **DeepSeek（默认）** | `DEEPSEEK_API_KEY` | `deepseek-chat` | 界面显示为 `deepseek harness`；Base URL `https://api.deepseek.com/v1` |
 | 通义千问 DashScope | `DASHSCOPE_API_KEY`（兼容 `QWEN_API_KEY`） | 由 `MODEL_NAME` 决定（如 `qwen-plus`） | OpenAI 兼容模式 |
 | 智谱 GLM | `GLM_API_KEY` | 由 `MODEL_NAME` 决定（如 `glm-4`） | `https://open.bigmodel.cn/api/paas/v4` |
+| WorkBuddy | `WORKBUDDY_API_KEY` + `WORKBUDDY_BASE_URL` | `workbuddy-chat`（可改） | **没有公共接口地址**，两项都要自己填 |
 
+- WorkBuddy 也可以完全在界面里配：设置 →「可用模型与 Key 状态」→ 该行「填接口」填地址、
+  「添加 Key」粘 Key、「测试连接」验证；地址改完即时生效（不用重启）。
 - `ENGINE=mock|real|deepagents`（默认 `real`）；`MOCK_MODE=true` 或无 Key 时实际生效 mock，
   并在 `/health` 的 `engine_effective`、事件 `run.started.mode`、前端顶部提示中明示。
 - `MODEL_PROVIDER=deepseek` + `MODEL_NAME=deepseek-chat`；`MODEL_FALLBACK_CHAIN=deepseek,qwen,glm,mock`。

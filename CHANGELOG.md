@@ -5,6 +5,53 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-28 第四十六轮：让模型替你写技能 + 新增 WorkBuddy 供应商）
+
+**1. 导入技能多一条「说一句就让模型写」的捷径**
+
+- 新增 `POST /api/v1/skills/draft`：`{idea}` → 一份**可直接导入**的 SKILL.md
+  （`markdown/name/title/description/triggers/model/source/note`）。接口不落盘，
+  前端把它当本地文件走既有的 `/skills/import`，所以「模型写的」和「手写的」是同一条入库路径。
+- 后端 `services/skill_drafter.py` 负责脏活：剥掉 ``` 围栏、按 `key: value` 解析 frontmatter、
+  补齐 `name/title/description/triggers`、过滤非法的 `category/icon`、同名自动加 `-2` 后缀、
+  正文压在 8000 字内。模型没配上（演示模式 / 无 Key / 调用失败 / 返回空）时降级成本地骨架
+  （`source=local` + 一句人话说明），不让入口整块消失。
+- 「做一个自己的技能」弹窗顶部加一块蓝色捷径：一句话输入 + 「让模型写一张」→ 就地预览
+  （标题、生成模型、正文、建议）→「就用这张」才写盘。原来的三步流程原样保留。
+
+**2. 新增 WorkBuddy 模型供应商（接口地址由用户自带）**
+
+- `workbuddy` 进 `PROVIDER_FACTORIES` / `DEFAULT_MODELS`（占位 `workbuddy-chat`）/
+  `API_KEY_ENV`（`WORKBUDDY_API_KEY`）/ `_KNOWN_PROVIDERS`，字段 `workbuddy_api_key`、
+  `workbuddy_base_url` 同步进 `.env.example`。
+- **故意不写默认 Base URL**：接口地址按账号给，写死一个猜来的域名只会让「测试连接」永远失败。
+  `PROVIDER_DEFAULTS["workbuddy"] = ""`，且 `provider_base_url()` 不再把未知供应商回落到 OpenAI。
+- 模型列表新增「接口」一栏：显示当前地址，空着就写「接口地址待填」并给「填接口」；
+  新增 `EndpointModal`（地址只收 http(s) 绝对地址、可改模型名、保存走已有的 `POST /models`）。
+  地址没填时点「添加 Key」会先看到黄色提醒，而不是保存后吃一个 400。
+- 缺地址时的 `POST /models/{id}/test` 返回 `ok=false` +「还没填接口地址…」，不抛 400；
+  `configured` 同时要求 Key 与地址，`real_model_configured` 也补上地址判断。
+
+**3. 修掉「改完地址要重启才生效」**
+
+- provider 实例构造时把 base_url 拍成快照并缓存。新增 `ModelRouter.reset_providers()`，
+  `SettingsService._apply()`（设置保存、启动时套用 DB 覆盖都会走）末尾调用它，
+  同时清空探测缓存与熔断状态——它们描述的是旧地址的健康状况。
+
+**4. 供应商显示名**
+
+- 界面统一走 `providerLabel()`：`deepseek` 显示为 **deepseek harness**（标识与配置键不变），
+  WorkBuddy 显示为 `WorkBuddy`。`PROVIDER_CONSOLES`（「去充值」菜单的数据源）不收录 WorkBuddy
+  ——它没有可跳的开放平台页，`KeyRefModal` 改为显示「Key 由你的账号提供」。
+
+**契约与测试**
+
+- `contracts/openapi.v1.json` 重导（**53 路径 / 65 操作**），`schema.d.ts` 重生成；
+  `docs/api.md` 补 `/skills/draft` 与 WorkBuddy 段落。
+- 新增 `tests/unit/test_skill_drafter.py`（10 条，含「模型输出必须能被真实 import 落盘」）、
+  `tests/integration/test_skills_draft_api.py`（4 条）、`test_model_router.py` 的缓存刷新回归；
+  前端新增 `ModelListCard.test.tsx` / `EndpointModal.test.tsx` 与 `SkillImportGuide` 的草稿用例。
+
 ### 修复（2026-10-28 第四十五轮：桌面端右上角被 — □ ✕ 压住）
 
 - **根因一（让位失效）**：`applyTitlebarInset()` 量不到高度时写死内联 `--titlebar-h: 0px`。

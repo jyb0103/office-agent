@@ -22,7 +22,13 @@ import {
   isOutputFormat,
   orderedFormats,
 } from './output-formats';
-import { DEFAULT_PROVIDER, PROVIDER_CONSOLES, providerConsole } from './providers';
+import {
+  DEFAULT_PROVIDER,
+  PROVIDER_CONSOLES,
+  hasProviderConsole,
+  providerConsole,
+  providerLabel,
+} from './providers';
 import { TASK_TEMPLATES } from './templates';
 
 describe('FEATURE_FLAGS / NAV_ITEMS', () => {
@@ -81,6 +87,26 @@ describe('providerConsole', () => {
         expect(url.startsWith('https://')).toBe(true);
       }
     }
+  });
+});
+
+describe('providerLabel', () => {
+  it('deepseek 在界面上叫 deepseek harness（标识仍是 deepseek）', () => {
+    expect(providerLabel('deepseek')).toBe('deepseek harness');
+    expect(PROVIDER_CONSOLES.deepseek?.label).toBe('deepseek harness');
+  });
+
+  it('WorkBuddy 有名字但没有开放平台入口，也不出现在「去充值」菜单里', () => {
+    expect(providerLabel('workbuddy')).toBe('WorkBuddy');
+    expect(hasProviderConsole('workbuddy')).toBe(false);
+    // 充值菜单直接遍历这张表，所以它必须在表外
+    expect(PROVIDER_CONSOLES.workbuddy).toBeUndefined();
+  });
+
+  it('没登记过的供应商原样显示，空值给占位符', () => {
+    expect(providerLabel('my-own')).toBe('my-own');
+    expect(providerLabel(null)).toBe('—');
+    expect(providerLabel('')).toBe('—');
   });
 });
 

@@ -1,6 +1,14 @@
 import { useRef, useState } from 'react';
-import { IconCheck, IconDownload, IconFile, IconSpinner } from '../../../shared/ui/Icons';
+import {
+  IconCheck,
+  IconDownload,
+  IconFile,
+  IconSparkle,
+  IconSpinner,
+  IconWand,
+} from '../../../shared/ui/Icons';
 import { Button, Modal } from '../../../shared/ui/primitives';
+import type { SkillDraft } from '../api';
 import type { ReactNode } from 'react';
 
 /**
@@ -57,15 +65,27 @@ export function SkillImportGuide({
   onImport,
   importing,
   notice,
+  onDraft,
+  onUseDraft,
+  drafting = false,
+  draftError = null,
 }: {
   onClose: () => void;
   onImport: (file: File) => void;
   importing: boolean;
   /** 导入结果（成功给技能名，失败给原因），由 useSkills 统一给 */
   notice: string | null;
+  /** 让模型写一版；不传则不显示这块入口（没接大模型时） */
+  onDraft?: (idea: string) => Promise<SkillDraft | null>;
+  /** 用这张草稿导入 */
+  onUseDraft?: (draft: SkillDraft) => void;
+  drafting?: boolean;
+  draftError?: string | null;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState<string | null>(null);
+  const [idea, setIdea] = useState('');
+  const [preview, setPreview] = useState<SkillDraft | null>(null);
 
   const downloadTemplate = () => {
     const blob = new Blob([TEMPLATE], { type: 'text/markdown;charset=utf-8' });
@@ -78,7 +98,14 @@ export function SkillImportGuide({
     URL.revokeObjectURL(url);
   };
 
+  const askModel = async () => {
+    if (!onDraft || !idea.trim() || drafting) return;
+    const result = await onDraft(idea.trim());
+    if (result) setPreview(result);
+  };
+
   const failed = notice?.startsWith('导入失败') ?? false;
+  const canAsk = Boolean(onDraft) && idea.trim().length > 0 && !drafting;
 
   return (
     <Modal
@@ -107,8 +134,76 @@ export function SkillImportGuide({
 
       <p className="rounded-control bg-surface-sunken px-3 py-2 text-caption leading-relaxed text-ink-soft">
         技能就是一张便签：上面写清「这类活该怎么干」。放进这里，以后你一句话，它就照着便签做。
-        <span className="mt-1 block text-faint">下面三步，照着点就行，不用懂技术。</span>
+        <span className="mt-1 block text-faint">
+          懒的话就让它替你写（下面那块）；想自己写，照着三步点也行。
+        </span>
       </p>
+
+      {onDraft ? (
+        <div className="mt-2.5 rounded-control border border-brand-line bg-brand-soft/70 px-3 py-2.5">
+          <div className="flex items-center gap-1.5 text-mini font-medium text-ink">
+            <IconWand size={13} className="shrink-0 text-brand-strong" />
+            不想自己写？说一句，让它替你写
+          </div>
+          <p className="mt-1 text-caption leading-relaxed text-muted">
+            不用打开记事本。一句话说清你要它干什么，它就把便签写好放这儿，你看着满意就收下。
+          </p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <input
+              value={idea}
+              onChange={(event) => setIdea(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void askModel();
+              }}
+              aria-label="一句话说清你要什么"
+              placeholder="把录音转成会议纪要，只留结论和待办"
+              className="h-8 min-w-0 flex-1 rounded-control border border-line bg-surface px-2 text-mini text-ink placeholder:text-faint focus:border-brand focus:outline-none"
+            />
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={!canAsk}
+              loading={drafting}
+              onClick={() => void askModel()}
+              leading={drafting ? undefined : <IconWand size={13} />}
+            >
+              {drafting ? '正在写…' : preview ? '再写一张' : '让模型写一张'}
+            </Button>
+          </div>
+          {draftError ? <p className="mt-1 text-caption text-danger">{draftError}</p> : null}
+
+          {preview ? (
+            <div className="mt-2 overflow-hidden rounded-control border border-line bg-surface">
+              <div className="flex items-center gap-1.5 border-b border-line px-2 py-1.5">
+                <IconSparkle size={12} className="shrink-0 text-brand" />
+                <span className="min-w-0 truncate text-caption font-medium text-ink">
+                  {preview.title || preview.name}
+                </span>
+                <span className="ml-auto shrink-0 text-[10.5px] text-faint">
+                  {preview.source === 'model' ? `由 ${preview.model || '模型'} 写` : '本地模板'}
+                </span>
+              </div>
+              <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words px-2 py-1.5 font-mono text-[11px] leading-[1.6] text-ink-soft">
+                {preview.markdown}
+              </pre>
+              <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
+                <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-faint">
+                  {preview.note}
+                </span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={importing}
+                  onClick={() => onUseDraft?.(preview)}
+                  leading={importing ? <IconSpinner size={12} /> : <IconCheck size={12} />}
+                >
+                  就用这张
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <ol className="mt-3 space-y-3">
         <Step index={1} title="下一张空便签">
@@ -158,9 +253,9 @@ export function SkillImportGuide({
               想换图标或归类？点开看（可以不管）
             </summary>
             <p className="mt-1 leading-relaxed">
-              加一行 <Code>category</Code> 归类：办公文档 / 表格数据 / 会议协作 / 内容写作 / 文件处理；
-              加一行 <Code>icon</Code> 换图标：doc / sheet / minutes / retro / shield / book /
-              terminal / folder / list / puzzle。
+              加一行 <Code>category</Code> 归类：办公文档 / 表格数据 / 会议协作 / 内容写作 /
+              文件处理； 加一行 <Code>icon</Code> 换图标：doc / sheet / minutes / retro / shield /
+              book / terminal / folder / list / puzzle。
             </p>
           </details>
         </Step>

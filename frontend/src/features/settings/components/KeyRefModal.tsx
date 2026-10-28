@@ -5,8 +5,12 @@
  * 界面上不做任何持久化（受控输入 + 关闭即清空）。
  */
 import { useState } from 'react';
-import { providerConsole } from '../../../shared/config/providers';
-import { IconExternal } from '../../../shared/ui/Icons';
+import {
+  hasProviderConsole,
+  providerConsole,
+  providerLabel,
+} from '../../../shared/config/providers';
+import { IconAlertTriangle, IconExternal } from '../../../shared/ui/Icons';
 import { Button, Modal } from '../../../shared/ui/primitives';
 import { DEFAULT_ENV_NAME } from '../keys';
 import type { ModelOut } from '../api';
@@ -40,10 +44,12 @@ export function KeyRefModal({
   const envValid = /^[A-Z][A-Z0-9_]*$/.test(envName);
   const canSave = keyValid && envValid && !saving;
   const console_ = providerConsole(model.provider);
+  const hasConsole = hasProviderConsole(model.provider);
+  const label = providerLabel(model.provider);
 
   return (
     <Modal
-      title={`添加 ${model.provider} Key`}
+      title={`添加 ${label} Key`}
       onClose={onClose}
       footer={
         <>
@@ -70,14 +76,26 @@ export function KeyRefModal({
           在开放平台创建 Key 后粘贴到下面，点保存就立即生效，不用改配置文件，也不用重启。
         </span>
       </div>
-      <button
-        type="button"
-        onClick={() => window.open(console_.keys, '_blank', 'noopener')}
-        className="mt-2 inline-flex items-center gap-1 text-caption text-brand-strong hover:underline"
-      >
-        前往 {model.provider} 开放平台获取 Key
-        <IconExternal size={12} />
-      </button>
+      {model.base_url ? null : (
+        <p className="mt-1.5 flex items-start gap-1.5 rounded-control border border-warn-line bg-warn-soft px-2.5 py-1.5 text-caption text-warn">
+          <IconAlertTriangle size={12} className="mt-0.5 shrink-0" />
+          <span>这一行还没填接口地址，先回到列表点「填接口」把它填上，否则保存会失败。</span>
+        </p>
+      )}
+      {hasConsole ? (
+        <button
+          type="button"
+          onClick={() => window.open(console_.keys, '_blank', 'noopener')}
+          className="mt-2 inline-flex items-center gap-1 text-caption text-brand-strong hover:underline"
+        >
+          前往 {label} 开放平台获取 Key
+          <IconExternal size={12} />
+        </button>
+      ) : (
+        <p className="mt-2 text-caption text-faint">
+          {label} 没有公共开放平台页面：Key 由你的账号提供，直接粘到下面即可。
+        </p>
+      )}
 
       <label className="mt-3 block text-mini">
         <span className="mb-1 block font-medium text-ink-soft">API Key</span>

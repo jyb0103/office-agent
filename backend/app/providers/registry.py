@@ -5,6 +5,7 @@
 - 通义千问：https://dashscope.aliyuncs.com/compatible-mode/v1，默认 qwen-plus
 - 智谱 GLM：https://open.bigmodel.cn/api/paas/v4，默认 glm-4-plus
 - OpenAI（兼容保留位）
+- WorkBuddy：端点与模型名由用户填写（没有公共默认地址），默认占位 workbuddy-chat
 """
 
 from __future__ import annotations
@@ -36,6 +37,7 @@ __all__ = [
     "ProviderResult",
     "QwenProvider",
     "ToolCall",
+    "WorkBuddyProvider",
     "build_configured_providers",
     "build_provider",
     "provider_names",
@@ -112,11 +114,34 @@ class ProviderFactory:
     build: Callable[..., OpenAICompatibleProvider]
 
 
+class WorkBuddyProvider(OpenAICompatibleProvider):
+    """WorkBuddy：接口地址没有公共默认值，必须由用户在「设置接口」里填。
+
+    未填地址时 `configured` 为 False，路由会直接跳过它（不发起任何请求），
+    这样它出现在列表里也不会因为缺地址把整条 fallback 链拖慢。
+    """
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        model: str | None = None,
+        http_client_factory: HttpClientFactory | None = None,
+    ) -> None:
+        super().__init__(
+            settings,
+            provider="workbuddy",
+            model=model,
+            http_client_factory=http_client_factory or _default_factory,
+        )
+
+
 PROVIDER_FACTORIES: dict[str, ProviderFactory] = {
     "deepseek": ProviderFactory("deepseek", DeepSeekProvider),
     "qwen": ProviderFactory("qwen", QwenProvider),
     "glm": ProviderFactory("glm", GLMProvider),
     "openai": ProviderFactory("openai", OpenAIProvider),
+    "workbuddy": ProviderFactory("workbuddy", WorkBuddyProvider),
 }
 
 

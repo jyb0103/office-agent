@@ -17,7 +17,7 @@
   （错误码目录见 `backend/app/core/errors.py` 的 `ERROR_CODE_CATALOG`）。
 - **分页**：`page`（≥1）、`page_size`（1–100）；列表响应含 `total/page/page_size`。
 - **认证**：本版单用户，无鉴权；不要将服务暴露到公网。
-- **OpenAPI**：`/openapi.json`、`/docs`（51 条路径 / 63 个操作）。
+- **OpenAPI**：`/openapi.json`、`/docs`（53 条路径 / 65 个操作）。
 
 ## 1. 接口清单（51 paths / 63 operations）
 
@@ -146,10 +146,14 @@
 | POST | `/models` | 新增/更新登记；`api_key_ref` **只允许 `env:NAME`**，禁止明文 Key |
 | POST | `/models/{model_id}/test` | 真实探测（无 Key 立即返回 `ok=false`；失败原因脱敏，不泄露 Key） |
 
-- 内置模型 id 形如 `env:deepseek` / `env:qwen` / `env:glm` / `env:openai`；自定义登记生成 `mc_xxxxxxxx`。
+- 内置模型 id 形如 `env:deepseek` / `env:qwen` / `env:glm` / `env:openai` / `env:workbuddy`；
+  自定义登记生成 `mc_xxxxxxxx`。
 - 供应商默认 Base URL：DeepSeek `https://api.deepseek.com/v1`、
   千问 DashScope `https://dashscope.aliyuncs.com/compatible-mode/v1`、
   GLM `https://open.bigmodel.cn/api/paas/v4`（可被环境变量/设置覆盖）。
+- **WorkBuddy 没有默认 Base URL**（接口地址按账号给）：`workbuddy` 行的 `base_url` 初始为空，
+  必须先用 `POST /models` 填 `base_url`（或设置页「填接口」），此时 `configured` 才可能为 true。
+  缺地址时 `/models/{id}/test` 返回 `ok=false` 并附「还没填接口地址」的原因，不抛 400。
 - fallback 链：`MODEL_FALLBACK_CHAIN=deepseek,qwen,glm,mock`；`mock` 表示降级到 mock 引擎。
 
 ### 1.9 模板 / 技能 / 扩展点
@@ -164,6 +168,7 @@
 | GET | `/skills/catalog` | 技能库：可一键添加的内置技能（`installed` 标记是否已添加），附 `categories` |
 | POST | `/skills/catalog/{skill_id}/install` | 从技能库添加：复制目录到 `app/skills/` 并默认启用 → 201；不存在 → 404，已添加 → 409 |
 | PATCH | `/skills/{skill_id}` | 启用/停用（立即影响运行时提示词） |
+| POST | `/skills/draft` | 「让模型帮你写」：`{idea}` → 一份可直接导入的 SKILL.md（`markdown/name/title/description/triggers/model/source/note`）。不落盘；`source=local` 表示当时没有可用模型、返回的是本地骨架 |
 | POST | `/skills/import` | 导入 SKILL.md（multipart 字段 `file`）→ 201；同名已存在 → 409 |
 | DELETE | `/skills/{skill_id}` | 删除技能：文件挪进 `app/skills/.trash/`（可恢复），立即影响提示词 |
 | GET | `/tools` | 工具注册表（含 JSON Schema 与 risk），当前 8 个：`doc.analyze_material`（low，只读脚本解析素材结构）、`file.list` / `file.read` / `todo.write` / `todo.list`（low）、`doc.generate_report` / `code.run_python` / `file.delete`（high，默认需审批） |

@@ -451,6 +451,18 @@ class ModelRouter:
             raise RuntimeError("模型返回空正文")
         return result.text
 
+    # ---------- 生命周期 ----------
+    def reset_providers(self) -> None:
+        """设置里的地址/模型改了：丢掉缓存的 provider 实例，下次按新配置重建。
+
+        provider 构造时把 base_url 与模型名拍成了快照。用户刚在设置页填完接口地址，
+        如果不丢缓存，要重启后端才生效——这条路用户根本猜不到。
+        探测缓存与熔断也一起清掉：它们描述的是「旧地址」的健康状况。
+        """
+        self._providers.clear()
+        self._probe_cache.clear()
+        self._circuit_open_until.clear()
+
     # ---------- 内部 ----------
     def _provider(self, name: str) -> ModelProvider | None:
         existing = self._providers.get(name)

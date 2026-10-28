@@ -2073,6 +2073,51 @@
         }
       }
     },
+    "/api/v1/skills/draft": {
+      "post": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "让当前模型把一句话需求写成一张技能便签（没模型时返回本地骨架）",
+        "description": "「先让模型写一版，再让人改」比「从空白模板开始」容易得多。\n\n产物是一份合法的 SKILL.md，前端拿走后仍然走 /skills/import 落盘，\n所以这里不写任何文件，也不改任何运行期状态。",
+        "operationId": "draft_skill_api_v1_skills_draft_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDraftOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "没说清楚要什么"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/skills/import": {
       "post": {
         "tags": [
@@ -5348,6 +5393,84 @@
           "categories"
         ],
         "title": "SkillCatalogOut"
+      },
+      "SkillDraftIn": {
+        "properties": {
+          "idea": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Idea",
+            "description": "用一句大白话说想要的效果，例如「把录音转成会议纪要，只留结论和待办」"
+          }
+        },
+        "type": "object",
+        "required": [
+          "idea"
+        ],
+        "title": "SkillDraftIn",
+        "description": "「让模型帮你写」的输入：一句话说清这张便签要干什么。"
+      },
+      "SkillDraftOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "markdown": {
+            "type": "string",
+            "title": "Markdown",
+            "description": "完整的 SKILL.md 文本，可直接拿去导入"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "技能内部标识（同名会自动加数字后缀）"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "生成用的模型；本地骨架时为空串",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "model = 模型写的；local = 没模型时的本地骨架"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "description": "给用户看的一句说明（要不要改、怎么改）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "markdown",
+          "name",
+          "title",
+          "description",
+          "triggers",
+          "source"
+        ],
+        "title": "SkillDraftOut"
       },
       "SkillInstallOut": {
         "properties": {

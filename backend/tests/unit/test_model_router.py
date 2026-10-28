@@ -316,3 +316,24 @@ def test_price_table_yaml_is_configurable() -> None:
     }
     router = ModelRouter(make_settings(), price_table=table)
     assert router.estimate_cost("deepseek-chat", "deepseek", 1_000_000, 1_000_000) == 10.0
+
+
+def test_reset_providers_picks_up_new_endpoint() -> None:
+    """设置页刚填完接口地址：不清缓存就得重启才生效，所以改完必须重建实例。"""
+    settings = make_settings(
+        model_provider="workbuddy",
+        model_name="workbuddy-chat",
+        workbuddy_api_key="wb-test-key-1234",
+        workbuddy_base_url="https://first.example/v1",
+    )
+    router = ModelRouter(settings)
+
+    first = router._provider("workbuddy")
+    assert first is not None
+    assert first.base_url == "https://first.example/v1"
+
+    settings.workbuddy_base_url = "https://second.example/v1"
+    router.reset_providers()
+    second = router._provider("workbuddy")
+    assert second is not None and second is not first
+    assert second.base_url == "https://second.example/v1"

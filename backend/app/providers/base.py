@@ -35,6 +35,8 @@ DEFAULT_MODELS: dict[str, str] = {
     "qwen": "qwen-plus",
     "glm": "glm-4-plus",
     "openai": "gpt-4o-mini",
+    # WorkBuddy 的模型名按账号给，默认值只是占位，可在「设置接口」里改
+    "workbuddy": "workbuddy-chat",
 }
 
 # 密钥引用名：设置中心只展示 `env:XXX`，绝不回显明文
@@ -43,6 +45,7 @@ API_KEY_ENV: dict[str, str] = {
     "qwen": "DASHSCOPE_API_KEY",
     "glm": "GLM_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "workbuddy": "WORKBUDDY_API_KEY",
 }
 
 
@@ -152,9 +155,10 @@ class ModelProvider(Protocol):
 def resolve_api_key(settings: Settings, provider: str) -> str:
     """解析供应商密钥。
 
-    - deepseek / glm / openai 走 Settings 字段；
+    - deepseek / glm / openai / workbuddy 走 Settings 字段；
     - qwen 兼容 `DASHSCOPE_API_KEY`（Settings 尚未声明该字段，B3 设置中心后续收口）；
-    - deepseek 兼容 v0.1 通用 `OPENAI_API_KEY`（DeepSeek 的 OpenAI 兼容场景）。
+    - deepseek 兼容 v0.1 通用 `OPENAI_API_KEY`（DeepSeek 的 OpenAI 兼容场景）；
+    - workbuddy 额外读一次环境变量，便于容器里只注入 env 的场景。
     """
     if provider == "deepseek":
         return settings.deepseek_api_key or settings.openai_api_key
@@ -164,6 +168,9 @@ def resolve_api_key(settings: Settings, provider: str) -> str:
         return settings.glm_api_key
     if provider == "openai":
         return settings.openai_api_key
+    if provider == "workbuddy":
+        # 没有默认端点，也没有跨供应商兜底：只认用户自己粘进来的那把 Key
+        return settings.workbuddy_api_key or os.environ.get("WORKBUDDY_API_KEY", "").strip()
     return ""
 
 

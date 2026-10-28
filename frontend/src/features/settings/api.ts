@@ -100,6 +100,20 @@ const MOCK_MODELS: ModelOut[] = [
     last_probe: null,
     extra: {},
   },
+  {
+    // 演示模式也把它列出来：让人先看见「还有个 WorkBuddy 可以用」，再去填地址
+    id: 'env:workbuddy',
+    provider: 'workbuddy',
+    base_url: '',
+    model: 'workbuddy-chat',
+    api_key_ref: 'env:WORKBUDDY_API_KEY',
+    configured: false,
+    enabled: true,
+    priority: 40,
+    builtin: true,
+    last_probe: null,
+    extra: {},
+  },
 ];
 
 export interface ModelTestResult {
@@ -367,7 +381,13 @@ export const settingsApi = {
    * mock 模式下写入本地内存列表，便于无后端演示完整流程。
    */
   async upsertModel(
-    payload: { provider: string; model?: string; api_key_ref: string; base_url?: string },
+    payload: {
+      id?: string;
+      provider: string;
+      model?: string;
+      api_key_ref: string;
+      base_url?: string;
+    },
     signal?: AbortSignal,
   ): Promise<ApiResponse<ModelOut>> {
     if (isMockMode()) {

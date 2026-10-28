@@ -1,5 +1,6 @@
 /** 可用模型与 Key 状态列表（设置页右栏顶部）。 */
-import { IconExternal, IconKey } from '../../../shared/ui/Icons';
+import { hasProviderConsole, providerLabel } from '../../../shared/config/providers';
+import { IconExternal, IconKey, IconLink } from '../../../shared/ui/Icons';
 import { Badge, Button, Card } from '../../../shared/ui/primitives';
 import type { ModelOut } from '../api';
 
@@ -11,6 +12,7 @@ export function ModelListCard({
   onSelect,
   onTest,
   onAddKey,
+  onEditEndpoint,
 }: {
   models: ModelOut[];
   testing: string | null;
@@ -19,6 +21,7 @@ export function ModelListCard({
   onSelect: (model: ModelOut) => void;
   onTest: (model: ModelOut) => void;
   onAddKey: (model: ModelOut) => void;
+  onEditEndpoint: (model: ModelOut) => void;
 }) {
   return (
     <Card>
@@ -36,7 +39,9 @@ export function ModelListCard({
             <div key={model.provider} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-mini font-semibold text-ink">{model.provider}</span>
+                  <span className="text-mini font-semibold text-ink">
+                    {providerLabel(model.provider)}
+                  </span>
                   <Badge tone={model.configured ? 'ok' : 'neutral'}>
                     {model.configured ? '已配置' : '未配置'}
                   </Badge>
@@ -46,9 +51,28 @@ export function ModelListCard({
                   <span className="font-mono">{model.model}</span>
                   <span>· Key 来源：{model.api_key_ref || '未配置'}</span>
                 </div>
+                {/* 接口地址：WorkBuddy 这类没有公共默认值的供应商，这一行就是它能不能用的关键 */}
+                <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-caption text-faint">
+                  <IconLink size={11} className="shrink-0" />
+                  <span
+                    className={`min-w-0 truncate font-mono ${model.base_url ? '' : 'text-warn'}`}
+                  >
+                    {model.base_url || '接口地址待填'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onEditEndpoint(model)}
+                    className="shrink-0 rounded-chip px-1 text-caption text-brand-strong hover:underline"
+                    aria-label={`设置 ${providerLabel(model.provider)} 的接口地址`}
+                  >
+                    {model.base_url ? '改' : '填接口'}
+                  </button>
+                </div>
                 {model.configured ? null : (
                   <div className="mt-0.5 text-caption text-danger">
-                    × 环境变量中未找到 Key（仅返回引用，不显示明文）
+                    × 还差
+                    {model.base_url ? ' Key' : '接口地址'}
+                    {model.base_url ? '（环境变量中未找到，仅返回引用）' : '（填完地址再添加 Key）'}
                   </div>
                 )}
               </div>
@@ -57,7 +81,7 @@ export function ModelListCard({
                   variant="ghost"
                   size="sm"
                   onClick={() => onSelect(model)}
-                  aria-label={`选择 ${model.provider}`}
+                  aria-label={`选择 ${providerLabel(model.provider)}`}
                 >
                   选择
                 </Button>
@@ -110,8 +134,12 @@ export function ModelListCard({
         </div>
       ) : null}
       <div className="border-t border-line px-4 py-2.5 text-caption text-faint">
-        在供应商开放平台创建 Key 后，点「添加 Key」粘贴即可：明文只写入本机 .env 与服务端内存，
-        界面仅显示掩码，不会回传明文。
+        Key 只写进本机 .env 与服务端内存，界面只显示掩码，不会回传明文。
+        {models.some((model) => !hasProviderConsole(model.provider)) ? (
+          <span className="mt-1 block">
+            WorkBuddy 没有公共接口地址：先「填接口」，再「添加 Key」，最后「测试连接」。
+          </span>
+        ) : null}
       </div>
     </Card>
   );

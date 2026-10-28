@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { providerLabel } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
 import { resetUiScale, setTheme, setUiScale, useTheme, useUiScale } from '../../shared/lib/theme';
 import {
@@ -17,6 +18,7 @@ import { Badge, Button, Card, CardError, CardLoading } from '../../shared/ui/pri
 import { Select } from '../../shared/ui/Select';
 import { settingsApi } from './api';
 import { DirPickerModal } from './components/DirPickerModal';
+import { EndpointModal } from './components/EndpointModal';
 import { FeedbackCard } from './components/FeedbackCard';
 import { KeyRefModal } from './components/KeyRefModal';
 import { ModelListCard } from './components/ModelListCard';
@@ -82,6 +84,10 @@ export function SettingsPage() {
   const [keySaving, setKeySaving] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [keyNotice, setKeyNotice] = useState<string | null>(null);
+  // 接口地址是模型能否使用的另一半（WorkBuddy 没有公共默认地址）
+  const [endpointModel, setEndpointModel] = useState<ModelOut | null>(null);
+  const [endpointSaving, setEndpointSaving] = useState(false);
+  const [endpointError, setEndpointError] = useState<string | null>(null);
   const [section, setSection] = useState<SectionKey>('model');
   const [storage, setStorage] = useState<StoragePathsOut | null>(null);
   const [revealing, setRevealing] = useState<StorageKind | null>(null);
@@ -265,11 +271,42 @@ export function SettingsPage() {
       const response = await settingsApi.listModels();
       setModels(response.data.models);
       setKeyModalProvider(null);
-      setKeyNotice(`已保存 ${model.provider} Key（${maskedKey(apiKey)}），下一次运行即生效`);
+      setKeyNotice(
+        `已保存 ${providerLabel(model.provider)} Key（${maskedKey(apiKey)}），下一次运行即生效`,
+      );
     } catch (error) {
       setKeyError(errorMessage(error));
     } finally {
       setKeySaving(false);
+    }
+  };
+
+  /**
+   * 保存接口地址与模型名（只登记地址，不碰 Key）。
+   * 存完立刻重拉列表：同一行的「已配置 / 未配置」与接口地址要马上跟着变。
+   */
+  const saveEndpoint = async (model: ModelOut, baseUrl: string, modelName: string) => {
+    setEndpointSaving(true);
+    setEndpointError(null);
+    try {
+      // 带上已登记的 id：改模型名时也更新同一条记录，而不是又建一条新的
+      const registeredId =
+        typeof model.extra?.registered_id === 'string' ? model.extra.registered_id : model.id;
+      await settingsApi.upsertModel({
+        id: registeredId,
+        provider: model.provider,
+        model: modelName || model.model,
+        api_key_ref: model.api_key_ref,
+        base_url: baseUrl,
+      });
+      const response = await settingsApi.listModels();
+      setModels(response.data.models);
+      setEndpointModel(null);
+      setKeyNotice(`已保存 ${providerLabel(model.provider)} 的接口地址，先点「测试连接」验证一下`);
+    } catch (error) {
+      setEndpointError(errorMessage(error));
+    } finally {
+      setEndpointSaving(false);
     }
   };
 
@@ -280,7 +317,7 @@ export function SettingsPage() {
 
   const providerOptions = [
     ...new Set([...models.map((model) => model.provider), form?.provider ?? 'mock']),
-  ].map((provider) => ({ value: provider, label: provider }));
+  ].map((provider) => ({ value: provider, label: providerLabel(provider) }));
 
   const statusBanner = (() => {
     if (saveError) {
@@ -533,6 +570,10 @@ export function SettingsPage() {
                   onSelect={selectModel}
                   onTest={(model) => void testConnection(model)}
                   onAddKey={setKeyModalProvider}
+                  onEditEndpoint={(model) => {
+                    setEndpointError(null);
+                    setEndpointModel(model);
+                  }}
                 />
               </>
             ) : null}
@@ -768,6 +809,19 @@ export function SettingsPage() {
             setKeyError(null);
           }}
           onSave={(apiKey, envName) => void saveKey(keyModalProvider, apiKey, envName)}
+        />
+      ) : null}
+
+      {endpointModel ? (
+        <EndpointModal
+          model={endpointModel}
+          saving={endpointSaving}
+          error={endpointError}
+          onClose={() => {
+            setEndpointModel(null);
+            setEndpointError(null);
+          }}
+          onSave={(baseUrl, modelName) => void saveEndpoint(endpointModel, baseUrl, modelName)}
         />
       ) : null}
 

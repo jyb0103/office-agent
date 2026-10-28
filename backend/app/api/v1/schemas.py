@@ -589,6 +589,30 @@ class SkillPatchIn(BaseModel):
     enabled: bool
 
 
+class SkillDraftIn(BaseModel):
+    """「让模型帮你写」的输入：一句话说清这张便签要干什么。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    idea: str = Field(
+        min_length=1,
+        max_length=300,
+        description="用一句大白话说想要的效果，例如「把录音转成会议纪要，只留结论和待办」",
+    )
+
+
+class SkillDraftOut(BaseModel):
+    trace_id: str
+    markdown: str = Field(description="完整的 SKILL.md 文本，可直接拿去导入")
+    name: str = Field(description="技能内部标识（同名会自动加数字后缀）")
+    title: str
+    description: str
+    triggers: list[str]
+    model: str = Field(default="", description="生成用的模型；本地骨架时为空串")
+    source: str = Field(description="model = 模型写的；local = 没模型时的本地骨架")
+    note: str = Field(default="", description="给用户看的一句说明（要不要改、怎么改）")
+
+
 class SkillPatchOut(BaseModel):
     trace_id: str
     name: str
