@@ -12,9 +12,9 @@
  * - /api/ 一律不缓存（数据必须实时，缓存了会看到旧会话/旧产物）。
  */
 
-/* v2：换掉了应用图标、去掉了 window-controls-overlay，bump 一次让老缓存的
-   图标 / manifest 失效——否则装过的机器会一直拿着旧图。 */
-const VERSION = 'v2';
+/* v3：全站底色收成一档、文档标题栏改用页面底色（theme_color / manifest 都变了）。
+   老缓存里存着旧的 index.html 与 manifest，bump 一次让装过的机器真的换过来。 */
+const VERSION = 'v3';
 const SHELL_CACHE = `office-agent-shell-${VERSION}`;
 const ASSET_CACHE = `office-agent-assets-${VERSION}`;
 const SHELL_FILES = ['/', '/index.html', '/manifest.webmanifest'];

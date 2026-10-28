@@ -135,9 +135,14 @@ export default tseslint.config(
     },
   },
   {
-    files: ['*.config.{ts,js}', 'scripts/**/*.mjs', 'e2e/**/*.ts'],
+    files: ['*.config.{ts,js}', 'scripts/**/*.{mjs,cjs,js}', 'e2e/**/*.ts'],
     languageOptions: {
-      globals: { ...globals.node },
+      // 巡检脚本用 node 跑，但 page.evaluate 的回调体是在浏览器里执行的（document 等）
+      globals: { ...globals.node, ...globals.browser },
+    },
+    rules: {
+      // .cjs 脚本只能 require：Node 在 CJS 下不认 ESM import，这条规则对它们无解
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
   {

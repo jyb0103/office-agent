@@ -6,19 +6,20 @@ import type { ModelOut } from '../api';
 
 export function ModelListCard({
   models,
+  activeProvider,
   testing,
   testResult,
   keyNotice,
-  onSelect,
   onTest,
   onAddKey,
   onEditEndpoint,
 }: {
   models: ModelOut[];
+  /** 当前真正在用的供应商（来自设置里的 model_provider），用来标「当前使用」 */
+  activeProvider?: string | null;
   testing: string | null;
   testResult: Record<string, string>;
   keyNotice: string | null;
-  onSelect: (model: ModelOut) => void;
   onTest: (model: ModelOut) => void;
   onAddKey: (model: ModelOut) => void;
   onEditEndpoint: (model: ModelOut) => void;
@@ -45,7 +46,11 @@ export function ModelListCard({
                   <Badge tone={model.configured ? 'ok' : 'neutral'}>
                     {model.configured ? '已配置' : '未配置'}
                   </Badge>
-                  {model.priority === 0 ? <Badge tone="brand">首选</Badge> : null}
+                  {/* 只有此刻真在用的那一个才标：内置供应商的 priority 全是 0，
+                      原来按 priority 判断会让每一行都挂「首选」，等于没标 */}
+                  {activeProvider && model.provider === activeProvider ? (
+                    <Badge tone="brand">当前使用</Badge>
+                  ) : null}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-faint">
                   <span className="font-mono">{model.model}</span>
@@ -77,14 +82,6 @@ export function ModelListCard({
                 )}
               </div>
               <div className="ml-auto flex items-center gap-1.5">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onSelect(model)}
-                  aria-label={`选择 ${providerLabel(model.provider)}`}
-                >
-                  选择
-                </Button>
                 <Button
                   variant="secondary"
                   size="sm"
@@ -135,6 +132,9 @@ export function ModelListCard({
       ) : null}
       <div className="border-t border-line px-4 py-2.5 text-caption text-faint">
         Key 只写进本机 .env 与服务端内存，界面只显示掩码，不会回传明文。
+        <span className="mt-1 block">
+          换主模型：在左边「模型供应商」里选，保存后生效（这一栏只管 Key 与接口）。
+        </span>
         {models.some((model) => !hasProviderConsole(model.provider)) ? (
           <span className="mt-1 block">
             WorkBuddy 没有公共接口地址：先「填接口」，再「添加 Key」，最后「测试连接」。

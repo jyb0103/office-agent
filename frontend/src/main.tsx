@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './app/App';
+import { watchForRebuild } from './shared/lib/build-watch';
 import { initTheme } from './shared/lib/theme';
 import './styles/tokens.css';
 
@@ -30,4 +31,13 @@ if ('serviceWorker' in navigator) {
       /* 注册失败（隐私模式 / 老浏览器）：安装入口自动回落到手动指引 */
     });
   });
+}
+
+/**
+ * 桌面端装的是一份静态构建：服务端重新构建后，已经开着的窗口不会自己知道。
+ * 这里在首屏和每次切回窗口时对一下入口脚本名，换了就重新加载 —— 网页端刚做完的
+ * 改动，桌面窗口切回来就能看到（开发态不需要，Vite 自己会热更新）。
+ */
+if (import.meta.env.PROD) {
+  watchForRebuild();
 }

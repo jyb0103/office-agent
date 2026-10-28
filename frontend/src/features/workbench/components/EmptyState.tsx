@@ -1,6 +1,13 @@
 import { IconPaperclip, IconWand } from '../../../shared/ui/Icons';
 
-export function EmptyState({ onUploadRequest }: { onUploadRequest: () => void }) {
+export function EmptyState({
+  onUploadRequest,
+  mock,
+}: {
+  onUploadRequest: () => void;
+  /** 当前跑的是不是演示引擎：这句话涉及「素材会不会发出去」，不能写死 */
+  mock: boolean;
+}) {
   // my-auto：空间富余时垂直居中，空间不足时自动退化为顶部对齐（不会被裁掉上半截）
   return (
     <div className="empty-hero my-auto flex flex-col items-center px-4">
@@ -36,7 +43,9 @@ export function EmptyState({ onUploadRequest }: { onUploadRequest: () => void })
 
       <div className="empty-hero__foot flex items-center gap-1.5 text-caption text-faint">
         <span className="h-1 w-1 rounded-full bg-faint" />
-        演示模式（不联网）：产物只保存在本机目录，不会外发
+        {mock
+          ? '演示模式（不联网）：产物只保存在本机目录，不会外发'
+          : '真实模型：素材会发送给模型解析，产物只写进本机目录'}
       </div>
     </div>
   );

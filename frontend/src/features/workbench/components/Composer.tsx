@@ -458,7 +458,13 @@ export function Composer({
         </div>
       </div>
       <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-muted">
-        <span>演示环境：产物只写入本地目录，不外发</span>
+        {/* 这句涉及「素材会不会发出去」，必须跟着引擎状态变：
+            真实模型下还写「演示环境 / 不外发」是在误导用户 */}
+        <span>
+          {isMock
+            ? '演示环境：产物只写入本地目录，不外发'
+            : '真实模型：素材会发给模型解析，产物只写入本地目录'}
+        </span>
         <span className="text-faint">Office Agent MVP</span>
       </div>
     </div>

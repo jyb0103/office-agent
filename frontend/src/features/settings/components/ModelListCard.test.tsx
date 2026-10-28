@@ -1,6 +1,6 @@
 /**
  * 模型列表：界面用「deepseek harness / WorkBuddy」这类可读名，
- * 但真正传给后端/选择的仍是 provider 标识。
+ * 但真正传给后端的仍是 provider 标识。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -37,10 +37,10 @@ const MODELS: ModelOut[] = [
 function renderCard(overrides: Partial<Parameters<typeof ModelListCard>[0]> = {}) {
   const props = {
     models: MODELS,
+    activeProvider: 'deepseek',
     testing: null,
     testResult: {},
     keyNotice: null,
-    onSelect: vi.fn(),
     onTest: vi.fn(),
     onAddKey: vi.fn(),
     onEditEndpoint: vi.fn(),
@@ -76,9 +76,20 @@ describe('ModelListCard', () => {
     expect(screen.getByRole('button', { name: /设置 deepseek harness 的接口地址/ })).toBeTruthy();
   });
 
-  it('选择时回传的是原始 provider 标识（不是展示名）', () => {
-    const props = renderCard();
-    fireEvent.click(screen.getByRole('button', { name: '选择 WorkBuddy' }));
-    expect(props.onSelect).toHaveBeenCalledWith(expect.objectContaining({ provider: 'workbuddy' }));
+  it('每行只留「测试连接 / 添加 Key」：没有多余的「选择」按钮', () => {
+    renderCard();
+    // 「选择」重复出现在每一行，跟左边的「模型供应商」下拉做同一件事，已下线
+    expect(screen.queryByRole('button', { name: /^选择/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: '测试连接' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: '添加 Key' })).toHaveLength(2);
+    // 换主模型的入口写在卡片底部，别让人找不到
+    expect(screen.getByText(/在左边「模型供应商」里选/)).toBeTruthy();
+  });
+
+  it('「当前使用」只挂在真正生效的那一行（内置供应商 priority 全是 0，不能按它判断）', () => {
+    renderCard();
+    const badges = screen.getAllByText('当前使用');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.closest('div')?.textContent).toContain('deepseek harness');
   });
 });

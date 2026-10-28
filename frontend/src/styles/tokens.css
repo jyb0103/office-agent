@@ -29,8 +29,11 @@
   --color-line-strong: #cbd5e1;
   --color-ink: #0f172a;
   --color-ink-soft: #334155;
-  --color-muted: #64748b;
-  --color-faint: #94a3b8;
+  /* 次要文字与注释小字压到「白底 ≥5:1 / 画布 ≥4.7:1」：
+     原来 muted 在白底 4.76、画布上 4.36，faint 只有 2.35（12px 的说明文字基本糊掉）。
+     实测口径见 docs/test-report-2026-10-28.md 的对比度一节。 */
+  --color-muted: #556377;
+  --color-faint: #5c6a7d;
   --color-brand: #2563eb;
   --color-brand-strong: #1d4ed8;
   --color-brand-soft: #eff5ff;
@@ -123,8 +126,10 @@ html.dark {
   --color-line-strong: #3b424b;
   --color-ink: #eef1f6;
   --color-ink-soft: #c9d0d9;
-  --color-muted: #9199a5;
-  --color-faint: #737b88;
+  /* 同浅色主题：两档灰都提到「最亮的悬停底色 #2e343c 上仍 ≥4.5:1」，
+     原来的 faint #737b88 在悬停行上只有 3.9，读起来像禁用态。 */
+  --color-muted: #adb5c0;
+  --color-faint: #9aa2ae;
   /* 品牌蓝降一档饱和：上一版 #3b82f6 在近黑底上会「发光」，
      图标、选中态、按钮全是同一种高饱和蓝，整页偏吵。文字用的 brand 更淡，
      实心按钮单独走 brand-solid（保留饱和，按钮要压得住底）。 */
@@ -132,8 +137,8 @@ html.dark {
   --color-brand-strong: #8dbcff;
   --color-brand-soft: #16273f;
   --color-brand-line: #274165;
-  --color-brand-solid: #3a76e0;
-  --color-brand-solid-hover: #3165c4;
+  --color-brand-solid: #2f63c4;
+  --color-brand-solid-hover: #2a5cb8;
   --color-brand-border: #3f6196;
   --color-tooltip: #2b303a;
   --color-tooltip-ink: #eef1f6;

@@ -550,11 +550,20 @@ describe('StatusBar', () => {
 describe('EmptyState', () => {
   it('只保留上传入口，不再出现模板', () => {
     const onUploadRequest = vi.fn();
-    render(<EmptyState onUploadRequest={onUploadRequest} />);
+    render(<EmptyState mock onUploadRequest={onUploadRequest} />);
 
     expect(screen.getByText('把一份材料，变成可交付的文档')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /上传素材/ }));
     expect(onUploadRequest).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/或从模板开始/)).toBeNull();
+  });
+
+  it('底部那句「会不会外发」跟着引擎走，真实模型下不能还写演示模式', () => {
+    const { rerender } = render(<EmptyState mock onUploadRequest={() => {}} />);
+    expect(screen.getByText(/演示模式（不联网）/)).toBeInTheDocument();
+
+    rerender(<EmptyState mock={false} onUploadRequest={() => {}} />);
+    expect(screen.queryByText(/演示模式（不联网）/)).toBeNull();
+    expect(screen.getByText(/素材会发送给模型解析/)).toBeInTheDocument();
   });
 });

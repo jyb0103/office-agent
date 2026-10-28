@@ -78,6 +78,9 @@ export function WorkbenchPage() {
   }, [location.search, newThreadShortcut, navigate]);
 
   const isMock = isMockMode();
+  /** 实际在跑的引擎是不是演示：健康检查的 mode 优先，拿不到时退回地址里的 mock=1。
+   *  「素材会不会发出去」这类文案统一用它，别再各判各的。 */
+  const engineMock = (state.health.mode ?? (isMock ? 'mock' : 'real')) === 'mock';
 
   const startFromProject = useCallback(
     (payload: ProjectStartState) => {
@@ -228,7 +231,9 @@ export function WorkbenchPage() {
           onDecision={(approvalId, decision) =>
             void controller.submitApproval(approvalId, decision)
           }
-          emptyState={<EmptyState onUploadRequest={() => uploadInputRef.current?.click()} />}
+          emptyState={
+            <EmptyState mock={engineMock} onUploadRequest={() => uploadInputRef.current?.click()} />
+          }
         />
 
         {state.usage ? (
@@ -273,7 +278,7 @@ export function WorkbenchPage() {
             setOutputFormat(format);
           }}
           model={state.model}
-          isMock={isMock}
+          isMock={engineMock}
           onModelChanged={() => void controller.checkHealth()}
           textareaRef={textareaRef}
           project={activeProject}

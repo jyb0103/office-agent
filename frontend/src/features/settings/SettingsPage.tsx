@@ -138,14 +138,6 @@ export function SettingsPage() {
     setSavedAt(null);
   };
 
-  const selectModel = (model: ModelOut) => {
-    if (!form) return;
-    setForm({ ...form, provider: model.provider, modelName: model.model });
-    setSaveError(null);
-    setSavedAt(null);
-    setSection('model');
-  };
-
   const toggleRule = (toolName: string) => {
     if (!form) return;
     setForm({
@@ -564,10 +556,10 @@ export function SettingsPage() {
 
                 <ModelListCard
                   models={models}
+                  activeProvider={settings?.model_provider ?? null}
                   testing={testing}
                   testResult={testResult}
                   keyNotice={keyNotice}
-                  onSelect={selectModel}
                   onTest={(model) => void testConnection(model)}
                   onAddKey={setKeyModalProvider}
                   onEditEndpoint={(model) => {
