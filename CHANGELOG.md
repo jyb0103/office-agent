@@ -5,6 +5,27 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-28 第四十二轮：双击真的能启动——修掉「点了没反应」）
+
+- **根因**：上一轮的 `.cmd` 靠 `where py` / `where python` 找 Python。这台电脑没有 `py`
+  启动器，`where python` 命中的是 Microsoft Store 的转发存根
+  （`python.exe → AppInstallerPythonRedirector.exe`）：它不打印任何东西、直接返回 9009，
+  于是批处理只剩 `pause` 的「Press any key to continue . . .」——看起来就是双击没反应。
+- **修法**：按「不依赖 PATH」的顺序找，每个候选都要真能 `import sys` 才算数：
+  项目自带 `.venv\Scripts\python.exe` → `py -3` → PATH 里的 `python`（`find /i "WindowsApps"`
+  跳过商店存根）→ `%LocalAppData%\Programs\Python`、`%ProgramFiles%`、`%ProgramFiles(x86)%`
+  下的 `Python3*`。找不到才提示装 Python，并按任意键才关窗口。
+- **中文提示不再塞进批处理**：改成 `scripts/messages/{no-python,crashed,no-launcher}.txt`
+  （UTF-8 无 BOM），批处理用 `type` 打印、`pause >nul` 静音等待。批处理保持纯 ASCII
+  （cmd.exe 按字节读文件，混中文会把下一行读坏），文案改动不用碰脚本。
+- **地址一定看得见**：启动完成后打印「浏览器地址：http://127.0.0.1:端口」，并把同一个地址
+  写进窗口标题栏（`SetConsoleTitleW`）；端口被占自动往后换时，显示的是**实际用的**端口。
+  「已经在运行」也走同一条提示，不再一闪而过。
+- **不再闪退**：`die()` 与未捕获异常都会打印原因、等按键，并以退出码 2 告诉批处理
+  「已经等过」，避免连按两次。
+- 顺带：`.command` 也优先用 `.venv/bin/python`；新增 `test_launcher_scripts.py` 11 条
+  （ASCII / CRLF / LF / 查找顺序 / 跳过商店存根 / 提示文件编码 / `die()` 返回码与等待）。
+
 ### 变更（2026-10-27 第四十一轮：一键启动 + 单端口托管）
 
 - **双击就能用**：仓库根新增「启动 Office Agent.cmd」（Windows）与「启动 Office Agent.command」

@@ -12,10 +12,12 @@
 4. 确认前端已经构建（没构建就构建一次），起服务，等它真能访问了再自动开浏览器
 
 参数：
-    --port 8000     换端口（被占用时会自动往后找）
+    --port 8000     换端口（被占用时会自动往后找；实际用的会打印出来）
     --no-browser    只启动，不开浏览器
     --rebuild       强制重新构建前端
     --check         只做环境检查，不启动（给排错和自动化用）
+
+退出码：0 正常结束（含 Ctrl+C）；2 已经打印过原因并等过按键（启动脚本据此不再停一次）。
 """
 
 from __future__ import annotations
@@ -80,7 +82,25 @@ def detail(message: str) -> None:
     say(f"      {message}")
 
 
+def wait_for_key(text: str = "  按任意键关闭这个窗口...") -> None:
+    """窗口别一闪就没：双击启动的人看不到已经滚过去的报错。
+
+    只在真终端里等（管道、CI、pytest 里 stdin 不是 tty，等下去会卡死）。
+    """
+    if not sys.stdin or not sys.stdin.isatty():
+        return
+    say()
+    try:
+        input(text)
+    except (EOFError, KeyboardInterrupt):  # pragma: no cover - 用户直接关窗口
+        pass
+
+
 def die(message: str, hint: str | None = None) -> None:
+    """打印「卡在哪 + 为什么 + 怎么办」，等用户看完再退出。
+
+    退出码用 2：启动脚本据此判断「已经提示过也等过按键了」，不再多停一次。
+    """
     say()
     say("  × 没能启动，原因：")
     say(f"    {message}")
@@ -88,8 +108,8 @@ def die(message: str, hint: str | None = None) -> None:
         say()
         for line in hint.splitlines():
             say(f"    {line}")
-    say()
-    sys.exit(1)
+    wait_for_key()
+    sys.exit(2)
 
 
 def _setup_console() -> None:
@@ -101,6 +121,18 @@ def _setup_console() -> None:
                 reconfigure(encoding="utf-8", errors="replace")
             except (ValueError, OSError):  # pragma: no cover - 老终端不支持就算了
                 pass
+
+
+def set_console_title(text: str) -> None:
+    """把地址写进窗口标题：提示滚上去了也还能看到「该访问哪个地址」。"""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.kernel32.SetConsoleTitleW(text[:200])  # type: ignore[attr-defined]
+    except Exception:  # pragma: no cover - 非控制台（IDE/管道）里没有窗口标题
+        pass
 
 
 # --------------------------------------------------------------------- 环境
@@ -336,14 +368,22 @@ def serve(port: int) -> None:
 
 def banner(port: int, opened: bool) -> None:
     url = f"http://127.0.0.1:{port}"
+    set_console_title(f"Office Agent —— 浏览器打开 {url}")
     say()
-    say("  ─────────────────────────────────────────────")
-    say("   Office Agent 已经启动")
-    say(f"   在浏览器打开：{url}")
-    if not opened:
-        say("   （没自动弹出浏览器就手动打开上面这个地址）")
-    say("   关掉这个黑窗口 = 退出程序；使用中请不要关")
-    say("  ─────────────────────────────────────────────")
+    say("  ────────────────────────────────────────────────")
+    say("   启动完成，可以用了")
+    say()
+    say(f"   浏览器地址：{url}")
+    say("   （窗口标题栏里也一直写着这个地址）")
+    say()
+    if opened:
+        say("   已经自动帮你打开浏览器。没弹出来的话，把上面")
+        say("   那行地址复制到浏览器地址栏，回车就行。")
+    else:
+        say("   把上面那行地址复制到浏览器地址栏，回车就行。")
+    say()
+    say("   用完关掉这个黑窗口 = 退出程序（别在用的中途关）")
+    say("  ────────────────────────────────────────────────")
     say()
 
 
@@ -385,11 +425,18 @@ def main(argv: list[str] | None = None) -> int:
     # 已经在跑：直接开浏览器，不重复起第二个进程（第二个必然抢不到端口）
     running = already_running_on(args.port)
     if running is not None:
+        url = f"http://127.0.0.1:{running}"
         say()
-        say(f"  Office Agent 已经在运行：http://127.0.0.1:{running}")
+        say("  Office Agent 已经在运行，不用再开一个。")
+        say()
+        say(f"   浏览器地址：{url}")
+        say()
         if not args.no_browser:
-            webbrowser.open(f"http://127.0.0.1:{running}")
-        return 0
+            webbrowser.open(url)
+            say("   已经帮你打开浏览器（没弹出来就把上面的地址复制过去）。")
+        set_console_title(f"Office Agent —— 浏览器打开 {url}")
+        wait_for_key()
+        return 2
 
     step("检查这台电脑的运行环境")
     python = ensure_venv()
@@ -408,7 +455,9 @@ def main(argv: list[str] | None = None) -> int:
 
     step("启动服务")
     port = pick_port(args.port)
+    say(f"      端口：{port}（默认 8000，被占用会自动往后换，这里显示的就是实际用的）")
     detail(f"地址：http://127.0.0.1:{port}")
+    set_console_title(f"Office Agent —— 启动中 http://127.0.0.1:{port}")
     say()
     if args.no_browser:
         say("  启动中，就绪后按上面的地址用浏览器打开（这个窗口别关）...")
@@ -428,4 +477,20 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except SystemExit:
+        raise
+    except KeyboardInterrupt:  # pragma: no cover - Ctrl+C 不算错误
+        say()
+        say("  已停止。")
+        sys.exit(0)
+    except Exception:  # noqa: BLE001 - 兜底：别让窗口在用户看到原因前就关掉
+        import traceback
+
+        _setup_console()
+        say()
+        say("  × 启动器遇到意外错误：")
+        traceback.print_exc()
+        wait_for_key()
+        sys.exit(2)
