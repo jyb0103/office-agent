@@ -29,7 +29,12 @@
 - `scripts/launch.py`：`ensure_frontend` 会比较 `src/`、`public/`、`vite.config.ts` 等与
   `dist/index.html` 的 mtime，源码更新过就自动重建；`--check` 会显示「比源码旧（启动时会自动重建）」。
 
-**4. 高分屏 / 缩放说明与图标**
+**4. 打包版也能报出版本**
+
+- `packaging/office_agent.spec` 打包时生成 `build_info.json`（git sha + 构建时间）带进 exe；
+  `core/utils.detect_git_sha()` 在冻结态读它（原来直接返回空串，「关于」里只剩 `0.2.0 ·`）；
+
+**5. 高分屏 / 缩放说明与图标**
 
 - 补 `icons/icon-256.png` 并写进 manifest：Windows 任务栏/开始菜单按 256 取图，缺这一档会插值发糊；
 - 设置 → 外观的缩放说明改正（原来写成「100% 最紧凑」，实际是 100% 最大），并写明

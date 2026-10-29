@@ -22,9 +22,50 @@ from pathlib import Path
 
 ROOT = Path(SPECPATH).parent
 
+
+def _git_sha() -> str:
+    """打包时的 commit：写进 build_info.json，供界面「设置 → 关于」显示。
+
+    打包版里没有 .git，运行期读不到 sha；没有它就没法判断「这个 exe 是哪一版」，
+    也就没法解释「本地看到的界面和代码不一致」。
+    """
+    import subprocess
+
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _write_build_info() -> Path:
+    import json
+    from datetime import datetime
+
+    target = ROOT / "build" / "build_info.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "git_sha": _git_sha(),
+        "built_at": datetime.now().isoformat(timespec="minutes"),
+    }
+    target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return target
+
+
+BUILD_INFO = _write_build_info()
+
 datas = [
     # 前端构建产物（SERVE_FRONTEND=1 时由 FastAPI 直接托管）
     (str(ROOT / "frontend" / "dist"), "frontend/dist"),
+    # 打包时的 commit / 构建时间：/api/v1/health 与界面「关于」都读它
+    (str(BUILD_INFO), "."),
     # 提示词与提示词包
     (str(ROOT / "backend" / "app" / "prompts"), "backend/app/prompts"),
     # 内置技能与技能库

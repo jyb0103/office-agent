@@ -714,7 +714,10 @@ export function SettingsPage() {
                 <SettingSection title="关于" description="本机部署信息与引擎实际生效状态。">
                   <SettingRow title="版本" description="当前安装的版本与提交">
                     <span className="font-mono text-caption text-ink-soft">
-                      {health ? `${health.version} · ${health.git_sha.slice(0, 7)}` : '—'}
+                      {/* 打包版读不到 sha 时只显示版本号，别留一个孤零零的分隔点 */}
+                      {health
+                        ? [health.version, health.git_sha.slice(0, 7)].filter(Boolean).join(' · ')
+                        : '—'}
                     </span>
                   </SettingRow>
                   <SettingRow

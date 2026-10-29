@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import subprocess
 import uuid
@@ -10,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import PROJECT_ROOT
-from .paths import IS_FROZEN
+from .paths import IS_FROZEN, RESOURCE_ROOT
 
 TZ = timezone(timedelta(hours=8))
 
@@ -99,13 +100,30 @@ def derive_thread_title(message: str, limit: int = 24) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+def read_build_info() -> dict[str, str]:
+    """读取打包时写进去的构建信息（packaging/office_agent.spec 生成 build_info.json）。
+
+    源码态没有这个文件，返回空字典。读不到就返回空，不让「版本号显示不出来」变成启动错误。
+    """
+    try:
+        raw = (RESOURCE_ROOT / "build_info.json").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return {}
+    return {str(key): str(value) for key, value in data.items()} if isinstance(data, dict) else {}
+
+
 def detect_git_sha() -> str:
     """读取当前 commit（只读，失败返回空串）。
 
-    打包版里没有仓库，直接返回空：别为了一个调试字段去 fork 进程（onefile 启动本来就慢）。
+    打包版里没有仓库，改用打包时写进 build_info.json 的 sha：界面「设置 → 关于」要靠它
+    判断「跑的是哪一版」，空着就失去意义了。别为了这个字段去 fork git（onefile 启动本来就慢）。
     """
     if IS_FROZEN:
-        return ""
+        return read_build_info().get("git_sha", "")
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"],  # noqa: S607 - 只读调用，git 由 PATH 提供
