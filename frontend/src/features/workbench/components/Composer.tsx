@@ -199,7 +199,7 @@ function ComposerPlusMenu({
   }, [open]);
 
   const rowClass =
-    'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
+    'flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
   const groupTitleClass = 'px-2.5 pt-2 pb-1 text-[10px] font-semibold tracking-wide text-faint';
 
   const sourceFormat = uploads.length > 0 ? extOfFilename(uploads[0]?.filename ?? '') : '';
@@ -666,7 +666,7 @@ export function Composer({
         }`}
       >
         {waitingApproval ? (
-          <div className="mb-2 flex items-center gap-2 rounded-[0.85rem] border border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
+          <div className="mb-2 flex items-center gap-2 rounded-card border border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
             <IconShield size={13} className="shrink-0" />
             <span>运行暂停中：请在上方对话里确认或拒绝，确认后自动继续</span>
             <button

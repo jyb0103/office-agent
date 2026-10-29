@@ -42,6 +42,11 @@ export function WorkbenchPage() {
   const [draft, setDraft] = useState('');
   // 右栏默认收起：交付物已经摆在对话里，仓库是「回头翻」时才展开的次要视图
   const [rightOpen, setRightOpen] = useState(false);
+  // 左栏与右栏各自独立收起：左栏收成图标条（桌面端惯例），右栏整体隐藏
+  const [leftOpen, setLeftOpen] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('oa.leftRail') !== 'collapsed';
+  });
   // 导入技能的引导：输入框的技能弹层和技能页共用同一个（说明 + 下载模板 + 选文件）
   const [importGuideOpen, setImportGuideOpen] = useState(false);
   // 断位跟踪：桌面渲染常驻侧栏，移动端渲染抽屉；两者只挂载一份，避免重复控件
@@ -68,6 +73,12 @@ export function WorkbenchPage() {
     query.addEventListener('change', onChange);
     return () => query.removeEventListener('change', onChange);
   }, []);
+
+  // 收起状态写进 localStorage：刷新后保持用户上次的选择
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem('oa.leftRail', leftOpen ? 'expanded' : 'collapsed');
+  }, [leftOpen]);
 
   // 桌面端图标的「新建会话」快捷方式：/?new=1 进来直接开一张空白会话，再把参数抹掉
   const newThreadShortcut = controller.newThread;
@@ -165,7 +176,10 @@ export function WorkbenchPage() {
       data-testid="workbench-shell"
       className="flex h-dvh gap-2.5 overflow-hidden bg-shell p-2.5 text-ink"
     >
-      <div className="hidden md:flex">
+      <div
+        className="hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:flex"
+        style={{ width: leftOpen ? 'var(--spacing-rail)' : '3.25rem' }}
+      >
         <SessionList
           sessions={state.sessions}
           sessionsStatus={state.sessionsStatus}
@@ -174,13 +188,11 @@ export function WorkbenchPage() {
           total={state.sessionsMeta.total}
           page={state.sessionsMeta.page}
           pageSize={state.sessionsMeta.pageSize}
+          collapsed={!leftOpen}
+          onToggleCollapsed={() => setLeftOpen((value) => !value)}
           onNew={controller.newThread}
           onSelect={(threadId) => void controller.selectThread(threadId)}
           onRetry={() => void controller.loadSessions()}
-          onTemplate={(template) => {
-            setDraft(template.prompt);
-            textareaRef.current?.focus();
-          }}
           onRename={(threadId, title) => void controller.renameThread(threadId, title)}
           onTogglePin={(threadId, pinned) => void controller.toggleThreadPin(threadId, pinned)}
           onDelete={(threadId) => void controller.deleteThread(threadId)}
@@ -222,6 +234,8 @@ export function WorkbenchPage() {
           onDismissNotice={controller.dismissNotice}
           rightOpen={rightOpen}
           onToggleRightPanel={() => setRightOpen((value) => !value)}
+          leftOpen={leftOpen}
+          onToggleLeftPanel={() => setLeftOpen((value) => !value)}
         />
         <ChatStream
           items={state.timeline}

@@ -3,6 +3,7 @@ import {
   IconAlertTriangle,
   IconInfo,
   IconMoon,
+  IconPanelLeft,
   IconPanelRight,
   IconRefresh,
   IconSun,
@@ -33,6 +34,8 @@ export function StatusBar({
   onDismissNotice,
   rightOpen,
   onToggleRightPanel,
+  leftOpen,
+  onToggleLeftPanel,
 }: {
   health: HealthState;
   mode: RunMode | null;
@@ -46,6 +49,8 @@ export function StatusBar({
   onDismissNotice: () => void;
   rightOpen: boolean;
   onToggleRightPanel: () => void;
+  leftOpen: boolean;
+  onToggleLeftPanel: () => void;
 }) {
   const effectiveMode = mode ?? health.mode;
   const connectionMeta = CONNECTION[connection];
@@ -60,7 +65,14 @@ export function StatusBar({
         左栏从顶端直接开始（对齐参考软件的窗口结构）。
         右侧只放两枚图标：主题（太阳/月亮）+ 右栏开关——都是「切一下」的即时动作。
       */}
-      <div className="flex h-12 items-center gap-2.5 px-4">
+      <div className="flex h-12 items-center gap-2.5 px-3">
+        <IconButton
+          label={leftOpen ? '收起侧边栏' : '展开侧边栏'}
+          onClick={onToggleLeftPanel}
+          className="hidden md:inline-flex"
+        >
+          <IconPanelLeft size={16} />
+        </IconButton>
         <span className="truncate text-mini font-semibold tracking-tight text-ink">
           office agent
         </span>

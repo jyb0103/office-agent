@@ -201,7 +201,7 @@ export function ProjectsSection({
                           if (event.key === 'Escape') setRenamingId(null);
                         }}
                         aria-label="项目名称"
-                        className="h-6 min-w-0 flex-1 rounded-[4px] border border-line px-1.5 text-caption text-ink focus:border-brand focus:outline-none"
+                        className="h-6 min-w-0 flex-1 rounded-control border border-line px-1.5 text-caption text-ink focus:border-brand focus:outline-none"
                       />
                       <IconButton
                         label="取消重命名"

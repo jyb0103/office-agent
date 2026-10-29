@@ -411,6 +411,8 @@ describe('StatusBar', () => {
       onDismissNotice: vi.fn(),
       rightOpen: true,
       onToggleRightPanel: vi.fn(),
+      leftOpen: true,
+      onToggleLeftPanel: () => {},
       ...overrides,
     };
     const view = render(<StatusBar {...props} />);
@@ -432,6 +434,8 @@ describe('StatusBar', () => {
         onDismissNotice={vi.fn()}
         rightOpen
         onToggleRightPanel={vi.fn()}
+        leftOpen
+        onToggleLeftPanel={() => {}}
       />,
     );
     expect(screen.getByText('本地 mock 事件流')).toBeInTheDocument();
@@ -512,6 +516,8 @@ describe('StatusBar', () => {
         onDismissNotice={vi.fn()}
         rightOpen
         onToggleRightPanel={vi.fn()}
+        leftOpen
+        onToggleLeftPanel={() => {}}
       />,
     );
     expect(screen.queryByText(/还没连上本地服务/)).toBeNull();

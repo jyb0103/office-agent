@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { errorMessage } from '../../shared/lib/api';
+import { saveRemoteFile } from '../../shared/lib/download';
 import { formatBytes, formatDateTime } from '../../shared/lib/format';
 import {
   IconDownload,
@@ -59,6 +60,16 @@ export function ArtifactsPage() {
     const timer = window.setTimeout(() => setNotice(null), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  /** 下载：同一份文件点几次都要能落盘，所以每次都重新取 blob 再存（见 shared/lib/download）。 */
+  const downloadArtifact = useCallback(async (artifactId: string, filename: string) => {
+    try {
+      await saveRemoteFile(artifactsApi.artifactDownloadUrl(artifactId), filename);
+      setNotice(`已开始下载《${filename}》`);
+    } catch (error) {
+      setNotice(`下载失败：${errorMessage(error)}`);
+    }
+  }, []);
 
   const query = useMemo<ArtifactListQuery>(
     () => ({ type: type || undefined, page, pageSize }),
@@ -472,12 +483,7 @@ export function ArtifactsPage() {
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() =>
-                        window.open(
-                          artifactsApi.artifactDownloadUrl(artifact.artifact_id),
-                          '_blank',
-                        )
-                      }
+                      onClick={() => void downloadArtifact(artifact.artifact_id, artifact.filename)}
                       leading={<IconDownload size={13} />}
                     >
                       下载

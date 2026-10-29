@@ -331,7 +331,7 @@ export function Tooltip({
                 ref={tipRef}
                 role="tooltip"
                 style={{ top: pos.top, left: pos.left }}
-                className={`tip-in pointer-events-none fixed z-[80] block w-max max-w-[260px] -translate-x-1/2 rounded-[10px] bg-tooltip px-3 py-2 text-left text-caption leading-relaxed text-tooltip-ink shadow-pop ring-1 ring-black/25 ${placementClass}`}
+                className={`tip-in pointer-events-none fixed z-[80] block w-max max-w-[260px] -translate-x-1/2 rounded-control bg-tooltip px-3 py-2 text-left text-caption leading-relaxed text-tooltip-ink shadow-pop ring-1 ring-black/25 ${placementClass}`}
               >
                 {content}
               </span>

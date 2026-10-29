@@ -214,7 +214,7 @@ describe('Tooltip', () => {
     );
     fireEvent.mouseEnter(screen.getByText('产物').parentElement as HTMLElement);
     const bubble = tip();
-    expect(bubble?.className).toContain('rounded-[10px]');
+    expect(bubble?.className).toContain('rounded-control');
     expect(bubble?.className).toContain('text-left');
     expect(bubble?.textContent).toContain('源自 随笔.docx');
   });

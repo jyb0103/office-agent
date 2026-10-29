@@ -12,7 +12,7 @@ function Inline({ text }: { text: string }) {
             return (
               <code
                 key={index}
-                className="rounded-[4px] border border-line bg-surface-sunken px-1 py-[1px] font-mono text-[0.92em] text-brand-strong"
+                className="rounded-xs border border-line bg-surface-sunken px-1 py-[1px] font-mono text-[0.92em] text-brand-strong"
               >
                 {token.text}
               </code>
@@ -65,7 +65,7 @@ function CodeBlock({ code, lang }: { code: string; lang: string }) {
         <button
           type="button"
           onClick={() => void copy()}
-          className="rounded-[4px] px-1.5 py-0.5 text-caption text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100"
+          className="rounded-xs px-1.5 py-0.5 text-caption text-slate-400 transition-colors hover:bg-white/10 hover:text-slate-100"
         >
           {copied ? '已复制' : '复制'}
         </button>

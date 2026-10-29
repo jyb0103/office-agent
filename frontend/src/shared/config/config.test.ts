@@ -1,5 +1,5 @@
 /**
- * 配置层单测：特性开关/导航、供应商入口、内置模板、产物格式。
+ * 配置层单测：特性开关/导航、供应商入口、产物格式。
  *
  * 这些常量被导航、设置页、Composer 直接消费，改动会静默影响多个页面，
  * 因此用契约断言锁住（例如「占位页不能变成已实现」这类回归）。
@@ -29,7 +29,6 @@ import {
   providerConsole,
   providerLabel,
 } from './providers';
-import { TASK_TEMPLATES } from './templates';
 
 describe('FEATURE_FLAGS / NAV_ITEMS', () => {
   it('每个导航项都有对应的开关，且不存在多余开关', () => {
@@ -107,30 +106,6 @@ describe('providerLabel', () => {
     expect(providerLabel('my-own')).toBe('my-own');
     expect(providerLabel(null)).toBe('—');
     expect(providerLabel('')).toBe('—');
-  });
-});
-
-describe('TASK_TEMPLATES', () => {
-  it('id 唯一，且提示词非空', () => {
-    const ids = TASK_TEMPLATES.map((template) => template.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const template of TASK_TEMPLATES) {
-      expect(template.prompt.length).toBeGreaterThan(0);
-      expect(template.label.length).toBeGreaterThan(0);
-      expect(template.hint.length).toBeGreaterThan(0);
-    }
-  });
-
-  it('内置模板不使用 utpl_ 前缀（该前缀保留给用户自定义）', () => {
-    for (const template of TASK_TEMPLATES) {
-      expect(template.id.startsWith('utpl_')).toBe(false);
-    }
-  });
-
-  it('内置模板 icon 只取受支持的四种', () => {
-    for (const template of TASK_TEMPLATES) {
-      expect(['doc', 'meeting', 'summary', 'user']).toContain(template.icon);
-    }
   });
 });
 

@@ -115,111 +115,142 @@ test.describe('Mock 模式：新交互', () => {
     await expect(page.getByRole('button', { name: '打开审计用量' })).toBeVisible();
   });
 
-  test('左栏：新建会话 + 搜索 + 模板 + 项目 + 最近会话 + 底部工具条', async ({ page }) => {
+  test('左栏：品牌 + 新建 + 搜索 + 导航 + 项目 + 会话（模板区已移除）', async ({ page }) => {
     await page.goto('/?mock=1');
-
-    await expect(page.getByRole('button', { name: '新建会话' })).toBeVisible();
-    // 模板区回来了：三个内置模板 + 添加个人模板
-    await expect(page.getByText('模板', { exact: true })).toBeVisible();
-    for (const label of ['周报', '会议纪要', '文件摘要']) {
-      // 以模板名开头：行的删除键叫「删除模板「周报」」，不加锚点会命中两个
-      await expect(page.getByRole('button', { name: new RegExp(`^${label}`) })).toBeVisible();
-    }
-    await expect(page.getByRole('button', { name: '添加个人模板' })).toBeVisible();
-
     const rail = page.locator('aside').first();
+
+    // 品牌区：名称 + 版本 + 收起按钮（参照桌面端侧栏的顶部排版）
+    await expect(rail.getByText('Office Agent', { exact: true })).toBeVisible();
+    await expect(rail.getByText(/V0\.2\.0/)).toBeVisible();
+    await expect(rail.getByRole('button', { name: '收起侧边栏' })).toBeVisible();
+
+    await expect(rail.getByRole('button', { name: '新建会话' })).toBeVisible();
     await expect(rail.getByLabel('搜索会话')).toBeVisible();
+
+    // 导航是「图标 + 文字」一行一个，不再收进底部小图标条
+    const nav = rail.getByRole('navigation', { name: '功能导航' });
+    for (const label of ['产物中心', '审计用量', '设置', '插件与技能', '知识库']) {
+      await expect(nav.getByRole('link', { name: label })).toBeVisible();
+    }
+
+    // 模板整块删除：文案与入口都不该再出现
+    await expect(rail.getByText('模板', { exact: true })).toHaveCount(0);
+    await expect(rail.getByRole('button', { name: '添加个人模板' })).toHaveCount(0);
+    for (const label of ['周报', '会议纪要', '文件摘要']) {
+      await expect(rail.getByRole('button', { name: new RegExp(`^${label}`) })).toHaveCount(0);
+    }
+
     // 项目区常驻
     await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
-    // 底部工具条：产物 / 用量 / 设置 + 更多（主题已挪到对话区标题行，不在这条里）
-    for (const label of ['产物', '用量', '设置']) {
-      await expect(rail.getByRole('link', { name: label })).toBeVisible();
-    }
+    // 底部换成身份信息，主题开关仍在对话区标题行
+    await expect(rail.getByText('本机 · 演示环境')).toBeVisible();
     await expect(rail.getByRole('button', { name: /切换到(浅色|深色)主题/ })).toHaveCount(0);
-    await expect(rail.getByText('主题', { exact: true })).toHaveCount(0);
-
-    // 技能与知识库收进「更多」，点开才出现
-    await rail.getByRole('button', { name: '更多', exact: true }).click();
-    await expect(rail.getByRole('menuitem', { name: /插件与技能/ })).toBeVisible();
-    await expect(rail.getByRole('menuitem', { name: /知识库/ })).toBeVisible();
   });
 
-  test('卡片式外壳：三块面板各自圆角成卡，外壳留边与间隙', async ({ page }) => {
+  test('卡片式外壳：三块面板各自浮在画布上，靠圆角 + 描边 + 投影分区', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    const cardStyle = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((el) => {
-          const style = getComputedStyle(el);
-          return {
-            radius: parseFloat(style.borderTopLeftRadius),
-            borderWidth: parseFloat(style.borderTopWidth),
-            shadow: style.boxShadow,
-          };
-        });
+    const shell = page.getByTestId('workbench-shell');
+    const shellPadding = await shell.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        top: Number.parseFloat(style.paddingTop),
+        left: Number.parseFloat(style.paddingLeft),
+      };
+    });
+    // 外壳留一圈内边距：面板不贴窗口边缘，才浮得起来
+    expect(shellPadding.top).toBeGreaterThan(6);
+    expect(shellPadding.left).toBeGreaterThan(6);
 
     const rail = page.locator('aside').first();
-    const railStyle = await cardStyle('aside');
-    const mainStyle = await cardStyle('main');
+    const railBox = await rail.boundingBox();
+    const mainBox = await page.locator('main').first().boundingBox();
+    expect(railBox?.x ?? -1).toBe(shellPadding.left);
+    expect(railBox?.y ?? -1).toBe(shellPadding.top);
+    // 左栏和对话区之间留缝（gap），两块不是描边贴描边
+    const gap = (mainBox?.x ?? 0) - ((railBox?.x ?? 0) + (railBox?.width ?? 0));
+    expect(gap).toBeGreaterThan(6);
 
-    // 面板各自是圆角 + 有边框 + 有投影的「卡片」，不再是靠一条竖线切开的整页
-    for (const style of [railStyle, mainStyle]) {
-      expect(style.radius).toBeGreaterThan(8);
-      expect(style.borderWidth).toBeGreaterThan(0);
-      expect(style.shadow).not.toBe('none');
+    // 分区靠的是「圆角 + 描边 + 投影」，三块面板各是一张卡片
+    const card = async (locator: typeof rail) =>
+      locator.evaluate((node) => {
+        const style = getComputedStyle(node);
+        return {
+          radius: Number.parseFloat(style.borderTopLeftRadius),
+          border: Number.parseFloat(style.borderTopWidth),
+          shadow: style.boxShadow,
+        };
+      });
+    const railCard = await card(rail);
+    const mainCard = await card(page.locator('main').first());
+    expect(railCard.radius).toBeGreaterThanOrEqual(12);
+    expect(mainCard.radius).toBeGreaterThanOrEqual(12);
+    expect(railCard.border).toBeGreaterThan(0);
+    expect(mainCard.border).toBeGreaterThan(0);
+    expect(railCard.shadow).not.toBe('none');
+    expect(mainCard.shadow).not.toBe('none');
+  });
+
+  test('左栏可收起为图标条，悬停浮现名称', async ({ page }) => {
+    await page.goto('/?mock=1');
+    const shell = page.getByTestId('workbench-shell');
+    const rail = page.locator('aside').first();
+
+    const widthOfRail = async () => {
+      const box = await rail.boundingBox();
+      return Math.round(box?.width ?? 0);
+    };
+    const expandedWidth = await widthOfRail();
+    expect(expandedWidth).toBeGreaterThan(200);
+
+    // 收起入口有两处（品牌行 + 对话区标题行），这里走左栏自己那颗
+    await rail.getByRole('button', { name: '收起侧边栏' }).click();
+    // 收起成 3.25rem 的图标条：宽度变了，但栏还在
+    await expect.poll(widthOfRail).toBeLessThan(80);
+    await expect(rail.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+    // 对话区标题行的那颗跟着换文案，两个入口永远一致
+    await expect(page.getByRole('main').getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+    // 收起态不显示文字导航，只留图标（靠 aria-label / 悬停浮层说清是什么）
+    await expect(page.getByLabel('搜索会话')).toHaveCount(0);
+    await expect(page.getByText('Office Agent', { exact: true })).toHaveCount(0);
+
+    // 悬停浮出名称 + 一句说明：浮层是 fixed 的，不会被宽度动画容器裁掉
+    const artifacts = shell.getByRole('link', { name: '产物中心' });
+    await artifacts.hover();
+    const flyout = page.getByText('跨会话产物、筛选、预览与下载');
+    await expect(flyout).toBeVisible();
+    const box = await flyout.boundingBox();
+    const railBox = await rail.boundingBox();
+    // 浮在图标条右侧，且整块在视口内
+    expect(box?.x ?? 0).toBeGreaterThanOrEqual((railBox?.x ?? 0) + (railBox?.width ?? 0));
+    const viewport = page.viewportSize();
+    if (box && viewport) {
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
     }
 
-    // 外壳有留边：面板不贴窗口边缘
-    const box = await rail.boundingBox();
-    expect(box?.x ?? 0).toBeGreaterThan(4);
-    expect(box?.y ?? 0).toBeGreaterThan(4);
+    // 展开回去：宽度恢复，文字导航回来
+    await rail.getByRole('button', { name: '展开侧边栏' }).click();
+    await expect.poll(widthOfRail).toBe(expandedWidth);
+    await expect(page.getByLabel('搜索会话')).toBeVisible();
   });
 
-  test('模板：hover 出现删除，两步确认后消失', async ({ page }) => {
-    await page.goto('/?mock=1');
-    const rail = page.locator('aside').first();
-    const row = rail.locator('div.group', { hasText: '600 字周报草稿' }).first();
-
-    await row.hover();
-    await row.getByRole('button', { name: '删除模板「周报」' }).click();
-    // 先问一句再删，避免手滑
-    await row.getByRole('button', { name: '确认删除模板「周报」' }).click();
-    await expect(rail.getByRole('button', { name: /^周报/ })).toHaveCount(0);
-  });
-
-  test('模板：批量删除，勾几条一起删，删完自动退出多选', async ({ page }) => {
+  test('左右两条侧边栏各自独立收起：都收起时只剩对话区', async ({ page }) => {
     await page.goto('/?mock=1');
     const rail = page.locator('aside').first();
 
-    // 平时标题行不摆「恢复默认」那种常驻文字按钮，只有一个多选入口
-    await expect(rail.getByRole('button', { name: /恢复默认（\d+）/ })).toHaveCount(0);
-    await rail.getByRole('button', { name: '批量管理模板' }).click();
+    await rail.getByRole('button', { name: '收起侧边栏' }).click();
+    await page.getByRole('button', { name: '展开右栏' }).click();
 
-    await rail.getByRole('checkbox', { name: '选择模板「周报」' }).click();
-    await rail.getByRole('checkbox', { name: '选择模板「会议纪要」' }).click();
-    await rail.getByRole('button', { name: '全选模板' }).click();
-    // 全选 3 个，再点一次全取消
-    await expect(rail.getByRole('checkbox', { checked: true })).toHaveCount(3);
+    // 左栏成图标条、右栏展开：两块都在
+    await expect(rail.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '收起右栏' })).toBeVisible();
+    await expect(page.getByText('产物仓库')).toBeVisible();
 
-    await rail.getByRole('button', { name: '删除选中模板' }).click();
-    await rail.getByRole('button', { name: /确认删除选中的 3 个模板/ }).click();
-
-    // 删光后给空态 + 一条恢复的路，不是死路
-    await expect(rail.getByText('模板都删掉了')).toBeVisible();
-    await rail.getByRole('button', { name: /恢复默认模板（3）/ }).click();
-    await expect(rail.getByRole('button', { name: /^周报/ })).toBeVisible();
-  });
-
-  test('模板：点「周报」把提示词填进输入框，不直接发送', async ({ page }) => {
-    await page.goto('/?mock=1');
-    const rail = page.locator('aside').first();
-
-    await rail.getByRole('button', { name: /^周报/ }).click();
-    await expect(page.getByLabel('任务输入框')).toHaveValue(/600 字周报/);
-    // 只填不发：用户还得补素材、改措辞
-    await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0);
+    // 右栏再收起，只剩对话区 + 左侧图标条
+    await page.getByRole('button', { name: '收起右栏' }).click();
+    await expect(page.getByText('产物仓库')).toHaveCount(0);
+    await expect(rail.getByRole('button', { name: '展开侧边栏' })).toBeVisible();
+    await expect(page.getByLabel('任务输入框')).toBeVisible();
   });
 
   test('右栏底部有桌面端入口，点开给安装指引', async ({ page }) => {
@@ -301,23 +332,25 @@ test.describe('Mock 模式：新交互', () => {
     // 不支持 overlay 的浏览器/系统必须还能装，所以保留 standalone 兜底
     expect(manifest.display_override).toContain('standalone');
 
-    // 让位机制：变量默认 0（网页态布局不变），外壳四边都是原来的 10px 内边距
-    // （界面缩放下根字号会变，所以只断言这个区间，不锁死 10px）
+    // 让位机制：变量默认 0（网页态布局不变），外壳留 10px 内边距把三块面板浮起来，
+    // 标题栏那一条高度交给面板内部的 `.window-inset-top`（减去外壳已经给过的那 10px）
     const shell = page.getByTestId('workbench-shell');
     expect(
       await page.evaluate(() =>
         getComputedStyle(document.documentElement).getPropertyValue('--titlebar-h').trim(),
       ),
     ).toBe('0px');
-    const basePadding = Number.parseFloat(
-      await shell.evaluate((node) => getComputedStyle(node).paddingTop),
-    );
-    expect(basePadding).toBeGreaterThan(4);
-    expect(basePadding).toBeLessThan(16);
+    const shellTop = async () =>
+      Number.parseFloat(await shell.evaluate((node) => getComputedStyle(node).paddingTop));
+    // 卡片式外壳：四周留一圈内边距（0.625rem，根字号 90% 基准下 9px），
+    // 三块面板各自是圆角卡片，而不是贴边铺满的平铺面板
+    const shellPad = await shellTop();
+    expect(shellPad).toBeGreaterThan(6);
+    expect(shellPad).toBeLessThan(12);
 
-    // 装上之后 JS 会把真实高度写进这个变量。外壳**不再整体下移**（上一版那样会在
-    // 标题栏下面留一条空隙，左栏顶部像悬空），而是由每个面板内部让出按钮高度：
-    // 面板仍贴在窗口顶沿，里面的按钮 / 标题落在 — □ ✕ 下沿之下。
+    // 装上之后 JS 会把真实高度写进这个变量。外壳**不整体下移**（那样会在标题栏
+    // 下面留一条空隙，左栏顶部像悬空），而是由每个面板内部让出按钮高度：
+    // 面板仍贴着外壳上沿，里面的按钮 / 标题落在 — □ ✕ 下沿之下。
     const main = page.locator('main').first();
     const inset = async () =>
       Number.parseFloat(await main.evaluate((node) => getComputedStyle(node).paddingTop));
@@ -325,11 +358,10 @@ test.describe('Mock 模式：新交互', () => {
     await page.evaluate(() => {
       document.documentElement.style.setProperty('--titlebar-h', '34px');
     });
-    expect(
-      Number.parseFloat(await shell.evaluate((node) => getComputedStyle(node).paddingTop)),
-    ).toBe(basePadding);
-    expect(await inset()).toBe(34 - basePadding);
-    // 面板上沿确实还在窗口顶上（10px 边框留白），没有被推到标题栏下面
+    expect(await shellTop()).toBe(shellPad);
+    // 外壳已经让了一圈内边距，面板内部只需要补差额，内容刚好落在窗口按钮下沿
+    expect(await inset()).toBe(34 - shellPad);
+    // 面板上沿仍在窗口顶上（只是被外壳的 10px 内边距托着），没有被推到标题栏下面
     expect(await main.evaluate((node) => node.getBoundingClientRect().top)).toBeLessThan(16);
 
     // 原生标题栏不在了，顶部这条透明区负责拖窗口
@@ -538,7 +570,7 @@ test.describe('Mock 模式：新交互', () => {
     // 交付物不再只写在回复里：回复下面直接摆一张能操作的卡
     const delivery = page.getByLabel('本次产物');
     await expect(delivery).toBeVisible();
-    await expect(delivery.getByRole('link', { name: /下载/ })).toBeVisible();
+    await expect(delivery.getByRole('button', { name: /下载/ })).toBeVisible();
     await expect(delivery.getByRole('button', { name: /预览/ })).toBeVisible();
   });
 

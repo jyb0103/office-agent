@@ -31,6 +31,28 @@ function artifact(patch: Partial<ArtifactItem> = {}): ArtifactItem {
   };
 }
 
+const anchorClick = vi.fn();
+
+/** 下载链路：fetch 取 blob → createObjectURL → 点一次 a[download]。 */
+function stubDownload() {
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    status: 200,
+    text: async () => '',
+    arrayBuffer: async () => new ArrayBuffer(0),
+    blob: async () => new Blob(['bytes']),
+  }));
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubGlobal('URL', {
+    ...URL,
+    createObjectURL: vi.fn(() => 'blob:fake'),
+    revokeObjectURL: vi.fn(),
+  });
+  anchorClick.mockClear();
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => anchorClick());
+  return fetchMock;
+}
+
 function fetchOk(body: string | ArrayBuffer): void {
   vi.stubGlobal(
     'fetch',
@@ -88,7 +110,7 @@ describe('ArtifactCard', () => {
     const tip = await hoverRow('周报_2026-W43');
     // portal 到 body，圆角/深色背景跟主题一致
     expect(tip.parentElement).toBe(document.body);
-    expect(tip.className).toContain('rounded-[10px]');
+    expect(tip.className).toContain('rounded-control');
     expect(tip.className).toContain('bg-tooltip');
   });
 
@@ -146,13 +168,21 @@ describe('ArtifactCard', () => {
     expect(screen.queryByText(/tokens/)).toBeNull();
   });
 
-  it('下载按钮打开下载地址', () => {
-    const open = vi.fn();
-    vi.stubGlobal('open', open);
+  it('下载按钮取一份文件再存盘，连点两次就下两次', async () => {
+    const fetchMock = stubDownload();
     render(<ArtifactCard artifact={artifact()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: '下载产物' }));
-    expect(open).toHaveBeenCalledWith('/api/v1/artifacts/a1/download', '_blank');
+    const button = screen.getByRole('button', { name: '下载产物' });
+    fireEvent.click(button);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    fireEvent.click(button);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/artifacts/a1/download',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    expect(anchorClick).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
 
@@ -301,14 +331,21 @@ describe('ArtifactPreviewModal', () => {
     expect(await screen.findByText('预览不可用（HTTP 503）')).toBeInTheDocument();
   });
 
-  it('下载按钮透传 download_url', async () => {
-    const open = vi.fn();
-    vi.stubGlobal('open', open);
-    fetchOk(new ArrayBuffer(8));
+  it('下载按钮透传 download_url，并把「已开始下载」告诉用户', async () => {
+    const fetchMock = stubDownload();
     render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    // 先等 docx 预览那次 fetch 落地，再看下载那次
+    await screen.findByText('正文');
+    const before = fetchMock.mock.calls.length;
 
     fireEvent.click(screen.getByRole('button', { name: /下载/ }));
-    expect(open).toHaveBeenCalledWith('/api/v1/artifacts/a1/download', '_blank', 'noopener');
+
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(before + 1));
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      '/api/v1/artifacts/a1/download',
+      expect.objectContaining({ cache: 'no-store' }),
+    );
+    expect(await screen.findByText(/已开始下载/)).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
 });

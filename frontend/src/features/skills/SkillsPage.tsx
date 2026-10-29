@@ -314,7 +314,7 @@ function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => vo
                     type="button"
                     onClick={() => setActiveId(pack.id)}
                     aria-current={on ? 'true' : undefined}
-                    className={`flex w-full items-baseline gap-2 rounded-[6px] px-2 py-1.5 text-left transition-colors ${
+                    className={`flex w-full items-baseline gap-2 rounded-control px-2 py-1.5 text-left transition-colors ${
                       on
                         ? 'bg-brand-soft text-brand-strong'
                         : 'text-ink-soft hover:bg-surface-hover'

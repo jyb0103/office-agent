@@ -1,7 +1,10 @@
 import { useState } from 'react';
+import { errorMessage } from '../../shared/lib/api';
+import { saveRemoteFile } from '../../shared/lib/download';
 import { formatBytes, formatCost, formatDateTime, formatNumber } from '../../shared/lib/format';
 import { IconDownload, IconEye } from '../../shared/ui/Icons';
 import { IconButton, Tooltip } from '../../shared/ui/primitives';
+import { useToast } from '../../shared/ui/toast-context';
 import { ARTIFACT_TYPE_LABELS, artifactsApi } from './api';
 import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 import { artifactTypeStyle, stripExtension } from './type-style';
@@ -18,6 +21,7 @@ import type { ArtifactItem } from '../../shared/types/view';
  */
 export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
   const [previewOpen, setPreviewOpen] = useState(false);
+  const toast = useToast();
   const tokens = artifact.tokens ?? 0;
   const typeLabel = ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type;
   const style = artifactTypeStyle(artifact.type);
@@ -53,7 +57,7 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
       delayMs={200}
       className="group relative flex items-center gap-2 rounded-control px-2 py-1.5 transition-colors hover:bg-surface-hover"
     >
-      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-[5px] ${style.tile}`}>
+      <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-control ${style.tile}`}>
         <Icon size={14} />
       </span>
 
@@ -67,7 +71,7 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
 
       {/* 类型标签：这一行是 DOCX 还是 PDF，不用去读文件名尾巴 */}
       <span
-        className={`shrink-0 rounded-[4px] px-1 py-px text-[10px] font-semibold tracking-wide uppercase ${style.chip}`}
+        className={`shrink-0 rounded-chip px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase ${style.chip}`}
       >
         {ext.toUpperCase()}
       </span>
@@ -86,9 +90,14 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
         <IconButton
           label="下载产物"
           className="h-6 w-6"
-          onClick={() =>
-            window.open(artifactsApi.artifactDownloadUrl(artifact.artifact_id), '_blank')
-          }
+          onClick={() => {
+            void saveRemoteFile(
+              artifactsApi.artifactDownloadUrl(artifact.artifact_id),
+              artifact.filename,
+            ).catch((error: unknown) => {
+              toast.show(`下载失败：${errorMessage(error)}`, { tone: 'danger' });
+            });
+          }}
         >
           <IconDownload size={12} />
         </IconButton>

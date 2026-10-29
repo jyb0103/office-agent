@@ -1,6 +1,7 @@
 import mammoth from 'mammoth';
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
+import { saveRemoteFile } from '../../../shared/lib/download';
 import { IconDownload, IconExternal, IconFile, IconFolder } from '../../../shared/ui/Icons';
 import { Badge, Button, Modal } from '../../../shared/ui/primitives';
 import { ARTIFACT_TYPE_LABELS, artifactTypeTone, artifactsApi } from '../api';
@@ -297,8 +298,18 @@ export function ArtifactPreviewModal({
     // 依赖对象本身会让 effect 反复重跑 → setState('loading') → 再渲染，预览窗就一直频闪。
   }, [artifact.artifact_id, kind]);
 
-  const download = () =>
-    window.open(artifactsApi.artifactDownloadUrl(artifact.artifact_id), '_blank', 'noopener');
+  const download = async () => {
+    setNotice(null);
+    try {
+      await saveRemoteFile(
+        artifactsApi.artifactDownloadUrl(artifact.artifact_id),
+        artifact.filename,
+      );
+      setNotice('已开始下载，文件在浏览器的下载目录里');
+    } catch (error) {
+      setNotice(`下载失败：${errorMessage(error)}`);
+    }
+  };
 
   const openWithSystem = async () => {
     setOpening(true);
@@ -345,7 +356,7 @@ export function ArtifactPreviewModal({
           <Button
             variant="primary"
             size="sm"
-            onClick={download}
+            onClick={() => void download()}
             leading={<IconDownload size={13} />}
           >
             下载
@@ -375,7 +386,7 @@ export function ArtifactPreviewModal({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={download}
+                onClick={() => void download()}
                 leading={<IconExternal size={12} />}
               >
                 改为下载
@@ -428,7 +439,7 @@ export function ArtifactPreviewModal({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={download}
+                onClick={() => void download()}
                 leading={<IconExternal size={12} />}
               >
                 下载

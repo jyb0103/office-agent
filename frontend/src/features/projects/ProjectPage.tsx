@@ -211,7 +211,7 @@ export function ProjectPage() {
                           aria-checked={checked}
                           aria-label={`选择 ${file.name}`}
                           onClick={() => toggle(file.rel_path)}
-                          className={`grid h-4 w-4 place-items-center rounded-[4px] border transition-colors ${
+                          className={`grid h-4 w-4 place-items-center rounded-xs border transition-colors ${
                             checked
                               ? 'border-brand bg-brand text-white'
                               : 'border-line-strong bg-surface text-transparent hover:border-brand'

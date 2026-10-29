@@ -68,7 +68,7 @@ export function DesktopAppCard() {
           onClick={() => setOpen(true)}
           className="group flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-surface-hover"
         >
-          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-[6px] bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
+          <span className="grid h-6 w-6 shrink-0 place-items-center rounded-control bg-surface-sunken text-muted group-hover:bg-brand-soft group-hover:text-brand">
             <IconMonitor size={13} />
           </span>
           <span className="min-w-0 flex-1">
