@@ -464,8 +464,14 @@ export function SessionList({
   }
 
   /* ---------------------------------------------------------------- 展开态 */
+  /*
+   * 展开态的高度分配（第五十五轮）：
+   * 品牌 / 新建 / 搜索 / 导航是固定块；项目区可折叠、列表自身有上限；会话列
+   * `flex-1 min-h-[7rem]` 吃掉所有剩余高度并独立滚动。aside 用 `overflow-y-auto`
+   * 兜底——真到了窗口矮到放不下 7rem 会话区的地步，整栏滚动而不是把列表裁掉。
+   */
   return (
-    <aside className="window-inset-top flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
+    <aside className="window-inset-top flex h-full w-rail shrink-0 flex-col overflow-x-hidden overflow-y-auto rounded-panel border border-line bg-surface shadow-panel">
       {/* 品牌区：名称 + 版本 + 收起 */}
       <div className="flex items-start gap-2 px-3 pt-2.5 pb-2">
         <IconLogo size={20} className="mt-0.5 shrink-0" />
@@ -526,7 +532,7 @@ export function SessionList({
               key={item.key}
               to={item.path}
               className={({ isActive }) =>
-                `flex h-9 items-center gap-2.5 rounded-control px-2.5 text-mini font-medium transition-colors ${
+                `flex h-8 items-center gap-2.5 rounded-control px-2.5 text-mini font-medium transition-colors ${
                   isActive
                     ? 'bg-surface-hover text-ink'
                     : item.real
@@ -547,8 +553,8 @@ export function SessionList({
 
       {projectsSlot}
 
-      {/* 会话列表 */}
-      <div className="mt-3 flex min-h-0 flex-1 flex-col">
+      {/* 会话列表：唯一一块弹性的区域，剩余高度全归它，自己滚 */}
+      <div className="mt-2 flex min-h-[7rem] flex-1 flex-col">
         <div className="flex items-center justify-between px-3 pb-1">
           {selecting ? (
             <span className="text-caption font-medium text-faint">

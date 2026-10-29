@@ -184,3 +184,29 @@ describe('最近会话：批量清理', () => {
 });
 
 /* 模板区已整体下线（改由输入框的空状态/技能入口承担），相关用例随之移除。 */
+
+/* ------------------------------------------------------------------ */
+/* 高度分配（第五十五轮）：会话列占满剩余空间                          */
+/* ------------------------------------------------------------------ */
+
+describe('左栏高度分配', () => {
+  it('会话列是唯一的弹性块：flex-1 + 明确最小高度，列表自己滚', () => {
+    renderList();
+    const list = screen.getByTestId('session-list');
+    expect(list).toHaveClass('overflow-y-auto');
+
+    const column = list.parentElement as HTMLElement;
+    // flex-1 吃掉项目区之上的所有剩余高度；min-h 保证窗口再矮也留得住几行
+    expect(column).toHaveClass('flex-1');
+    expect(column.className).toContain('min-h-[7rem]');
+    // 项目区在它前面且不参与增长，所以「剩余空间」只会给会话列
+    expect(screen.getByRole('navigation', { name: '功能导航' })).toBeInTheDocument();
+  });
+
+  it('导航行压到 32px：6 项省下的高度留给会话列表', () => {
+    renderList();
+    const nav = screen.getByRole('navigation', { name: '功能导航' });
+    const first = nav.querySelector('a') as HTMLElement;
+    expect(first).toHaveClass('h-8');
+  });
+});

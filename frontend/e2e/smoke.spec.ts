@@ -153,6 +153,44 @@ test.describe('Mock 模式：新交互', () => {
     await expect(rail.getByRole('button', { name: /切换到(浅色|深色)主题/ })).toHaveCount(0);
   });
 
+  test('左栏高度：矮窗口自动收起项目区，会话列表始终占满剩余且能滚', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 600 });
+    await page.goto('/?mock=1');
+    const rail = page.locator('aside').first();
+    const toggle = rail.getByRole('button', { name: /^项目/ }).first();
+
+    // 矮窗口：项目区自动收起（内容退出无障碍树，添加入口仍留在标题行）
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
+
+    const list = page.getByTestId('session-list');
+    const listBox = await list.boundingBox();
+    // min-h-[7rem] 且根字号 90%：会话区拿到的高度不会低于 ~100px
+    expect(listBox?.height ?? 0).toBeGreaterThan(96);
+    // 会话列内部自己滚，不靠整栏滚动
+    const scrolls = await list.evaluate((node) => ({
+      overflowY: getComputedStyle(node).overflowY,
+      railOverflow: (() => {
+        const aside = node.closest('aside');
+        return aside ? aside.scrollHeight - aside.clientHeight : 0;
+      })(),
+    }));
+    expect(scrolls.overflowY).toBe('auto');
+    expect(scrolls.railOverflow).toBe(0);
+
+    // 窗口拉高：项目区回来，会话列表跟着变高（谁也没被裁）
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    const taller = await list.boundingBox();
+    expect(taller?.height ?? 0).toBeGreaterThan((listBox?.height ?? 0) + 120);
+
+    // 手动收起后仍能点开：折叠只是收纳，不是删功能
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  });
+
   test('卡片式外壳：三块面板各自浮在画布上，靠圆角 + 描边 + 投影分区', async ({ page }) => {
     await page.goto('/?mock=1');
 

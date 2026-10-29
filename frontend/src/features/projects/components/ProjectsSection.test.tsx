@@ -5,7 +5,7 @@
  * 所以测试只锁这两条主路径 + 空状态提示。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectsSection } from './ProjectsSection';
 import type { ProjectSummary } from '../types';
 
@@ -74,5 +74,79 @@ describe('ProjectsSection', () => {
       />,
     );
     expect(screen.getByText('添加文档文件夹')).toBeInTheDocument();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 折叠与高度分配（第五十五轮）                                        */
+/* ------------------------------------------------------------------ */
+
+describe('ProjectsSection 折叠', () => {
+  const setHeight = (px: number) => {
+    Object.defineProperty(window, 'innerHeight', { value: px, configurable: true, writable: true });
+    fireEvent(window, new Event('resize'));
+  };
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    setHeight(800);
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+    setHeight(800);
+  });
+
+  it('窗口够高时默认展开，列表自己撑上限、内部滚动（项目再多也不裁）', () => {
+    renderSection();
+    expect(screen.getByRole('button', { name: /^项目\d*$/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    expect(screen.getByRole('button', { name: /合同库/ })).toBeInTheDocument();
+
+    const body = document.getElementById('rail-projects-body');
+    expect(body).not.toHaveAttribute('aria-hidden');
+    // 上限跟着窗口走，且 overflow-y-auto：行多了滚动，不会被裁掉
+    const scroller = screen.getByText('合同库').closest('.overflow-y-auto');
+    expect(scroller).not.toBeNull();
+    expect(scroller?.className).toContain('max-h-[min(9.5rem,24vh)]');
+  });
+
+  it('窗口变矮自动收起：内容不可达，但「添加项目」还在标题行', () => {
+    renderSection();
+    setHeight(600);
+
+    const toggle = screen.getByRole('button', { name: /^项目\d*$/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('rail-projects-body')).toHaveAttribute('aria-hidden', 'true');
+    // 折叠后项目行退出无障碍树，Tab 也进不去
+    expect(screen.queryByRole('button', { name: /合同库/ })).toBeNull();
+    // 功能不丢：添加入口常驻标题行
+    expect(screen.getByRole('button', { name: '添加项目' })).toBeVisible();
+  });
+
+  it('手动点标题行可以收起 / 展开，并记住偏好', () => {
+    renderSection();
+    const toggle = screen.getByRole('button', { name: /^项目\d*$/ });
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(window.localStorage.getItem('oa:rail-projects-open')).toBe('0');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(window.localStorage.getItem('oa:rail-projects-open')).toBe('1');
+  });
+
+  it('用户展开过就听用户的：窗口变矮也不自动收起', () => {
+    renderSection();
+    fireEvent.click(screen.getByRole('button', { name: /^项目\d*$/ })); // 收起
+    fireEvent.click(screen.getByRole('button', { name: /^项目\d*$/ })); // 再展开 = 明确表态
+    setHeight(560);
+    expect(screen.getByRole('button', { name: /^项目\d*$/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
   });
 });
