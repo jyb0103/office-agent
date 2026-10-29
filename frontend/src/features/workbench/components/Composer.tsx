@@ -30,10 +30,10 @@ import {
   IconSettings,
   IconSheet,
   IconShield,
-  IconSparkle,
   IconSpinner,
   IconStop,
   IconText,
+  IconWand,
   IconX,
 } from '../../../shared/ui/Icons';
 import { IconButton, Tooltip } from '../../../shared/ui/primitives';
@@ -204,31 +204,40 @@ function ComposerPlusMenu({
 
   const sourceFormat = uploads.length > 0 ? extOfFilename(uploads[0]?.filename ?? '') : '';
 
+  const trigger = (
+    <button
+      type="button"
+      aria-label={`更多输入选项（产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}，审批 ${APPROVAL_MODE_LABELS[approvalMode]}）`}
+      aria-expanded={open}
+      aria-haspopup="menu"
+      disabled={disabled}
+      onClick={() => setOpen((value) => !value)}
+      className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+        open
+          ? 'bg-surface-hover text-ink'
+          : 'bg-surface-sunken text-ink-soft hover:bg-surface-hover hover:text-ink'
+      } disabled:opacity-50`}
+    >
+      <IconPlus size={14} />
+    </button>
+  );
+
   return (
     <div ref={rootRef} className="relative">
-      <Tooltip label={`更多输入选项 · 产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}`} side="top">
-        <button
-          type="button"
-          aria-label={`更多输入选项（产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}，审批 ${APPROVAL_MODE_LABELS[approvalMode]}）`}
-          aria-expanded={open}
-          aria-haspopup="menu"
-          disabled={disabled}
-          onClick={() => setOpen((value) => !value)}
-          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
-            open
-              ? 'bg-surface-hover text-ink'
-              : 'bg-surface-sunken text-ink-soft hover:bg-surface-hover hover:text-ink'
-          } disabled:opacity-50`}
-        >
-          <IconPlus size={14} />
-        </button>
-      </Tooltip>
+      {/* 菜单展开时不挂 tooltip：气泡会浮在菜单上，把刚点开的内容压住 */}
+      {open ? (
+        trigger
+      ) : (
+        <Tooltip label={`更多输入选项 · 产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}`} side="top">
+          {trigger}
+        </Tooltip>
+      )}
 
       {open ? (
         <div
           role="menu"
           aria-label="更多输入选项"
-          className="absolute bottom-full left-0 z-30 mb-2 max-h-[min(70vh,26rem)] w-[16rem] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-pop"
+          className="absolute bottom-full left-0 z-30 mb-2 max-h-[min(74vh,34rem)] w-[16rem] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-pop"
         >
           <button
             type="button"
@@ -401,7 +410,7 @@ function ComposerEnhance({
             className="absolute inset-0 animate-spin rounded-full border-2 border-brand-line border-t-brand"
           />
         ) : null}
-        <IconSparkle size={15} className={loading ? 'opacity-40' : ''} />
+        <IconWand size={15} className={loading ? 'opacity-40' : ''} />
       </button>
     </Tooltip>
   );
@@ -758,7 +767,7 @@ export function Composer({
             {hint.tone === 'warn' ? (
               <IconAlertTriangle size={12} className="mt-[1px] shrink-0" />
             ) : (
-              <IconSparkle size={12} className="mt-[1px] shrink-0" />
+              <IconWand size={12} className="mt-[1px] shrink-0" />
             )}
             <span>{hint.text}</span>
           </div>
