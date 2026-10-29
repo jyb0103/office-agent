@@ -24,6 +24,10 @@ export interface HealthResponse extends Traced {
   mode?: 'mock' | 'real';
   version?: string;
   model?: string;
+  /** 后端进程启动时载入的提交。 */
+  git_sha?: string;
+  /** 仓库当前 HEAD；比 git_sha 新说明后端进程该重启了。 */
+  git_sha_live?: string;
 }
 
 /* ------------------------------------------------------------------ */

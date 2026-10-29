@@ -130,7 +130,11 @@ class AgentRuntime:
         return {
             "status": "ok",
             "version": self.settings.version,
+            # git_sha 是进程启动那一刻载入的代码版本（长跑进程不会自己变）；
+            # git_sha_live 是仓库当前 HEAD。两者不同 = 后端进程比代码旧，该重启了，
+            # 别让界面把这种不一致误报成「前端没重新构建」。
             "git_sha": self.git_sha or detect_git_sha(),
+            "git_sha_live": detect_git_sha(),
             "mode": "mock"
             if (self.degraded or not self.settings.real_model_configured)
             else "real",

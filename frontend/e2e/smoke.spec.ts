@@ -257,6 +257,15 @@ test.describe('Mock 模式：新交互', () => {
     // 收起态不显示文字导航，只留图标（靠 aria-label / 悬停浮层说清是什么）
     await expect(page.getByLabel('搜索会话')).toHaveCount(0);
     await expect(page.getByText('Office Agent', { exact: true })).toHaveCount(0);
+    // 会话条目不进收起态（第五十七轮）：窄条里认不出是哪条，还平白拖出一条滚动条
+    await expect(page.getByTestId('session-list')).toHaveCount(0);
+    const scrollers = await rail.evaluate(
+      (node) =>
+        [...node.querySelectorAll('*')].filter((el) =>
+          ['auto', 'scroll'].includes(getComputedStyle(el).overflowY),
+        ).length,
+    );
+    expect(scrollers).toBe(0);
 
     // 悬停浮出名称 + 一句说明：浮层是 fixed 的，不会被宽度动画容器裁掉
     const artifacts = shell.getByRole('link', { name: '产物中心' });

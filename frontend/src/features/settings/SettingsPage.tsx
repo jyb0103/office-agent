@@ -28,6 +28,7 @@ import { maskedKey } from './keys';
 import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut, ToolOut } from './api';
 import type { FormState } from './form';
 import type { HealthOut, SettingsUpdateIn } from '../../shared/api/types';
+import type { BuildMismatch } from '../../shared/lib/build-info';
 
 type SectionKey = 'model' | 'approval' | 'appearance' | 'data' | 'about';
 
@@ -70,8 +71,9 @@ export function SettingsPage() {
   const [models, setModels] = useState<ModelOut[]>([]);
   const [tools, setTools] = useState<ToolOut[]>([]);
   const [health, setHealth] = useState<HealthOut | null>(null);
-  // 前端产物比后端旧时（没重新构建）在这里标出来，省得「看到的界面和代码对不上」变成悬案
-  const [staleBuild, setStaleBuild] = useState<{ frontend: string; backend: string } | null>(null);
+  // 跑起来的这一套和仓库对不上时（界面没重建 / 后端进程是老的）在这里标出来，
+  // 省得「看到的界面和代码对不上」变成悬案
+  const [staleBuild, setStaleBuild] = useState<BuildMismatch | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -722,13 +724,15 @@ export function SettingsPage() {
                   </SettingRow>
                   <SettingRow
                     title="前端构建"
-                    description="界面这一份产物的构建号；比后端旧说明没重新构建（跑 exe 还要重打包）"
+                    description="界面这一份产物的构建号；比仓库当前提交旧说明没重新构建（跑 exe 还要重打包）"
                   >
                     <span className="flex items-center gap-1.5 text-caption">
                       <span className="font-mono text-ink-soft">{BUILD_ID}</span>
                       {staleBuild ? (
                         <span className="rounded-chip border border-warn-line bg-warn-soft px-1.5 py-[1px] text-warn">
-                          落后于后端 {staleBuild.backend}
+                          {staleBuild.kind === 'backend'
+                            ? `后端进程仍是 ${staleBuild.backend}`
+                            : `落后于仓库 ${staleBuild.live || staleBuild.backend}`}
                         </span>
                       ) : null}
                     </span>

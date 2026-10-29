@@ -4143,7 +4143,13 @@
           "git_sha": {
             "type": "string",
             "title": "Git Sha",
-            "description": "当前提交 SHA"
+            "description": "当前提交 SHA（进程启动时载入的版本）"
+          },
+          "git_sha_live": {
+            "type": "string",
+            "title": "Git Sha Live",
+            "description": "仓库当前 HEAD；与 git_sha 不同说明后端进程比代码旧，需要重启",
+            "default": ""
           },
           "mode": {
             "type": "string",

@@ -210,3 +210,27 @@ describe('左栏高度分配', () => {
     expect(first).toHaveClass('h-8');
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* 收起态（第五十七轮）：会话条目不给窄条留任何痕迹                    */
+/* ------------------------------------------------------------------ */
+
+describe('左栏收起态', () => {
+  it('收起时完全不渲染会话条目：没有列表、没有标题文本、没有滚动容器', () => {
+    renderList({ collapsed: true });
+
+    // 会话列整块不渲染：连滚动条都不会冒出来（截图里那条灰色竖条就是它）
+    expect(screen.queryByTestId('session-list')).toBeNull();
+    expect(screen.queryByText('把这份材料整理成 600 字周报')).toBeNull();
+    // 收起态该有的还在：展开入口 + 导航图标（功能一个不少）
+    expect(screen.getByRole('button', { name: '展开侧边栏' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '产物中心' })).toBeInTheDocument();
+  });
+
+  it('展开后会话列表照旧出现在列表区', () => {
+    renderList();
+
+    expect(screen.getByTestId('session-list')).toBeInTheDocument();
+    expect(screen.getByText('把这份材料整理成 600 字周报')).toBeInTheDocument();
+  });
+});

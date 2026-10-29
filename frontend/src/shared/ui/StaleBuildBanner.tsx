@@ -1,19 +1,69 @@
 import { useEffect, useState } from 'react';
 import { BUILD_ID, onStaleBuild, probeBuildFreshness } from '../lib/build-info';
 import { IconRefresh } from './Icons';
+import type { BuildMismatch } from '../lib/build-info';
+import type { ReactNode } from 'react';
 
 /**
- * 「你看到的是旧构建」提示条。
+ * 「跑的不是仓库这份代码」提示条。
  *
  * 为什么需要它：前端产物（`frontend/dist`）和 exe 都不进版本库，`git pull` 之后不重新构建，
  * 本地跑起来就是上一版界面——底部还挂着早就删掉的身份卡、项目区没有折叠箭头。用户看到的
- * 是「样式变差了」，其实是跑的不是这份代码。只靠文档提醒靠不住，所以让界面自己比对：
- * 前端构建号（注入的 git sha）vs 后端 `/api/v1/health.git_sha`，不一致就明说，并给一个刷新按钮。
+ * 是「样式变差了」，其实是跑的不是这份代码。只靠文档提醒靠不住，所以让界面自己比对。
  *
- * 同一份仓库、正常构建的情况下两者必然相等，日常不会出现这条提示。
+ * 第五十七轮补了「谁旧了」：以前只看前端与后端 sha 是否相等，于是后端是个跨了提交还在跑
+ * 的老进程时，提示会反过来怪前端没重建（照着做也没用）。现在按 kind 说清是重构建还是重启。
  */
+
+const COPY: Record<
+  BuildMismatch['kind'],
+  { title: string; body: (m: BuildMismatch) => ReactNode; action: 'reload' | 'recheck' }
+> = {
+  frontend: {
+    title: '这个窗口跑的是旧版界面',
+    body: (m) => (
+      <>
+        前端构建 <span className="font-mono">{m.frontend}</span>，仓库已经到{' '}
+        <span className="font-mono">{m.live || m.backend}</span>。本地改完代码要重新
+        <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[11px] text-ink">
+          npm run build
+        </span>
+        （跑 exe 的话还要重打包），刷新后才会换成新界面。
+      </>
+    ),
+    action: 'reload',
+  },
+  backend: {
+    title: '服务端进程还是旧版本',
+    body: (m) => (
+      <>
+        代码已经到 <span className="font-mono">{m.live}</span>，但后端进程加载的是{' '}
+        <span className="font-mono">{m.backend}</span>。关掉启动窗口（那个黑窗口）再双击启动器就行，
+        前端不用重建。
+      </>
+    ),
+    action: 'recheck',
+  },
+  both: {
+    title: '前端和后端都不是这份代码',
+    body: (m) => (
+      <>
+        前端构建 <span className="font-mono">{m.frontend}</span>、后端进程{' '}
+        <span className="font-mono">{m.backend}</span>，仓库当前{' '}
+        <span className="font-mono">{m.live}</span>
+        。先重新
+        <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[11px] text-ink">
+          npm run build
+        </span>
+        ，再关掉启动窗口重新启动，刷新后就是新界面。
+      </>
+    ),
+    action: 'reload',
+  },
+};
+
 export function StaleBuildBanner() {
-  const [stale, setStale] = useState<{ frontend: string; backend: string } | null>(null);
+  const [stale, setStale] = useState<BuildMismatch | null>(null);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => onStaleBuild((detail) => setStale(detail)), []);
@@ -30,6 +80,14 @@ export function StaleBuildBanner() {
 
   if (!stale || dismissed) return null;
 
+  const copy = COPY[stale.kind];
+
+  /** 后端旧的话刷新页面没有意义：就地再问一次健康检查，对上了就自己收起来。 */
+  const recheck = async () => {
+    const stillStale = await probeBuildFreshness();
+    if (!stillStale) setStale(null);
+  };
+
   return (
     <div
       role="status"
@@ -43,24 +101,20 @@ export function StaleBuildBanner() {
           <IconRefresh size={16} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-body font-medium">这个窗口跑的是旧版界面</p>
-          <p className="mt-1 text-caption leading-relaxed text-ink-soft">
-            前端构建 <span className="font-mono">{stale.frontend}</span>，服务端已经是{' '}
-            <span className="font-mono">{stale.backend}</span>。本地改完代码要重新
-            <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[11px] text-ink">
-              npm run build
-            </span>
-            （跑 exe 的话还要重打包），刷新后才会换成新界面。
-          </p>
+          <p className="text-body font-medium">{copy.title}</p>
+          <p className="mt-1 text-caption leading-relaxed text-ink-soft">{copy.body(stale)}</p>
           <p className="mt-1 text-caption text-faint">当前构建：{BUILD_ID}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             className="rounded-control border border-line bg-surface px-2 py-1 text-caption font-medium text-ink transition-colors hover:bg-surface-hover"
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              if (copy.action === 'reload') window.location.reload();
+              else void recheck();
+            }}
           >
-            刷新
+            {copy.action === 'reload' ? '刷新' : '重新检查'}
           </button>
           <button
             type="button"

@@ -6,6 +6,7 @@ import sqlite3
 from pathlib import Path
 
 import httpx
+import pytest
 from tests.helpers import make_docx, read_sse
 
 
@@ -16,6 +17,8 @@ def test_health_v1_fields(client: httpx.Client):
     assert body["status"] == "ok"
     assert body["version"] == "0.2.0"
     assert body["git_sha"]
+    # 第五十七轮：进程载入的版本与仓库当前 HEAD 分开报，界面才能分清「重建」还是「重启」
+    assert body["git_sha_live"] == body["git_sha"]
     assert body["mode"] == "mock"
     assert body["provider"] == "mock"
     assert body["model"] == "mock-scripted"
@@ -27,6 +30,26 @@ def test_health_v1_fields(client: httpx.Client):
     assert "weekly-report" in body["skills"]
     assert body["trace_id"]
     assert response.headers["X-Trace-ID"] == body["trace_id"]
+
+
+def test_health_separates_boot_sha_from_live_head(
+    client: httpx.Client, monkeypatch: pytest.MonkeyPatch
+):
+    """老进程跨了提交还在跑时，界面要能分清是「后端旧」还是「前端没重建」。
+
+    `git_sha` 是进程启动那一刻的快照（运行期间不变），`git_sha_live` 每次现读仓库 HEAD。
+    少了后者，界面只能看到两个不相等的 sha，会误判成「前端没重新构建」，让人去
+    `npm run build`——而真正该做的是重启进程。
+    """
+    # 注意模块名：应用是以 `app.*` 导入的（backend/ 在 sys.path 上），写成 backend.app.*
+    # 会拿到另一份模块对象，patch 了也不生效
+    from app.agents import runtime as runtime_module
+
+    boot = client.get("/api/v1/health").json()["git_sha"]
+    monkeypatch.setattr(runtime_module, "detect_git_sha", lambda: "fffffff")
+    body = client.get("/api/v1/health").json()
+    assert body["git_sha"] == boot  # 快照不跟着变
+    assert body["git_sha_live"] == "fffffff"  # 现读的那个会变
 
 
 def test_legacy_alias_and_deprecation_header(client: httpx.Client):

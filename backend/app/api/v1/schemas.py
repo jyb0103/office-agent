@@ -26,7 +26,11 @@ class HealthOut(BaseModel):
     trace_id: str
     status: str = Field(description="服务状态，固定 ok")
     version: str = Field(description="后端版本")
-    git_sha: str = Field(description="当前提交 SHA")
+    git_sha: str = Field(description="当前提交 SHA（进程启动时载入的版本）")
+    git_sha_live: str = Field(
+        default="",
+        description="仓库当前 HEAD；与 git_sha 不同说明后端进程比代码旧，需要重启",
+    )
     mode: str = Field(description="mock | real")
     provider: str = Field(description="当前模型供应商")
     model: str = Field(description="当前模型名")

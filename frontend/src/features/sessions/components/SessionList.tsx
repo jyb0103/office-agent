@@ -430,21 +430,9 @@ export function SessionList({
           />
         ))}
 
-        <div className="my-1 h-px w-6 bg-line" />
-
-        <div className="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto pb-1">
-          {sessions.slice(0, 8).map((session) => (
-            <RailItem
-              key={session.thread_id}
-              icon={session.pinned ? IconPin : IconFile}
-              label={session.title || '未命名会话'}
-              hint={`${timeAgo(session.updated_at)} · ${session.message_count} 条`}
-              active={session.thread_id === activeThreadId}
-              onHover={setFlyout}
-              onClick={() => onSelect(session.thread_id)}
-            />
-          ))}
-        </div>
+        {/* 收起态只留导航图标：会话条目一进来就是一列认不出的文件图标，还会把
+            52px 的窄条拖出一条滚动条（第五十七轮）。会话列表只在展开态渲染，
+            收起/展开的切换交给外层宽度动画，这里不留占位、不留空块。 */}
 
         {flyout ? (
           <div
