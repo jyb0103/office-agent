@@ -13,6 +13,7 @@ from . import (
     health,
     models,
     projects,
+    prompts,
     runs,
     settings,
     skills,
@@ -38,5 +39,6 @@ api_router.include_router(storage.router)
 api_router.include_router(extensions.router)
 api_router.include_router(usage.router)
 api_router.include_router(feedback.router)
+api_router.include_router(prompts.router)
 
 __all__ = ["api_router"]

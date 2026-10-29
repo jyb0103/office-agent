@@ -1,39 +1,76 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   APPROVAL_MODES,
   APPROVAL_MODE_HINTS,
   APPROVAL_MODE_LABELS,
 } from '../../../shared/config/approval-modes';
 import {
+  OUTPUT_FORMATS,
   OUTPUT_FORMAT_LABELS,
   extOfFilename,
-  orderedFormats,
 } from '../../../shared/config/output-formats';
+import { ApiError } from '../../../shared/lib/api';
 import { formatBytes } from '../../../shared/lib/format';
 import {
   IconAlertTriangle,
+  IconArrowUp,
+  IconCheck,
   IconCheckCircle,
+  IconChevronRight,
   IconClock,
+  IconDoc,
   IconFile,
   IconFolder,
+  IconGauge,
+  IconMic,
   IconPaperclip,
-  IconSend,
+  IconPdf,
+  IconPlus,
+  IconSettings,
+  IconSheet,
   IconShield,
+  IconSparkle,
   IconSpinner,
   IconStop,
+  IconText,
   IconX,
 } from '../../../shared/ui/Icons';
-import { Button, IconButton, Tooltip } from '../../../shared/ui/primitives';
+import { IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { Select } from '../../../shared/ui/Select';
 import { uploadTypeLabel } from '../../artifacts';
+import { promptsApi } from '../api/prompts';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
 import { QueuedMessages } from './QueuedMessages';
 import type { ApprovalMode } from '../../../shared/config/approval-modes';
 import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { QueuedMessage, UploadItem } from '../state/workbench';
-import type { ChangeEvent, DragEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
+import type {
+  ChangeEvent,
+  ComponentType,
+  DragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+  RefObject,
+} from 'react';
 
 const ACCEPT = '.docx,.txt,.pdf,.xlsx';
+
+/** 产物格式在菜单里的图标：和产物中心的类型图标保持一致，用户不用重新认一遍。 */
+const FORMAT_ICONS: Record<OutputFormat, ComponentType<{ size?: number; className?: string }>> = {
+  docx: IconDoc,
+  pdf: IconPdf,
+  xlsx: IconSheet,
+  txt: IconText,
+};
+
+/** 输入框下方那行提示的两种语气：warn 说「缺什么」，info 说「刚做了什么」。 */
+type HintTone = 'warn' | 'info';
+
+interface Hint {
+  text: string;
+  tone: HintTone;
+}
 
 function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => void }) {
   const isError = upload.status === 'error';
@@ -113,6 +150,332 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
   );
 }
 
+/**
+ * 输入框左侧「+」：圆形按钮 + 弹出菜单。
+ *
+ * 这里是输入区的**唯一设置入口**：添加文件、产物格式、审批策略，再加上审计用量 /
+ * 产物中心 / 设置。以前「产物格式」和「审批策略」各自占一个胶囊按钮，三个控件挤在一行，
+ * 用户每次都要在「这是什么」「选哪个」上花两次注意力；收进菜单后工具栏只剩两个真正常用的
+ * 动作（附件 / 技能），格式与审批变成「需要时才展开」的二级设置。
+ *
+ * 留一个例外：审批策略在加号右边仍有一个胶囊。它是安全相关设置，用户需要一眼看到
+ * 「现在 Agent 能自己干到什么程度」，藏进菜单会让人不敢发任务。两处读写同一份状态。
+ */
+function ComposerPlusMenu({
+  disabled,
+  onAddFiles,
+  outputFormat,
+  onOutputFormatChange,
+  approvalMode,
+  onApprovalModeChange,
+  uploads,
+}: {
+  disabled?: boolean;
+  onAddFiles: () => void;
+  outputFormat: OutputFormat;
+  onOutputFormatChange: (format: OutputFormat) => void;
+  approvalMode: ApprovalMode;
+  onApprovalModeChange: (mode: ApprovalMode) => void;
+  /** 用来标出「和第一个素材同格式」的那一项（对应原下拉里的「默认·同素材」） */
+  uploads: UploadItem[];
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown, true);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  const rowClass =
+    'flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
+  const groupTitleClass = 'px-2.5 pt-2 pb-1 text-[10px] font-semibold tracking-wide text-faint';
+
+  const sourceFormat = uploads.length > 0 ? extOfFilename(uploads[0]?.filename ?? '') : '';
+
+  return (
+    <div ref={rootRef} className="relative">
+      <Tooltip label={`更多输入选项 · 产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}`} side="top">
+        <button
+          type="button"
+          aria-label={`更多输入选项（产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}，审批 ${APPROVAL_MODE_LABELS[approvalMode]}）`}
+          aria-expanded={open}
+          aria-haspopup="menu"
+          disabled={disabled}
+          onClick={() => setOpen((value) => !value)}
+          className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+            open
+              ? 'bg-surface-hover text-ink'
+              : 'bg-surface-sunken text-ink-soft hover:bg-surface-hover hover:text-ink'
+          } disabled:opacity-50`}
+        >
+          <IconPlus size={14} />
+        </button>
+      </Tooltip>
+
+      {open ? (
+        <div
+          role="menu"
+          aria-label="更多输入选项"
+          className="absolute bottom-full left-0 z-30 mb-2 max-h-[min(70vh,26rem)] w-[16rem] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-pop"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className={rowClass}
+            onClick={() => {
+              setOpen(false);
+              onAddFiles();
+            }}
+          >
+            <IconPaperclip size={15} className="text-muted" />
+            添加文件
+            <IconChevronRight size={12} className="ml-auto text-faint" />
+          </button>
+
+          <div className="my-1 h-px bg-line" />
+          <div className={groupTitleClass}>产物格式</div>
+          {OUTPUT_FORMATS.map((format) => {
+            const FormatIcon = FORMAT_ICONS[format];
+            const selected = format === outputFormat;
+            return (
+              <button
+                key={format}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={rowClass}
+                onClick={() => {
+                  onOutputFormatChange(format);
+                  setOpen(false);
+                }}
+              >
+                <FormatIcon size={15} className={selected ? 'text-brand' : 'text-muted'} />
+                <span className={`flex-1 truncate ${selected ? 'font-medium text-ink' : ''}`}>
+                  {OUTPUT_FORMAT_LABELS[format]}
+                </span>
+                {sourceFormat === format ? (
+                  <span className="shrink-0 text-[10px] text-faint">同素材</span>
+                ) : null}
+                {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
+              </button>
+            );
+          })}
+
+          <div className="my-1 h-px bg-line" />
+          <div className={groupTitleClass}>审批策略</div>
+          {APPROVAL_MODES.map((mode) => {
+            const selected = mode === approvalMode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={`${rowClass} items-start py-1.5`}
+                onClick={() => {
+                  onApprovalModeChange(mode);
+                  setOpen(false);
+                }}
+              >
+                <IconShield
+                  size={15}
+                  className={`mt-px shrink-0 ${selected ? 'text-brand' : 'text-muted'}`}
+                />
+                <span className="min-w-0 flex-1">
+                  <span className={`block ${selected ? 'font-medium text-ink' : ''}`}>
+                    {APPROVAL_MODE_LABELS[mode]}
+                  </span>
+                  <span className="mt-0.5 block text-[10px] leading-snug text-faint">
+                    {APPROVAL_MODE_HINTS[mode]}
+                  </span>
+                </span>
+                {selected ? <IconCheck size={12} className="mt-1 shrink-0 text-brand" /> : null}
+              </button>
+            );
+          })}
+
+          <div className="my-1 h-px bg-line" />
+          <Link to="/audit" role="menuitem" onClick={() => setOpen(false)} className={rowClass}>
+            <IconGauge size={15} className="text-muted" />
+            审计用量
+            <IconChevronRight size={12} className="ml-auto text-faint" />
+          </Link>
+          <Link to="/artifacts" role="menuitem" onClick={() => setOpen(false)} className={rowClass}>
+            <IconFile size={15} className="text-muted" />
+            产物中心
+            <IconChevronRight size={12} className="ml-auto text-faint" />
+          </Link>
+          <Link to="/settings" role="menuitem" onClick={() => setOpen(false)} className={rowClass}>
+            <IconSettings size={15} className="text-muted" />
+            设置
+            <IconChevronRight size={12} className="ml-auto text-faint" />
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 增强提示词：把「整理成周报」补成「任务 / 输出格式 / 篇幅 / 要求」四段。
+ *
+ * 三件事必须让用户看得见：正在增强（转圈）、增强完了（一句话说明来源）、没写成（说明原因）。
+ * 按钮本身不做 native disabled：空输入时点它是有意义的操作——把焦点送回输入框并说清缺什么。
+ */
+function ComposerEnhance({
+  text,
+  outputFormat,
+  disabled,
+  onEnhanced,
+  onNotice,
+  focusInput,
+}: {
+  text: string;
+  outputFormat: OutputFormat;
+  disabled?: boolean;
+  onEnhanced: (next: string, note: string) => void;
+  onNotice: (hint: Hint) => void;
+  /** 空输入时把焦点送回输入框：和发送按钮的处理保持一致 */
+  focusInput?: () => void;
+}) {
+  const [loading, setLoading] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+
+  // 组件卸载（切会话/关页面）时把在飞的请求掐掉，别让 setState 落到已卸载的组件上
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const run = async () => {
+    if (loading || disabled) return;
+    const source = text.trim();
+    if (!source) {
+      onNotice({ text: '先写一句需求，再点增强提示词', tone: 'warn' });
+      focusInput?.();
+      return;
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    try {
+      const result = await promptsApi.enhance({ text: source, outputFormat }, controller.signal);
+      if (!result.data.text) {
+        onNotice({ text: '这次没能增强出可用内容，原文已保留', tone: 'warn' });
+        return;
+      }
+      onEnhanced(result.data.text, result.data.note);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'ABORTED') return;
+      const message = error instanceof ApiError ? error.message : '增强失败，请稍后再试';
+      onNotice({ text: `增强失败：${message}（原文已保留）`, tone: 'warn' });
+    } finally {
+      setLoading(false);
+      abortRef.current = null;
+    }
+  };
+
+  return (
+    <Tooltip label={loading ? '正在增强…' : '增强提示词'} side="top">
+      <button
+        type="button"
+        aria-label="增强提示词"
+        aria-busy={loading}
+        onClick={run}
+        className={`relative flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+          loading ? 'text-brand' : 'text-muted hover:bg-surface-hover hover:text-ink'
+        } disabled:cursor-not-allowed disabled:opacity-45`}
+      >
+        {loading ? (
+          <span
+            aria-hidden
+            className="absolute inset-0 animate-spin rounded-full border-2 border-brand-line border-t-brand"
+          />
+        ) : null}
+        <IconSparkle size={15} className={loading ? 'opacity-40' : ''} />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** 语音输入：浏览器支持 Web Speech 时可用，否则禁用并说明。 */
+function ComposerMic({ disabled, onText }: { disabled?: boolean; onText: (text: string) => void }) {
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const supported =
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition,
+    );
+
+  const toggle = () => {
+    if (!supported) return;
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    type SpeechCtor = new () => {
+      lang: string;
+      interimResults: boolean;
+      onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+    };
+    const holder = window as unknown as {
+      SpeechRecognition?: SpeechCtor;
+      webkitSpeechRecognition?: SpeechCtor;
+    };
+    const Ctor = holder.SpeechRecognition ?? holder.webkitSpeechRecognition;
+    if (!Ctor) return;
+    const recognition = new Ctor();
+    recognition.lang = 'zh-CN';
+    recognition.interimResults = false;
+    recognition.onresult = (event) => {
+      const transcript = Array.from({ length: event.results.length })
+        .map((_, index) => event.results[index]?.[0]?.transcript ?? '')
+        .join('');
+      if (transcript) onText(transcript);
+    };
+    recognition.onend = () => setListening(false);
+    recognitionRef.current = recognition;
+    recognition.start();
+    setListening(true);
+  };
+
+  return (
+    <Tooltip label={supported ? '语音输入' : '当前浏览器不支持语音输入'} side="top">
+      <button
+        type="button"
+        aria-label="语音输入"
+        aria-pressed={listening}
+        disabled={disabled || !supported}
+        onClick={toggle}
+        className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+          listening
+            ? 'bg-danger-soft text-danger'
+            : 'text-muted hover:bg-surface-hover hover:text-ink'
+        } disabled:cursor-not-allowed disabled:opacity-45`}
+      >
+        <IconMic size={15} />
+      </button>
+    </Tooltip>
+  );
+}
+
 export function Composer({
   value,
   onChange,
@@ -186,7 +549,7 @@ export function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composingRef = useRef(false);
   const [dragging, setDragging] = useState(false);
-  const [hint, setHint] = useState<string | null>(null);
+  const [hint, setHint] = useState<Hint | null>(null);
 
   useEffect(() => {
     const element = textareaRef.current;
@@ -215,11 +578,13 @@ export function Composer({
   const submit = () => {
     if (disabled) return;
     if (!canSend) {
-      setHint(
-        readyUploads > 0
-          ? `已添加 ${readyUploads} 个素材，请再写一句需求，例如「把这份材料整理成 600 字周报」`
-          : '请先输入需求，再点发送',
-      );
+      setHint({
+        tone: 'warn',
+        text:
+          readyUploads > 0
+            ? `已添加 ${readyUploads} 个素材，请再写一句需求，例如「把这份材料整理成 600 字周报」`
+            : '请先输入需求，再点发送',
+      });
       textareaRef.current?.focus();
       return;
     }
@@ -227,7 +592,17 @@ export function Composer({
     onSubmit();
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+  /** 增强成功：原文换成增强稿，并用 info 语气说明来源（不是警告，别用黄色） */
+  const handleEnhanced = (next: string, note: string) => {
+    onChange(next);
+    setHint({
+      tone: 'info',
+      text: note ? `${note}，可直接修改后发送` : '已按可执行的结构补全，可直接修改后发送',
+    });
+    textareaRef.current?.focus();
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
     if (event.nativeEvent.isComposing || composingRef.current) return;
     event.preventDefault();
@@ -269,18 +644,20 @@ export function Composer({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`rounded-xl border bg-surface shadow-card transition-all ${
+        className={`rounded-[1.35rem] border bg-surface p-2.5 shadow-card transition-all ${
           dragging
             ? 'composer-lit border-brand border-dashed'
             : hint
-              ? 'composer-lit-warn border-warn-line'
+              ? hint.tone === 'warn'
+                ? 'composer-lit-warn border-warn-line'
+                : 'composer-lit border-brand-line'
               : waitingApproval
                 ? 'border-warn-line'
                 : 'composer-glow border-line-strong'
         }`}
       >
         {waitingApproval ? (
-          <div className="flex items-center gap-2 rounded-t-xl border-b border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
+          <div className="mb-2 flex items-center gap-2 rounded-[0.85rem] border border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
             <IconShield size={13} className="shrink-0" />
             <span>运行暂停中：请在上方对话里确认或拒绝，确认后自动继续</span>
             <button
@@ -294,7 +671,7 @@ export function Composer({
         ) : null}
 
         {project ? (
-          <div className="flex flex-wrap gap-2 px-3 pt-2.5">
+          <div className="flex flex-wrap gap-2 px-0.5 pt-0.5 pb-1.5">
             <div className="flex items-center gap-1.5 rounded-control border border-brand-line bg-brand-soft py-1 pr-1 pl-1.5 text-caption">
               <IconFolder size={12} className="shrink-0 text-brand" />
               <span className="shrink-0 rounded-chip bg-surface px-1 py-px text-[10px] font-semibold text-brand">
@@ -314,7 +691,7 @@ export function Composer({
         ) : null}
 
         {uploads.length > 0 ? (
-          <div className="px-3 pt-2.5">
+          <div className="px-0.5 pt-0.5 pb-1.5">
             <div className="flex flex-wrap gap-2">
               {uploads.map((upload) => (
                 <UploadChip
@@ -359,7 +736,7 @@ export function Composer({
            * 用最淡的 faint 灰几乎看不见——按状态给品牌色 / 警示色，亮度抬一档；
            * 空闲态也从 faint 提到 muted，提示语的对比度不低于正文的辅助信息。
            */
-          className={`block max-h-[11rem] min-h-[2.75rem] w-full resize-none bg-transparent px-4 pt-3 pb-1 text-regular text-ink focus:outline-none disabled:cursor-not-allowed ${
+          className={`block max-h-[11rem] min-h-[3.25rem] w-full resize-none bg-transparent px-1.5 pt-1 pb-2 text-regular text-ink focus:outline-none disabled:cursor-not-allowed ${
             waitingApproval
               ? 'placeholder:text-warn'
               : isStreaming
@@ -372,14 +749,23 @@ export function Composer({
         {hint ? (
           <div
             role="status"
-            className="mx-2.5 mb-1 flex items-start gap-1.5 rounded-control border border-warn-line bg-warn-soft px-2.5 py-1.5 text-caption text-warn"
+            className={`mx-0.5 mb-1.5 flex items-start gap-1.5 rounded-control border px-2.5 py-1.5 text-caption ${
+              hint.tone === 'warn'
+                ? 'border-warn-line bg-warn-soft text-warn'
+                : 'border-brand-line bg-brand-soft text-brand-strong'
+            }`}
           >
-            <IconAlertTriangle size={12} className="mt-[1px] shrink-0" />
-            <span>{hint}</span>
+            {hint.tone === 'warn' ? (
+              <IconAlertTriangle size={12} className="mt-[1px] shrink-0" />
+            ) : (
+              <IconSparkle size={12} className="mt-[1px] shrink-0" />
+            )}
+            <span>{hint.text}</span>
           </div>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2">
+        {/* 底部工具栏：左「+（含产物格式/审批）/ 审批胶囊 / 技能」，右「用量 / 模型 / 语音 / 增强 / 发送」 */}
+        <div className="flex items-center gap-1.5 px-0.5 pb-0.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -388,31 +774,22 @@ export function Composer({
             className="hidden"
             onChange={onPickFile}
           />
-          <IconButton
-            label="上传素材（docx / pdf / xlsx / txt）"
-            onClick={() => fileInputRef.current?.click()}
+
+          <ComposerPlusMenu
             disabled={disabled}
-            className="h-7 w-7"
-          >
-            <IconPaperclip size={15} />
-          </IconButton>
-          <Select
-            value={outputFormat}
-            options={orderedFormats(outputFormat).map((format) => ({
-              value: format,
-              label: OUTPUT_FORMAT_LABELS[format],
-              note:
-                uploads.length > 0 && extOfFilename(uploads[0]?.filename ?? '') === format
-                  ? '（默认·同素材）'
-                  : undefined,
-            }))}
-            disabled={disabled}
-            onChange={onOutputFormatChange}
-            ariaLabel="产物格式"
-            variant="pill"
-            leading={<IconFile size={11} />}
-            hint="默认与素材同格式，可改选"
+            onAddFiles={() => fileInputRef.current?.click()}
+            outputFormat={outputFormat}
+            onOutputFormatChange={onOutputFormatChange}
+            approvalMode={approvalMode ?? 'risky'}
+            onApprovalModeChange={(mode) => onApprovalModeChange?.(mode)}
+            uploads={uploads}
           />
+
+          {/*
+           * 审批策略是安全设置，不能只藏在菜单里：紧贴加号留一个胶囊，
+           * 一眼能看到「Agent 现在能自己干到什么程度」，点开也能就地改。
+           * 产物格式则完全交给菜单——它每次任务都会随素材自动定，不需要常驻占位。
+           */}
           <Select
             value={approvalMode ?? 'risky'}
             options={APPROVAL_MODES.map((mode) => ({
@@ -425,45 +802,68 @@ export function Composer({
             ariaLabel="审批策略"
             variant="pill"
             leading={<IconShield size={11} />}
-            hint="Agent 能自己干到什么程度"
+            hint="Agent 能自己干到什么程度（菜单里也能改）"
           />
           {skillsSlot}
-          <ComposerQuickAccess
-            model={model ?? null}
-            isMock={Boolean(isMock)}
-            onModelChanged={onModelChanged}
-          />
-          {/* 提示语和两个按钮捆成一组靠右：父级是 flex-wrap，散着放会把「排队」挤到第二行 */}
-          <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            <span className="hidden text-caption text-faint md:inline">
-              {isStreaming ? 'Enter 排队' : 'Enter 发送'} · Shift + Enter 换行
-            </span>
+
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <ComposerQuickAccess
+              model={model ?? null}
+              isMock={Boolean(isMock)}
+              onModelChanged={onModelChanged}
+            />
+            <ComposerMic disabled={disabled} onText={(text) => onChange(`${value}${text}`)} />
+            <ComposerEnhance
+              text={value}
+              outputFormat={outputFormat}
+              disabled={disabled}
+              onEnhanced={handleEnhanced}
+              onNotice={setHint}
+              focusInput={() => textareaRef.current?.focus()}
+            />
             {/* 运行中两个动作都要在：停止当前任务，或者把这条排到下一位 */}
             {isStreaming ? (
-              <Button variant="danger" size="sm" onClick={onStop} leading={<IconStop size={13} />}>
-                停止
-              </Button>
+              <Tooltip label="停止当前任务" side="top">
+                <button
+                  type="button"
+                  aria-label="停止"
+                  onClick={onStop}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-danger-soft text-danger transition-colors hover:bg-danger-line/50"
+                >
+                  <IconStop size={14} />
+                </button>
+              </Tooltip>
             ) : null}
-            <Button
-              variant="primary"
-              size="sm"
+            <button
+              type="button"
+              aria-label={isStreaming ? '排队' : '发送'}
               onClick={submit}
               disabled={disabled}
               aria-disabled={!canSend}
-              leading={isStreaming ? <IconClock size={13} /> : <IconSend size={13} />}
+              className={`ml-0.5 flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                canSend
+                  ? 'bg-ink text-canvas hover:opacity-90'
+                  : 'bg-surface-sunken text-faint hover:bg-surface-hover'
+              } disabled:cursor-not-allowed disabled:opacity-60`}
             >
-              {isStreaming ? '排队' : '发送'}
-            </Button>
+              {isStreaming ? <IconClock size={15} /> : <IconArrowUp size={16} />}
+            </button>
           </div>
         </div>
       </div>
       <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-muted">
         {/* 这句涉及「素材会不会发出去」，必须跟着引擎状态变：
             真实模型下还写「演示环境 / 不外发」是在误导用户 */}
-        <span>
-          {isMock
-            ? '演示环境：产物只写入本地目录，不外发'
-            : '真实模型：素材会发给模型解析，产物只写入本地目录'}
+        <span className="flex items-center gap-2">
+          <span className="hidden md:inline">
+            {isStreaming ? 'Enter 排队' : 'Enter 发送'} · Shift + Enter 换行
+          </span>
+          <span className="hidden text-line-strong md:inline">|</span>
+          <span>
+            {isMock
+              ? '演示环境：产物只写入本地目录，不外发'
+              : '真实模型：素材会发给模型解析，产物只写入本地目录'}
+          </span>
         </span>
         <span className="text-faint">Office Agent MVP</span>
       </div>

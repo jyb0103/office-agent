@@ -921,6 +921,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/prompts/enhance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 增强提示词：把一句话需求补成可执行的指令（没模型时按本地规则补全）
+         * @description 空文本在入口就拒掉：把空白喂给模型只会换回一句「请描述你的需求」。
+         */
+        post: operations["enhance_api_v1_prompts_enhance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1820,6 +1840,49 @@ export interface components {
             name?: string | null;
             /** Pinned */
             pinned?: boolean | null;
+        };
+        /**
+         * PromptEnhanceIn
+         * @description 输入框右侧「增强提示词」的入参：就取当前输入框里的原文。
+         */
+        PromptEnhanceIn: {
+            /**
+             * Text
+             * @description 当前输入框里的需求原文（上限 4000 字）
+             */
+            text: string;
+            /**
+             * Output Format
+             * @description 期望的产物格式（docx | pdf | xlsx | txt），只作为改写提示，不改变产物
+             */
+            output_format?: string | null;
+        };
+        /** PromptEnhanceOut */
+        PromptEnhanceOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Text
+             * @description 增强后的提示词（直接替换输入框内容）
+             */
+            text: string;
+            /**
+             * Source
+             * @description 来源：model（模型改写）| rules（本地规则补全）
+             */
+            source: string;
+            /**
+             * Model
+             * @description 实际使用的模型名；rules 时为空串
+             * @default
+             */
+            model: string;
+            /**
+             * Note
+             * @description 给用户的一句说明（本地补全时解释为什么）
+             * @default
+             */
+            note: string;
         };
         /** RunCancelOut */
         RunCancelOut: {
@@ -4851,6 +4914,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FeedbackOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enhance_api_v1_prompts_enhance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromptEnhanceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromptEnhanceOut"];
+                };
+            };
+            /** @description 没写需求（全是空白） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

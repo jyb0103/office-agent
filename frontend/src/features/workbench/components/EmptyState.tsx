@@ -36,7 +36,7 @@ export function EmptyState({
             上传素材
           </span>
           <span className="text-caption text-faint transition-colors group-hover:text-ink-soft">
-            docx / pdf / xlsx / txt（素材会解析成文本，产物格式可在输入区改选）
+            docx / pdf / xlsx / txt（素材会解析成文本，产物格式在输入框左侧的 + 里改选）
           </span>
         </button>
       </div>

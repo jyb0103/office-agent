@@ -4,9 +4,11 @@
  * 重点锁住一条观感规则：主发送按钮任何状态下都要有反应 —— 没写内容时点它是把焦点送回
  * 输入框（而不是实色按钮点不动、hover 也没反馈）；运行中才是真正禁用。
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../shared/lib/api';
+import { promptsApi } from '../api/prompts';
 import { Composer } from './Composer';
 import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { QueuedMessage, UploadItem } from '../state/workbench';
@@ -19,6 +21,9 @@ vi.mock('../../settings', () => ({
 }));
 vi.mock('../../audit', () => ({
   auditApi: { getUsageSummary: vi.fn().mockResolvedValue({ data: null, traceId: null }) },
+}));
+vi.mock('../api/prompts', () => ({
+  promptsApi: { enhance: vi.fn() },
 }));
 
 function upload(patch: Partial<UploadItem> = {}): UploadItem {
@@ -266,5 +271,182 @@ describe('Composer 排队', () => {
     expect(screen.queryByText('下一个')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /继续执行/ }));
     expect(onResumeQueue).toHaveBeenCalled();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 加号菜单：产物格式 / 审批策略内化（第五十一轮）                       */
+/* ------------------------------------------------------------------ */
+
+describe('Composer 加号菜单', () => {
+  function renderMenu(patch: { uploads?: UploadItem[]; outputFormat?: OutputFormat } = {}) {
+    const onOutputFormatChange = vi.fn();
+    const onApprovalModeChange = vi.fn();
+    render(
+      <MemoryRouter>
+        <Composer
+          value=""
+          onChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onStop={vi.fn()}
+          onUploadFiles={vi.fn()}
+          uploads={patch.uploads ?? []}
+          onRemoveUpload={vi.fn()}
+          disabled={false}
+          isStreaming={false}
+          waitingApproval={false}
+          onOpenApproval={vi.fn()}
+          outputFormat={patch.outputFormat ?? 'docx'}
+          onOutputFormatChange={onOutputFormatChange}
+          approvalMode="risky"
+          onApprovalModeChange={onApprovalModeChange}
+        />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /更多输入选项/ }));
+    return { onOutputFormatChange, onApprovalModeChange };
+  }
+
+  it('菜单里列出四种产物格式，并勾出当前选中的那一项', () => {
+    renderMenu({ outputFormat: 'docx' });
+    expect(screen.getByRole('menuitemradio', { name: /Word 文档（docx）/ })).toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: /PDF 文档（pdf）/ })).not.toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: /Excel 表格（xlsx）/ })).not.toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: /纯文本（txt）/ })).not.toBeChecked();
+  });
+
+  it('在菜单里换格式：回调正确的类型并收起菜单', () => {
+    const { onOutputFormatChange } = renderMenu();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /Excel 表格（xlsx）/ }));
+
+    expect(onOutputFormatChange).toHaveBeenCalledWith('xlsx');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('和素材同格式的那一项标出「同素材」', () => {
+    renderMenu({ uploads: [upload({ filename: '台账.xlsx', ext: '.xlsx' })] });
+    const xlsx = screen.getByRole('menuitemradio', { name: /Excel 表格（xlsx）/ });
+    expect(xlsx).toHaveTextContent('同素材');
+    expect(screen.getByRole('menuitemradio', { name: /Word 文档（docx）/ })).not.toHaveTextContent(
+      '同素材',
+    );
+  });
+
+  it('菜单里也能改审批策略（与加号右边的胶囊读同一份状态）', () => {
+    const { onApprovalModeChange } = renderMenu();
+    expect(screen.getByRole('menuitemradio', { name: /按需确认/ })).toBeChecked();
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /全部允许/ }));
+    expect(onApprovalModeChange).toHaveBeenCalledWith('all_allow');
+  });
+
+  it('产物格式不再有独立入口，审批胶囊仍在并排在加号后面', () => {
+    renderMenu();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // 独立入口已移除：工具栏上找不到「产物格式」控件
+    expect(screen.queryByLabelText('产物格式')).toBeNull();
+    // 审批胶囊保留（安全设置要一眼看得见），且在 DOM 里位于加号之后
+    const plus = screen.getByRole('button', { name: /更多输入选项/ });
+    const approval = screen.getByLabelText('审批策略');
+    expect(plus.compareDocumentPosition(approval) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 增强提示词（第五十一轮）                                             */
+/* ------------------------------------------------------------------ */
+
+describe('Composer 增强提示词', () => {
+  function renderEnhance(patch: { value?: string } = {}) {
+    const view = renderComposer({ value: patch.value ?? '' });
+    return { ...view, button: screen.getByRole('button', { name: '增强提示词' }) };
+  }
+
+  it('没写需求就点：把焦点送回输入框并说清缺什么', () => {
+    const { button, onChange } = renderEnhance();
+    fireEvent.click(button);
+
+    expect(screen.getByRole('status')).toHaveTextContent('先写一句需求');
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('增强成功：输入框内容被替换，并用 info 语气说明来源', async () => {
+    vi.mocked(promptsApi.enhance).mockResolvedValue({
+      data: {
+        text: '任务：把会议记录整理成周报\n输出格式：Word 文档（docx）',
+        source: 'model',
+        model: 'deepseek-chat',
+        note: '',
+      },
+      traceId: 'tr_1',
+    });
+    const { button, onChange } = renderEnhance({ value: '整理成周报' });
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect(onChange.mock.calls[0]?.[0]).toContain('任务：把会议记录整理成周报');
+    expect(screen.getByRole('status')).toHaveTextContent('可直接修改后发送');
+    // 请求带上了当前格式，后端才能按产物类型补结构
+    expect(vi.mocked(promptsApi.enhance).mock.calls[0]?.[0]).toMatchObject({
+      text: '整理成周报',
+      outputFormat: 'docx',
+    });
+  });
+
+  it('本地规则补全时把「为什么」带给用户', async () => {
+    vi.mocked(promptsApi.enhance).mockResolvedValue({
+      data: {
+        text: '任务：整理成周报\n要求：先结论后依据',
+        source: 'rules',
+        model: '',
+        note: '现在没有可用的模型（演示模式或还没配 Key），已按通用结构补全',
+      },
+      traceId: 'tr_2',
+    });
+    const { button, onChange } = renderEnhance({ value: '整理成周报' });
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    expect(screen.getByRole('status')).toHaveTextContent('已按通用结构补全');
+  });
+
+  it('失败时原文保留，并说清是哪一步没成', async () => {
+    vi.mocked(promptsApi.enhance).mockRejectedValue(new ApiError('模型超时', { code: 'TIMEOUT' }));
+    const { button, onChange } = renderEnhance({ value: '整理成周报' });
+
+    fireEvent.click(button);
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('增强失败'));
+    expect(screen.getByRole('status')).toHaveTextContent('模型超时');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('请求在飞时标记 aria-busy，避免重复点击', async () => {
+    let release: (value: unknown) => void = () => {};
+    vi.mocked(promptsApi.enhance).mockReturnValue(
+      new Promise((resolve) => {
+        release = resolve as (value: unknown) => void;
+      }) as ReturnType<typeof promptsApi.enhance>,
+    );
+    const { button } = renderEnhance({ value: '整理成周报' });
+
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      release({
+        data: {
+          text: '任务：整理成周报\n要求：先结论后依据',
+          source: 'model',
+          model: 'm',
+          note: '',
+        },
+        traceId: 'tr_3',
+      });
+    });
+    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'));
   });
 });

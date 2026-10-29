@@ -625,3 +625,21 @@ export function IconOptions(props: IconProps) {
     </svg>
   );
 }
+
+export function IconPanelLeft(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="M9 4.5v15" />
+    </svg>
+  );
+}
+
+/** 发送/提交：圆形按钮里的上箭头。 */
+export function IconArrowUp(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 19.5V5M6 11l6-6 6 6" />
+    </svg>
+  );
+}

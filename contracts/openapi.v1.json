@@ -2919,6 +2919,51 @@
           }
         }
       }
+    },
+    "/api/v1/prompts/enhance": {
+      "post": {
+        "tags": [
+          "prompts"
+        ],
+        "summary": "增强提示词：把一句话需求补成可执行的指令（没模型时按本地规则补全）",
+        "description": "空文本在入口就拒掉：把空白喂给模型只会换回一句「请描述你的需求」。",
+        "operationId": "enhance_api_v1_prompts_enhance_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptEnhanceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptEnhanceOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "没写需求（全是空白）"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4675,6 +4720,73 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ProjectUpdateIn"
+      },
+      "PromptEnhanceIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "description": "当前输入框里的需求原文（上限 4000 字）"
+          },
+          "output_format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Format",
+            "description": "期望的产物格式（docx | pdf | xlsx | txt），只作为改写提示，不改变产物"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PromptEnhanceIn",
+        "description": "输入框右侧「增强提示词」的入参：就取当前输入框里的原文。"
+      },
+      "PromptEnhanceOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "增强后的提示词（直接替换输入框内容）"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "来源：model（模型改写）| rules（本地规则补全）"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "实际使用的模型名；rules 时为空串",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "description": "给用户的一句说明（本地补全时解释为什么）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "text",
+          "source"
+        ],
+        "title": "PromptEnhanceOut"
       },
       "RunCancelOut": {
         "properties": {

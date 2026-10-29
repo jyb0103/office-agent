@@ -5,6 +5,52 @@
 
 ## [Unreleased]
 
+### 变更（2026-10-29 第五十一轮：输入区入口收拢到加号 + 增强提示词）
+
+**1. 「文档类型」不再是独立入口，收进加号菜单**
+
+- 加号菜单新增分组「产物格式」：四项（docx / pdf / xlsx / txt）各带类型图标、
+  当前项打勾、与首个素材同格式的那项标「同素材」。选中即写入 `outputFormat` 并收起菜单，
+  走的是和「添加文件 / 审计用量」完全一致的菜单项路径（同样的行高、hover、图标尺寸）。
+- 底部工具栏删除独立的产物格式下拉（`aria-label="产物格式"` 的那颗胶囊不再存在），
+  工具栏从「+ / 格式 / 审批 / 技能」变成「+ / 审批 / 技能」，入口不再重复。
+
+**2. 审批策略也进菜单，但加号右边保留一颗胶囊**
+
+- 菜单新增分组「审批策略」：三项各带一句说明（始终询问 / 按需确认 / 全部允许），当前项打勾。
+- 加号右侧保留紧凑胶囊并**紧贴加号**：这是安全设置，用户需要一眼看到「Agent 现在能自己
+  干到什么程度」，完全藏进菜单会让人不敢发任务。两处读写同一份 `approvalMode`，不会各说各话。
+- 菜单加了 `max-h` + 滚动，小屏展开不会被窗口边缘截断。
+
+**3. 新增「增强提示词」**
+
+- 后端 `POST /api/v1/prompts/enhance`：把一句需求补成「任务 / 输出格式 / 篇幅 / 要求」，
+  真实模型改写时保留原意、不新增事实；**没配模型 / 超时 / 模型回了废稿**时退回本地规则版，
+  并在 `source`（model | rules）与 `note` 里说清来源——按钮不能变成报错入口。
+- 前端输入区右侧星形按钮：hover 提示「增强提示词」、请求中显示环形进度并置 `aria-busy`、
+  空输入把焦点送回输入框、失败保留原文并说明原因、成功后替换文本并聚焦。
+- 提示条新增 `tone`：成功用品牌色 info，不再复用警告黄（「已增强」画成警告色会让人以为出错）。
+- 校验：`text` 1–4000 字（全空白 400、超长 400），`output_format` 只作改写提示，不改变产物。
+
+**4. 测试与契约**
+
+- 后端 +24 条（增强器单元 16：清洗/规则/两种来源/失败降级；接口语义 8：空白/超长/坏 JSON/多余字段），
+  全量 `1324 passed / 42 skipped`。
+- 前端 +10 条（菜单 5：选项/切换/同素材/审批/独立入口已移除；增强 5：空输入/成功/规则兜底/失败/加载态），
+  全量 `1171 passed`；tsc / eslint / prettier 干净。
+- `contracts/openapi.v1.json` 与 `frontend/src/shared/api/generated/schema.d.ts` 重新生成
+  （54 条路径 / 66 个操作）。
+
+**5. 涉及文件**
+
+- 后端：`api/v1/prompts.py`（新）、`services/prompt_enhancer.py`（新）、
+  `api/v1/router.py`、`api/v1/schemas.py`、`tests/unit/test_prompt_enhancer.py`（新）、
+  `tests/api/test_semantics_prompts.py`（新）。
+- 前端：`features/workbench/components/Composer.tsx`（菜单重写 + 增强按钮）、
+  `features/workbench/api/prompts.ts`（新）、`components/Composer.test.tsx`、
+  `components/EmptyState.tsx`（文案改成「在输入框左侧的 + 里改选」）。
+- 契约：`contracts/openapi.v1.json`、`frontend/src/shared/api/generated/schema.d.ts`。
+
 ### 变更（2026-10-28 第五十轮：交付形态改成单文件 exe）
 
 **1. 别再发 248 MB 的整仓 zip：改成 37 MB 的单文件 exe**

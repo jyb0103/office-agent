@@ -691,3 +691,29 @@ class FeedbackOut(BaseModel):
     body: str = Field(description="邮件正文（可直接复制粘贴）")
     mailto: str = Field(description="mailto 链接；target 为空时也是空串")
     truncated: bool = Field(default=False, description="正文是否因过长被截断")
+
+
+# ---------- prompts ----------
+class PromptEnhanceIn(BaseModel):
+    """输入框右侧「增强提示词」的入参：就取当前输入框里的原文。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    text: str = Field(
+        min_length=1,
+        max_length=4000,
+        description="当前输入框里的需求原文（上限 4000 字）",
+    )
+    output_format: str | None = Field(
+        default=None,
+        max_length=16,
+        description="期望的产物格式（docx | pdf | xlsx | txt），只作为改写提示，不改变产物",
+    )
+
+
+class PromptEnhanceOut(BaseModel):
+    trace_id: str
+    text: str = Field(description="增强后的提示词（直接替换输入框内容）")
+    source: str = Field(description="来源：model（模型改写）| rules（本地规则补全）")
+    model: str = Field(default="", description="实际使用的模型名；rules 时为空串")
+    note: str = Field(default="", description="给用户的一句说明（本地补全时解释为什么）")
