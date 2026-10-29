@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from . import (
     approvals,
     artifacts,
+    desktop,
     extensions,
     feedback,
     files,
@@ -36,6 +37,7 @@ api_router.include_router(templates.router)
 api_router.include_router(skills.router)
 api_router.include_router(projects.router)
 api_router.include_router(storage.router)
+api_router.include_router(desktop.router)
 api_router.include_router(extensions.router)
 api_router.include_router(usage.router)
 api_router.include_router(feedback.router)

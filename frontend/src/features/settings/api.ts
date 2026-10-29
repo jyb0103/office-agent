@@ -210,6 +210,7 @@ export const settingsApi = {
           status: 'ok',
           version: 'mock',
           git_sha: 'mock',
+          git_sha_live: 'mock',
           mode: 'mock',
           provider: 'mock',
           model: 'mock-scripted',

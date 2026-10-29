@@ -2664,6 +2664,110 @@
         }
       }
     },
+    "/api/v1/desktop/package": {
+      "get": {
+        "tags": [
+          "desktop"
+        ],
+        "summary": "桌面端安装包：可交付状态 + 上次保存的位置",
+        "operationId": "get_desktop_package_api_v1_desktop_package_get",
+        "responses": {
+          "200": {
+            "description": "available=false 表示服务端没有安装包，前端退回下载链接",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopPackageOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/desktop/package/download": {
+      "post": {
+        "tags": [
+          "desktop"
+        ],
+        "summary": "把桌面端安装包保存到本机（默认系统下载目录）",
+        "operationId": "download_desktop_package_api_v1_desktop_package_download_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesktopDownloadIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "ok=false + error 表示没存成，记录会被清空",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopDownloadOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/desktop/package/reveal": {
+      "post": {
+        "tags": [
+          "desktop"
+        ],
+        "summary": "在文件管理器中定位已保存的安装包",
+        "operationId": "reveal_desktop_package_api_v1_desktop_package_reveal_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopActionOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/desktop/package/open": {
+      "post": {
+        "tags": [
+          "desktop"
+        ],
+        "summary": "打开已保存的安装包（重新安装 / 再次启动桌面端）",
+        "operationId": "open_desktop_package_api_v1_desktop_package_open_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesktopActionOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tools": {
       "get": {
         "tags": [
@@ -3869,6 +3973,234 @@
           "artifact_id"
         ],
         "title": "DeleteOut"
+      },
+      "DesktopActionOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "exists": {
+            "type": "boolean",
+            "title": "Exists",
+            "description": "动作前文件是否还在",
+            "default": false
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "ok"
+        ],
+        "title": "DesktopActionOut"
+      },
+      "DesktopDownloadIn": {
+        "properties": {
+          "target_dir": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Dir",
+            "description": "保存目录的绝对路径；空表示系统下载目录"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DesktopDownloadIn"
+      },
+      "DesktopDownloadOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path",
+            "description": "成功时的绝对路径"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesktopSavedOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "ok"
+        ],
+        "title": "DesktopDownloadOut"
+      },
+      "DesktopPackageOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "服务端有没有可交付的安装包"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "交付时的文件名"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "description": "安装包字节数；没有则为 0"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "description": "windows / macos / linux"
+          },
+          "default_dir": {
+            "type": "string",
+            "title": "Default Dir",
+            "description": "不指定目录时的默认保存位置（系统下载目录）"
+          },
+          "saved": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesktopSavedOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上次成功保存的记录"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "available",
+          "filename",
+          "size",
+          "platform",
+          "default_dir"
+        ],
+        "title": "DesktopPackageOut"
+      },
+      "DesktopSavedOut": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "保存完成时的绝对路径"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "文件名"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "description": "字节数"
+          },
+          "saved_at": {
+            "type": "string",
+            "title": "Saved At",
+            "description": "保存时间（ISO 8601）"
+          },
+          "exists": {
+            "type": "boolean",
+            "title": "Exists",
+            "description": "此刻文件是否还在；被删 / 被移走为 false"
+          },
+          "dir_exists": {
+            "type": "boolean",
+            "title": "Dir Exists",
+            "description": "所在目录是否还在"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "exists=false 时的原因说明"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "filename",
+          "size",
+          "saved_at",
+          "exists",
+          "dir_exists"
+        ],
+        "title": "DesktopSavedOut",
+        "description": "一次成功保存的记录（读取时现算文件是否还在）。"
       },
       "ErrorDetail": {
         "properties": {

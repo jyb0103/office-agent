@@ -819,6 +819,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/desktop/package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 桌面端安装包：可交付状态 + 上次保存的位置 */
+        get: operations["get_desktop_package_api_v1_desktop_package_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/desktop/package/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 把桌面端安装包保存到本机（默认系统下载目录） */
+        post: operations["download_desktop_package_api_v1_desktop_package_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/desktop/package/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 在文件管理器中定位已保存的安装包 */
+        post: operations["reveal_desktop_package_api_v1_desktop_package_reveal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/desktop/package/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 打开已保存的安装包（重新安装 / 再次启动桌面端） */
+        post: operations["open_desktop_package_api_v1_desktop_package_open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tools": {
         parameters: {
             query?: never;
@@ -1392,6 +1460,119 @@ export interface components {
              */
             trashed?: string[];
         };
+        /** DesktopActionOut */
+        DesktopActionOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Ok */
+            ok: boolean;
+            /** Path */
+            path?: string | null;
+            /**
+             * Exists
+             * @description 动作前文件是否还在
+             * @default false
+             */
+            exists: boolean;
+            /** Error */
+            error?: string | null;
+        };
+        /** DesktopDownloadIn */
+        DesktopDownloadIn: {
+            /**
+             * Target Dir
+             * @description 保存目录的绝对路径；空表示系统下载目录
+             */
+            target_dir?: string | null;
+        };
+        /** DesktopDownloadOut */
+        DesktopDownloadOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Path
+             * @description 成功时的绝对路径
+             */
+            path?: string | null;
+            saved?: components["schemas"]["DesktopSavedOut"] | null;
+            /** Error */
+            error?: string | null;
+        };
+        /** DesktopPackageOut */
+        DesktopPackageOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Available
+             * @description 服务端有没有可交付的安装包
+             */
+            available: boolean;
+            /**
+             * Filename
+             * @description 交付时的文件名
+             */
+            filename: string;
+            /**
+             * Size
+             * @description 安装包字节数；没有则为 0
+             */
+            size: number;
+            /**
+             * Platform
+             * @description windows / macos / linux
+             */
+            platform: string;
+            /**
+             * Default Dir
+             * @description 不指定目录时的默认保存位置（系统下载目录）
+             */
+            default_dir: string;
+            /** @description 上次成功保存的记录 */
+            saved?: components["schemas"]["DesktopSavedOut"] | null;
+        };
+        /**
+         * DesktopSavedOut
+         * @description 一次成功保存的记录（读取时现算文件是否还在）。
+         */
+        DesktopSavedOut: {
+            /**
+             * Path
+             * @description 保存完成时的绝对路径
+             */
+            path: string;
+            /**
+             * Filename
+             * @description 文件名
+             */
+            filename: string;
+            /**
+             * Size
+             * @description 字节数
+             */
+            size: number;
+            /**
+             * Saved At
+             * @description 保存时间（ISO 8601）
+             */
+            saved_at: string;
+            /**
+             * Exists
+             * @description 此刻文件是否还在；被删 / 被移走为 false
+             */
+            exists: boolean;
+            /**
+             * Dir Exists
+             * @description 所在目录是否还在
+             */
+            dir_exists: boolean;
+            /**
+             * Error
+             * @description exists=false 时的原因说明
+             */
+            error?: string | null;
+        };
         /** ErrorDetail */
         ErrorDetail: {
             /**
@@ -1556,9 +1737,15 @@ export interface components {
             version: string;
             /**
              * Git Sha
-             * @description 当前提交 SHA
+             * @description 当前提交 SHA（进程启动时载入的版本）
              */
             git_sha: string;
+            /**
+             * Git Sha Live
+             * @description 仓库当前 HEAD；与 git_sha 不同说明后端进程比代码旧，需要重启
+             * @default
+             */
+            git_sha_live: string;
             /**
              * Mode
              * @description mock | real
@@ -4752,6 +4939,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_desktop_package_api_v1_desktop_package_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description available=false 表示服务端没有安装包，前端退回下载链接 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopPackageOut"];
+                };
+            };
+        };
+    };
+    download_desktop_package_api_v1_desktop_package_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesktopDownloadIn"];
+            };
+        };
+        responses: {
+            /** @description ok=false + error 表示没存成，记录会被清空 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopDownloadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reveal_desktop_package_api_v1_desktop_package_reveal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopActionOut"];
+                };
+            };
+        };
+    };
+    open_desktop_package_api_v1_desktop_package_open_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DesktopActionOut"];
                 };
             };
         };
