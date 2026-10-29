@@ -22,6 +22,24 @@ from fastapi.staticfiles import StaticFiles
 # 这些前缀属于后端自己（接口、交互文档），SPA 兜底必须绕开
 _BACKEND_OWNED = ("api", "docs", "redoc", "openapi.json")
 
+# 每次都得回源的文件：入口 HTML 变了要立刻换掉；sw.js 变了要立刻触发 SW 更新检查。
+# 浏览器对 .js 默认会给一段启发式缓存，sw.js 被缓存住就等于「装成桌面端后永远停在旧版本」。
+_ALWAYS_REVALIDATE = {".html", ".webmanifest"}
+
+
+class ImmutableStaticFiles(StaticFiles):
+    """`/assets/*` 专用：vite 产物文件名带内容哈希，可以放心长缓存 + immutable。
+
+    默认的 StaticFiles 只回 `etag` / `last-modified`，浏览器每次仍要发一次条件请求；
+    带上 immutable 后连条件请求都省了，首屏和二次进入都快一截。因为文件名随内容变，
+    不存在「改了代码还拿到旧文件」的风险——旧文件本来也不会再被引用。
+    """
+
+    def file_response(self, *args, **kwargs):  # type: ignore[no-untyped-def]
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
 
 def _is_backend_path(relative: str) -> bool:
     head = relative.split("/", 1)[0]
@@ -29,12 +47,12 @@ def _is_backend_path(relative: str) -> bool:
 
 
 def _cache_control(target: Path) -> str:
-    """带哈希的构建产物可以长缓存；入口 HTML 必须每次回源，否则更新后白屏。"""
-    if target.suffix == ".html":
+    """带哈希的构建产物可以长缓存；入口 HTML / SW / manifest 必须每次回源，否则更新后还是旧界面。"""
+    if target.suffix in _ALWAYS_REVALIDATE:
         return "no-cache"
     if "assets" in target.parts:
         return "public, max-age=31536000, immutable"
-    return "public, max-age=3600"
+    return "no-cache"
 
 
 def mount_spa(app: FastAPI, dist: Path) -> None:
@@ -43,7 +61,11 @@ def mount_spa(app: FastAPI, dist: Path) -> None:
     index = root / "index.html"
     assets = root / "assets"
     if assets.is_dir():
-        app.mount("/assets", StaticFiles(directory=str(assets)), name="spa-assets")
+        app.mount(
+            "/assets",
+            ImmutableStaticFiles(directory=str(assets)),
+            name="spa-assets",
+        )
 
     @app.get("/{spa_path:path}", include_in_schema=False)
     async def spa_fallback(spa_path: str) -> FileResponse:
@@ -60,4 +82,4 @@ def mount_spa(app: FastAPI, dist: Path) -> None:
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
-__all__ = ["mount_spa"]
+__all__ = ["ImmutableStaticFiles", "mount_spa"]

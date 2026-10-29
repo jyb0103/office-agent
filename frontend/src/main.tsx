@@ -1,12 +1,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './app/App';
+import { logBuildInfo } from './shared/lib/build-info';
 import { watchForRebuild } from './shared/lib/build-watch';
 import { initTheme } from './shared/lib/theme';
 import './styles/tokens.css';
 
 // 首屏渲染前定好主题与缩放，避免浅色闪一下再切深色
 initTheme();
+
+// 控制台留一行构建号：本地看到的界面和预期不一致时，先对一下这是哪一版
+logBuildInfo();
 
 const container = document.getElementById('root');
 if (!container) {

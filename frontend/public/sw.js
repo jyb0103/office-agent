@@ -12,9 +12,10 @@
  * - /api/ 一律不缓存（数据必须实时，缓存了会看到旧会话/旧产物）。
  */
 
-/* v3：全站底色收成一档、文档标题栏改用页面底色（theme_color / manifest 都变了）。
-   老缓存里存着旧的 index.html 与 manifest，bump 一次让装过的机器真的换过来。 */
-const VERSION = 'v3';
+/* 版本号由构建注入（vite.config.ts 的 swVersionPlugin 把 __SW_VERSION__ 换成
+   `<git sha>-<构建时间>`）。写死常量的话每次构建字节相同，浏览器认为 SW 没变，
+   装成桌面端的窗口就会一直用缓存里的旧外壳——那正是「本地看起来和预览不一样」的成因之一。 */
+const VERSION = '__SW_VERSION__';
 const SHELL_CACHE = `office-agent-shell-${VERSION}`;
 const ASSET_CACHE = `office-agent-assets-${VERSION}`;
 const SHELL_FILES = ['/', '/index.html', '/manifest.webmanifest'];

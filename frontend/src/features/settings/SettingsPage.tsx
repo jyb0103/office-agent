@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { providerLabel } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
+import { BUILD_ID, onStaleBuild } from '../../shared/lib/build-info';
 import { resetUiScale, setTheme, setUiScale, useTheme, useUiScale } from '../../shared/lib/theme';
 import {
   IconCheck,
@@ -69,6 +70,8 @@ export function SettingsPage() {
   const [models, setModels] = useState<ModelOut[]>([]);
   const [tools, setTools] = useState<ToolOut[]>([]);
   const [health, setHealth] = useState<HealthOut | null>(null);
+  // 前端产物比后端旧时（没重新构建）在这里标出来，省得「看到的界面和代码对不上」变成悬案
+  const [staleBuild, setStaleBuild] = useState<{ frontend: string; backend: string } | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -95,6 +98,8 @@ export function SettingsPage() {
   const [savingDir, setSavingDir] = useState(false);
   const theme = useTheme();
   const uiScale = useUiScale();
+
+  useEffect(() => onStaleBuild((detail) => setStaleBuild(detail)), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -649,7 +654,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="界面缩放"
-                  description="整体缩放字号与间距，100% 最紧凑，85% 最宽松"
+                  description="整体缩放字号与间距：100% 最大、85% 最紧凑。100% 时字号落在整数像素，小字最锐利；85%~95% 更紧凑，但在 125%/150% 缩放的屏幕上会略显发虚"
                   stacked
                 >
                   <div className="flex items-center gap-3">
@@ -710,6 +715,19 @@ export function SettingsPage() {
                   <SettingRow title="版本" description="当前安装的版本与提交">
                     <span className="font-mono text-caption text-ink-soft">
                       {health ? `${health.version} · ${health.git_sha.slice(0, 7)}` : '—'}
+                    </span>
+                  </SettingRow>
+                  <SettingRow
+                    title="前端构建"
+                    description="界面这一份产物的构建号；比后端旧说明没重新构建（跑 exe 还要重打包）"
+                  >
+                    <span className="flex items-center gap-1.5 text-caption">
+                      <span className="font-mono text-ink-soft">{BUILD_ID}</span>
+                      {staleBuild ? (
+                        <span className="rounded-chip border border-warn-line bg-warn-soft px-1.5 py-[1px] text-warn">
+                          落后于后端 {staleBuild.backend}
+                        </span>
+                      ) : null}
                     </span>
                   </SettingRow>
                   <SettingRow title="引擎" description="配置值 / 实际生效值">

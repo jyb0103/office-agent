@@ -257,11 +257,37 @@ def npm_command() -> str | None:
     return None
 
 
+def _frontend_sources_newer_than_dist() -> bool:
+    """源码里有没有比 `dist/index.html` 更新的文件——有就说明改了代码没重新构建。
+
+    这不是洁癖：`frontend/dist` 不进版本库，`git pull` 之后直接启动会跑上一版界面，
+    用户看到的是「样式变差了/少了个改动」，排查半天才发现跑的是旧产物。
+    """
+    if not DIST_INDEX.is_file():
+        return True
+    dist_mtime = DIST_INDEX.stat().st_mtime
+    roots = [FRONTEND_DIR / "src", FRONTEND_DIR / "public"]
+    for directory in roots:
+        if not directory.is_dir():
+            continue
+        for path in directory.rglob("*"):
+            if path.is_file() and path.stat().st_mtime > dist_mtime:
+                return True
+    for name in ("index.html", "vite.config.ts", "package.json", "package-lock.json"):
+        target = FRONTEND_DIR / name
+        if target.is_file() and target.stat().st_mtime > dist_mtime:
+            return True
+    return False
+
+
 def ensure_frontend(rebuild: bool) -> None:
-    """界面是构建产物；没构建过就用 npm 构建一次（只有这一步需要 Node）。"""
-    if DIST_INDEX.is_file() and not rebuild:
-        detail("界面已就绪（frontend/dist）")
+    """界面是构建产物；没构建过、或源码比产物新，就用 npm 构建一次（只有这一步需要 Node）。"""
+    stale = _frontend_sources_newer_than_dist()
+    if DIST_INDEX.is_file() and not rebuild and not stale:
+        detail("界面已就绪（frontend/dist，且不比源码旧）")
         return
+    if DIST_INDEX.is_file() and stale:
+        detail("界面产物比源码旧（改过代码没重新构建），先重新生成一次...")
 
     npm = npm_command()
     if npm is None:
@@ -395,8 +421,14 @@ def check_report(python: Path, port: int) -> bool:
     say(f"  Python      {'OK ' + version_text if version else '缺失'}")
     say(f"  运行环境    {'OK' if python.is_file() else '未创建'} {python}")
     say(f"  依赖        {'OK' if deps_installed(python) else '未安装'}")
-    say(f"  界面产物    {'OK' if DIST_INDEX.is_file() else '未构建'} {DIST_INDEX}")
-    say(f"  Node.js     {npm_command() or '未安装（只在没构建过界面时才需要）'}")
+    if not DIST_INDEX.is_file():
+        spa_state = "未构建"
+    elif _frontend_sources_newer_than_dist():
+        spa_state = "比源码旧（启动时会自动重建）"
+    else:
+        spa_state = "OK"
+    say(f"  界面产物    {spa_state} {DIST_INDEX}")
+    say(f"  Node.js     {npm_command() or '未安装（只在需要构建界面时才需要）'}")
     say(f"  端口 {port}    {'空闲' if port_free(port) else '被占用'}")
     return (
         version is not None and python.is_file() and deps_installed(python) and DIST_INDEX.is_file()
