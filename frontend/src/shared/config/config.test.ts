@@ -15,6 +15,7 @@ import {
 import {
   DEFAULT_OUTPUT_FORMAT,
   OUTPUT_FORMATS,
+  OUTPUT_FORMAT_COMPACT,
   OUTPUT_FORMAT_LABELS,
   OUTPUT_FORMAT_SHORT,
   defaultFormatForUploads,
@@ -114,6 +115,16 @@ describe('output-formats', () => {
     for (const format of OUTPUT_FORMATS) {
       expect(OUTPUT_FORMAT_LABELS[format]).toBeTruthy();
       expect(OUTPUT_FORMAT_SHORT[format]).toBe(format);
+    }
+  });
+
+  it('中等标签去掉后缀括号，仍能认出是哪个格式', () => {
+    for (const format of OUTPUT_FORMATS) {
+      const compact = OUTPUT_FORMAT_COMPACT[format];
+      expect(compact).toBeTruthy();
+      // 折叠行右侧位置窄，括号里的后缀交给二级面板去说
+      expect(compact).not.toContain('（');
+      expect(OUTPUT_FORMAT_LABELS[format].startsWith(compact)).toBe(true);
     }
   });
 

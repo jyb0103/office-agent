@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   APPROVAL_MODES,
@@ -7,6 +7,7 @@ import {
 } from '../../../shared/config/approval-modes';
 import {
   OUTPUT_FORMATS,
+  OUTPUT_FORMAT_COMPACT,
   OUTPUT_FORMAT_LABELS,
   extOfFilename,
 } from '../../../shared/config/output-formats';
@@ -150,37 +151,167 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
   );
 }
 
+/** 菜单里二级分组的选项：图标沿用产物中心的类型图标，用户不用重新认一遍 */
+interface MenuGroupOption<T extends string> {
+  value: T;
+  label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  /** 右侧备注（如「同素材」） */
+  note?: string;
+}
+
+/**
+ * 菜单里的一个「悬停展开」分组：折叠时只占一行（带当前值），
+ * 指针移上去才在右侧弹出二级面板，选完即收。
+ *
+ * 为什么不直接把选项平铺在菜单里：产物格式四项 + 三条跳转叠起来接近一屏，
+ * 菜单像一张设置页；折叠成一行后菜单整体只有五行的体积，需要改格式时多移动一次鼠标即可。
+ */
+function ComposerMenuGroup<T extends string>({
+  label,
+  icon: GroupIcon,
+  summary,
+  options,
+  value,
+  open,
+  onOpen,
+  onLeave,
+  onClose,
+  onSelect,
+}: {
+  label: string;
+  icon: ComponentType<{ size?: number; className?: string }>;
+  /** 收起状态下也看得到「现在选的是哪个」 */
+  summary: string;
+  options: MenuGroupOption<T>[];
+  value: T;
+  open: boolean;
+  onOpen: () => void;
+  onLeave: () => void;
+  onClose: () => void;
+  onSelect: (next: T) => void;
+}) {
+  const flyoutRef = useRef<HTMLDivElement>(null);
+  /** 二级面板顶到视口边缘时整体内收的距离 */
+  const [shift, setShift] = useState({ x: 0, y: 0 });
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setShift({ x: 0, y: 0 });
+      return;
+    }
+    const element = flyoutRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const overflowRight = rect.right - (window.innerWidth - 8);
+    const overflowBottom = rect.bottom - (window.innerHeight - 8);
+    const overflowTop = 8 - rect.top;
+    setShift({
+      x: overflowRight > 0 ? -overflowRight : 0,
+      y: overflowBottom > 0 ? -overflowBottom : overflowTop > 0 ? overflowTop : 0,
+    });
+  }, [open]);
+
+  const rowClass =
+    'flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
+
+  return (
+    <div className="relative" onPointerEnter={onOpen} onPointerLeave={onLeave}>
+      <button
+        type="button"
+        role="menuitem"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        // 触屏没有悬停：点一下也能开；键盘 Tab 到这一行同样展开
+        onFocus={onOpen}
+        onClick={() => (open ? onClose() : onOpen())}
+        className={`${rowClass} ${open ? 'bg-surface-hover text-ink' : ''}`}
+      >
+        <GroupIcon size={15} className={open ? 'text-brand' : 'text-muted'} />
+        {/* 分组名不参与压缩：被省略号截成「产物…」等于没写 */}
+        <span className="shrink-0">{label}</span>
+        <span className="ml-auto min-w-0 truncate text-caption text-faint">{summary}</span>
+        <IconChevronRight
+          size={12}
+          className={`shrink-0 text-faint transition-[translate] duration-[var(--dur-feedback)] ${
+            open ? 'translate-x-0.5 text-muted' : ''
+          }`}
+        />
+      </button>
+
+      {/* 收起时用 visibility + inert 藏起来：既不可点、也不进 Tab 和无障碍树，还能保留淡出过渡 */}
+      <div
+        ref={flyoutRef}
+        role="menu"
+        aria-label={label}
+        aria-hidden={open ? undefined : true}
+        inert={!open}
+        style={{ marginTop: shift.y, marginLeft: shift.x }}
+        className={`absolute top-0 left-full z-10 pl-1.5 transition-[opacity,translate,visibility] duration-[var(--dur-enter)] ease-[var(--ease-out)] ${
+          open
+            ? 'visible translate-x-0 opacity-100'
+            : 'pointer-events-none invisible -translate-x-1 opacity-0'
+        }`}
+      >
+        <div className="w-[13.5rem] rounded-card border border-line bg-surface p-1 shadow-pop">
+          {options.map((option) => {
+            const OptionIcon = option.icon;
+            const selected = option.value === value;
+            return (
+              <button
+                key={option.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={selected}
+                className={`${rowClass} ${selected ? 'text-ink' : ''}`}
+                onClick={() => onSelect(option.value)}
+              >
+                <OptionIcon size={15} className={selected ? 'text-brand' : 'text-muted'} />
+                <span className={`flex-1 truncate ${selected ? 'font-medium' : ''}`}>
+                  {option.label}
+                </span>
+                {option.note ? (
+                  <span className="shrink-0 text-[10px] text-faint">{option.note}</span>
+                ) : null}
+                {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * 输入框左侧「+」：圆形按钮 + 弹出菜单。
  *
- * 这里是输入区的**唯一设置入口**：添加文件、产物格式、审批策略，再加上审计用量 /
- * 产物中心 / 设置。以前「产物格式」和「审批策略」各自占一个胶囊按钮，三个控件挤在一行，
- * 用户每次都要在「这是什么」「选哪个」上花两次注意力；收进菜单后工具栏只剩两个真正常用的
- * 动作（附件 / 技能），格式与审批变成「需要时才展开」的二级设置。
+ * 这里是输入区的**唯一设置入口**：添加文件、产物格式，再加上审计用量 / 产物中心 / 设置。
+ * 菜单整体压到纯黑（`menu-on-dark` 会就地换一套亮色令牌），并且只保留五行的体积：
  *
- * 留一个例外：审批策略在加号右边仍有一个胶囊。它是安全相关设置，用户需要一眼看到
- * 「现在 Agent 能自己干到什么程度」，藏进菜单会让人不敢发任务。两处读写同一份状态。
+ * - 审批策略**不再出现在面板里**——加号右边本来就有一个常驻胶囊，同一份状态抄两遍
+ *   只会让人怀疑「两边是不是不一样」，删除面板内部那一份，胶囊成为唯一入口；
+ * - 剩下的产物格式折叠成一行（右侧显示当前值），悬停才弹出四选一，
+ *   需要时才展开的二级设置不该在菜单里常驻四行。
  */
 function ComposerPlusMenu({
   disabled,
   onAddFiles,
   outputFormat,
   onOutputFormatChange,
-  approvalMode,
-  onApprovalModeChange,
   uploads,
 }: {
   disabled?: boolean;
   onAddFiles: () => void;
   outputFormat: OutputFormat;
   onOutputFormatChange: (format: OutputFormat) => void;
-  approvalMode: ApprovalMode;
-  onApprovalModeChange: (mode: ApprovalMode) => void;
   /** 用来标出「和第一个素材同格式」的那一项（对应原下拉里的「默认·同素材」） */
   uploads: UploadItem[];
 }) {
   const [open, setOpen] = useState(false);
+  const [formatGroupOpen, setFormatGroupOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -188,7 +319,13 @@ function ComposerPlusMenu({
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false);
+      if (event.key !== 'Escape') return;
+      // Esc 先收二级面板，再收整张菜单：两次按键的粒度符合「一层一层退出」
+      if (formatGroupOpen) {
+        setFormatGroupOpen(false);
+        return;
+      }
+      setOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
@@ -196,18 +333,45 @@ function ComposerPlusMenu({
       document.removeEventListener('mousedown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown);
     };
+  }, [open, formatGroupOpen]);
+
+  // 菜单收起时二级面板一并归位，下次打开不会「记忆」着上次展开的分组
+  useEffect(() => {
+    if (!open) setFormatGroupOpen(false);
   }, [open]);
+
+  useEffect(
+    () => () => {
+      if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
+  /** 鼠标从行移到二级面板要跨过 6px 间隙，留一点宽容时间，别一闪就收 */
+  const scheduleGroupClose = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => setFormatGroupOpen(false), 160);
+  };
+  const openFormatGroup = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    setFormatGroupOpen(true);
+  };
 
   const rowClass =
     'flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
-  const groupTitleClass = 'px-2.5 pt-2 pb-1 text-[10px] font-semibold tracking-wide text-faint';
 
   const sourceFormat = uploads.length > 0 ? extOfFilename(uploads[0]?.filename ?? '') : '';
+  const formatOptions: MenuGroupOption<OutputFormat>[] = OUTPUT_FORMATS.map((format) => ({
+    value: format,
+    label: OUTPUT_FORMAT_LABELS[format],
+    icon: FORMAT_ICONS[format],
+    note: sourceFormat === format ? '同素材' : undefined,
+  }));
 
   const trigger = (
     <button
       type="button"
-      aria-label={`更多输入选项（产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}，审批 ${APPROVAL_MODE_LABELS[approvalMode]}）`}
+      aria-label={`更多输入选项（产物 ${OUTPUT_FORMAT_LABELS[outputFormat]}）`}
       aria-expanded={open}
       aria-haspopup="menu"
       disabled={disabled}
@@ -237,7 +401,8 @@ function ComposerPlusMenu({
         <div
           role="menu"
           aria-label="更多输入选项"
-          className="absolute bottom-full left-0 z-30 mb-2 max-h-[min(74vh,34rem)] w-[16rem] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-pop"
+          onPointerLeave={scheduleGroupClose}
+          className="menu-on-dark absolute bottom-full left-0 z-30 mb-2 w-[16rem] rounded-card border border-line bg-black p-1 shadow-pop"
         >
           <button
             type="button"
@@ -249,87 +414,44 @@ function ComposerPlusMenu({
             }}
           >
             <IconPaperclip size={15} className="text-muted" />
-            添加文件
-            <IconChevronRight size={12} className="ml-auto text-faint" />
+            <span className="flex-1 truncate">添加文件</span>
+            <IconChevronRight size={12} className="shrink-0 text-faint" />
           </button>
 
           <div className="my-1 h-px bg-line" />
-          <div className={groupTitleClass}>产物格式</div>
-          {OUTPUT_FORMATS.map((format) => {
-            const FormatIcon = FORMAT_ICONS[format];
-            const selected = format === outputFormat;
-            return (
-              <button
-                key={format}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className={rowClass}
-                onClick={() => {
-                  onOutputFormatChange(format);
-                  setOpen(false);
-                }}
-              >
-                <FormatIcon size={15} className={selected ? 'text-brand' : 'text-muted'} />
-                <span className={`flex-1 truncate ${selected ? 'font-medium text-ink' : ''}`}>
-                  {OUTPUT_FORMAT_LABELS[format]}
-                </span>
-                {sourceFormat === format ? (
-                  <span className="shrink-0 text-[10px] text-faint">同素材</span>
-                ) : null}
-                {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
-              </button>
-            );
-          })}
+
+          <ComposerMenuGroup
+            label="产物格式"
+            icon={IconFile}
+            summary={OUTPUT_FORMAT_COMPACT[outputFormat]}
+            options={formatOptions}
+            value={outputFormat}
+            open={formatGroupOpen}
+            onOpen={openFormatGroup}
+            onLeave={scheduleGroupClose}
+            onClose={() => setFormatGroupOpen(false)}
+            onSelect={(format) => {
+              onOutputFormatChange(format);
+              setOpen(false);
+            }}
+          />
 
           <div className="my-1 h-px bg-line" />
-          <div className={groupTitleClass}>审批策略</div>
-          {APPROVAL_MODES.map((mode) => {
-            const selected = mode === approvalMode;
-            return (
-              <button
-                key={mode}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className={`${rowClass} items-start py-1.5`}
-                onClick={() => {
-                  onApprovalModeChange(mode);
-                  setOpen(false);
-                }}
-              >
-                <IconShield
-                  size={15}
-                  className={`mt-px shrink-0 ${selected ? 'text-brand' : 'text-muted'}`}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className={`block ${selected ? 'font-medium text-ink' : ''}`}>
-                    {APPROVAL_MODE_LABELS[mode]}
-                  </span>
-                  <span className="mt-0.5 block text-[10px] leading-snug text-faint">
-                    {APPROVAL_MODE_HINTS[mode]}
-                  </span>
-                </span>
-                {selected ? <IconCheck size={12} className="mt-1 shrink-0 text-brand" /> : null}
-              </button>
-            );
-          })}
 
-          <div className="my-1 h-px bg-line" />
           <Link to="/audit" role="menuitem" onClick={() => setOpen(false)} className={rowClass}>
             <IconGauge size={15} className="text-muted" />
-            审计用量
-            <IconChevronRight size={12} className="ml-auto text-faint" />
+            <span className="flex-1 truncate">审计用量</span>
+            <IconChevronRight size={12} className="shrink-0 text-faint" />
           </Link>
           <Link to="/artifacts" role="menuitem" onClick={() => setOpen(false)} className={rowClass}>
             <IconFile size={15} className="text-muted" />
-            产物中心
-            <IconChevronRight size={12} className="ml-auto text-faint" />
+            <span className="flex-1 truncate">产物中心</span>
+            <IconChevronRight size={12} className="shrink-0 text-faint" />
           </Link>
           <Link to="/settings" role="menuitem" onClick={() => setOpen(false)} className={rowClass}>
             <IconSettings size={15} className="text-muted" />
-            设置
-            <IconChevronRight size={12} className="ml-auto text-faint" />
+            <span className="flex-1 truncate">设置</span>
+            <IconChevronRight size={12} className="shrink-0 text-faint" />
           </Link>
         </div>
       ) : null}
@@ -789,15 +911,13 @@ export function Composer({
             onAddFiles={() => fileInputRef.current?.click()}
             outputFormat={outputFormat}
             onOutputFormatChange={onOutputFormatChange}
-            approvalMode={approvalMode ?? 'risky'}
-            onApprovalModeChange={(mode) => onApprovalModeChange?.(mode)}
             uploads={uploads}
           />
 
           {/*
            * 审批策略是安全设置，不能只藏在菜单里：紧贴加号留一个胶囊，
            * 一眼能看到「Agent 现在能自己干到什么程度」，点开也能就地改。
-           * 产物格式则完全交给菜单——它每次任务都会随素材自动定，不需要常驻占位。
+           * 菜单里不再重复一份——两处入口同一份状态，删掉菜单内那份反而更清楚。
            */}
           <Select
             value={approvalMode ?? 'risky'}
@@ -811,7 +931,7 @@ export function Composer({
             ariaLabel="审批策略"
             variant="pill"
             leading={<IconShield size={11} />}
-            hint="Agent 能自己干到什么程度（菜单里也能改）"
+            hint="Agent 能自己干到什么程度"
           />
           {skillsSlot}
 

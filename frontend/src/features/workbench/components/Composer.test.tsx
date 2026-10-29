@@ -275,7 +275,7 @@ describe('Composer 排队', () => {
 });
 
 /* ------------------------------------------------------------------ */
-/* 加号菜单：产物格式 / 审批策略内化（第五十一轮）                       */
+/* 加号菜单：产物格式折叠成悬停展开一行（第五十三轮）                     */
 /* ------------------------------------------------------------------ */
 
 describe('Composer 加号菜单', () => {
@@ -307,16 +307,39 @@ describe('Composer 加号菜单', () => {
     return { onOutputFormatChange, onApprovalModeChange };
   }
 
-  it('菜单里列出四种产物格式，并勾出当前选中的那一项', () => {
+  /** 悬停分组行：React 的 onPointerEnter 由 pointerover 合成，测试里用 pointerOver 触发 */
+  function hoverFormatGroup() {
+    fireEvent.pointerOver(screen.getByRole('menuitem', { name: /产物格式/ }));
+  }
+
+  it('默认收起：产物格式只占一行，收起时也看得到当前值', () => {
     renderMenu({ outputFormat: 'docx' });
+    const group = screen.getByRole('menuitem', { name: /产物格式/ });
+
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    // 收起时右侧显示当前值（用中等长度标签，窄行里不会把分组名挤掉）
+    expect(group).toHaveTextContent('产物格式Word 文档');
+    // 折叠状态下四项不渲染在无障碍树里，菜单才够紧凑
+    expect(screen.queryByRole('menuitemradio', { name: /PDF 文档（pdf）/ })).toBeNull();
+  });
+
+  it('悬停才展开四种产物格式，并勾出当前选中的那一项', () => {
+    renderMenu({ outputFormat: 'docx' });
+    hoverFormatGroup();
+
+    expect(screen.getByRole('menuitem', { name: /产物格式/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(screen.getByRole('menuitemradio', { name: /Word 文档（docx）/ })).toBeChecked();
     expect(screen.getByRole('menuitemradio', { name: /PDF 文档（pdf）/ })).not.toBeChecked();
     expect(screen.getByRole('menuitemradio', { name: /Excel 表格（xlsx）/ })).not.toBeChecked();
     expect(screen.getByRole('menuitemradio', { name: /纯文本（txt）/ })).not.toBeChecked();
   });
 
-  it('在菜单里换格式：回调正确的类型并收起菜单', () => {
+  it('在展开的分组里换格式：回调正确的类型并收起菜单', () => {
     const { onOutputFormatChange } = renderMenu();
+    hoverFormatGroup();
     fireEvent.click(screen.getByRole('menuitemradio', { name: /Excel 表格（xlsx）/ }));
 
     expect(onOutputFormatChange).toHaveBeenCalledWith('xlsx');
@@ -325,6 +348,7 @@ describe('Composer 加号菜单', () => {
 
   it('和素材同格式的那一项标出「同素材」', () => {
     renderMenu({ uploads: [upload({ filename: '台账.xlsx', ext: '.xlsx' })] });
+    hoverFormatGroup();
     const xlsx = screen.getByRole('menuitemradio', { name: /Excel 表格（xlsx）/ });
     expect(xlsx).toHaveTextContent('同素材');
     expect(screen.getByRole('menuitemradio', { name: /Word 文档（docx）/ })).not.toHaveTextContent(
@@ -332,11 +356,35 @@ describe('Composer 加号菜单', () => {
     );
   });
 
-  it('菜单里也能改审批策略（与加号右边的胶囊读同一份状态）', () => {
+  it('面板里不再有审批策略：外部胶囊是唯一入口', () => {
     const { onApprovalModeChange } = renderMenu();
-    expect(screen.getByRole('menuitemradio', { name: /按需确认/ })).toBeChecked();
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /全部允许/ }));
+    hoverFormatGroup();
+
+    expect(screen.queryByRole('menuitemradio', { name: /按需确认/ })).toBeNull();
+    expect(screen.queryByRole('menuitemradio', { name: /全部允许/ })).toBeNull();
+    // 外部胶囊仍在，且没有被菜单改动过
+    fireEvent.click(screen.getByLabelText('审批策略'));
+    fireEvent.click(screen.getByRole('option', { name: /全部允许/ }));
     expect(onApprovalModeChange).toHaveBeenCalledWith('all_allow');
+  });
+
+  it('Esc 先收二级面板，再按一次才收整张菜单', () => {
+    renderMenu();
+    hoverFormatGroup();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menuitemradio', { name: /PDF 文档（pdf）/ })).toBeNull();
+    expect(screen.getByRole('menu', { name: '更多输入选项' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('面板是纯黑底（深色令牌就地面板生效，不跟主题走）', () => {
+    renderMenu();
+    expect(screen.getByRole('menu', { name: '更多输入选项' })).toHaveClass(
+      'bg-black',
+      'menu-on-dark',
+    );
   });
 
   it('产物格式不再有独立入口，审批胶囊仍在并排在加号后面', () => {

@@ -28,6 +28,18 @@ export const OUTPUT_FORMAT_SHORT: Record<OutputFormat, string> = {
   txt: 'txt',
 };
 
+/**
+ * 中等长度标签：去掉后缀括号，只留看得懂的名字。
+ * 给「产物格式」这种折叠行的右侧当前值用——那一行宽度有限，
+ * 完整标签（Word 文档（docx））会把左侧的分组名挤成省略号。
+ */
+export const OUTPUT_FORMAT_COMPACT: Record<OutputFormat, string> = {
+  docx: 'Word 文档',
+  pdf: 'PDF 文档',
+  xlsx: 'Excel 表格',
+  txt: '纯文本',
+};
+
 export function isOutputFormat(value: string): value is OutputFormat {
   return (OUTPUT_FORMATS as readonly string[]).includes(value);
 }
