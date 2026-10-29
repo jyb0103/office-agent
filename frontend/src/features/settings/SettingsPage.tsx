@@ -11,7 +11,6 @@ import {
   IconShield,
   IconSparkle,
   IconSun,
-  IconTerminal,
 } from '../../shared/ui/Icons';
 import { PageShell } from '../../shared/ui/PageShell';
 import { Badge, Button, Card, CardError, CardLoading } from '../../shared/ui/primitives';
@@ -29,7 +28,7 @@ import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut, ToolOut } fro
 import type { FormState } from './form';
 import type { HealthOut, SettingsUpdateIn } from '../../shared/api/types';
 
-type SectionKey = 'model' | 'runtime' | 'approval' | 'appearance' | 'data' | 'about';
+type SectionKey = 'model' | 'approval' | 'appearance' | 'data' | 'about';
 
 const SECTIONS: {
   group: string;
@@ -39,7 +38,6 @@ const SECTIONS: {
     group: '功能',
     items: [
       { key: 'model', label: '模型与运行', icon: IconSparkle },
-      { key: 'runtime', label: '运行时', icon: IconTerminal },
       { key: 'approval', label: '审批与安全', icon: IconShield },
     ],
   },
@@ -568,46 +566,6 @@ export function SettingsPage() {
                   }}
                 />
               </>
-            ) : null}
-
-            {section === 'runtime' ? (
-              <SettingSection
-                title="运行时"
-                description="内置 Python 运行时：让 Agent 用脚本改文档、汇总表格，而不是只能套模板。"
-                action={<Badge tone="ok">已启用</Badge>}
-              >
-                <SettingRow
-                  title="Python 脚本"
-                  description="工具 code.run_python：脚本可读素材、写产物，执行完自动登记到产物中心"
-                >
-                  <Badge tone="brand">code.run_python</Badge>
-                </SettingRow>
-                <SettingRow
-                  title="工作目录"
-                  description="每次运行独立目录，脚本在此读写，不污染仓库"
-                >
-                  <span className="truncate rounded-chip bg-surface-soft px-2 py-1 font-mono text-caption text-ink-soft">
-                    data/workspace/&lt;run_id&gt;
-                  </span>
-                </SettingRow>
-                <SettingRow title="限制" description="超时与输出上限，防止脚本跑飞或刷屏">
-                  <span className="text-caption text-ink-soft">30 秒 · 输出截断 8k 字符</span>
-                </SettingRow>
-                <SettingRow
-                  title="环境隔离"
-                  description="子进程只继承 PATH 等基础变量，不继承任何 API Key / token"
-                >
-                  <Badge tone="ok">已脱敏</Badge>
-                </SettingRow>
-                <SettingRow
-                  title="审批"
-                  description="脚本执行属高风险动作，需在「审批与安全」里勾选后才放行"
-                >
-                  <Badge tone={form.approvalRules.includes('code.run_python') ? 'warn' : 'neutral'}>
-                    {form.approvalRules.includes('code.run_python') ? '需确认' : '未勾选'}
-                  </Badge>
-                </SettingRow>
-              </SettingSection>
             ) : null}
 
             {section === 'approval' ? (

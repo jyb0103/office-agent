@@ -133,7 +133,7 @@ export function ChatStream({
         data-testid="chat-stream"
       >
         {/* 中间过程都收进「执行过程」一行，条目间距同步收紧，一屏能看到更多上下文 */}
-        <div className="mx-auto flex min-h-full w-full max-w-[48.75rem] flex-col gap-3">
+        <div className="mx-auto flex min-h-full w-full max-w-[52rem] flex-col gap-3">
           {items.length === 0 ? emptyState : null}
           {blocks.map((block) => {
             // 两条以上中间过程才值得收成一组；单独一条本来就是一行流水

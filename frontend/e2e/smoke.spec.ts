@@ -142,8 +142,14 @@ test.describe('Mock 模式：新交互', () => {
 
     // 项目区常驻
     await expect(rail.getByRole('button', { name: '添加项目' })).toBeVisible();
-    // 底部换成身份信息，主题开关仍在对话区标题行
-    await expect(rail.getByText('本机 · 演示环境')).toBeVisible();
+    // 底部身份卡已删（第五十四轮）：那块高度直接交给会话列表，列表铺到面板底沿
+    await expect(rail.getByText('本机 · 演示环境')).toHaveCount(0);
+    const railBox = await rail.boundingBox();
+    const listBox = await page.getByTestId('session-list').boundingBox();
+    expect(
+      railBox && listBox && railBox.y + railBox.height - (listBox.y + listBox.height),
+    ).toBeLessThan(12);
+    // 主题开关不在左栏（在对话区标题行）
     await expect(rail.getByRole('button', { name: /切换到(浅色|深色)主题/ })).toHaveCount(0);
   });
 

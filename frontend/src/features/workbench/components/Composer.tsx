@@ -758,7 +758,7 @@ export function Composer({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[51.25rem] px-gutter pt-1 pb-[clamp(0.75rem,2.2vh,1.25rem)]">
+    <div className="mx-auto w-full max-w-[54.5rem] px-gutter pt-1 pb-[clamp(0.75rem,2.2vh,1.25rem)]">
       {/* 排队中的任务：上一个任务跑完后自动接着执行，先在这儿让用户看得见、改得动 */}
       <QueuedMessages
         items={queue}

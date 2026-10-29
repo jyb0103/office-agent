@@ -251,7 +251,7 @@ export function WorkbenchPage() {
         />
 
         {state.usage ? (
-          <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter pt-1">
+          <div className="mx-auto w-full max-w-[54.5rem] shrink-0 px-gutter pt-1">
             <RunSummaryCard
               usage={state.usage}
               artifactCount={state.artifacts.length}
@@ -263,7 +263,7 @@ export function WorkbenchPage() {
         ) : null}
 
         {/* 后台任务指示条：切走会话后任务继续跑，这里能看到进度并随时回去 */}
-        <div className="mx-auto w-full max-w-[51.25rem] shrink-0 px-gutter">
+        <div className="mx-auto w-full max-w-[54.5rem] shrink-0 px-gutter">
           <BackgroundTasksBar
             onOpenThread={(threadId) => void controller.selectThread(threadId)}
             onStopTask={controller.stopBackgroundTask}
