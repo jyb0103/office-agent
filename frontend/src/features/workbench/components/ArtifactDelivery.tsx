@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes, formatClock } from '../../../shared/lib/format';
-import { IconDownload, IconEye, IconFile, IconSpinner } from '../../../shared/ui/Icons';
+import {
+  IconChevronDown,
+  IconDownload,
+  IconEye,
+  IconFile,
+  IconSpinner,
+} from '../../../shared/ui/Icons';
 import { Tooltip } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui/toast-context';
 import {
@@ -21,27 +27,93 @@ import type { ArtifactItem } from '../../../shared/types/view';
  * 交付物是这个产品的最终产出，就该像附件一样贴在回复下面，能预览、能下载。
  *
  * 右栏的「产物仓库」是另一种用途：按会话翻历史文件，所以那边保持一行一个的紧凑列表。
+ *
+ * 但「每轮都把所有历史产物铺在对话底部」是另一种噪音：翻旧会话时整屏都是文件卡。
+ * 现在的规则是——
+ * 1. 打开会话先折叠，只留一行「产物 N」；
+ * 2. 本次打开期间新产出的文件自动展开（只展最新那一轮，用户刚等的就是它）；
+ * 3. 下一轮产出到来时，上一轮的自动归入折叠区，想看全部再点「还有 N 个更早的产物」。
+ *
+ * 判定「新」用的是挂载时间 + created_at：同一台机器同一口时钟，比记「见过哪些 id」
+ * 更稳——会话历史是异步灌进来的，按 id 做基线会把整批历史误判成新产物。
  */
 export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
+  /** 本组件挂载时刻：比它更早的产物算历史，打开会话时不该自动铺开 */
+  const [mountedAt] = useState(() => Date.now());
+  /** 用户点开的「全部产物」 */
+  const [showAll, setShowAll] = useState(false);
+  /** 用户手动收起（连新产物也不看） */
+  const [hidden, setHidden] = useState(false);
+
   if (artifacts.length === 0) return null;
 
+  // 最新一批 = 最后一条产物所属的那次运行；同一轮里多份文件一起展开
+  const latestRunId = artifacts[artifacts.length - 1]?.run_id;
+  const fresh = artifacts.filter(
+    (artifact) =>
+      isFresh(artifact, mountedAt) && (!latestRunId || artifact.run_id === latestRunId),
+  );
+
+  const expanded = !hidden && (showAll || fresh.length > 0);
+  const cards = expanded ? (showAll ? artifacts : fresh) : [];
+  const foldedCount = artifacts.length - cards.length;
+
+  const toggle = () => {
+    if (expanded) {
+      setHidden(true);
+      setShowAll(false);
+      return;
+    }
+    setHidden(false);
+    setShowAll(true);
+  };
+
   return (
-    <section
-      aria-label="本次产物"
-      // 缩进对齐助手气泡：头像 28 + 间距 10，卡片跟着气泡左边线站
-      className="flex flex-col gap-1.5 pl-[2.375rem]"
-    >
-      <div className="flex items-center gap-1.5 text-caption text-faint">
+    <section aria-label="本次产物" className="flex flex-col gap-1.5 pl-[2.375rem]">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={expanded}
+        aria-controls="artifact-delivery-cards"
+        className="group flex w-fit items-center gap-1.5 rounded-control pr-1 text-caption text-faint transition-colors hover:text-ink-soft"
+      >
         <IconFile size={12} />
         <span className="font-medium text-muted">产物</span>
         <span className="tabular-nums">{artifacts.length}</span>
-        <span>· 可直接预览或下载</span>
-      </div>
-      {artifacts.map((artifact) => (
-        <DeliveryCard key={artifact.artifact_id} artifact={artifact} />
-      ))}
+        <span>· {expanded ? (showAll ? '收起' : `新增 ${fresh.length} 个`) : '点击展开'}</span>
+        <IconChevronDown
+          size={12}
+          className={`transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      {cards.length > 0 ? (
+        <div id="artifact-delivery-cards" className="flex flex-col gap-1.5">
+          {cards.map((artifact) => (
+            <DeliveryCard key={artifact.artifact_id} artifact={artifact} />
+          ))}
+        </div>
+      ) : null}
+
+      {expanded && !showAll && foldedCount > 0 ? (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="w-fit pl-0.5 text-caption text-faint underline decoration-line underline-offset-2 transition-colors hover:text-brand-strong"
+        >
+          还有 {foldedCount} 个更早的产物
+        </button>
+      ) : null}
     </section>
   );
+}
+
+/** 挂载之后才生成的产物才算「新」；解析不了时间的当历史处理，宁可折叠也不铺屏。 */
+function isFresh(artifact: ArtifactItem, mountedAt: number): boolean {
+  const created = Date.parse(artifact.created_at);
+  if (!Number.isFinite(created)) return false;
+  // 留 2s 余量：事件与本地时钟之间总有几毫秒抖动，历史产物不会卡在这条线上
+  return created >= mountedAt - 2_000;
 }
 
 function DeliveryCard({ artifact }: { artifact: ArtifactItem }) {
