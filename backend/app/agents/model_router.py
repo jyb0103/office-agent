@@ -12,7 +12,9 @@
 from __future__ import annotations
 
 import asyncio
+import itertools
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -38,12 +40,23 @@ from ..providers import (
 logger = get_logger("app.agents.model_router")
 
 PRICE_TABLE_PATH = Path(__file__).resolve().parents[2] / "config" / "model_prices.yaml"
+
 PROBE_CACHE_TTL_SECONDS = 60.0
 RETRY_BACKOFF_SECONDS = 1.0
 CIRCUIT_COOLDOWN_SECONDS = 60.0
 TOKEN_BUDGET_PER_RUN = 200_000
 
 _FALLBACK_PRICE: tuple[float, float] = (2.0, 8.0)
+
+# 当前运行的用量计（每个 run 一个）。
+#
+# 改造前 `begin_run()` 把 `self._usage` 换掉，`chat_with_tools` 再往 `self._usage` 里加：
+# 路由是进程内单例，两个会话同时跑时，B 的 begin_run 会把 A 已经累计的 tokens 清零，
+# 随后 A、B 的调用又都记到同一个桶里 —— 账单与预算判断全错。
+# 用 ContextVar 之后，每个 run 在自己的任务上下文里拿到自己的计，互不可见。
+# 槽位里带 router 身份：同一进程里可能有多个路由实例（测试、灰度），
+# 不能把「上一个实例留下的计」当成自己的。
+_CURRENT_METER: ContextVar[_MeterSlot | None] = ContextVar("oa_model_usage", default=None)
 
 
 @dataclass(frozen=True)
@@ -164,6 +177,17 @@ def load_price_table(path: Path | None = None) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+@dataclass(frozen=True)
+class _MeterSlot:
+    """上下文里那一格：属于哪个路由实例 + 该实例当前运行的用量计。"""
+
+    owner: int
+    meter: UsageAccumulator
+
+
+_ROUTER_KEYS = itertools.count(1)
+
+
 class ModelRouter:
     def __init__(
         self,
@@ -187,6 +211,8 @@ class ModelRouter:
         self._degraded = False
         self._attempts: list[dict[str, Any]] = []
         self._usage = UsageAccumulator(budget=self.settings.model_token_budget)
+        # 实例身份：ContextVar 里的槽位要能认出「这只计属于哪个路由」
+        self._instance_key = next(_ROUTER_KEYS)
 
     # ---------- 描述 ----------
     def chain(self, start: str | None = None) -> list[str]:
@@ -275,15 +301,29 @@ class ModelRouter:
         return DEFAULT_MODELS.get(provider, self.settings.model_name)
 
     # ---------- run 生命周期 ----------
-    def begin_run(self, preferred: str | None = None) -> None:
-        self._usage = UsageAccumulator(budget=self.settings.model_token_budget)
+    def begin_run(self, preferred: str | None = None) -> UsageAccumulator:
+        """开始一次运行：为本任务上下文换一只新的用量计，返回它（调用方一般直接用快照）。
+
+        只影响当前任务（asyncio Task 会复制上下文），不同会话并发跑互不串账。
+        """
+        meter = UsageAccumulator(budget=self.settings.model_token_budget)
+        _CURRENT_METER.set(_MeterSlot(owner=self._instance_key, meter=meter))
+        self._usage = meter  # 保留进程级引用，兼容「没有上下文」的脚本/测试调用
         self._attempts = []
         self._degraded = False
         if preferred:
             self._preferred = preferred
+        return meter
+
+    def current_usage(self) -> UsageAccumulator:
+        """当前运行的用量计；没有 begin_run 过（脚本/测试直接用路由）时回落到进程级那只。"""
+        slot = _CURRENT_METER.get()
+        if slot is None or slot.owner != self._instance_key:
+            return self._usage
+        return slot.meter
 
     def usage_snapshot(self) -> dict[str, Any]:
-        return self._usage.as_dict()
+        return self.current_usage().as_dict()
 
     # ---------- 调用 ----------
     async def chat(
@@ -512,7 +552,8 @@ class ModelRouter:
             finish_reason=result.finish_reason,
             cost_cny=cost,
         )
-        self._usage.add(chat_result)
+        meter = self.current_usage()
+        meter.add(chat_result)
         logger.info(
             "模型调用成功 provider=%s model=%s tokens=%d+%d cost=%s calls=%d",
             chat_result.provider,
@@ -520,7 +561,7 @@ class ModelRouter:
             chat_result.prompt_tokens,
             chat_result.completion_tokens,
             chat_result.cost_cny,
-            self._usage.calls,
+            meter.calls,
             extra={
                 "event": "model_call",
                 "provider": chat_result.provider,
