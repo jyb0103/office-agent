@@ -287,7 +287,9 @@ function ComposerMenuGroup<T extends string>({
                     {option.label}
                   </span>
                   {option.note ? (
-                    <span className="shrink-0 text-[calc(10px*var(--font-scale))] text-faint">{option.note}</span>
+                    <span className="shrink-0 text-[calc(10px*var(--font-scale))] text-faint">
+                      {option.note}
+                    </span>
                   ) : null}
                   {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
                 </button>
@@ -303,7 +305,9 @@ function ComposerMenuGroup<T extends string>({
  * 输入框左侧「+」：圆形按钮 + 弹出菜单。
  *
  * 这里是输入区的**唯一设置入口**：添加文件、产物格式，再加上审计用量 / 产物中心 / 设置。
- * 菜单整体压到纯黑（`menu-on-dark` 会就地换一套亮色令牌），并且只保留五行的体积：
+ * 面板底色跟主题走（浅色主题是白卡片、暗色主题是深卡），不再压成一块纯黑——
+ * 浅色界面里点开加号会突然掉下一块黑方块，和输入框、对话区完全不搭。
+ * 体积上只保留五行的量：
  *
  * - 审批策略**不再出现在面板里**——加号右边本来就有一个常驻胶囊，同一份状态抄两遍
  *   只会让人怀疑「两边是不是不一样」，删除面板内部那一份，胶囊成为唯一入口；
@@ -429,7 +433,7 @@ function ComposerPlusMenu({
           role="menu"
           aria-label="更多输入选项"
           onPointerLeave={scheduleGroupClose}
-          className="menu-on-dark absolute bottom-full left-0 z-30 mb-2 w-[16rem] rounded-card border border-line bg-black p-1 shadow-pop"
+          className="absolute bottom-full left-0 z-30 mb-2 w-[16rem] rounded-card border border-line bg-surface p-1 shadow-pop"
         >
           <button
             type="button"

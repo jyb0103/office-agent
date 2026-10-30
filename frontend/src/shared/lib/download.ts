@@ -12,11 +12,10 @@
  * 对浏览器来说每次都是一个新文件，点几次都能落盘；objectURL 用完立刻回收，
  * 不会把整份文件一直挂在内存里，也不会出现「第一次能用，第二次指向已失效地址」。
  */
-export async function saveRemoteFile(
+export async function fetchRemoteFile(
   url: string,
-  filename: string,
   options: { signal?: AbortSignal } = {},
-): Promise<void> {
+): Promise<Blob> {
   const response = await fetch(url, {
     // 产物是同地址重复下载：不吃缓存，才能保证每次拿到的都是完整的这一份
     cache: 'no-store',
@@ -26,8 +25,15 @@ export async function saveRemoteFile(
   if (!response.ok) {
     throw new Error(`下载失败（HTTP ${response.status}）`);
   }
+  return response.blob();
+}
 
-  const blob = await response.blob();
+export async function saveRemoteFile(
+  url: string,
+  filename: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<void> {
+  const blob = await fetchRemoteFile(url, options);
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;

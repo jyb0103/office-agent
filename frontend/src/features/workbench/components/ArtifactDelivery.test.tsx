@@ -69,6 +69,8 @@ describe('ArtifactDelivery 版式与折叠', () => {
     expect(screen.getByText('2.0 KB')).toBeTruthy();
     expect(screen.getByRole('button', { name: /下载/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /预览/ })).toBeTruthy();
+    // 三个操作都收在一条悬浮操作条里（角色是 toolbar），而不是散在行尾
+    expect(screen.getByRole('toolbar', { name: /的操作/ })).toBeTruthy();
   });
 
   it('只铺最新一轮，更早的产物收在「还有 N 个」后面', () => {
@@ -138,7 +140,7 @@ describe('ArtifactDelivery 下载', () => {
     const button = screen.getByRole('button', { name: /下载/ });
     fireEvent.click(button);
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(button).toHaveTextContent('下载'));
+    await waitFor(() => expect(button).toBeEnabled());
 
     fireEvent.click(button);
     await waitFor(() => expect(click).toHaveBeenCalledTimes(2));
@@ -161,6 +163,39 @@ describe('ArtifactDelivery 下载', () => {
     fireEvent.click(button);
 
     await waitFor(() => expect(button).toBeEnabled());
-    expect(button).toHaveTextContent('下载');
+    expect(button).toHaveAccessibleName('下载');
+  });
+});
+
+describe('ArtifactDelivery 添加到对话框', () => {
+  it('把整份产物交给工作台，成功后图标变成勾（有反馈才敢连点）', async () => {
+    const handed: ArtifactItem[] = [];
+    const onAdd = vi.fn(async (item: ArtifactItem) => {
+      handed.push(item);
+      return true;
+    });
+    render(<ArtifactDelivery artifacts={[makeArtifact()]} onAddToChat={onAdd} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '添加到对话框' }));
+
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect(handed[0]?.artifact_id).toBe('ar_1');
+    expect(await screen.findByRole('button', { name: '已加入对话框' })).toBeTruthy();
+  });
+
+  it('没接回调时不给这颗按钮：点了没反应的入口比没有更糟', () => {
+    render(<ArtifactDelivery artifacts={[makeArtifact()]} />);
+    expect(screen.queryByRole('button', { name: '添加到对话框' })).toBeNull();
+  });
+
+  it('工作台报失败时保持原样，不假装成功', async () => {
+    const onAdd = vi.fn(async () => false);
+    render(<ArtifactDelivery artifacts={[makeArtifact()]} onAddToChat={onAdd} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '添加到对话框' }));
+
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: '添加到对话框' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '已加入对话框' })).toBeNull();
   });
 });

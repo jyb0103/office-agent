@@ -87,6 +87,7 @@ export function ChatStream({
   emptyState,
   approvals = [],
   onDecision = () => {},
+  onAddArtifact,
 }: {
   items: TimelineItem[];
   status: WorkbenchStatus;
@@ -96,6 +97,8 @@ export function ChatStream({
   /** 审批卡内联在对话流里（右栏不再放审批）。 */
   approvals?: ApprovalItem[];
   onDecision?: (approvalId: string, decision: ApprovalDecision) => void;
+  /** 把交付区里的某份产物放回对话框（作为下一轮素材） */
+  onAddArtifact?: (artifact: ArtifactItem) => Promise<boolean>;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
@@ -155,7 +158,7 @@ export function ChatStream({
           <InlineApproval approvals={approvals} onDecision={onDecision} />
 
           {/* 交付物跟在回复后面：跑完就能点开看、点一下下载，不用再跑去右栏找 */}
-          <ArtifactDelivery artifacts={artifacts} />
+          <ArtifactDelivery artifacts={artifacts} onAddToChat={onAddArtifact} />
 
           {status === 'waiting_approval' ? (
             <div className="flex justify-center">

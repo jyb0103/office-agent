@@ -411,12 +411,11 @@ describe('Composer 加号菜单', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('面板是纯黑底（深色令牌就地面板生效，不跟主题走）', () => {
+  it('面板底色跟主题走，不再是那块突兀的纯黑浮层', () => {
     renderMenu();
-    expect(screen.getByRole('menu', { name: '更多输入选项' })).toHaveClass(
-      'bg-black',
-      'menu-on-dark',
-    );
+    const menu = screen.getByRole('menu', { name: '更多输入选项' });
+    expect(menu).toHaveClass('bg-surface');
+    expect(menu).not.toHaveClass('bg-black');
   });
 
   it('产物格式不再有独立入口，审批胶囊仍在并排在加号后面', () => {

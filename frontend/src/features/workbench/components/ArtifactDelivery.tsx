@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes } from '../../../shared/lib/format';
-import { IconDownload, IconEye, IconSpinner } from '../../../shared/ui/Icons';
 import { Tooltip } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui/toast-context';
-import { ArtifactPreviewModal, artifactsApi, artifactTypeStyle } from '../../artifacts';
+import {
+  ArtifactActions,
+  ArtifactPreviewModal,
+  artifactsApi,
+  artifactTypeStyle,
+} from '../../artifacts';
 import type { ArtifactItem } from '../../../shared/types/view';
 
 /**
@@ -13,14 +17,25 @@ import type { ArtifactItem } from '../../../shared/types/view';
  *
  * 版式对齐「像一份附件清单」而不是「一个可展开的日志」：
  * 左侧一行小字「产物」，右侧一行一个文件——类型图块、文件名（带扩展名）、大小、
- * 预览与下载。这样用户扫一眼就知道「我拿到了什么、多大、在哪拿」。
+ * 以及鼠标经过时才浮出来的操作条（预览 / 添加到对话框 / 下载）。
+ *
+ * 操作条平时不占位：一行文件首先要读得清「叫什么、多大、什么格式」，
+ * 三个常驻图标会把文件名挤成省略号；hover 时让「大小 + 格式」原地换成操作条，
+ * 位置固定不动，鼠标扫过一行不会看到按钮「跳出来又缩回去」。
  *
  * 只铺最新一轮：翻旧会话时，历史上每一轮的产物都铺开会导致对话底部整屏都是文件；
  * 更早的产物收在「还有 N 个更早的产物」后面，点一下全展开。
  * 判定「最新一轮」用最后一条产物的 run_id，而不是挂载时间——
  * 刷新页面回到刚跑完的会话时，那一轮的文件仍然应该看得见。
  */
-export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
+export function ArtifactDelivery({
+  artifacts,
+  onAddToChat,
+}: {
+  artifacts: ArtifactItem[];
+  /** 把这份产物放回对话框：交给工作台（上传成下一轮素材 + 提示） */
+  onAddToChat?: (artifact: ArtifactItem) => Promise<boolean>;
+}) {
   /** 用户点了「还有 N 个更早的产物」：全部铺开 */
   const [showAll, setShowAll] = useState(false);
 
@@ -39,7 +54,7 @@ export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         {cards.map((artifact) => (
-          <DeliveryCard key={artifact.artifact_id} artifact={artifact} />
+          <DeliveryCard key={artifact.artifact_id} artifact={artifact} onAddToChat={onAddToChat} />
         ))}
 
         {foldedCount > 0 ? (
@@ -56,12 +71,18 @@ export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
   );
 }
 
-function DeliveryCard({ artifact }: { artifact: ArtifactItem }) {
+function DeliveryCard({
+  artifact,
+  onAddToChat,
+}: {
+  artifact: ArtifactItem;
+  onAddToChat?: (artifact: ArtifactItem) => Promise<boolean>;
+}) {
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const toast = useToast();
   const style = artifactTypeStyle(artifact.type);
   const Icon = style.icon;
+  const ext = (artifact.filename.split('.').pop() ?? artifact.type).toUpperCase();
 
   /**
    * 下载走「取一份 blob 再存」，不是 <a href download>：
@@ -69,8 +90,6 @@ function DeliveryCard({ artifact }: { artifact: ArtifactItem }) {
    * 每点一次都给一句可见的反馈，成功失败都不闷着。
    */
   const save = async () => {
-    if (saving) return;
-    setSaving(true);
     try {
       await saveRemoteFile(
         artifactsApi.artifactDownloadUrl(artifact.artifact_id),
@@ -79,21 +98,25 @@ function DeliveryCard({ artifact }: { artifact: ArtifactItem }) {
       toast.show(`已开始下载《${artifact.filename}》`, { tone: 'ok' });
     } catch (error) {
       toast.show(`下载失败：${errorMessage(error)}`, { tone: 'danger' });
-    } finally {
-      setSaving(false);
     }
   };
 
   return (
-    <div className="group flex items-center gap-2.5 rounded-control border border-line bg-surface px-2.5 py-2 transition-colors hover:border-brand-border hover:bg-surface-soft">
+    <div className="artifact-row artifact-row--card group relative flex items-center gap-2.5 rounded-control border border-line bg-surface py-2 pr-2 pl-2.5">
       <span
-        className={`grid h-7 w-7 shrink-0 place-items-center rounded-[0.5rem] ${style.tile}`}
+        className={`artifact-row__tile grid h-7 w-7 shrink-0 place-items-center rounded-[0.5rem] ${style.tile}`}
         aria-hidden
       >
         <Icon size={14} />
       </span>
 
-      <Tooltip label={artifact.filename} side="top" delayMs={300} className="min-w-0 flex-1">
+      {/* 文件名常被截断：提示里要能读到全名，所以让它换行而不是再截一次 */}
+      <Tooltip
+        content={<span className="break-all">{artifact.filename}</span>}
+        side="top"
+        delayMs={400}
+        className="min-w-0 flex-1"
+      >
         <button
           type="button"
           onClick={() => setPreviewOpen(true)}
@@ -103,30 +126,27 @@ function DeliveryCard({ artifact }: { artifact: ArtifactItem }) {
         </button>
       </Tooltip>
 
-      <span className="shrink-0 text-caption tabular-nums text-faint">
-        {formatBytes(artifact.size)}
-      </span>
+      {/* 右侧固定宽度的「信息 ↔ 操作」槽位：hover 时两者原地交换，行高与文件名的宽度都不变 */}
+      <span className="relative flex h-6 w-[6rem] shrink-0 items-center justify-end">
+        <span className="pointer-events-none flex items-center gap-1.5 whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
+          <span className="shrink-0 text-caption tabular-nums text-faint">
+            {formatBytes(artifact.size)}
+          </span>
+          <span
+            className={`rounded-chip px-1.5 py-px text-[calc(10px*var(--font-scale))] font-semibold tracking-wide ${style.chip}`}
+          >
+            {ext}
+          </span>
+        </span>
 
-      <div className="flex shrink-0 items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => setPreviewOpen(true)}
-          aria-label={`预览 ${artifact.filename}`}
-          title="预览"
-          className="grid h-6 w-6 place-items-center rounded-[0.375rem] text-faint transition-colors hover:bg-surface-sunken hover:text-ink-soft"
-        >
-          <IconEye size={13} />
-        </button>
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving}
-          className="inline-flex h-6 items-center gap-1 rounded-[0.375rem] px-1.5 text-caption font-medium text-brand-strong transition-colors hover:bg-brand-soft disabled:opacity-60"
-        >
-          {saving ? <IconSpinner size={11} /> : <IconDownload size={11} />}
-          下载
-        </button>
-      </div>
+        <ArtifactActions
+          artifact={artifact}
+          onPreview={() => setPreviewOpen(true)}
+          onAddToChat={onAddToChat ? () => onAddToChat(artifact) : undefined}
+          onDownload={save}
+          className="absolute top-1/2 right-0 -translate-y-1/2 translate-x-1 opacity-0 transition-all duration-150 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100 pointer-events-none"
+        />
+      </span>
 
       {previewOpen ? (
         <ArtifactPreviewModal artifact={artifact} onClose={() => setPreviewOpen(false)} />

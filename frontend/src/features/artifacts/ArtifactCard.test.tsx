@@ -184,7 +184,7 @@ describe('ArtifactCard', () => {
     const fetchMock = stubDownload();
     render(<ArtifactCard artifact={artifact()} />);
 
-    const button = screen.getByRole('button', { name: '下载产物' });
+    const button = screen.getByRole('button', { name: '下载' });
     fireEvent.click(button);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     fireEvent.click(button);
@@ -196,6 +196,16 @@ describe('ArtifactCard', () => {
     );
     expect(anchorClick).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
+  });
+
+  it('鼠标经过时右侧换成操作条：预览 / 添加到对话框 / 下载', async () => {
+    render(<ArtifactCard artifact={artifact()} onAddToChat={vi.fn(async () => true)} />);
+
+    const bar = screen.getByRole('toolbar', { name: /的操作/ });
+    expect(bar.className).toContain('opacity-0');
+    expect(screen.getByRole('button', { name: '预览' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '添加到对话框' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '下载' })).toBeTruthy();
   });
 
   it('预览按钮打开弹窗，关闭后收起', async () => {

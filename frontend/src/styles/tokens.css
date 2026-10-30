@@ -43,8 +43,11 @@
   --color-brand-solid: #2563eb;
   --color-brand-solid-hover: #1d4ed8;
   --color-brand-border: #2563eb;
-  --color-tooltip: #101828;
-  --color-tooltip-ink: #ffffff;
+  /* 气泡提示：浅色主题下不再是「一块纯黑」——白纸般的浮层 + 细描边，
+     只靠投影和背景拉开层次。纯黑气泡在浅色界面里像贴了一块黑胶布，
+     每次划过按钮都跳一下，反差过大。 */
+  --color-tooltip: #ffffff;
+  --color-tooltip-ink: #1f2937;
   --color-ok: #067647;
   --color-ok-soft: #ecfdf3;
   --color-ok-line: #abefc6;
@@ -216,29 +219,6 @@ html.dark {
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
   --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -14px rgba(0, 0, 0, 0.85);
   --shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.8);
-}
-
-/* ------------------------------------------------------------------
-   「始终深色」的浮层（加号菜单）：面板底色固定纯黑，不跟主题走。
-   纯黑底上不能沿用主题里的深色文字，所以在这里就地换一套亮色令牌——
-   子元素继续写 text-ink / bg-surface-hover 这类语义类即可，
-   浅色主题下也不会出现「黑底深灰字」读不出来的情况。
-   ------------------------------------------------------------------ */
-.menu-on-dark {
-  --color-surface: #0b0c0e; /* 二级面板：比纯黑亮一档，靠明度差分层 */
-  --color-surface-soft: #101114;
-  --color-surface-sunken: #16181b;
-  --color-surface-hover: #1d1f24; /* 悬停行：能看出被点亮，又不至于变成灰块 */
-  --color-line: #232529;
-  --color-line-strong: #33363c;
-  --color-ink: #f3f6fa;
-  --color-ink-soft: #c7ced7;
-  --color-muted: #99a1ac;
-  --color-faint: #838c98; /* 纯黑底上约 5.6:1，10px 的分组备注也读得清 */
-  --color-brand: #7aa7ff;
-  --color-brand-strong: #a9c7ff;
-  --color-brand-soft: #101d31;
-  --color-brand-line: #24395c;
 }
 
 /* ------------------------------------------------------------------
@@ -458,6 +438,55 @@ html.dark {
     0 14px 30px -8px rgba(16, 24, 40, 0.34),
     0 0 0 1px var(--color-brand-border),
     0 0 0 5px var(--color-brand-soft);
+}
+
+/* 产物行（对话交付区 / 右栏仓库）：
+   鼠标经过时左侧长出一道 2px 的品牌色竖条，类型图块轻轻抬起，右侧的「大小/格式」
+   原地让位给操作条（预览 / 添加到对话框 / 下载）。
+
+   写成类而不是堆工具类，是因为三件事都不好用 Tailwind 表达：
+   ::before 的竖条、color-mix 混出的浅品牌底、还有「hover 与键盘 focus 同款」的状态。
+   行高、文件名宽度都不参与变化——操作条是绝对定位在固定宽度的槽位里，
+   所以来回扫过一行不会看到文字左右挪动。 */
+.artifact-row {
+  transition:
+    background-color var(--dur-feedback) var(--ease-out),
+    border-color var(--dur-feedback) var(--ease-out),
+    box-shadow var(--dur-feedback) var(--ease-out);
+}
+.artifact-row::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 2px;
+  height: 0;
+  border-radius: 999px;
+  background: var(--color-brand);
+  transform: translateY(-50%);
+  transition: height var(--dur-feedback) var(--ease-out);
+  pointer-events: none;
+}
+.artifact-row:hover::before,
+.artifact-row:focus-within::before {
+  height: 56%;
+}
+/* 交付区的行是带描边的「小卡片」：hover 时换成极浅的品牌底 + 一层贴地的阴影 */
+.artifact-row--card:hover,
+.artifact-row--card:focus-within {
+  border-color: var(--color-brand-line);
+  background-color: color-mix(in srgb, var(--color-brand-soft) 62%, var(--color-surface));
+  box-shadow: 0 12px 26px -20px rgba(16, 24, 40, 0.55);
+}
+.artifact-row__tile {
+  transition:
+    transform var(--dur-feedback) var(--ease-out),
+    box-shadow var(--dur-feedback) var(--ease-out);
+}
+.artifact-row:hover .artifact-row__tile,
+.artifact-row:focus-within .artifact-row__tile {
+  transform: translateY(-0.5px) scale(1.05);
+  box-shadow: var(--shadow-card);
 }
 
 /* 输入框外缘光晕：从边框往外「散射」的柔光，不是套一圈硬描边。

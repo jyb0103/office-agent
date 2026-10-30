@@ -81,7 +81,11 @@ export function AreaChart({
           </linearGradient>
         </defs>
         {/* 顶部最大值参考线 */}
-        <text x={padding.left} y={padding.top - 3} className="fill-[var(--color-faint)] text-[calc(9px*var(--font-scale))]">
+        <text
+          x={padding.left}
+          y={padding.top - 3}
+          className="fill-[var(--color-faint)] text-[calc(9px*var(--font-scale))]"
+        >
           {formatValue(maxValue)}
           {unit}
         </text>
@@ -116,7 +120,7 @@ export function AreaChart({
       </svg>
       {hovered ? (
         <div
-          className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-control bg-ink px-2 py-1 text-caption text-surface shadow-pop"
+          className="pointer-events-none absolute z-10 -translate-x-1/2 rounded-control border border-line bg-tooltip/95 px-2 py-1 text-caption text-tooltip-ink shadow-pop backdrop-blur-[2px]"
           style={{
             left: `${(hoverX / width) * 100}%`,
             top: 0,

@@ -2,6 +2,7 @@
 export { ArtifactsPage } from './ArtifactsPage';
 export { ArtifactCard } from './ArtifactCard';
 export { artifactTypeStyle, stripExtension } from './type-style';
+export { ArtifactActions } from './components/ArtifactActions';
 export { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 export {
   artifactsApi,

@@ -56,7 +56,7 @@ export function BarChart({
                 />
                 <span
                   data-bar-tip
-                  className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-chip bg-tooltip px-1.5 py-0.5 text-caption text-tooltip-ink group-hover:block"
+                  className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-chip border border-line bg-tooltip/95 px-1.5 py-0.5 text-caption text-tooltip-ink shadow-card backdrop-blur-[2px] group-hover:block"
                 >
                   {point.label} · {formatValue(point.value)}
                   {unit}

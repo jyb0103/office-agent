@@ -18,12 +18,15 @@ export function RightPanel({
   canAudit,
   onOpenAudit,
   onOpenAllArtifacts,
+  onAddArtifact,
 }: {
   artifacts: ArtifactItem[];
   /** 有可审计的运行时才给入口（没有就灰掉，避免点了没反应）。 */
   canAudit: boolean;
   onOpenAudit: () => void;
   onOpenAllArtifacts: () => void;
+  /** 把仓库里的旧产物放回对话框：翻到一份上周的稿子，接着说「照这个再改一版」 */
+  onAddArtifact?: (artifact: ArtifactItem) => Promise<boolean>;
 }) {
   return (
     <div className="flex h-full min-w-0 flex-col bg-surface">
@@ -63,7 +66,11 @@ export function RightPanel({
           </div>
         ) : (
           artifacts.map((artifact) => (
-            <ArtifactCard key={artifact.artifact_id} artifact={artifact} />
+            <ArtifactCard
+              key={artifact.artifact_id}
+              artifact={artifact}
+              onAddToChat={onAddArtifact}
+            />
           ))
         )}
 

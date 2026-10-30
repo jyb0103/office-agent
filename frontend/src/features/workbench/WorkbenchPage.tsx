@@ -4,6 +4,9 @@ import { readApprovalMode, writeApprovalMode } from '../../shared/config/approva
 import { FEATURE_FLAGS } from '../../shared/config/feature-flags';
 import { defaultFormatForUploads } from '../../shared/config/output-formats';
 import { isMockMode } from '../../shared/config/runtime';
+import { errorMessage } from '../../shared/lib/api';
+import { fetchRemoteFile } from '../../shared/lib/download';
+import { MAX_UPLOAD_BYTES, artifactsApi } from '../artifacts';
 import { AuditDrawer } from '../audit';
 import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
@@ -19,6 +22,7 @@ import { useWorkbench } from './state/useWorkbench';
 import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { OutputFormat } from '../../shared/config/output-formats';
 import type { ProjectSummary } from '../projects';
+import type { ArtifactItem } from './state/workbench';
 import type { ChangeEvent } from 'react';
 
 /** 项目页通过路由 state 带过来的「带着这些文件开始」。 */
@@ -27,6 +31,9 @@ interface ProjectStartState {
   projectName?: string;
   projectFiles?: string[];
 }
+
+/** 可以放回对话框的产物格式：与后端素材上传支持的类型保持一致（上传会拒收其它格式）。 */
+const ADDABLE_TO_CHAT_EXTS = new Set(['docx', 'pdf', 'xlsx', 'txt']);
 
 export function WorkbenchPage() {
   const controller = useWorkbench();
@@ -144,6 +151,44 @@ export function WorkbenchPage() {
 
   const canAudit = state.threadId !== null && (state.usage !== null || state.artifacts.length > 0);
 
+  /**
+   * 「添加到对话框」：把一份产物放回输入框，作为下一轮的素材。
+   *
+   * 走的是和用户手动选文件完全相同的一条路（取回文件 → 走素材上传 → 出现在输入框的
+   * 素材条里），而不是在消息里塞一个「见附件」的字符串：生成物与上传物在后端是两类资源，
+   * 只有真的进了「本次素材」，下一轮的工具才读得到它的正文。
+   */
+  const addArtifactToChat = useCallback(
+    async (artifact: ArtifactItem) => {
+      const ext = (artifact.filename.split('.').pop() ?? '').toLowerCase();
+      if (!ADDABLE_TO_CHAT_EXTS.has(ext)) {
+        controller.notify(
+          'info',
+          `《${artifact.filename}》的格式还不能放回对话框（支持 docx / pdf / xlsx / txt）`,
+        );
+        return false;
+      }
+      if (artifact.size > MAX_UPLOAD_BYTES) {
+        controller.notify('info', `《${artifact.filename}》超过上传上限，不能放回对话框`);
+        return false;
+      }
+      try {
+        const blob = await fetchRemoteFile(artifactsApi.artifactDownloadUrl(artifact.artifact_id));
+        const file = new File([blob], artifact.filename, {
+          type: blob.type || 'application/octet-stream',
+        });
+        await controller.uploadFiles([file]);
+        controller.notify('info', `已把《${artifact.filename}》放回对话框，接着说想怎么改`);
+        textareaRef.current?.focus();
+        return true;
+      } catch (error) {
+        controller.notify('error', `放回对话框失败：${errorMessage(error)}`);
+        return false;
+      }
+    },
+    [controller],
+  );
+
   // 队列按会话分：别的会话里排着的任务，不该出现在这个会话的输入框上方
   const queuedHere = state.queue.filter((item) => item.threadId === state.threadId);
 
@@ -162,6 +207,7 @@ export function WorkbenchPage() {
       canAudit={canAudit}
       onOpenAudit={openAudit}
       onOpenAllArtifacts={() => navigate('/artifacts')}
+      onAddArtifact={addArtifactToChat}
     />
   );
 
@@ -242,6 +288,7 @@ export function WorkbenchPage() {
           status={state.status}
           artifacts={state.artifacts}
           approvals={state.approvals}
+          onAddArtifact={addArtifactToChat}
           onDecision={(approvalId, decision) =>
             void controller.submitApproval(approvalId, decision)
           }

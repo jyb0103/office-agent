@@ -190,7 +190,7 @@ export function CardEmpty({ label, hint }: { label: string; hint?: string }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Tooltip（统一 hover 提示：深色气泡 + 可选快捷键，参考编辑器风格）        */
+/* Tooltip（统一 hover 提示：浅色浮层气泡 + 可选快捷键）                    */
 /* ------------------------------------------------------------------ */
 
 /** 气泡与目标元素的间距 */
@@ -203,7 +203,7 @@ const TIP_MIN_SPACE = 34;
 type TipPlacement = 'top' | 'bottom';
 
 /**
- * 统一 hover 提示（深色气泡 + 可选快捷键，参考编辑器风格）。
+ * 统一 hover 提示（浅色浮层气泡 + 可选快捷键）。
  *
  * 用 fixed + portal 渲染：顶栏按钮、被 `overflow-hidden` 裁剪的卡片里的提示
  * 都不会再被裁掉或顶出视口；上方空间不足时自动翻到下方。
@@ -342,7 +342,7 @@ export function Tooltip({
                 ref={tipRef}
                 role="tooltip"
                 style={{ top: pos.top, left: pos.left }}
-                className={`tip-in pointer-events-none fixed z-[80] block w-max max-w-[260px] -translate-x-1/2 rounded-control bg-tooltip px-3 py-2 text-left text-caption leading-relaxed text-tooltip-ink shadow-pop ring-1 ring-black/25 ${placementClass}`}
+                className={`tip-in pointer-events-none fixed z-[80] block w-max max-w-[260px] -translate-x-1/2 rounded-control border border-line bg-tooltip/95 px-3 py-2 text-left text-caption leading-relaxed text-tooltip-ink shadow-pop backdrop-blur-[2px] ${placementClass}`}
               >
                 {content}
               </span>
@@ -351,7 +351,7 @@ export function Tooltip({
                 ref={tipRef}
                 role="tooltip"
                 style={{ top: pos.top, left: pos.left }}
-                className={`pointer-events-none fixed z-[80] inline-flex max-w-[300px] -translate-x-1/2 items-center gap-1.5 rounded-control bg-tooltip px-2.5 py-1.5 text-mini font-medium leading-snug text-tooltip-ink shadow-pop ring-1 ring-black/10 ${placementClass}`}
+                className={`pointer-events-none fixed z-[80] inline-flex max-w-[300px] -translate-x-1/2 items-center gap-1.5 rounded-control border border-line bg-tooltip/95 px-2.5 py-1.5 text-mini font-medium leading-snug text-tooltip-ink shadow-pop backdrop-blur-[2px] ${placementClass}`}
               >
                 <span className="truncate">{label}</span>
                 {shortcut ? <span className="shrink-0 text-faint">{shortcut}</span> : null}
@@ -473,7 +473,10 @@ export function Modal({
               regular 只有 11.7px，弹窗标题比正文还小，层级是反的。
               这里按「标题 15 > 界面正文 13 > 副信息 12」给固定像素，不随界面缩放漂移。
             */}
-            <h2 className="truncate text-[calc(15px*var(--font-scale))] font-semibold text-ink" title={title}>
+            <h2
+              className="truncate text-[calc(15px*var(--font-scale))] font-semibold text-ink"
+              title={title}
+            >
               {title}
             </h2>
             {subtitle ? (
@@ -551,7 +554,7 @@ export function IconButton({
       {children}
     </button>
   );
-  // 统一 hover 提示：所有图标按钮自带深色气泡 tooltip（label 即提示文案）
+  // 统一 hover 提示：所有图标按钮自带浮层气泡 tooltip（label 即提示文案）
   if (!tip) return button;
   return (
     <Tooltip label={label} side="top" className={`inline-flex shrink-0 ${wrapperClassName}`}>
