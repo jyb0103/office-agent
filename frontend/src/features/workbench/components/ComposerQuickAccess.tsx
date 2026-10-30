@@ -92,7 +92,9 @@ export function ComposerQuickAccess({
 }
 
 const PANEL =
-  'absolute bottom-full right-0 z-30 mb-2 w-[21rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-card border border-line bg-surface shadow-pop';
+  // 窄屏把面板挂到触发点的中线上，不再死贴右边缘：触发按钮在手机上离右边缘很远，
+  // 右对齐会让 21rem 的面板整块往左溢出屏幕（实测 390 宽时左边被切掉 86px）。
+  'absolute bottom-full right-0 z-30 mb-2 w-[21rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-card border border-line bg-surface shadow-pop max-sm:right-auto max-sm:left-1/2 max-sm:-translate-x-1/2';
 
 type LoadState = 'loading' | 'ready' | 'error';
 

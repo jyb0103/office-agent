@@ -56,6 +56,22 @@ function inlineMarkdown(text: string): string {
     );
 }
 
+/** 表格分隔行：`| --- | :---: |` 这种，只有竖线、短横、冒号和空白。 */
+function isTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.includes('|') && trimmed.includes('-') && /^[|\s:-]+$/.test(trimmed);
+}
+
+/** 把 `| a | b |` 拆成 ['a', 'b']：首尾竖线只是边框，不属于单元格。 */
+function splitRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim());
+}
+
 /** 列表缩进：两个空格或一个 Tab 算一级，最多认四级（再深也读不出区别）。 */
 function indentOf(raw: string): number {
   const expanded = raw.replace(/\t/g, '  ');
@@ -198,6 +214,32 @@ function renderMarkdown(source: string): string {
       continue;
     }
 
+    // 表格：本行带竖线、下一行是 |---|---| 的分隔行。以前这里没有分支，
+    // 整张表会被当成正文，读者看到的是「| 现象 | 根因 |」+「| --- | --- |」两行裸竖线。
+    if (trimmed.includes('|') && isTableSeparator(lines[index + 1] ?? '')) {
+      flushParagraph();
+      closeAllLists();
+      const head = splitRow(trimmed);
+      const rows: string[][] = [];
+      index += 2;
+      while (index < lines.length) {
+        const row = (lines[index] ?? '').trim();
+        if (!row || !row.includes('|')) break;
+        rows.push(splitRow(row));
+        index += 1;
+      }
+      index -= 1;
+      const cell = (tag: 'th' | 'td', text: string | undefined) =>
+        `<${tag}>${inlineMarkdown(text ?? '')}</${tag}>`;
+      out.push(
+        `<table><thead><tr>${head.map((text) => cell('th', text)).join('')}</tr></thead>` +
+          `<tbody>${rows
+            .map((row) => `<tr>${head.map((_, i) => cell('td', row[i])).join('')}</tr>`)
+            .join('')}</tbody></table>`,
+      );
+      continue;
+    }
+
     if (/^[-*+]\s+/.test(trimmed)) {
       flushParagraph();
       pushItem('ul', indentOf(raw), trimmed.replace(/^[-*+]\s+/, ''));
@@ -227,6 +269,13 @@ function renderMarkdown(source: string): string {
   flushParagraph();
   closeAllLists();
   return out.join('\n');
+}
+
+/** Word 报告的第二段常是「生成时间：… | 模式：… | 来源：…」这类机器信息。
+ *  它和正文同字号同颜色，读起来像正文的第一句，把真正的「摘要」往下推。
+ *  收成 .doc-meta 注释块，和纯文本预览的处理保持一致。 */
+function markDocxMeta(html: string): string {
+  return html.replace(/<p>(\s*(?:生成时间|创建时间|更新时间)[：:])/, '<p class="doc-meta">$1');
 }
 
 /** 预览器认识这些类型 */
@@ -469,7 +518,7 @@ export function ArtifactPreviewModal({
           if (!response.ok) throw new Error(`下载不可用（HTTP ${response.status}）`);
           const arrayBuffer = await response.arrayBuffer();
           const result = await mammoth.convertToHtml({ arrayBuffer });
-          setHtml(sanitizeHtml(result.value));
+          setHtml(markDocxMeta(sanitizeHtml(result.value)));
           setState('ready');
           return;
         }

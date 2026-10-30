@@ -619,6 +619,12 @@ html.dark {
   color: var(--color-ink);
   font-family: var(--font-mono);
   font-size: 13px;
+  /* 行内代码不许在词中间断开：`rounded-panel` 默认会在连字符后折行，
+     变成上一行结尾 `rounded-`、下一行开头 `panel`，像被打错了一样。 */
+  white-space: nowrap;
+}
+.prose-docx pre code {
+  white-space: inherit;
 }
 .prose-docx pre {
   margin: 0 0 16px;

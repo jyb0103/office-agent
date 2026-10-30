@@ -463,6 +463,36 @@ describe('ArtifactPreviewModal 排版', () => {
     expect(article?.querySelector('li > ul > li')?.textContent).toContain('续行文字');
   });
 
+  it('docx：生成时间那段机器信息收成注释块', async () => {
+    fetchOk(new ArrayBuffer(8));
+    mammothMock.convertToHtml.mockResolvedValue({
+      value: '<p>周报</p><p>生成时间：2026-10-28T20:14 | 模式：real</p><h3>摘要</h3>',
+      messages: [],
+    });
+    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText(/生成时间/)).toBeInTheDocument());
+    const metas = container.querySelectorAll('.prose-docx p.doc-meta');
+    expect(metas).toHaveLength(1);
+    expect(metas[0]?.textContent).toContain('生成时间');
+  });
+
+  it('Markdown：竖线表格渲染成 table，不再是两行裸竖线', async () => {
+    fetchOk('| 现象 | 根因 |\n| --- | --- |\n| 字小 | 用了 rem |\n| 挤 | 没留白 |');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('现象')).toBeInTheDocument());
+    const article = container.querySelector('.prose-docx');
+    expect(article?.querySelectorAll('table')).toHaveLength(1);
+    expect(article?.querySelectorAll('thead th')).toHaveLength(2);
+    expect(article?.querySelectorAll('tbody tr')).toHaveLength(2);
+    // 分隔行不能漏成正文
+    expect(article?.querySelector('td')?.textContent).toBe('字小');
+    expect(article?.textContent).not.toContain('---');
+  });
+
   it('纯文本按段落收拢：相邻两行同属一段', async () => {
     fetchOk('第一段第一行\n第一段第二行\n\n第二段');
     const { container } = render(

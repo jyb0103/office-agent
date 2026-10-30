@@ -178,14 +178,18 @@ export function StatusBar({
       ) : null}
 
       {isMockMode ? (
-        <div className="flex min-h-7 items-center gap-2 border-b border-brand-line bg-brand-soft px-4 py-1 text-caption text-brand-strong">
-          <IconInfo size={12} />
-          <span>
-            当前为本地 mock 事件流（fixture）：事件格式与后端契约一致，不会产生真实外部副作用。
-          </span>
+        // 窄屏改成上下两行：一行放说明、一行放链接。
+        // 挤在一行时链接会插在折行文字的右边，把这段说明挖出一个缺口。
+        <div className="flex flex-col gap-1 border-b border-brand-line bg-brand-soft px-4 py-1.5 text-caption text-brand-strong sm:min-h-7 sm:flex-row sm:items-center sm:gap-2 sm:py-1">
+          <div className="flex min-w-0 items-start gap-1.5">
+            <IconInfo size={12} className="mt-[3px] shrink-0" />
+            <span className="min-w-0">
+              当前为本地 mock 事件流（fixture）：事件格式与后端契约一致，不会产生真实外部副作用。
+            </span>
+          </div>
           <a
             href={window.location.pathname}
-            className="ml-auto shrink-0 font-medium underline underline-offset-2"
+            className="shrink-0 self-start font-medium underline underline-offset-2 sm:ml-auto sm:self-auto"
           >
             切换到真实后端
           </a>

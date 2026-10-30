@@ -15,12 +15,12 @@ export function EmptyState({
         <div className="empty-hero__icon flex items-center justify-center rounded-2xl bg-gradient-to-br from-[#3b82f6] to-[#1d4ed8] text-white shadow-card">
           <IconWand size={22} />
         </div>
-        <h1 className="empty-hero__title text-display font-semibold tracking-tight text-ink">
+        <h1 className="empty-hero__title text-pretty text-display font-semibold tracking-tight text-ink">
           把一份材料，变成可交付的文档
         </h1>
       </div>
       <p className="empty-hero__lead max-w-[27.5rem] text-center text-mini text-muted">
-        上传素材，说一句想要什么。Agent 会先给出计划，逐步执行工具调用， 并在高风险动作前请你确认。
+        上传素材，说一句想要什么。Agent 会先给出计划，逐步执行工具调用，并在高风险动作前请你确认。
       </p>
 
       <div className="empty-hero__block w-full max-w-[28.75rem]">
@@ -41,8 +41,10 @@ export function EmptyState({
         </button>
       </div>
 
-      <div className="empty-hero__foot flex items-center gap-1.5 text-caption text-faint">
-        <span className="h-1 w-1 rounded-full bg-faint" />
+      {/* items-start + 圆点自带留白：窄屏这句会折成两行，居中排会把圆点挤到中间那一行，
+          看着像个列表符号 */}
+      <div className="empty-hero__foot flex items-start gap-1.5 text-caption text-faint">
+        <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-faint" />
         {mock
           ? '演示模式（不联网）：产物只保存在本机目录，不会外发'
           : '真实模型：素材会发送给模型解析，产物只写进本机目录'}
