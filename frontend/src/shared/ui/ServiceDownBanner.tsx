@@ -42,7 +42,7 @@ export function ServiceDownBanner() {
           <p className="text-body font-medium">本机服务已断开，这个窗口暂时用不了</p>
           <p className="mt-1 text-caption leading-relaxed text-ink-soft">
             桌面图标只是个窗口，真正干活的服务要在后台跑。双击项目文件夹里的
-            <span className="mx-1 whitespace-nowrap rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[11px] text-ink">
+            <span className="mx-1 whitespace-nowrap rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[calc(11px*var(--font-scale))] text-ink">
               启动 Office Agent.cmd
             </span>
             ，等窗口里出现「启动完成，可以用了」，再点右边重试。

@@ -25,7 +25,7 @@ const COPY: Record<
       <>
         前端构建 <span className="font-mono">{m.frontend}</span>，仓库已经到{' '}
         <span className="font-mono">{m.live || m.backend}</span>。本地改完代码要重新
-        <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[11px] text-ink">
+        <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[calc(11px*var(--font-scale))] text-ink">
           npm run build
         </span>
         （跑 exe 的话还要重打包），刷新后才会换成新界面。
@@ -52,7 +52,7 @@ const COPY: Record<
         <span className="font-mono">{m.backend}</span>，仓库当前{' '}
         <span className="font-mono">{m.live}</span>
         。先重新
-        <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[11px] text-ink">
+        <span className="mx-1 rounded-chip bg-surface-soft px-1 py-[1px] font-mono text-[calc(11px*var(--font-scale))] text-ink">
           npm run build
         </span>
         ，再关掉启动窗口重新启动，刷新后就是新界面。

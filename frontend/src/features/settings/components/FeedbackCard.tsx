@@ -130,7 +130,7 @@ export function FeedbackCard() {
             }
             className="w-full resize-y rounded-control border border-line bg-surface px-3 py-2 text-mini leading-relaxed text-ink placeholder:text-faint focus:border-brand focus:outline-none"
           />
-          <div className="mt-1 flex items-center justify-between text-[11px] text-faint">
+          <div className="mt-1 flex items-center justify-between text-[calc(11px*var(--font-scale))] text-faint">
             <span>{current?.hint}</span>
             <span>
               {trimmed.length}/{MAX_MESSAGE}
@@ -179,7 +179,7 @@ export function FeedbackCard() {
               {copied ? '已复制' : '复制内容'}
             </Button>
           ) : null}
-          <span className="text-[11px] text-faint">
+          <span className="text-[calc(11px*var(--font-scale))] text-faint">
             {result?.target
               ? `会打开你的邮件程序，收件人是 ${result.target}`
               : '只保存在这台电脑上，可以复制后自己发给开发者'}

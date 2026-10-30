@@ -233,7 +233,7 @@ export function ProjectPage() {
                       </td>
                       <td className="px-2 py-1.5">
                         <span
-                          className={`rounded-chip px-1.5 py-px text-[10px] font-semibold uppercase ${
+                          className={`rounded-chip px-1.5 py-px text-[calc(10px*var(--font-scale))] font-semibold uppercase ${
                             TYPE_STYLE[file.ext] ?? 'bg-surface-sunken text-muted'
                           }`}
                         >
@@ -259,7 +259,7 @@ export function ProjectPage() {
           这里只读取文件名与大小；点「开始」后由 Agent 读取内容，不会改动原文件。
           {selected.length > 0 ? (
             <IconButton label="清除选择" className="ml-1 h-5 w-5" onClick={() => setSelected([])}>
-              <span className="text-[10px]">×</span>
+              <span className="text-[calc(10px*var(--font-scale))]">×</span>
             </IconButton>
           ) : null}
         </p>

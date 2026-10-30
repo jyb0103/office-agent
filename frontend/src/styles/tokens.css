@@ -92,19 +92,27 @@
 
   /* 字号（正文 13/14，卡片标题 14，页面标题 16）
      说明性小字（caption/mini）按 90% 基准缩完只有 9.9/10.8px，屏幕上偏吃力，
-     这里各上调 1px；正文及以上不动，保持「只放大注释小字」的视觉效果。 */
-  --text-caption: 0.75rem; /* 12px（原 11） */
-  --text-caption--line-height: 1.0625rem;
+     这里各上调 1px；正文及以上不动，保持「只放大注释小字」的视觉效果。
+
+     【为什么不是 rem】字号与「页面缩放」是两件事：rem 跟着 html 字号走，
+     一改字号间距和控件也跟着变，排版会跑样（用户明确要求拆开）。
+     这里改成 px × 0.9（历史上的 90% 基准）× --font-scale：
+       0.9 让默认值与本文件此前的渲染结果逐像素一致（12px → 10.8px）
+       --font-scale 只由「外观 · 字体大小」滑块写，默认 1
+     于是：调字号只动文字；调「界面缩放」（html 的 --ui-scale）只动间距与控件。 */
+  --text-caption: calc(12px * 0.9 * var(--font-scale, 1));
+  --text-caption--line-height: calc(17px * 0.9 * var(--font-scale, 1));
   --text-mini: 0.8125rem; /* 13px（原 12） */
-  --text-mini--line-height: 1.1875rem;
-  --text-body: 0.8125rem; /* 13px */
-  --text-body--line-height: 1.5rem;
-  --text-regular: 0.875rem; /* 14px */
-  --text-regular--line-height: 1.5rem;
-  --text-title: 1rem; /* 16px */
-  --text-title--line-height: 1.5rem;
-  --text-display: 1.375rem; /* 22px */
-  --text-display--line-height: 1.875rem;
+  --text-mini: calc(13px * 0.9 * var(--font-scale, 1));
+  --text-mini--line-height: calc(19px * 0.9 * var(--font-scale, 1));
+  --text-body: calc(13px * 0.9 * var(--font-scale, 1)); /* 13px */
+  --text-body--line-height: calc(24px * 0.9 * var(--font-scale, 1));
+  --text-regular: calc(14px * 0.9 * var(--font-scale, 1)); /* 14px */
+  --text-regular--line-height: calc(24px * 0.9 * var(--font-scale, 1));
+  --text-title: calc(16px * 0.9 * var(--font-scale, 1)); /* 16px */
+  --text-title--line-height: calc(24px * 0.9 * var(--font-scale, 1));
+  --text-display: calc(22px * 0.9 * var(--font-scale, 1)); /* 22px */
+  --text-display--line-height: calc(30px * 0.9 * var(--font-scale, 1));
 
   /* 间距（rem 单位跟着根字号缩放：见下方 html { font-size } 的 90% 基准） */
   --spacing-gutter: 1.5rem;
@@ -246,12 +254,16 @@ html.dark {
 
 @layer base {
   /* 基准字号 90%：整页等比缩到「浏览器 90% 缩放」的观感——信息密度更低、留白更多。
-     Tailwind 的字号/间距/圆角全部走 rem，改这一处即可整体缩放；
-     布局里写死 px 的宽度都已换成 rem（如 max-w-[51.25rem]），避免只有字变小、容器不变。
-     设置页「外观」可在 85%~100% 之间调（写到 --ui-scale，默认 90%）。 */
+     Tailwind 的间距/圆角/控件尺寸全部走 rem，改这一处即可整体缩放；
+     设置页「外观 · 界面缩放」可在 85%~110% 之间调（写到 --ui-scale，默认 90%）。
+     注意：字号**不再**跟着它走（字号走 --font-scale，见 @theme 里 --text-* 的说明），
+     所以调这一处只会动间距与控件，字还是那么大。 */
   /* html 也铺上底色：拖到顶/底的越界回弹区域不会再漏白 */
   html {
     font-size: var(--ui-scale, 90%);
+    /* 字号缩放：只由「外观 · 字体大小」写（0.85~1.25，默认 1）。
+       所有 --text-* 令牌与 text-[Npx] 工具类都乘它，改一个变量整页文字一起变。 */
+    --font-scale: 1;
     /* 基准字重：设置页「外观 · 字体粗细」写这个变量（300~600，默认 400）。
        下面 body 与字重语义类都读它，调一处整体平移。 */
     --ui-font-weight: 400;

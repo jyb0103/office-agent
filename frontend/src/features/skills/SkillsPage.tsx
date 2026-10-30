@@ -143,7 +143,7 @@ function StoreRow({
         <p className="mt-0.5 line-clamp-2 min-h-[2.6em] text-caption leading-snug text-muted">
           {description}
         </p>
-        <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1 text-[11px] text-faint">
+        <div className="mt-auto flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1 text-[calc(11px*var(--font-scale))] text-faint">
           {meta}
         </div>
       </div>
@@ -197,7 +197,7 @@ function SkillRow({
           <IconSpinner size={14} className="shrink-0 text-muted" />
         ) : skill.installed ? (
           <span className="flex shrink-0 items-center gap-0.5">
-            <span className="inline-flex items-center gap-0.5 text-[11px] font-medium text-ok">
+            <span className="inline-flex items-center gap-0.5 text-[calc(11px*var(--font-scale))] font-medium text-ok">
               <IconCheck size={11} />
               已添加
             </span>
@@ -248,7 +248,7 @@ function PluginRow({ plugin }: { plugin: PluginInfo }) {
         </>
       }
       action={
-        <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-ok">
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-[calc(11px*var(--font-scale))] font-medium text-ok">
           <IconCheck size={11} />
           已启用
         </span>
@@ -326,7 +326,7 @@ function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => vo
                     >
                       {pack.title}
                     </span>
-                    <span className="shrink-0 text-[10px] tabular-nums text-faint">
+                    <span className="shrink-0 text-[calc(10px*var(--font-scale))] tabular-nums text-faint">
                       {pack.chars} 字
                     </span>
                   </button>
@@ -339,7 +339,7 @@ function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => vo
             <div className="min-h-0 max-h-[54vh] overflow-y-auto rounded-control border border-line bg-surface-sunken/30 px-4 py-3">
               <div className="flex items-baseline gap-2">
                 <h3 className="min-w-0 flex-1 text-mini font-semibold text-ink">{active.title}</h3>
-                <span className="shrink-0 text-[10px] tabular-nums text-faint">
+                <span className="shrink-0 text-[calc(10px*var(--font-scale))] tabular-nums text-faint">
                   {active.chars} 字
                 </span>
               </div>
@@ -348,7 +348,7 @@ function PacksModal({ packs, onClose }: { packs: PromptPack[]; onClose: () => vo
                   {active.keywords.slice(0, 10).map((keyword) => (
                     <span
                       key={keyword}
-                      className="rounded-full bg-surface px-1.5 py-px text-[10px] text-muted"
+                      className="rounded-full bg-surface px-1.5 py-px text-[calc(10px*var(--font-scale))] text-muted"
                     >
                       {keyword}
                     </span>
@@ -620,7 +620,7 @@ export function SkillsPage() {
         <h2 className="text-mini font-semibold text-ink">
           {tab === 'skills' ? '技能库' : '内置插件'}
         </h2>
-        <span className="text-[11px] tabular-nums text-faint">
+        <span className="text-[calc(11px*var(--font-scale))] tabular-nums text-faint">
           {tab === 'skills' ? sortedSkills.length : visiblePlugins.length}
         </span>
         <span className="ml-auto text-caption text-faint">

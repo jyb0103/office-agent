@@ -112,14 +112,14 @@ export function SkillsPanel({
                       setConfirming(null);
                       onRemove(skill.name);
                     }}
-                    className="rounded-chip bg-danger-soft px-1.5 py-0.5 text-[10px] font-medium text-danger"
+                    className="rounded-chip bg-danger-soft px-1.5 py-0.5 text-[calc(10px*var(--font-scale))] font-medium text-danger"
                   >
                     删除
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirming(null)}
-                    className="rounded-chip px-1.5 py-0.5 text-[10px] text-muted hover:bg-surface-hover"
+                    className="rounded-chip px-1.5 py-0.5 text-[calc(10px*var(--font-scale))] text-muted hover:bg-surface-hover"
                   >
                     取消
                   </button>

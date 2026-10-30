@@ -1,10 +1,15 @@
 /**
- * 主题、界面字号、字重、字体样式（浅色 / 深色、85%~100%、300~600、几套字族）。
+ * 主题、界面缩放、字号缩放、字重、字体样式。
  *
  * 默认深色（首次进入、没存过偏好时）；用户一旦切换就把选择写进本地。
- * 只改 `html` 上的 class、`--ui-scale`、`--ui-font-weight`、`--font-sans`：
- * 颜色与字号全部由 `styles/tokens.css` 的令牌派生，组件不用感知当前偏好。
+ * 只改 `html` 上的 class、`--ui-scale`、`--font-scale`、`--ui-font-weight`、`--font-sans`：
+ * 颜色、间距与字号全部由 `styles/tokens.css` 的令牌派生，组件不用感知当前偏好。
  * 用 useSyncExternalStore 暴露给 React，多个入口（顶栏、设置页）天然同步。
+ *
+ * 「页面缩放」与「字号缩放」是两个独立变量（用户明确要求拆开）：
+ *   --ui-scale  → html font-size，rem 派生的一切（间距、控件、栏宽）
+ *   --font-scale→ 只乘进 --text-* 令牌（文字大小）
+ * 以前两者共用一个滑块，调字号会把整页排版一起放大，这版不再有此副作用。
  */
 
 import { useSyncExternalStore } from 'react';
@@ -13,13 +18,28 @@ export type ThemeMode = 'light' | 'dark';
 
 const THEME_KEY = 'oa:theme';
 const SCALE_KEY = 'oa:ui-scale';
+const FONT_SCALE_KEY = 'oa:font-scale';
 const WEIGHT_KEY = 'oa:font-weight';
 const FAMILY_KEY = 'oa:font-family';
 
-/** 界面缩放范围：与「整页 90% 基准」一脉相承，允许用户微调 */
+/** 界面缩放范围：只动间距、控件、容器（html 的 rem 基准），不动字号 */
 export const UI_SCALE_MIN = 85;
-export const UI_SCALE_MAX = 100;
+export const UI_SCALE_MAX = 110;
 export const UI_SCALE_DEFAULT = 90;
+
+/**
+ * 字号缩放范围：只动文字（`--font-scale` 乘进每个 --text-* 令牌），不动间距。
+ *
+ * 这两件事以前是同一个滑块（`--ui-scale` 同时是 html 的 font-size），
+ * 于是「想看清字」和「想多放点内容」被迫绑在一起：调大字号，按钮、留白、栏宽
+ * 一起胀，排版就跑样。现在拆成两个独立变量：
+ *   界面缩放 → --ui-scale（html font-size，rem 派生的一切）
+ *   字体大小 → --font-scale（px 派生的字号令牌）
+ * 100 = 当前默认观感（字号令牌里已经内置 ×0.9 的历史基准）。
+ */
+export const FONT_SCALE_MIN = 85;
+export const FONT_SCALE_MAX = 130;
+export const FONT_SCALE_DEFAULT = 100;
 
 /**
  * 字重：只调「正文与控件」的基准粗细。
@@ -91,6 +111,7 @@ export const FONT_FAMILY_DEFAULT = 'system';
 
 let theme: ThemeMode = 'light';
 let scale = UI_SCALE_DEFAULT;
+let fontScale = FONT_SCALE_DEFAULT;
 let weight = WEIGHT_DEFAULT;
 let family: string = FONT_FAMILY_DEFAULT;
 let initialized = false;
@@ -104,6 +125,13 @@ function emit() {
 function clampScale(value: number): number {
   if (!Number.isFinite(value)) return UI_SCALE_DEFAULT;
   return Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(value)));
+}
+
+/** 字号按 5 取整：0.85 / 0.9 / … / 1.3，够密又不至于「调一格没反应」。 */
+function clampFontScale(value: number): number {
+  if (!Number.isFinite(value)) return FONT_SCALE_DEFAULT;
+  const snapped = Math.round(value / 5) * 5;
+  return Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, snapped));
 }
 
 /** 字重按 50 取整落在 300~600：400 是默认，太小在中文里等于缺笔画。 */
@@ -160,6 +188,11 @@ function applyScale(next: number) {
   document.documentElement.style.setProperty('--ui-scale', `${next}%`);
 }
 
+/** 字号缩写成无单位倍数：tokens.css 里 `calc(13px * 0.9 * var(--font-scale))` 直接乘。 */
+function applyFontScale(next: number) {
+  document.documentElement.style.setProperty('--font-scale', String(next / 100));
+}
+
 /** 字重写成一个变量：tokens.css 里 body 与字重语义类都读它。 */
 function applyWeight(next: number) {
   document.documentElement.style.setProperty('--ui-font-weight', String(next));
@@ -196,6 +229,8 @@ export function initTheme() {
   }
   const storedScale = Number(readStorage(SCALE_KEY));
   scale = storedScale ? clampScale(storedScale) : UI_SCALE_DEFAULT;
+  const storedFontScale = Number(readStorage(FONT_SCALE_KEY));
+  fontScale = storedFontScale ? clampFontScale(storedFontScale) : FONT_SCALE_DEFAULT;
   weight = clampWeight(Number(readStorage(WEIGHT_KEY)) || WEIGHT_DEFAULT);
   const storedFamily = readStorage(FAMILY_KEY);
   family = FONT_FAMILIES.some((item) => item.key === storedFamily)
@@ -203,6 +238,7 @@ export function initTheme() {
     : FONT_FAMILY_DEFAULT;
   applyTheme(theme);
   applyScale(scale);
+  applyFontScale(fontScale);
   applyWeight(weight);
   applyFamily(family);
 }
@@ -237,6 +273,21 @@ export function resetUiScale() {
   setUiScale(UI_SCALE_DEFAULT);
 }
 
+export function getFontScale(): number {
+  return fontScale;
+}
+
+export function setFontScale(next: number) {
+  fontScale = clampFontScale(next);
+  applyFontScale(fontScale);
+  writeStorage(FONT_SCALE_KEY, String(fontScale));
+  emit();
+}
+
+export function resetFontScale() {
+  setFontScale(FONT_SCALE_DEFAULT);
+}
+
 export function getFontWeight(): number {
   return weight;
 }
@@ -259,10 +310,11 @@ export function setFontFamily(next: string) {
   emit();
 }
 
-/** 一键回到出厂外观：主题深色、字号 90%、字重 400、默认字体。 */
+/** 一键回到出厂外观：主题深色、界面 90%、字号 100%、字重 400、默认字体。 */
 export function resetAppearance() {
   setTheme('dark');
   setUiScale(UI_SCALE_DEFAULT);
+  setFontScale(FONT_SCALE_DEFAULT);
   setFontWeight(WEIGHT_DEFAULT);
   setFontFamily(FONT_FAMILY_DEFAULT);
 }
@@ -280,6 +332,11 @@ export function useTheme(): ThemeMode {
 /** 当前界面缩放百分比。 */
 export function useUiScale(): number {
   return useSyncExternalStore(subscribe, getUiScale, () => UI_SCALE_DEFAULT);
+}
+
+/** 当前字号缩放百分比（100 = 默认观感）。 */
+export function useFontScale(): number {
+  return useSyncExternalStore(subscribe, getFontScale, () => FONT_SCALE_DEFAULT);
 }
 
 /** 当前基准字重（300~600）。 */

@@ -179,15 +179,15 @@ export function SkillImportGuide({
                 <span className="min-w-0 truncate text-caption font-medium text-ink">
                   {preview.title || preview.name}
                 </span>
-                <span className="ml-auto shrink-0 text-[10.5px] text-faint">
+                <span className="ml-auto shrink-0 text-[calc(10.5px*var(--font-scale))] text-faint">
                   {preview.source === 'model' ? `由 ${preview.model || '模型'} 写` : '本地模板'}
                 </span>
               </div>
-              <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words px-2 py-1.5 font-mono text-[11px] leading-[1.6] text-ink-soft">
+              <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words px-2 py-1.5 font-mono text-[calc(11px*var(--font-scale))] leading-[1.6] text-ink-soft">
                 {preview.markdown}
               </pre>
               <div className="flex items-center gap-2 border-t border-line px-2 py-1.5">
-                <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-faint">
+                <span className="min-w-0 flex-1 text-[calc(11px*var(--font-scale))] leading-relaxed text-faint">
                   {preview.note}
                 </span>
                 <Button
@@ -229,7 +229,7 @@ export function SkillImportGuide({
             {SAMPLE.map((line, index) => (
               <div
                 key={`${index}-${line.code}`}
-                className={`flex items-baseline gap-2 px-2.5 py-[2px] font-mono text-[11px] leading-[1.7] ${
+                className={`flex items-baseline gap-2 px-2.5 py-[2px] font-mono text-[calc(11px*var(--font-scale))] leading-[1.7] ${
                   line.change ? 'bg-brand-soft/60' : ''
                 }`}
               >
@@ -239,16 +239,16 @@ export function SkillImportGuide({
                   {line.code}
                 </code>
                 {line.note ? (
-                  <span className="shrink-0 font-sans text-[10.5px] text-faint">{line.note}</span>
+                  <span className="shrink-0 font-sans text-[calc(10.5px*var(--font-scale))] text-faint">{line.note}</span>
                 ) : null}
               </div>
             ))}
           </div>
-          <p className="mt-1.5 text-[11px] leading-relaxed text-faint">
+          <p className="mt-1.5 text-[calc(11px*var(--font-scale))] leading-relaxed text-faint">
             ③ 那行是关键：只有你说到这些词，它才会用上这张便签。多写几个说法更稳。
           </p>
 
-          <details className="mt-1.5 text-[11px] text-faint">
+          <details className="mt-1.5 text-[calc(11px*var(--font-scale))] text-faint">
             <summary className="cursor-pointer select-none hover:text-muted">
               想换图标或归类？点开看（可以不管）
             </summary>
@@ -293,7 +293,7 @@ export function SkillImportGuide({
         </Step>
       </ol>
 
-      <p className="mt-3 border-t border-line pt-2.5 text-[11px] leading-relaxed text-faint">
+      <p className="mt-3 border-t border-line pt-2.5 text-[calc(11px*var(--font-scale))] leading-relaxed text-faint">
         不想自己写也没关系：技能库里已经有现成的（周报、会议纪要、数据速读…），
         点「添加」就能用，不用导入。
       </p>
@@ -304,7 +304,7 @@ export function SkillImportGuide({
 function Step({ index, title, children }: { index: number; title: string; children: ReactNode }) {
   return (
     <li className="flex gap-2.5">
-      <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-soft text-[11px] font-semibold text-brand-strong">
+      <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-soft text-[calc(11px*var(--font-scale))] font-semibold text-brand-strong">
         {index}
       </span>
       <div className="min-w-0 flex-1">

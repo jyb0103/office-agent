@@ -92,11 +92,11 @@ export function QueuedMessages({
 
               <div className="min-w-0 flex-1 py-0.5">
                 <div className="flex items-start gap-1.5">
-                  <p className="line-clamp-2 min-w-0 text-sm leading-relaxed break-words text-ink">
+                  <p className="line-clamp-2 min-w-0 text-regular leading-relaxed break-words text-ink">
                     {item.text}
                   </p>
                   {isNext ? (
-                    <span className="mt-1 shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[10px] font-medium text-brand-strong">
+                    <span className="mt-1 shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[calc(10px*var(--font-scale))] font-medium text-brand-strong">
                       下一个
                     </span>
                   ) : null}
@@ -106,7 +106,7 @@ export function QueuedMessages({
                     {item.uploads.map((upload) => (
                       <span
                         key={upload.local_id}
-                        className="inline-flex max-w-[12rem] items-center gap-1 rounded-chip bg-surface-sunken px-1.5 py-px text-[10px] text-muted"
+                        className="inline-flex max-w-[12rem] items-center gap-1 rounded-chip bg-surface-sunken px-1.5 py-px text-[calc(10px*var(--font-scale))] text-muted"
                       >
                         <IconFile size={9} className="shrink-0" />
                         <span className="truncate">{upload.filename}</span>

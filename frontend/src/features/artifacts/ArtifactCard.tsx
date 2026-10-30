@@ -73,13 +73,13 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
 
       {/* 类型标签：这一行是 DOCX 还是 PDF，不用去读文件名尾巴 */}
       <span
-        className={`shrink-0 rounded-chip px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase ${style.chip}`}
+        className={`shrink-0 rounded-chip px-1.5 py-px text-[calc(10px*var(--font-scale))] font-semibold tracking-wide uppercase ${style.chip}`}
       >
         {ext.toUpperCase()}
       </span>
 
       {tokens > 0 ? (
-        <span className="shrink-0 text-[10px] tabular-nums text-faint">
+        <span className="shrink-0 text-[calc(10px*var(--font-scale))] tabular-nums text-faint">
           {formatNumber(tokens)} tokens
         </span>
       ) : null}

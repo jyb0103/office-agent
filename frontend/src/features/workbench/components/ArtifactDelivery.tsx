@@ -97,7 +97,7 @@ function DeliveryCard({ artifact }: { artifact: ArtifactItem }) {
         </Tooltip>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-caption text-faint">
           <span
-            className={`rounded-chip px-1.5 py-px text-[10px] font-semibold tracking-wide uppercase ${style.chip}`}
+            className={`rounded-chip px-1.5 py-px text-[calc(10px*var(--font-scale))] font-semibold tracking-wide uppercase ${style.chip}`}
           >
             {ext}
           </span>

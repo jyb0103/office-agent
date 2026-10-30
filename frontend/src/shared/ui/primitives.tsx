@@ -166,7 +166,7 @@ export function CardError({
   return (
     <div className="flex items-start justify-between gap-3 px-4 py-3">
       <div className="flex min-w-0 items-start gap-2 text-mini text-danger">
-        <span className="mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-danger-soft text-[10px] font-bold">
+        <span className="mt-[2px] inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-danger-soft text-[calc(10px*var(--font-scale))] font-bold">
           !
         </span>
         <span className="break-words">{message}</span>
@@ -473,11 +473,11 @@ export function Modal({
               regular 只有 11.7px，弹窗标题比正文还小，层级是反的。
               这里按「标题 15 > 界面正文 13 > 副信息 12」给固定像素，不随界面缩放漂移。
             */}
-            <h2 className="truncate text-[15px] font-semibold text-ink" title={title}>
+            <h2 className="truncate text-[calc(15px*var(--font-scale))] font-semibold text-ink" title={title}>
               {title}
             </h2>
             {subtitle ? (
-              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
+              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[calc(12px*var(--font-scale))] text-muted">
                 {subtitle}
               </div>
             ) : null}

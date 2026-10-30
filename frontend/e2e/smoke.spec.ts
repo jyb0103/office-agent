@@ -830,15 +830,37 @@ test.describe('Mock 模式：新交互', () => {
 
     await page.getByRole('button', { name: '外观', exact: true }).click();
     // 字号：滑杆右侧带「小 / 默认 / 大」三档说明（不是只有裸滑杆）
+    await expect(page.getByText('界面缩放', { exact: true })).toBeVisible();
     await expect(page.getByText('字体大小', { exact: true })).toBeVisible();
     await expect(page.getByText('字体粗细', { exact: true })).toBeVisible();
+
+    // 字号与页面缩放是两件事：调字号只写 --font-scale，不许带着整页排版一起变
     const size = page.getByLabel('字体大小');
-    await size.fill('100');
+    await size.fill('130');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--font-scale')),
+      )
+      .toBe('1.3');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-scale')),
+      )
+      .toBe('90%');
+
+    // 反过来：调「界面缩放」只动间距/控件，字号变量保持不动
+    const pageScale = page.getByLabel('界面缩放');
+    await pageScale.fill('100');
     await expect
       .poll(() =>
         page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-scale')),
       )
       .toBe('100%');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--font-scale')),
+      )
+      .toBe('1.3');
 
     const weight = page.getByLabel('字体粗细');
     await weight.fill('600');
@@ -869,6 +891,16 @@ test.describe('Mock 模式：新交互', () => {
         page.evaluate(() => document.documentElement.style.getPropertyValue('--font-sans')),
       )
       .toBe('');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--font-scale')),
+      )
+      .toBe('1');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-scale')),
+      )
+      .toBe('90%');
   });
 });
 

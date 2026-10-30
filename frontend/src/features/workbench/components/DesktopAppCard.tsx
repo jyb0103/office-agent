@@ -204,7 +204,7 @@ export function DesktopAppCard() {
             <span className="block text-caption font-medium text-ink">
               {installed ? '桌面端已就绪' : '安装桌面端'}
             </span>
-            <span className="block truncate text-[11px] text-faint">{subtitle}</span>
+            <span className="block truncate text-[calc(11px*var(--font-scale))] text-faint">{subtitle}</span>
           </span>
           <IconDownload size={13} className="shrink-0 text-faint group-hover:text-ink" />
         </button>
@@ -302,7 +302,7 @@ export function DesktopAppCard() {
           ) : null}
 
           {error ? (
-            <p className="mt-2 text-[11px] leading-relaxed text-danger" role="alert">
+            <p className="mt-2 text-[calc(11px*var(--font-scale))] leading-relaxed text-danger" role="alert">
               {error}
             </p>
           ) : null}
@@ -318,7 +318,7 @@ export function DesktopAppCard() {
             />
           </ul>
 
-          <p className="mt-3 text-[11px] leading-relaxed text-faint">
+          <p className="mt-3 text-[calc(11px*var(--font-scale))] leading-relaxed text-faint">
             桌面端与本机文件打交道：产物直接写进你选的目录，不上传云端。
           </p>
         </Modal>
@@ -340,19 +340,19 @@ function SavedPackageBlock({ saved }: { saved: DesktopSavedOut }) {
         <span className="text-caption font-medium text-ink-soft">
           {saved.exists ? '安装包已存到本机' : '这个安装包已经不在了'}
         </span>
-        <span className="shrink-0 text-[11px] text-faint">
+        <span className="shrink-0 text-[calc(11px*var(--font-scale))] text-faint">
           {formatBytes(saved.size)} · {timeAgo(saved.saved_at)}
         </span>
       </div>
       <code
         data-testid="desktop-package-path"
         title={saved.path}
-        className="mt-1.5 block select-all break-all rounded-chip bg-surface px-2 py-1 font-mono text-[11px] leading-relaxed text-ink-soft"
+        className="mt-1.5 block select-all break-all rounded-chip bg-surface px-2 py-1 font-mono text-[calc(11px*var(--font-scale))] leading-relaxed text-ink-soft"
       >
         {saved.path}
       </code>
       {saved.exists ? null : (
-        <p className="mt-1.5 text-[11px] leading-relaxed text-warn">
+        <p className="mt-1.5 text-[calc(11px*var(--font-scale))] leading-relaxed text-warn">
           {saved.error ?? '文件可能被删除或移动了'}，重新下载一份就能继续用。
         </p>
       )}

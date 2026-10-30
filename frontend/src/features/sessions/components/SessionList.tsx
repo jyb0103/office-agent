@@ -102,7 +102,7 @@ function SessionRowMenu({
 
   const itemClass =
     'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-caption text-ink-soft transition-colors hover:bg-surface-hover';
-  const shortcutClass = 'ml-auto shrink-0 font-mono text-[10px] text-faint';
+  const shortcutClass = 'ml-auto shrink-0 font-mono text-[calc(10px*var(--font-scale))] text-faint';
 
   return (
     <>
@@ -467,7 +467,7 @@ export function SessionList({
           <div className="truncate text-mini leading-tight font-semibold text-ink">
             Office Agent
           </div>
-          <div className="mt-0.5 text-[0.625rem] leading-tight text-faint">V0.2.0 · 本地</div>
+          <div className="mt-0.5 text-[calc(10px*0.9*var(--font-scale))] leading-tight text-faint">V0.2.0 · 本地</div>
         </div>
         <Tooltip label="收起侧边栏" side="bottom">
           <IconButton label="收起侧边栏" className="h-6 w-6" onClick={onToggleCollapsed}>
@@ -532,7 +532,7 @@ export function SessionList({
               <Icon size={16} className="shrink-0" />
               <span className="truncate">{item.label}</span>
               {!item.real ? (
-                <span className="ml-auto shrink-0 text-[0.625rem] text-faint">即将上线</span>
+                <span className="ml-auto shrink-0 text-[calc(10px*0.9*var(--font-scale))] text-faint">即将上线</span>
               ) : null}
             </NavLink>
           );

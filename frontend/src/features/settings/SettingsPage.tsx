@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { providerLabel } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
-import { BUILD_ID, onStaleBuild } from '../../shared/lib/build-info';
 import { toolLabel, truncate } from '../../shared/lib/format';
 import {
   FONT_FAMILIES,
+  FONT_SCALE_DEFAULT,
+  FONT_SCALE_MAX,
+  FONT_SCALE_MIN,
   UI_SCALE_DEFAULT,
   UI_SCALE_MAX,
   UI_SCALE_MIN,
@@ -13,10 +15,12 @@ import {
   WEIGHT_MIN,
   resetAppearance,
   setFontFamily,
+  setFontScale,
   setFontWeight,
   setTheme,
   setUiScale,
   useFontFamily,
+  useFontScale,
   useFontWeight,
   useTheme,
   useUiScale,
@@ -51,7 +55,6 @@ import { maskedKey } from './keys';
 import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut, ToolOut } from './api';
 import type { FormState } from './form';
 import type { HealthOut, SettingsUpdateIn } from '../../shared/api/types';
-import type { BuildMismatch } from '../../shared/lib/build-info';
 
 type SectionKey = 'model' | 'approval' | 'appearance' | 'data' | 'about';
 
@@ -94,9 +97,6 @@ export function SettingsPage() {
   const [models, setModels] = useState<ModelOut[]>([]);
   const [tools, setTools] = useState<ToolOut[]>([]);
   const [health, setHealth] = useState<HealthOut | null>(null);
-  // 跑起来的这一套和仓库对不上时（界面没重建 / 后端进程是老的）在这里标出来，
-  // 省得「看到的界面和代码对不上」变成悬案
-  const [staleBuild, setStaleBuild] = useState<BuildMismatch | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -123,10 +123,9 @@ export function SettingsPage() {
   const [savingDir, setSavingDir] = useState(false);
   const theme = useTheme();
   const uiScale = useUiScale();
+  const fontScale = useFontScale();
   const fontWeight = useFontWeight();
   const fontFamily = useFontFamily();
-
-  useEffect(() => onStaleBuild((detail) => setStaleBuild(detail)), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -685,8 +684,8 @@ export function SettingsPage() {
                 </SettingRow>
 
                 <SettingRow
-                  title="字体大小"
-                  description={`整体缩放字号与间距，当前 ${uiScale}%。100% 时字号落在整数像素最锐利，偏小更紧凑但高分屏上会略发虚`}
+                  title="界面缩放"
+                  description={`只放大/缩小间距、控件与栏宽，字号不变，当前 ${uiScale}%。想连字一起放大请用下一行的「字体大小」，两个互不影响`}
                   controlWidth="w-[16rem]"
                 >
                   <ScaleSlider
@@ -695,12 +694,33 @@ export function SettingsPage() {
                     max={UI_SCALE_MAX}
                     step={1}
                     onChange={setUiScale}
-                    label="字体大小"
+                    label="界面缩放"
                     valueText={`${uiScale}%`}
                     ticks={[
-                      { label: '小', value: UI_SCALE_MIN },
+                      { label: '紧凑', value: UI_SCALE_MIN },
                       { label: '默认', value: UI_SCALE_DEFAULT },
-                      { label: '大', value: UI_SCALE_MAX },
+                      { label: '宽松', value: UI_SCALE_MAX },
+                    ]}
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  title="字体大小"
+                  description={`只缩放文字，行高跟着按比例变，间距与控件尺寸不动，当前 ${fontScale}%。100% 是默认观感，130% 适合高分屏或投屏`}
+                  controlWidth="w-[16rem]"
+                >
+                  <ScaleSlider
+                    value={fontScale}
+                    min={FONT_SCALE_MIN}
+                    max={FONT_SCALE_MAX}
+                    step={5}
+                    onChange={setFontScale}
+                    label="字体大小"
+                    valueText={`${fontScale}%`}
+                    ticks={[
+                      { label: '小', value: FONT_SCALE_MIN },
+                      { label: '默认', value: FONT_SCALE_DEFAULT },
+                      { label: '大', value: FONT_SCALE_MAX },
                     ]}
                   />
                 </SettingRow>
@@ -758,7 +778,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="恢复默认外观"
-                  description="主题、字体大小、字体粗细、字体样式一并回到初始值"
+                  description="主题、界面缩放、字体大小、字体粗细、字体样式一并回到初始值"
                 >
                   <Button variant="secondary" size="sm" onClick={resetAppearance}>
                     恢复默认
@@ -806,21 +826,6 @@ export function SettingsPage() {
                       {health
                         ? [health.version, health.git_sha.slice(0, 7)].filter(Boolean).join(' · ')
                         : '—'}
-                    </span>
-                  </SettingRow>
-                  <SettingRow
-                    title="前端构建"
-                    description="界面这一份产物的构建号；比仓库当前提交旧说明没重新构建（跑 exe 还要重打包）"
-                  >
-                    <span className="flex items-center gap-1.5 text-caption">
-                      <span className="font-mono text-ink-soft">{BUILD_ID}</span>
-                      {staleBuild ? (
-                        <span className="rounded-chip border border-warn-line bg-warn-soft px-1.5 py-[1px] text-warn">
-                          {staleBuild.kind === 'backend'
-                            ? `后端进程仍是 ${staleBuild.backend}`
-                            : `落后于仓库 ${staleBuild.live || staleBuild.backend}`}
-                        </span>
-                      ) : null}
                     </span>
                   </SettingRow>
                   <SettingRow title="引擎" description="配置值 / 实际生效值">

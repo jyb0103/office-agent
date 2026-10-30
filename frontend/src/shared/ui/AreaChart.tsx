@@ -81,7 +81,7 @@ export function AreaChart({
           </linearGradient>
         </defs>
         {/* 顶部最大值参考线 */}
-        <text x={padding.left} y={padding.top - 3} className="fill-[var(--color-faint)] text-[9px]">
+        <text x={padding.left} y={padding.top - 3} className="fill-[var(--color-faint)] text-[calc(9px*var(--font-scale))]">
           {formatValue(maxValue)}
           {unit}
         </text>
@@ -108,7 +108,7 @@ export function AreaChart({
             x={xOf(index)}
             y={height - 5}
             textAnchor={position === 0 ? 'start' : position === 2 ? 'end' : 'middle'}
-            className="fill-[var(--color-faint)] text-[9px]"
+            className="fill-[var(--color-faint)] text-[calc(9px*var(--font-scale))]"
           >
             {data[index]?.label ?? ''}
           </text>

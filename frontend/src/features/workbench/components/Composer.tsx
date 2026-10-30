@@ -108,7 +108,7 @@ function UploadChip({ upload, onRemove }: { upload: UploadItem; onRemove: () => 
           <IconCheckCircle size={12} />
         )}
       </span>
-      <span className="shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[10px] font-semibold tracking-wide text-brand ring-1 ring-brand-line">
+      <span className="shrink-0 rounded-chip bg-brand-soft px-1.5 py-px text-[calc(10px*var(--font-scale))] font-semibold tracking-wide text-brand ring-1 ring-brand-line">
         {uploadTypeLabel(upload.filename, upload.ext)}
       </span>
       <span className="max-w-[11.25rem] truncate font-medium text-ink">{upload.filename}</span>
@@ -287,7 +287,7 @@ function ComposerMenuGroup<T extends string>({
                     {option.label}
                   </span>
                   {option.note ? (
-                    <span className="shrink-0 text-[10px] text-faint">{option.note}</span>
+                    <span className="shrink-0 text-[calc(10px*var(--font-scale))] text-faint">{option.note}</span>
                   ) : null}
                   {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
                 </button>
@@ -848,7 +848,7 @@ export function Composer({
           <div className="flex flex-wrap gap-2 px-1 pb-2">
             <div className="flex items-center gap-1.5 rounded-control border border-brand-line bg-brand-soft py-1 pr-1 pl-1.5 text-caption">
               <IconFolder size={12} className="shrink-0 text-brand" />
-              <span className="shrink-0 rounded-chip bg-surface px-1 py-px text-[10px] font-semibold text-brand">
+              <span className="shrink-0 rounded-chip bg-surface px-1 py-px text-[calc(10px*var(--font-scale))] font-semibold text-brand">
                 项目
               </span>
               <span className="max-w-[13rem] truncate font-medium text-ink">{project.name}</span>
