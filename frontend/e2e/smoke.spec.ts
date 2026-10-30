@@ -474,11 +474,10 @@ test.describe('Mock 模式：新交互', () => {
     await page.getByRole('button', { name: '关闭右栏' }).click();
 
     // 弹窗同样：容器让出标题栏高度，标题行不会被窗口按钮压住
-    await page.getByRole('button', { name: /技能/ }).filter({ hasNotText: '插件' }).first().click();
-    await page
-      .getByRole('dialog', { name: '技能' })
-      .getByRole('button', { name: '导入技能' })
-      .click();
+    // 技能入口已经内化到「+」菜单里（第六十轮），先开加号菜单 → 悬停「技能」→ 导入技能
+    await page.getByRole('button', { name: /更多输入选项/ }).click();
+    await page.getByRole('menuitem', { name: /技能/ }).hover();
+    await page.locator('[role="menu"][aria-label="技能"] button', { hasText: '导入技能' }).click();
     const guide = page.getByRole('dialog', { name: '做一个自己的技能' });
     await expect(guide).toBeVisible();
     const containerPadding = await guide.evaluate(
@@ -573,20 +572,27 @@ test.describe('Mock 模式：新交互', () => {
   test('输入框：技能弹层（勾选 / 删除 / 导入）与审批策略', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    // 技能入口在输入框工具条里
-    await page.getByRole('button', { name: /技能/ }).filter({ hasNotText: '插件' }).first().click();
-    const panel = page.getByRole('dialog', { name: '技能' });
+    // 技能入口在「+」菜单里：工具条上不再单挂一个胶囊，和「产物格式」共用一套二级面板
+    await page.getByRole('button', { name: /更多输入选项/ }).click();
+    await page.getByRole('menuitem', { name: /技能/ }).hover();
+    const panel = page.locator('[role="menu"][aria-label="技能"]');
     await expect(panel).toBeVisible();
     await expect(panel.getByText(/启用 · 提示词/)).toBeVisible();
+    // 勾一个技能：开关是本轮生效，不能因为换地方就失效
+    const toggle = panel.getByRole('checkbox', { name: /启用技能/ }).first();
+    await toggle.click();
+    await toggle.click();
     // 导入走「引导弹窗」，不是直接弹系统文件框
-    await panel.getByRole('button', { name: '导入技能' }).click();
+    await panel.locator('button', { hasText: '导入技能' }).click();
     const guide = page.getByRole('dialog', { name: '做一个自己的技能' });
     await expect(guide).toBeVisible();
     await expect(guide.getByRole('button', { name: /下载便签/ })).toBeVisible();
     await expect(guide.getByRole('button', { name: /选文件导入/ })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(guide).toHaveCount(0);
-    await expect(panel).toHaveCount(0);
+    // 二级面板是「藏起来」而不是卸载（要留淡出过渡），再按一次 Esc 收加号菜单本身
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
 
     // 审批策略：始终询问 / 按需确认 / 全部允许
     await page.getByLabel('审批策略').click();
@@ -597,17 +603,25 @@ test.describe('Mock 模式：新交互', () => {
     await page.getByRole('option', { name: /全部允许/ }).click();
   });
 
-  test('输入框：用量 / 模型快捷气泡', async ({ page }) => {
+  test('输入框：模型与用量合成一个控件组', async ({ page }) => {
     await page.goto('/?mock=1');
 
-    await page.getByRole('button', { name: '当前用量' }).click();
-    await expect(page.getByText('近 7 天')).toBeVisible();
-    await expect(page.getByRole('link', { name: /查看审计用量/ })).toBeVisible();
-    await page.keyboard.press('Escape');
+    // 以前是「用量」「模型」两个图标按钮各开一层浮层；现在一个胶囊里看完这两件事
+    await expect(page.getByRole('button', { name: '当前用量' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '模型选择' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: '模型选择' }).click();
-    await expect(page.getByText('本地 mock', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: /前往设置管理/ })).toBeVisible();
+    await page.getByRole('button', { name: '模型与用量' }).click();
+    const panel = page.getByRole('dialog', { name: '模型与用量' });
+    await expect(panel).toBeVisible();
+    // 上半是模型列表
+    await expect(panel.getByText('本地 mock', { exact: true })).toBeVisible();
+    await expect(panel.getByText(/个已配置/)).toBeVisible();
+    // 下半是近 7 天用量：和模型在同一个面板里，不用再点第二个图标
+    await expect(panel.getByText('近 7 天用量')).toBeVisible();
+    await expect(panel.getByRole('link', { name: /明细/ })).toBeVisible();
+    await expect(panel.getByRole('link', { name: /前往设置管理/ })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
   });
 
   test('跑完一轮：对话里直接给出产物卡，能预览能下载', async ({ page }) => {

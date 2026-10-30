@@ -168,6 +168,18 @@ describe('ArtifactCard', () => {
     expect(screen.queryByText(/tokens/)).toBeNull();
   });
 
+  it('打开预览后悬浮提示要收起，不能浮在弹窗上面挡正文', async () => {
+    fetchOk(new ArrayBuffer(8));
+    render(<ArtifactCard artifact={artifact()} />);
+
+    await hoverRow('周报_2026-W43');
+    fireEvent.click(screen.getByText('周报_2026-W43'));
+
+    // 提示 portal 到 body、z-80，比弹窗还高：弹窗一开就必须把它收掉
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
   it('下载按钮取一份文件再存盘，连点两次就下两次', async () => {
     const fetchMock = stubDownload();
     render(<ArtifactCard artifact={artifact()} />);
@@ -207,6 +219,18 @@ describe('ArtifactCard', () => {
 /* ------------------------------------------------------------------ */
 
 describe('ArtifactPreviewModal', () => {
+  it('正文铺在统一的「纸」容器上：阅读宽度与留白由 .doc-paper 决定，组件不自己写宽度', async () => {
+    fetchOk(new ArrayBuffer(8));
+    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
+    // 要是哪天有人把宽度/内边距写回组件里的 Tailwind 类，这里的断言会先炸
+    const article = container.querySelector('[data-testid="preview-doc"]');
+    expect(article?.className).toContain('doc-paper');
+    expect(article?.className).toContain('prose-docx');
+    expect(article?.className).not.toMatch(/\bmax-w-\[/);
+  });
+
   it('docx：下载后用 mammoth 转 HTML 渲染', async () => {
     fetchOk(new ArrayBuffer(8));
     const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
@@ -238,7 +262,8 @@ describe('ArtifactPreviewModal', () => {
     );
 
     await waitFor(() => expect(screen.getByText('标题')).toBeInTheDocument());
-    expect(container.querySelector('h2')).not.toBeNull();
+    // 文档里的 # 就是一级标题：以前整体降了一级，h1 和正文只差 1px
+    expect(container.querySelector('h1')).not.toBeNull();
     expect(screen.queryByText(/# 标题/)).toBeNull();
     expect(mammothMock.convertToHtml).not.toHaveBeenCalled();
   });
@@ -254,9 +279,16 @@ describe('ArtifactPreviewModal', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<ArtifactPreviewModal artifact={artifact({ type: 'pdf' })} onClose={vi.fn()} />);
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'pdf' })} onClose={vi.fn()} />,
+    );
 
-    const frame = await screen.findByTitle('周报_2026-W43.docx');
+    // 标题栏的 h2 也带同名 title（长文件名截断时用），这里只认 iframe
+    const frame = (await waitFor(() => {
+      const element = container.querySelector('iframe');
+      expect(element).not.toBeNull();
+      return element;
+    })) as HTMLIFrameElement;
     expect(frame.tagName).toBe('IFRAME');
     expect(frame.getAttribute('src')).toBe('/api/v1/artifacts/a1/download?inline=1');
     expect(fetchMock).not.toHaveBeenCalled();
@@ -283,7 +315,8 @@ describe('ArtifactPreviewModal', () => {
       />,
     );
     expect(await screen.findByText(/该类型暂不支持内嵌预览/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /用系统程序打开/ })).toBeInTheDocument();
+    // 空态里一个、页脚一个：同一句话、同一个动作，两边都给得到
+    expect(screen.getAllByRole('button', { name: /用系统程序打开/ }).length).toBeGreaterThan(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -302,7 +335,7 @@ describe('ArtifactPreviewModal', () => {
     expect(screen.getByText('打通链路')).toBeInTheDocument();
   });
 
-  it('「用 WPS 打开」调接口并在页脚给出结果', async () => {
+  it('「用系统程序打开」调接口并在页脚给出结果', async () => {
     fetchOk(new ArrayBuffer(8));
     const openSpy = vi.spyOn(artifactsApi, 'openArtifact').mockResolvedValue({
       data: { artifact_id: 'a1', path: 'C:/x.docx', opened: true, error: null },
@@ -310,7 +343,9 @@ describe('ArtifactPreviewModal', () => {
     });
 
     render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
-    fireEvent.click(await screen.findByRole('button', { name: /用 WPS 打开/ }));
+    // 页脚那颗和空态里的按钮同名，取第一个命中即可（页脚在前）
+    const openButtons = await screen.findAllByRole('button', { name: /用系统程序打开/ });
+    fireEvent.click(openButtons[0] as HTMLElement);
 
     await waitFor(() => expect(screen.getByText(/已交给系统默认程序打开/)).toBeInTheDocument());
     expect(openSpy).toHaveBeenCalledWith('a1');
@@ -347,5 +382,94 @@ describe('ArtifactPreviewModal', () => {
     );
     expect(await screen.findByText(/已开始下载/)).toBeInTheDocument();
     vi.unstubAllGlobals();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 预览排版（第六十轮：阅读版式刻度与纸容器）                          */
+/* ------------------------------------------------------------------ */
+
+describe('ArtifactPreviewModal 排版', () => {
+  it('标题栏给出类型/大小/时间，「本机预览」只出现一次', async () => {
+    fetchOk(new ArrayBuffer(8));
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Word 文档');
+    expect(dialog).toHaveTextContent('17.8 KB');
+    expect(screen.getAllByText('本机预览')).toHaveLength(1);
+  });
+
+  it('Markdown：连续正文行合成一段，不再每行撑出一段空白', async () => {
+    fetchOk('第一行\n第二行\n\n新的一段');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText(/第一行/)).toBeInTheDocument());
+    const paragraphs = Array.from(container.querySelectorAll('.prose-docx p'));
+    expect(paragraphs).toHaveLength(2);
+    expect(paragraphs[0]?.querySelectorAll('br')).toHaveLength(1);
+  });
+
+  it('Markdown：二级列表挂在父项里，层级不再被抹平', async () => {
+    fetchOk('- 一级\n  - 二级\n- 同级');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('一级')).toBeInTheDocument());
+    const article = container.querySelector('.prose-docx');
+    expect(article?.querySelectorAll('ul')).toHaveLength(2);
+    expect(article?.querySelector('li > ul > li')?.textContent?.trim()).toBe('二级');
+  });
+
+  it('Markdown：有序列表与标题层级照原文走', async () => {
+    fetchOk('# 一级标题\n\n## 二级标题\n\n1. 第一步\n2. 第二步');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('一级标题')).toBeInTheDocument());
+    const article = container.querySelector('.prose-docx');
+    expect(article?.querySelector('h1')?.textContent).toBe('一级标题');
+    expect(article?.querySelector('h2')?.textContent).toBe('二级标题');
+    expect(article?.querySelectorAll('ol li')).toHaveLength(2);
+  });
+
+  it('Markdown：项与项之间空一行（松散列表）仍是一个列表，不拆成多个', async () => {
+    fetchOk('- 甲\n\n- 乙\n\n- 丙');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('甲')).toBeInTheDocument());
+    const article = container.querySelector('.prose-docx');
+    expect(article?.querySelectorAll('ul')).toHaveLength(1);
+    expect(article?.querySelectorAll('ul > li')).toHaveLength(3);
+  });
+
+  it('Markdown：列表项的缩进续行并进上一项，不把列表切成两截', async () => {
+    fetchOk('- 一级\n  - 二级：说明\n    续行文字\n  - 二级二\n- 同级');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('一级')).toBeInTheDocument());
+    const article = container.querySelector('.prose-docx');
+    expect(article?.querySelectorAll('ul')).toHaveLength(2);
+    // 续行留在二级项里，没有变成夹在列表中间的段落
+    expect(article?.querySelectorAll('ul > p')).toHaveLength(0);
+    expect(article?.querySelector('li > ul > li')?.textContent).toContain('续行文字');
+  });
+
+  it('纯文本按段落收拢：相邻两行同属一段', async () => {
+    fetchOk('第一段第一行\n第一段第二行\n\n第二段');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'txt' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText(/第一段第一行/)).toBeInTheDocument());
+    expect(container.querySelectorAll('.prose-docx p')).toHaveLength(2);
   });
 });

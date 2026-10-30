@@ -4,7 +4,7 @@
  * 重点锁住一条观感规则：主发送按钮任何状态下都要有反应 —— 没写内容时点它是把焦点送回
  * 输入框（而不是实色按钮点不动、hover 也没反馈）；运行中才是真正禁用。
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../../shared/lib/api';
@@ -169,7 +169,8 @@ describe('Composer 审批策略与技能', () => {
           onOutputFormatChange={vi.fn()}
           approvalMode="risky"
           onApprovalModeChange={onApprovalModeChange}
-          skillsSlot={<span data-testid="skills-slot">技能</span>}
+          skillsPanel={<span data-testid="skills-panel">技能面板</span>}
+          skillsSummary="2/2 启用"
         />
       </MemoryRouter>,
     );
@@ -186,9 +187,21 @@ describe('Composer 审批策略与技能', () => {
     expect(onApprovalModeChange).toHaveBeenCalledWith('all_allow');
   });
 
-  it('技能入口渲染在输入框工具条里', () => {
+  it('技能不再占工具栏：收进加号菜单的第二级', () => {
     renderWithToolbar();
-    expect(screen.getByTestId('skills-slot')).toBeInTheDocument();
+    // 工具栏上看不到技能（连隐藏的节点都不该有）
+    expect(screen.queryByTestId('skills-panel')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /更多输入选项/ }));
+    const group = screen.getByRole('menuitem', { name: /技能/ });
+    expect(group).toHaveAttribute('aria-expanded', 'false');
+    expect(group).toHaveTextContent('2/2 启用');
+    // 收起状态下二级面板不进无障碍树，菜单才够紧凑
+    expect(screen.queryByRole('menu', { name: '技能' })).toBeNull();
+
+    fireEvent.pointerOver(group);
+    const flyout = screen.getByRole('menu', { name: '技能' });
+    expect(within(flyout).getByTestId('skills-panel')).toBeInTheDocument();
   });
 
   it('文件名不再挂跟随鼠标的提示（只有失败原因才有）', () => {

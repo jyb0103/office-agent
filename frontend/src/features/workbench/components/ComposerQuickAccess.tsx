@@ -2,18 +2,27 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '../../../shared/lib/api';
 import { formatCost, formatNumber } from '../../../shared/lib/format';
-import { IconCheck, IconChevronRight, IconGauge, IconSparkle } from '../../../shared/ui/Icons';
-import { Badge, IconButton } from '../../../shared/ui/primitives';
+import {
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconGauge,
+  IconSparkle,
+} from '../../../shared/ui/Icons';
+import { Badge } from '../../../shared/ui/primitives';
 import { auditApi } from '../../audit';
 import { settingsApi } from '../../settings';
 import type { UsageOut } from '../../../shared/api/types';
 import type { ModelOut } from '../../settings';
 
 /**
- * 输入框工具栏右侧的快捷入口（参照主流 AI 输入框）：
- * - 用量：近 7 天运行/tokens/成本速览，跳转审计用量页
- * - 模型：列出全部供应商模型（含未配置 Key 的），当前模型打勾、已配置的标注，
- *   点已配置的模型即切换（写回设置，下一次运行生效）
+ * 输入框工具栏的「模型」控件组（第六十轮合并）。
+ *
+ * 以前这里是两个并排的图标按钮：一个「用量」、一个「模型」——都是和「这次用哪个模型、
+ * 花了多少」有关的信息，却分成两个浮层，用户得记住哪个图标是哪个。现在收成一个胶囊：
+ * 收起时直接写着当前模型名，展开后上半是模型列表、下半是近 7 天用量，一处看完。
+ *
+ * 只做信息归并，不改行为：切换仍走 PATCH /settings（下一次运行生效），用量仍走审计接口。
  */
 export function ComposerQuickAccess({
   model,
@@ -25,16 +34,16 @@ export function ComposerQuickAccess({
   /** 切换模型后通知外层刷新健康检查（顶栏 model 展示） */
   onModelChanged?: () => void;
 }) {
-  const [openPanel, setOpenPanel] = useState<'usage' | 'model' | null>(null);
+  const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!openPanel) return;
+    if (!open) return;
     const onPointerDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpenPanel(null);
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpenPanel(null);
+      if (event.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
@@ -42,31 +51,39 @@ export function ComposerQuickAccess({
       document.removeEventListener('mousedown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [openPanel]);
+  }, [open]);
+
+  const label = model ?? (isMock ? '本地 mock' : '选择模型');
 
   return (
     <div ref={rootRef} className="relative flex items-center">
-      <IconButton
-        label="当前用量"
-        className={`h-7 w-7 ${openPanel === 'usage' ? 'bg-surface-sunken text-ink' : ''}`}
-        onClick={() => setOpenPanel((value) => (value === 'usage' ? null : 'usage'))}
+      <button
+        type="button"
+        aria-label="模型与用量"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={`flex h-7 max-w-[10rem] items-center gap-1 rounded-full border px-2 text-caption transition-colors ${
+          open
+            ? 'border-brand-line bg-brand-soft text-brand-strong'
+            : 'border-line bg-surface text-ink-soft hover:border-line-strong hover:bg-surface-hover hover:text-ink'
+        }`}
       >
-        <IconGauge size={15} />
-      </IconButton>
-      <IconButton
-        label="模型选择"
-        className={`h-7 w-7 ${openPanel === 'model' ? 'bg-surface-sunken text-ink' : ''}`}
-        onClick={() => setOpenPanel((value) => (value === 'model' ? null : 'model'))}
-      >
-        <IconSparkle size={15} />
-      </IconButton>
+        <IconSparkle size={13} className="shrink-0 text-brand" />
+        {/* 窄屏写「模型」，宽屏写具体型号：再长也不该把发送键挤到第二行 */}
+        <span className="font-medium sm:hidden">模型</span>
+        <span className="hidden min-w-0 truncate font-medium sm:inline">{label}</span>
+        <IconChevronDown
+          size={12}
+          className={`shrink-0 text-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
 
-      {openPanel === 'usage' ? <UsagePanel onNavigate={() => setOpenPanel(null)} /> : null}
-      {openPanel === 'model' ? (
+      {open ? (
         <ModelPanel
           current={model ?? (isMock ? 'mock-scripted' : null)}
           isMock={isMock}
-          onNavigate={() => setOpenPanel(null)}
+          onNavigate={() => setOpen(false)}
           onChanged={onModelChanged}
         />
       ) : null}
@@ -75,9 +92,12 @@ export function ComposerQuickAccess({
 }
 
 const PANEL =
-  'absolute bottom-full right-0 z-30 mb-1.5 rounded-xl border border-line bg-surface shadow-pop';
+  'absolute bottom-full right-0 z-30 mb-2 w-[21rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-card border border-line bg-surface shadow-pop';
 
 type LoadState = 'loading' | 'ready' | 'error';
+
+/** 列表行与用量块共用的内边距：左右 12px，跟面板标题对齐 */
+const PAD = 'px-3';
 
 function ModelPanel({
   current,
@@ -134,28 +154,26 @@ function ModelPanel({
   const configuredCount = models.filter((model) => model.configured).length;
 
   return (
-    <div className={`${PANEL} w-[21rem] p-2`}>
-      <div className="flex items-center gap-1.5 px-1 pb-1.5">
+    <div role="dialog" aria-label="模型与用量" className={PANEL}>
+      <header className={`flex items-center gap-1.5 border-b border-line py-2.5 ${PAD}`}>
         <span className="text-mini font-semibold text-ink">模型</span>
-        <span className="text-caption text-faint">
+        <span className="min-w-0 truncate text-caption text-muted">
           {state === 'ready' ? `${configuredCount} 个已配置 / 共 ${models.length} 个` : '读取中…'}
         </span>
         {isMock ? (
-          <Badge tone="brand" className="ml-auto">
+          <Badge tone="brand" className="ml-auto shrink-0">
             本地 mock
           </Badge>
         ) : null}
-      </div>
+      </header>
 
-      <div className="max-h-[16rem] overflow-y-auto overscroll-contain">
+      <div className="max-h-[15rem] overflow-y-auto overscroll-contain p-1.5">
         {state === 'loading' ? (
-          <div className="px-1.5 py-2 text-caption text-faint">加载模型列表…</div>
+          <p className={`py-3 text-caption text-muted ${PAD}`}>加载模型列表…</p>
         ) : state === 'error' ? (
-          <div className="px-1.5 py-2 text-caption text-danger">
-            模型列表读取失败，可到设置页查看
-          </div>
+          <p className={`py-3 text-caption text-danger ${PAD}`}>模型列表读取失败，可到设置页查看</p>
         ) : models.length === 0 ? (
-          <div className="px-1.5 py-2 text-caption text-faint">后端未返回模型</div>
+          <p className={`py-3 text-caption text-muted ${PAD}`}>后端未返回模型</p>
         ) : (
           models.map((model) => {
             const selected = current === model.model;
@@ -167,7 +185,7 @@ function ModelPanel({
                 disabled={disabled}
                 onClick={() => void choose(model)}
                 aria-pressed={selected}
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left transition-colors ${
+                className={`flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left transition-colors ${
                   selected ? 'bg-brand-soft' : 'hover:bg-surface-hover'
                 } ${disabled ? 'cursor-not-allowed' : ''}`}
               >
@@ -178,17 +196,21 @@ function ModelPanel({
                 >
                   {model.model}
                 </span>
-                <span className="shrink-0 text-caption text-faint">{model.provider}</span>
-                <span className="ml-auto inline-flex shrink-0 items-center gap-1">
+                <span className="shrink-0 text-caption text-muted">{model.provider}</span>
+                <span className="ml-auto flex shrink-0 items-center gap-1">
                   {busy === model.id ? (
-                    <span className="text-caption text-faint">切换中…</span>
+                    <span className="text-caption text-muted">切换中…</span>
                   ) : selected ? (
-                    <IconCheck size={12} className="text-brand" />
-                  ) : null}
-                  {model.configured ? (
-                    <Badge tone="ok">已配置</Badge>
+                    <>
+                      <IconCheck size={12} className="text-brand" />
+                      <span className="text-caption font-medium text-brand">当前</span>
+                    </>
                   ) : (
-                    <Badge tone="neutral">未配置</Badge>
+                    // 每一行右边都有交代：能切的写「可用」，缺 Key 的写「未配置」，
+                    // 空白会让「这一行到底能不能点」变成猜谜
+                    <span className="text-caption text-faint">
+                      {model.configured ? '可用' : '未配置'}
+                    </span>
                   )}
                 </span>
               </button>
@@ -197,32 +219,31 @@ function ModelPanel({
         )}
       </div>
 
-      {message ? (
-        <p className="mt-1 rounded-lg bg-surface-soft px-2 py-1 text-caption text-muted">
-          {message}
-        </p>
-      ) : null}
+      {message ? <p className={`pb-1 text-caption text-muted ${PAD}`}>{message}</p> : null}
 
-      <div className="mt-1 flex items-center justify-between gap-2 border-t border-line pt-1.5">
-        <span className="min-w-0 truncate px-1 text-caption text-faint">
-          切换后作用于下一次运行
-        </span>
+      <UsageSummary onNavigate={onNavigate} />
+
+      <footer
+        className={`flex items-center justify-between gap-2 border-t border-line py-2 ${PAD}`}
+      >
+        <span className="min-w-0 truncate text-caption text-faint">切换后作用于下一次运行</span>
         <Link
           to="/settings"
           onClick={onNavigate}
-          className="flex items-center gap-0.5 text-caption font-medium text-brand-strong hover:underline"
+          className="flex shrink-0 items-center gap-0.5 text-caption font-medium text-brand-strong hover:underline"
         >
           前往设置管理
           <IconChevronRight size={11} />
         </Link>
-      </div>
+      </footer>
     </div>
   );
 }
 
-function UsagePanel({ onNavigate }: { onNavigate: () => void }) {
+/** 近 7 天用量：并进模型面板，省掉工具栏上另一个图标入口 */
+function UsageSummary({ onNavigate }: { onNavigate: () => void }) {
   const [usage, setUsage] = useState<UsageOut | null>(null);
-  const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [state, setState] = useState<LoadState>('loading');
 
   useEffect(() => {
     const controller = new AbortController();
@@ -240,39 +261,36 @@ function UsagePanel({ onNavigate }: { onNavigate: () => void }) {
   }, []);
 
   return (
-    <div className={`${PANEL} w-[14.5rem] p-2.5`}>
-      <div className="flex items-center justify-between">
-        <span className="text-caption font-semibold text-ink">当前用量</span>
-        <span className="text-caption text-faint">近 7 天</span>
+    <section aria-label="近 7 天用量" className={`border-t border-line py-2.5 ${PAD}`}>
+      <div className="flex items-center gap-1.5">
+        <IconGauge size={12} className="shrink-0 text-muted" />
+        <span className="text-caption font-medium text-ink-soft">近 7 天用量</span>
+        {state === 'error' ? <span className="text-caption text-danger">加载失败</span> : null}
+        <Link
+          to="/audit"
+          onClick={onNavigate}
+          className="ml-auto flex shrink-0 items-center gap-0.5 text-caption text-muted transition-colors hover:text-ink"
+        >
+          明细
+          <IconChevronRight size={11} />
+        </Link>
       </div>
-      {state === 'loading' ? (
-        <div className="mt-1.5 text-caption text-faint">加载中…</div>
-      ) : state === 'error' ? (
-        <div className="mt-1.5 text-caption text-danger">用量加载失败</div>
-      ) : usage ? (
-        <div className="mt-1.5 space-y-0.5 text-caption text-muted">
-          <div className="flex justify-between">
-            <span>运行</span>
-            <span className="font-medium text-ink-soft">{formatNumber(usage.runs)} 次</span>
-          </div>
-          <div className="flex justify-between">
-            <span>tokens</span>
-            <span className="font-medium text-ink-soft">{formatNumber(usage.tokens)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>成本</span>
-            <span className="font-medium text-ink-soft">{formatCost(usage.cost_cny)}</span>
-          </div>
-        </div>
-      ) : null}
-      <Link
-        to="/audit"
-        onClick={onNavigate}
-        className="mt-1.5 flex items-center gap-1 border-t border-line pt-1.5 text-caption font-medium text-brand-strong hover:underline"
-      >
-        查看审计用量
-        <IconChevronRight size={11} />
-      </Link>
-    </div>
+      {state === 'ready' && usage ? (
+        <dl className="mt-1.5 grid grid-cols-3 gap-2">
+          {[
+            { key: 'runs', label: '运行', value: `${formatNumber(usage.runs)} 次` },
+            { key: 'tokens', label: 'tokens', value: formatNumber(usage.tokens) },
+            { key: 'cost', label: '成本', value: formatCost(usage.cost_cny) },
+          ].map((item) => (
+            <div key={item.key} className="min-w-0">
+              <dt className="text-caption text-muted">{item.label}</dt>
+              <dd className="truncate text-mini font-medium tabular-nums text-ink">{item.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-1 text-caption text-muted">{state === 'error' ? '—' : '读取中…'}</p>
+      )}
+    </section>
   );
 }

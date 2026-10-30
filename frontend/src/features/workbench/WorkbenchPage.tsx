@@ -7,7 +7,7 @@ import { isMockMode } from '../../shared/config/runtime';
 import { AuditDrawer } from '../audit';
 import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
-import { SkillImportGuide, SkillsMenu, useSkills } from '../skills';
+import { SkillImportGuide, SkillsPanel, useSkills } from '../skills';
 import { BackgroundTasksBar } from './components/BackgroundTasksBar';
 import { ChatStream } from './components/ChatStream';
 import { Composer } from './components/Composer';
@@ -305,8 +305,8 @@ export function WorkbenchPage() {
             setApprovalMode(mode);
             writeApprovalMode(mode);
           }}
-          skillsSlot={
-            <SkillsMenu
+          skillsPanel={
+            <SkillsPanel
               items={skills.items}
               status={skills.status}
               promptChars={skills.promptChars}
@@ -316,6 +316,11 @@ export function WorkbenchPage() {
               onRemove={(name) => void skills.remove(name)}
               onImportGuide={() => setImportGuideOpen(true)}
             />
+          }
+          skillsSummary={
+            skills.status === 'ready' && skills.items.length > 0
+              ? `${skills.items.filter((item) => item.enabled).length}/${skills.items.length} 启用`
+              : undefined
           }
           queue={queuedHere}
           queuePaused={state.queuePaused}

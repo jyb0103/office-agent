@@ -1,9 +1,9 @@
-/** 技能 feature：技能启停/删除/导入、内置规范包一览、输入框技能弹层。 */
+/** 技能 feature：技能启停/删除/导入、内置规范包一览、加号菜单里的技能面板。 */
 export { SkillsPage } from './SkillsPage';
 export { SkillImportGuide } from './components/SkillImportGuide';
-export { SkillsMenu } from './components/SkillsMenu';
+export { SkillsPanel } from './components/SkillsPanel';
 export { promptPacksApi, skillsApi } from './api';
 export { useSkills } from './useSkills';
 export type { ImportedSkill, PromptPack, SkillItem, SkillList } from './api';
-export type { SkillsMenuProps } from './components/SkillsMenu';
+export type { SkillsPanelProps } from './components/SkillsPanel';
 export type { SkillsState } from './useSkills';

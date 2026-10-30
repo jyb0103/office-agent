@@ -31,6 +31,7 @@ import {
   IconSettings,
   IconSheet,
   IconShield,
+  IconSparkle,
   IconSpinner,
   IconStop,
   IconText,
@@ -171,25 +172,29 @@ function ComposerMenuGroup<T extends string>({
   label,
   icon: GroupIcon,
   summary,
-  options,
+  options = [],
   value,
   open,
   onOpen,
   onLeave,
   onClose,
   onSelect,
+  panel,
 }: {
   label: string;
   icon: ComponentType<{ size?: number; className?: string }>;
-  /** 收起状态下也看得到「现在选的是哪个」 */
-  summary: string;
-  options: MenuGroupOption<T>[];
-  value: T;
+  /** 收起状态下也看得到「现在选的是哪个 / 有几项启用」 */
+  summary?: string;
+  /** 选项列表：和 panel 二选一 */
+  options?: MenuGroupOption<T>[];
+  value?: T;
   open: boolean;
   onOpen: () => void;
   onLeave: () => void;
   onClose: () => void;
-  onSelect: (next: T) => void;
+  onSelect?: (next: T) => void;
+  /** 自定义二级面板（技能列表这类富内容），给了它就不再渲染选项 */
+  panel?: ReactNode;
 }) {
   const flyoutRef = useRef<HTMLDivElement>(null);
   /** 二级面板顶到视口边缘时整体内收的距离 */
@@ -204,10 +209,12 @@ function ComposerMenuGroup<T extends string>({
     if (!element) return;
     const rect = element.getBoundingClientRect();
     const overflowRight = rect.right - (window.innerWidth - 8);
+    const overflowLeft = 8 - rect.left;
     const overflowBottom = rect.bottom - (window.innerHeight - 8);
     const overflowTop = 8 - rect.top;
     setShift({
-      x: overflowRight > 0 ? -overflowRight : 0,
+      // 面板可能比菜单宽（技能面板）：向右溢出就内收，向左溢出再推回来
+      x: overflowRight > 0 ? -overflowRight : overflowLeft > 0 ? overflowLeft : 0,
       y: overflowBottom > 0 ? -overflowBottom : overflowTop > 0 ? overflowTop : 0,
     });
   }, [open]);
@@ -230,7 +237,9 @@ function ComposerMenuGroup<T extends string>({
         <GroupIcon size={15} className={open ? 'text-brand' : 'text-muted'} />
         {/* 分组名不参与压缩：被省略号截成「产物…」等于没写 */}
         <span className="shrink-0">{label}</span>
-        <span className="ml-auto min-w-0 truncate text-caption text-faint">{summary}</span>
+        {summary ? (
+          <span className="ml-auto min-w-0 truncate text-caption text-faint">{summary}</span>
+        ) : null}
         <IconChevronRight
           size={12}
           className={`shrink-0 text-faint transition-[translate] duration-[var(--dur-feedback)] ${
@@ -253,30 +262,37 @@ function ComposerMenuGroup<T extends string>({
             : 'pointer-events-none invisible -translate-x-1 opacity-0'
         }`}
       >
-        <div className="w-[13.5rem] rounded-card border border-line bg-surface p-1 shadow-pop">
-          {options.map((option) => {
-            const OptionIcon = option.icon;
-            const selected = option.value === value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="menuitemradio"
-                aria-checked={selected}
-                className={`${rowClass} ${selected ? 'text-ink' : ''}`}
-                onClick={() => onSelect(option.value)}
-              >
-                <OptionIcon size={15} className={selected ? 'text-brand' : 'text-muted'} />
-                <span className={`flex-1 truncate ${selected ? 'font-medium' : ''}`}>
-                  {option.label}
-                </span>
-                {option.note ? (
-                  <span className="shrink-0 text-[10px] text-faint">{option.note}</span>
-                ) : null}
-                {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
-              </button>
-            );
-          })}
+        <div
+          className={
+            panel
+              ? 'overflow-hidden rounded-card border border-line bg-surface shadow-pop'
+              : 'w-[13.5rem] rounded-card border border-line bg-surface p-1 shadow-pop'
+          }
+        >
+          {panel ??
+            options.map((option) => {
+              const OptionIcon = option.icon;
+              const selected = option.value === value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={selected}
+                  className={`${rowClass} ${selected ? 'text-ink' : ''}`}
+                  onClick={() => onSelect?.(option.value)}
+                >
+                  <OptionIcon size={15} className={selected ? 'text-brand' : 'text-muted'} />
+                  <span className={`flex-1 truncate ${selected ? 'font-medium' : ''}`}>
+                    {option.label}
+                  </span>
+                  {option.note ? (
+                    <span className="shrink-0 text-[10px] text-faint">{option.note}</span>
+                  ) : null}
+                  {selected ? <IconCheck size={12} className="shrink-0 text-brand" /> : null}
+                </button>
+              );
+            })}
         </div>
       </div>
     </div>
@@ -300,6 +316,8 @@ function ComposerPlusMenu({
   outputFormat,
   onOutputFormatChange,
   uploads,
+  skillsPanel,
+  skillsSummary,
 }: {
   disabled?: boolean;
   onAddFiles: () => void;
@@ -307,9 +325,14 @@ function ComposerPlusMenu({
   onOutputFormatChange: (format: OutputFormat) => void;
   /** 用来标出「和第一个素材同格式」的那一项（对应原下拉里的「默认·同素材」） */
   uploads: UploadItem[];
+  /** 技能面板（由页面组装），作为菜单里的二级分组 */
+  skillsPanel?: ReactNode;
+  /** 收起时显示「2/2 启用」这类摘要 */
+  skillsSummary?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [formatGroupOpen, setFormatGroupOpen] = useState(false);
+  /** 同一时间只展开一个二级面板：两个都开着会互相遮挡，也说不清焦点在哪 */
+  const [openGroup, setOpenGroup] = useState<'format' | 'skills' | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<number | null>(null);
 
@@ -321,8 +344,8 @@ function ComposerPlusMenu({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       // Esc 先收二级面板，再收整张菜单：两次按键的粒度符合「一层一层退出」
-      if (formatGroupOpen) {
-        setFormatGroupOpen(false);
+      if (openGroup) {
+        setOpenGroup(null);
         return;
       }
       setOpen(false);
@@ -333,11 +356,11 @@ function ComposerPlusMenu({
       document.removeEventListener('mousedown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, formatGroupOpen]);
+  }, [open, openGroup]);
 
   // 菜单收起时二级面板一并归位，下次打开不会「记忆」着上次展开的分组
   useEffect(() => {
-    if (!open) setFormatGroupOpen(false);
+    if (!open) setOpenGroup(null);
   }, [open]);
 
   useEffect(
@@ -350,11 +373,15 @@ function ComposerPlusMenu({
   /** 鼠标从行移到二级面板要跨过 6px 间隙，留一点宽容时间，别一闪就收 */
   const scheduleGroupClose = () => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => setFormatGroupOpen(false), 160);
+    closeTimer.current = window.setTimeout(() => setOpenGroup(null), 160);
   };
   const openFormatGroup = () => {
     if (closeTimer.current) window.clearTimeout(closeTimer.current);
-    setFormatGroupOpen(true);
+    setOpenGroup('format');
+  };
+  const openSkillsGroup = () => {
+    if (closeTimer.current) window.clearTimeout(closeTimer.current);
+    setOpenGroup('skills');
   };
 
   const rowClass =
@@ -426,15 +453,28 @@ function ComposerPlusMenu({
             summary={OUTPUT_FORMAT_COMPACT[outputFormat]}
             options={formatOptions}
             value={outputFormat}
-            open={formatGroupOpen}
+            open={openGroup === 'format'}
             onOpen={openFormatGroup}
             onLeave={scheduleGroupClose}
-            onClose={() => setFormatGroupOpen(false)}
+            onClose={() => setOpenGroup(null)}
             onSelect={(format) => {
               onOutputFormatChange(format);
               setOpen(false);
             }}
           />
+
+          {skillsPanel ? (
+            <ComposerMenuGroup
+              label="技能"
+              icon={IconSparkle}
+              summary={skillsSummary}
+              panel={skillsPanel}
+              open={openGroup === 'skills'}
+              onOpen={openSkillsGroup}
+              onLeave={scheduleGroupClose}
+              onClose={() => setOpenGroup(null)}
+            />
+          ) : null}
 
           <div className="my-1 h-px bg-line" />
 
@@ -629,7 +669,8 @@ export function Composer({
   onClearProject,
   approvalMode,
   onApprovalModeChange,
-  skillsSlot,
+  skillsPanel,
+  skillsSummary,
   queue = [],
   queuePaused = false,
   onEditQueued,
@@ -664,8 +705,10 @@ export function Composer({
   /** 本轮审批策略：由外层持有并持久化，随任务一起发出去。 */
   approvalMode?: ApprovalMode;
   onApprovalModeChange?: (mode: ApprovalMode) => void;
-  /** 技能弹层（技能已从左栏搬到输入框）。 */
-  skillsSlot?: ReactNode;
+  /** 技能面板：放进加号菜单的二级分组，不占工具栏位置 */
+  skillsPanel?: ReactNode;
+  /** 技能分组收起时的摘要（如「2/2 启用」） */
+  skillsSummary?: string;
   /** 排队中的任务：当前任务结束后自动按顺序执行。 */
   queue?: QueuedMessage[];
   queuePaused?: boolean;
@@ -775,7 +818,7 @@ export function Composer({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`rounded-[1.35rem] border bg-surface p-2.5 shadow-card transition-all ${
+        className={`rounded-panel border bg-surface p-3 shadow-card transition-all ${
           dragging
             ? 'composer-lit border-brand border-dashed'
             : hint
@@ -788,7 +831,7 @@ export function Composer({
         }`}
       >
         {waitingApproval ? (
-          <div className="mb-2 flex items-center gap-2 rounded-card border border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
+          <div className="mb-2.5 flex items-center gap-2 rounded-control border border-warn-line bg-warn-soft px-3 py-2 text-caption text-warn">
             <IconShield size={13} className="shrink-0" />
             <span>运行暂停中：请在上方对话里确认或拒绝，确认后自动继续</span>
             <button
@@ -802,7 +845,7 @@ export function Composer({
         ) : null}
 
         {project ? (
-          <div className="flex flex-wrap gap-2 px-0.5 pt-0.5 pb-1.5">
+          <div className="flex flex-wrap gap-2 px-1 pb-2">
             <div className="flex items-center gap-1.5 rounded-control border border-brand-line bg-brand-soft py-1 pr-1 pl-1.5 text-caption">
               <IconFolder size={12} className="shrink-0 text-brand" />
               <span className="shrink-0 rounded-chip bg-surface px-1 py-px text-[10px] font-semibold text-brand">
@@ -822,7 +865,7 @@ export function Composer({
         ) : null}
 
         {uploads.length > 0 ? (
-          <div className="px-0.5 pt-0.5 pb-1.5">
+          <div className="px-1 pb-2">
             <div className="flex flex-wrap gap-2">
               {uploads.map((upload) => (
                 <UploadChip
@@ -867,7 +910,7 @@ export function Composer({
            * 用最淡的 faint 灰几乎看不见——按状态给品牌色 / 警示色，亮度抬一档；
            * 空闲态也从 faint 提到 muted，提示语的对比度不低于正文的辅助信息。
            */
-          className={`block max-h-[11rem] min-h-[3.25rem] w-full resize-none bg-transparent px-1.5 pt-1 pb-2 text-regular text-ink focus:outline-none disabled:cursor-not-allowed ${
+          className={`block max-h-[11rem] min-h-[3.25rem] w-full resize-none bg-transparent px-1 pt-1 pb-2 text-regular text-ink focus:outline-none disabled:cursor-not-allowed ${
             waitingApproval
               ? 'placeholder:text-warn'
               : isStreaming
@@ -880,7 +923,7 @@ export function Composer({
         {hint ? (
           <div
             role="status"
-            className={`mx-0.5 mb-1.5 flex items-start gap-1.5 rounded-control border px-2.5 py-1.5 text-caption ${
+            className={`mx-1 mb-2 flex items-start gap-1.5 rounded-control border px-2.5 py-1.5 text-caption ${
               hint.tone === 'warn'
                 ? 'border-warn-line bg-warn-soft text-warn'
                 : 'border-brand-line bg-brand-soft text-brand-strong'
@@ -895,8 +938,8 @@ export function Composer({
           </div>
         ) : null}
 
-        {/* 底部工具栏：左「+（含产物格式/审批）/ 审批胶囊 / 技能」，右「用量 / 模型 / 语音 / 增强 / 发送」 */}
-        <div className="flex items-center gap-1.5 px-0.5 pb-0.5">
+        {/* 底部工具栏：左「+（含文件/产物格式/技能）/ 审批胶囊」，右「模型 / 语音 / 增强 / 发送」 */}
+        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-0.5">
           <input
             ref={fileInputRef}
             type="file"
@@ -912,6 +955,8 @@ export function Composer({
             outputFormat={outputFormat}
             onOutputFormatChange={onOutputFormatChange}
             uploads={uploads}
+            skillsPanel={skillsPanel}
+            skillsSummary={skillsSummary}
           />
 
           {/*
@@ -933,7 +978,6 @@ export function Composer({
             leading={<IconShield size={11} />}
             hint="Agent 能自己干到什么程度"
           />
-          {skillsSlot}
 
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
             <ComposerQuickAccess
@@ -980,7 +1024,7 @@ export function Composer({
           </div>
         </div>
       </div>
-      <div className="mt-1.5 flex items-center justify-between px-1 text-caption text-muted">
+      <div className="mt-2 flex items-center justify-between gap-3 px-2 text-caption text-muted">
         {/* 这句涉及「素材会不会发出去」，必须跟着引擎状态变：
             真实模型下还写「演示环境 / 不外发」是在误导用户 */}
         <span className="flex items-center gap-2">

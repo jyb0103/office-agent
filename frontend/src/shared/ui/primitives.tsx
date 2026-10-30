@@ -219,6 +219,7 @@ export function Tooltip({
   shortcut,
   side = 'bottom',
   delayMs = 0,
+  enabled = true,
   className = 'inline-flex',
   children,
 }: {
@@ -229,6 +230,11 @@ export function Tooltip({
   side?: 'bottom' | 'top';
   /** 出现前的迟疑时间：整行/大块区域用 200ms 上下，鼠标划过时才不会一路弹气泡 */
   delayMs?: number;
+  /**
+   * 关掉提示。气泡是 portal 到 body 的 z-80，比弹窗还高一层：
+   * 在「点开预览后仍压着原行」这种场景下必须主动关，否则会浮在弹窗上面挡内容。
+   */
+  enabled?: boolean;
   /** 包裹层样式：默认 inline-flex（跟按钮/链接同宽）；
    *  包整行按钮时传 `block w-full`，否则内部 w-full 只有文字那么宽，
    *  鼠标划过的底色会短一截（这就是「框架那么宽、背景阴影那么短」的原因）。 */
@@ -241,6 +247,10 @@ export function Tooltip({
   const [pos, setPos] = useState<{ top: number; left: number; placement: TipPlacement } | null>(
     null,
   );
+  // 关闭开关一落下就把已经浮出来的气泡收掉（不能只靠下一次 mouseleave）
+  useEffect(() => {
+    if (!enabled) setPos(null);
+  }, [enabled]);
 
   /**
    * 依据锚点与气泡尺寸计算位置：
@@ -278,6 +288,7 @@ export function Tooltip({
   };
 
   const show = () => {
+    if (!enabled) return;
     clearTimer();
     if (delayMs <= 0) {
       place();
@@ -324,7 +335,7 @@ export function Tooltip({
       onBlur={hide}
     >
       {children}
-      {pos
+      {enabled && pos
         ? createPortal(
             content ? (
               <span
@@ -363,12 +374,19 @@ const FOCUSABLE =
 
 export function Modal({
   title,
+  subtitle,
+  leading,
   onClose,
   children,
   footer,
   size = 'sm',
+  padded = true,
 }: {
   title: string;
+  /** 标题下的第二行（类型 / 大小 / 时间）：和标题一起构成弹窗的信息头 */
+  subtitle?: ReactNode;
+  /** 标题左侧的类型图块（产物预览用），不传就是纯文字标题 */
+  leading?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
@@ -377,6 +395,8 @@ export function Modal({
    * lg：文档预览这类需要横向空间的内容
    */
   size?: 'sm' | 'md' | 'lg';
+  /** 正文是否套用默认内边距。预览类内容自己排布留白时传 false */
+  padded?: boolean;
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
@@ -437,20 +457,50 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`rise-in relative w-full rounded-card border border-line bg-surface shadow-pop ${
-          size === 'lg' ? 'max-w-[860px]' : size === 'md' ? 'max-w-[520px]' : 'max-w-[380px]'
+        className={`rise-in relative flex max-h-[calc(100dvh-2rem)] w-full flex-col rounded-card border border-line bg-surface shadow-pop ${
+          /*
+            宽档也给固定像素：文档预览要在弹窗里留出「桌面上一张纸」的关系，
+            max-w-[54rem] 被 90% 基准压到 778px 后，720px 的纸只剩 7px 边，桌面的感觉就没了。
+           */
+          size === 'lg' ? 'max-w-[900px]' : size === 'md' ? 'max-w-[520px]' : 'max-w-[380px]'
         }`}
       >
-        <div className="flex items-center gap-2 border-b border-line px-4 py-2.5">
-          <span className="text-regular font-semibold text-ink">{title}</span>
-          <IconButton label="关闭" wrapperClassName="ml-auto" className="h-7 w-7" onClick={onClose}>
+        <div className="flex items-start gap-3 border-b border-line px-5 py-3">
+          {leading ? <div className="mt-0.5 shrink-0">{leading}</div> : null}
+          <div className="min-w-0 flex-1">
+            {/*
+              标题写 15px 而不是 text-regular：Tailwind 字号走 rem，默认 90% 基准下
+              regular 只有 11.7px，弹窗标题比正文还小，层级是反的。
+              这里按「标题 15 > 界面正文 13 > 副信息 12」给固定像素，不随界面缩放漂移。
+            */}
+            <h2 className="truncate text-[15px] font-semibold text-ink" title={title}>
+              {title}
+            </h2>
+            {subtitle ? (
+              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
+                {subtitle}
+              </div>
+            ) : null}
+          </div>
+          <IconButton
+            label="关闭"
+            wrapperClassName="ml-auto -mr-1 -mt-0.5"
+            className="h-7 w-7"
+            onClick={onClose}
+          >
             <IconX size={14} />
           </IconButton>
         </div>
         {/* 内容可能比窗口高（引导类弹窗），正文自己滚，标题与底部按钮始终可见 */}
-        <div className="max-h-[calc(100dvh-9rem)] overflow-y-auto px-4 py-3">{children}</div>
+        <div
+          className={`min-h-0 flex-1 overflow-y-auto ${
+            padded ? 'max-h-[calc(100dvh-9rem)] px-5 py-4' : ''
+          }`}
+        >
+          {children}
+        </div>
         {footer ? (
-          <div className="flex items-center justify-end gap-2 border-t border-line px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
             {footer}
           </div>
         ) : null}

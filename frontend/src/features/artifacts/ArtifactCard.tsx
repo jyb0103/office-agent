@@ -55,6 +55,8 @@ export function ArtifactCard({ artifact }: { artifact: ArtifactItem }) {
       content={tip}
       side="bottom"
       delayMs={200}
+      // 预览打开后鼠标还压在这一行上：提示气泡是 body 级 z-80，会浮到弹窗上面挡正文
+      enabled={!previewOpen}
       className="group relative flex items-center gap-2 rounded-control px-2 py-1.5 transition-colors hover:bg-surface-hover"
     >
       <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-control ${style.tile}`}>

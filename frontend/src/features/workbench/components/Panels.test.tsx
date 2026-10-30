@@ -184,46 +184,38 @@ describe('ComposerQuickAccess', () => {
     );
   }
 
-  it('默认两个按钮都收起', () => {
-    renderAccess();
-    expect(screen.queryByText('当前用量')).toBeNull();
+  const trigger = () => screen.getByRole('button', { name: '模型与用量' });
+
+  it('工具栏只有一个入口：收起时直接写当前模型名', () => {
+    renderAccess({ model: 'deepseek-chat' });
+
+    // 以前「当前用量」「模型选择」是两个并排图标，现在合成一个胶囊
+    expect(screen.queryByRole('button', { name: '当前用量' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '模型选择' })).toBeNull();
+    expect(trigger()).toHaveTextContent('deepseek-chat');
     expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
   });
 
-  it('点用量展开近 7 天速览', async () => {
-    renderAccess();
-    fireEvent.click(screen.getByRole('button', { name: '当前用量' }));
-
-    expect(screen.getByText('近 7 天')).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(formatCost(1.23))).toBeInTheDocument());
-  });
-
-  it('再次点击同一个按钮收起', () => {
-    renderAccess();
-    const trigger = screen.getByRole('button', { name: '当前用量' });
-    fireEvent.click(trigger);
-    expect(screen.getByText('当前用量')).toBeInTheDocument();
-    fireEvent.click(trigger);
-    expect(screen.queryByText('近 7 天')).toBeNull();
-  });
-
-  it('模型面板：全部模型都列出，已配置的单独标注', async () => {
+  it('展开后模型列表与近 7 天用量在同一处', async () => {
     renderAccess({ model: 'deepseek-chat', isMock: true });
-    fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
+    fireEvent.click(trigger());
 
+    const panel = screen.getByRole('dialog', { name: '模型与用量' });
     expect(await screen.findByText('deepseek-chat')).toBeInTheDocument();
-    expect(screen.getByText('qwen-plus')).toBeInTheDocument();
-    expect(screen.getByText('已配置')).toBeInTheDocument();
-    expect(screen.getByText('未配置')).toBeInTheDocument();
-    expect(screen.getByText('1 个已配置 / 共 2 个')).toBeInTheDocument();
-    expect(screen.getByText('本地 mock')).toBeInTheDocument();
+    expect(panel).toHaveTextContent('1 个已配置 / 共 2 个');
+    expect(panel).toHaveTextContent('本地 mock');
+    expect(panel).toHaveTextContent('qwen-plus');
+    expect(panel).toHaveTextContent('未配置');
+    expect(panel).toHaveTextContent('近 7 天用量');
+    await waitFor(() => expect(panel).toHaveTextContent(formatCost(1.23)));
+    expect(panel).toHaveTextContent('34,567');
     expect(screen.getByRole('link', { name: /前往设置管理/ })).toHaveAttribute('href', '/settings');
   });
 
   it('点已配置的模型会写回设置并刷新外层', async () => {
     const onModelChanged = vi.fn();
     renderAccess({ model: 'mock-scripted', onModelChanged });
-    fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
+    fireEvent.click(trigger());
 
     fireEvent.click(await screen.findByText('deepseek-chat'));
 
@@ -239,23 +231,30 @@ describe('ComposerQuickAccess', () => {
 
   it('未配置 Key 的模型是禁用态，点不动', async () => {
     renderAccess();
-    fireEvent.click(screen.getByRole('button', { name: '模型选择' }));
+    fireEvent.click(trigger());
 
     const row = await screen.findByText('qwen-plus');
     expect(row.closest('button')).toBeDisabled();
     expect(modelMock.updateSettings).not.toHaveBeenCalled();
   });
 
+  it('再次点击同一个按钮收起', () => {
+    renderAccess();
+    fireEvent.click(trigger());
+    expect(screen.getByRole('dialog', { name: '模型与用量' })).toBeInTheDocument();
+    fireEvent.click(trigger());
+    expect(screen.queryByRole('dialog', { name: '模型与用量' })).toBeNull();
+  });
+
   it('点击面板外部 / 按 Esc 都收起', () => {
     renderAccess();
-    const trigger = screen.getByRole('button', { name: '模型选择' });
-    fireEvent.click(trigger);
+    fireEvent.click(trigger());
     expect(screen.getByRole('link', { name: /前往设置管理/ })).toBeInTheDocument();
 
     fireEvent.mouseDown(document.body);
     expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
 
-    fireEvent.click(trigger);
+    fireEvent.click(trigger());
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
   });
@@ -263,7 +262,7 @@ describe('ComposerQuickAccess', () => {
   it('用量接口失败时面板显示错误态', async () => {
     usageMock.getUsageSummary.mockRejectedValue(new Error('挂了'));
     renderAccess();
-    fireEvent.click(screen.getByRole('button', { name: '当前用量' }));
-    await waitFor(() => expect(screen.getByText(/用量加载失败|加载失败/)).toBeInTheDocument());
+    fireEvent.click(trigger());
+    await waitFor(() => expect(screen.getByText(/加载失败/)).toBeInTheDocument());
   });
 });

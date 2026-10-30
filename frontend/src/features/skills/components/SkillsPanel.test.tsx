@@ -1,11 +1,12 @@
 /**
- * 输入框技能弹层：勾选启用 / 删除二次确认 / 导入引导入口 / Esc 关闭。
+ * 加号菜单里的技能面板：勾选启用 / 删除二次确认 / 导入引导入口。
  * 这些动作都会改后端状态，交互上要防手滑（删除必须点两下）。
+ * 开关与 Esc 由外层菜单负责（见 Composer 的「加号菜单」用例），这里只测面板内容。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { SkillsMenu } from './SkillsMenu';
+import { SkillsPanel } from './SkillsPanel';
 import type { SkillItem } from '../api';
 
 function makeSkill(overrides: Partial<SkillItem> = {}): SkillItem {
@@ -23,7 +24,7 @@ function makeSkill(overrides: Partial<SkillItem> = {}): SkillItem {
   };
 }
 
-function renderMenu(props: Partial<React.ComponentProps<typeof SkillsMenu>> = {}) {
+function renderPanel(props: Partial<React.ComponentProps<typeof SkillsPanel>> = {}) {
   const handlers = {
     onToggle: vi.fn(),
     onRemove: vi.fn(),
@@ -31,7 +32,7 @@ function renderMenu(props: Partial<React.ComponentProps<typeof SkillsMenu>> = {}
   };
   render(
     <MemoryRouter>
-      <SkillsMenu
+      <SkillsPanel
         items={[makeSkill()]}
         status="ready"
         promptChars={1360}
@@ -45,34 +46,25 @@ function renderMenu(props: Partial<React.ComponentProps<typeof SkillsMenu>> = {}
   return handlers;
 }
 
-function openPanel() {
-  fireEvent.click(screen.getByRole('button', { name: /技能/ }));
-  return screen.getByRole('dialog', { name: '技能' });
-}
+describe('SkillsPanel', () => {
+  it('显示已启用数量、提示词字数与技能条目', () => {
+    renderPanel();
 
-describe('SkillsMenu', () => {
-  it('默认收起，点开才显示技能与提示词字数', () => {
-    renderMenu();
-    expect(screen.queryByRole('dialog', { name: '技能' })).toBeNull();
-
-    const panel = openPanel();
-    expect(panel).toBeTruthy();
     expect(screen.getByText('周报助手')).toBeTruthy();
     expect(screen.getByText(/1\/1 启用 · 提示词 1360 字/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /管理/ })).toBeTruthy();
+    expect(screen.getByText('按周报骨架整理材料')).toBeTruthy();
   });
 
   it('勾选复选框立刻回调启停', () => {
-    const { onToggle } = renderMenu();
-    openPanel();
+    const { onToggle } = renderPanel();
 
     fireEvent.click(screen.getByLabelText('启用技能 周报助手'));
     expect(onToggle).toHaveBeenCalledWith('周报助手', false);
   });
 
   it('删除要点两下：先确认再删', () => {
-    const { onRemove } = renderMenu();
-    openPanel();
+    const { onRemove } = renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: '删除技能 周报助手' }));
     expect(onRemove).not.toHaveBeenCalled();
@@ -82,8 +74,7 @@ describe('SkillsMenu', () => {
   });
 
   it('取消删除不会回调', () => {
-    const { onRemove } = renderMenu();
-    openPanel();
+    const { onRemove } = renderPanel();
 
     fireEvent.click(screen.getByRole('button', { name: '删除技能 周报助手' }));
     fireEvent.click(screen.getByRole('button', { name: '取消' }));
@@ -91,28 +82,27 @@ describe('SkillsMenu', () => {
     expect(screen.getByRole('button', { name: '删除技能 周报助手' })).toBeTruthy();
   });
 
-  it('点「导入技能」走引导，不在弹层里直接弹系统文件框', () => {
-    const { onImportGuide } = renderMenu();
-    openPanel();
+  it('点「导入技能」走引导，不在这里直接弹系统文件框', () => {
+    const { onImportGuide } = renderPanel();
 
     // 直接弹文件框等于把「文件该长什么样」的门槛留给了用户，导入要先给引导
     expect(document.querySelector('input[type="file"]')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '导入技能' }));
     expect(onImportGuide).toHaveBeenCalledTimes(1);
-    // 引导是独立弹窗，技能弹层自己先收起，避免两个浮层叠着
-    expect(screen.queryByRole('dialog', { name: '技能' })).toBeNull();
   });
 
   it('没有技能时给导入提示', () => {
-    renderMenu({ items: [] });
-    openPanel();
+    renderPanel({ items: [] });
     expect(screen.getByText(/还没有技能，点下面「导入技能」建一个试试/)).toBeTruthy();
   });
 
-  it('按 Esc 收起面板', () => {
-    renderMenu();
-    openPanel();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: '技能' })).toBeNull();
+  it('读取失败时说明后端没在跑，而不是留一片空白', () => {
+    renderPanel({ status: 'error' });
+    expect(screen.getByText(/读不到技能列表/)).toBeTruthy();
+  });
+
+  it('导入结果就地显示在页脚', () => {
+    renderPanel({ notice: '已导入：演示技能' });
+    expect(screen.getByText('已导入：演示技能')).toBeTruthy();
   });
 });

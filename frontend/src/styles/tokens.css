@@ -58,6 +58,12 @@
   --color-accent-soft: #f4f3ff;
   --color-accent-line: #ddd6fe;
 
+  /* 文档预览的一对底色：doc-page = 纸，doc-backdrop = 纸后面的桌面。
+     不能直接复用 surface/surface-soft —— 深色主题里 surface 比 surface-soft 更暗，
+     套上去纸就成了「凹坑」。这两个值在深浅两套主题里都保持「纸比桌面亮一档」。 */
+  --color-doc-page: #ffffff;
+  --color-doc-backdrop: #eef2f7;
+
   /* AI 语义色：整套 AI 交互只认这两个名字，不再各写各的色值。
      ai = AI 产出的内容（回复/思考/推荐），用品牌蓝同族；
      tool = 工具调用这类中性过程，用 accent 紫同族——保持「一个主强调 + 一个副强调」。
@@ -166,6 +172,9 @@ html.dark {
   --color-accent: #b8a4f5;
   --color-accent-soft: #221d33;
   --color-accent-line: #3b3364;
+  /* 深色下纸面抬到 #1f232a，桌面压到 #12151a：亮暗关系与浅色一致 */
+  --color-doc-page: #1f232a;
+  --color-doc-backdrop: #12151a;
   --color-ai: #8dbcff;
   --color-ai-soft: #16273f;
   --color-ai-line: #274165;
@@ -454,81 +463,221 @@ html.dark {
     0 0 48px -14px color-mix(in srgb, var(--color-warn) 24%, transparent);
 }
 
-/* 产物预览（mammoth 渲染的 docx HTML）：紧凑文档排版 */
-.prose-docx h1 {
-  margin: 0.8em 0 0.4em;
-  font-size: var(--text-title);
-  font-weight: 700;
-  color: var(--color-ink);
+/* ------------------------------------------------------------------
+   产物预览的阅读版式（mammoth 的 docx HTML / Markdown / 纯文本 / 表格共用）。
+
+   —— 一条硬规则：这一段里的字号、行高、间距一律写 px，不写 rem。
+   界面整体跟着「外观 · 基准字号」（--ui-scale，默认 90%）缩放，但**阅读区不该跟着缩**。
+   实测：14rem 在默认 90% 下就是 12.6px——既跌破中文可读下限，又是分数像素
+   （Windows 125%/150% 缩放下字形必虚）。这里的数字就是用户看到的像素值。
+
+   刻度（改文档排版只动这一段）：
+   - 字号四档 + 注释一档：正文 15 / 小标题 16 / 段落标题 18 / 文档标题 22 / 注释 12。
+     正文比界面正文（13）大两档——这是要读的正文，不是界面控件标签。
+   - 行高一律整数 px：正文 27（1.8，中英混排的舒适值），标题 24~30（成组更紧）。
+   - 垂直节奏六档：6（列表项）/ 14（段落、列表底）/ 8+22（三级标题 下/上）/
+     10+28（二级标题 下/上）/ 28（分隔线）。同级元素间距一致，不随字号漂移。
+   - 颜色只用语义令牌：标题 ink、正文 ink-soft、注释 muted / faint、强调 brand-strong。
+   - 容器留白不在内部类里：由 .doc-paper 负责，两者相加才是纸上的最终留白。
+   ------------------------------------------------------------------ */
+
+/* 预览里的那张「纸」：宽不超过一行 40~45 个汉字的阅读宽度，居中落在深一档的底子上。
+   表格另给一个更宽的容器（并允许横向滚动），否则宽表会被压成竖条。 */
+.doc-paper {
+  width: 100%;
+  max-width: var(--doc-page-width, 720px);
+  margin-inline: auto;
+  padding: 22px 18px 26px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  background: var(--color-doc-page);
+  box-shadow: var(--shadow-card);
 }
-.prose-docx h2 {
-  margin: 0.7em 0 0.35em;
-  font-size: var(--text-regular);
-  font-weight: 700;
-  color: var(--color-ink);
+@media (min-width: 640px) {
+  .doc-paper {
+    padding: 36px 40px 44px;
+  }
 }
-.prose-docx h3 {
-  margin: 1em 0 0.3em;
-  font-size: var(--text-regular);
-  font-weight: 700;
-  color: var(--color-ink);
-}
-.prose-docx p {
-  margin: 0.45em 0;
-  line-height: 1.75;
+.doc-paper--table {
+  max-width: var(--doc-table-width, 880px);
+  overflow-x: auto;
 }
 
-/* 文本预览开头的机器信息（生成时间 / 模式 / 来源）：保留但不抢正文，正文才是重点 */
-.prose-docx .doc-meta {
-  margin: 0 0 1em;
-  padding-bottom: 0.75em;
-  border-bottom: 1px dashed var(--color-line);
-  font-size: var(--text-caption);
-  line-height: 1.7;
-  color: var(--color-muted);
+.prose-docx {
+  font-size: 15px; /* 中文正文可读下限起步 */
+  line-height: 27px;
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+  /* 中文断行：长英文串/链接不撑破容器，标点不出现在行首 */
+  overflow-wrap: break-word;
+  line-break: strict;
+  text-wrap: pretty;
 }
-.prose-docx ul,
-.prose-docx ol {
-  margin: 0.4em 0;
-  padding-left: 1.4em;
+
+/* 首尾元素不吃外边距：否则「纸」的上下留白会比左右多出一截 */
+.prose-docx > :first-child {
+  margin-top: 0;
 }
-.prose-docx li {
-  margin: 0.15em 0;
-  list-style: disc;
+.prose-docx > :last-child {
+  margin-bottom: 0;
 }
-.prose-docx ol li {
-  list-style: decimal;
-}
-.prose-docx table {
-  margin: 0.5em 0;
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-caption);
-}
-.prose-docx th,
-.prose-docx td {
-  border: 1px solid var(--color-line);
-  padding: 4px 8px;
-  text-align: left;
-}
-.prose-docx th {
-  background: var(--color-surface-soft);
-  font-weight: 600;
+
+.prose-docx h1,
+.prose-docx h2,
+.prose-docx h3,
+.prose-docx h4,
+.prose-docx h5,
+.prose-docx h6 {
   color: var(--color-ink);
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
-.prose-docx img {
-  max-width: 100%;
-  height: auto;
-  border-radius: var(--radius-control);
+.prose-docx h1 {
+  margin: 0 0 16px;
+  font-size: 22px;
+  line-height: 30px;
+  letter-spacing: -0.02em;
 }
-.prose-docx blockquote {
-  margin: 0.5em 0;
-  border-left: 3px solid var(--color-brand-line);
-  padding-left: 0.8em;
-  color: var(--color-muted);
+.prose-docx h2 {
+  margin: 28px 0 10px;
+  font-size: 18px;
+  line-height: 26px;
+}
+.prose-docx h3 {
+  margin: 22px 0 8px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.prose-docx h4,
+.prose-docx h5,
+.prose-docx h6 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.prose-docx p {
+  margin: 0 0 14px;
+}
+.prose-docx strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.prose-docx em {
+  font-style: italic;
 }
 .prose-docx a {
   color: var(--color-brand-strong);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.prose-docx a:hover {
+  color: var(--color-brand);
+}
+
+.prose-docx ul,
+.prose-docx ol {
+  margin: 0 0 14px;
+  padding-left: 22px;
+}
+.prose-docx li {
+  margin: 0 0 6px;
+}
+.prose-docx li::marker {
+  color: var(--color-faint);
+}
+/* 二级列表贴紧父项，别在层级之间留出一个整段的空 */
+.prose-docx li > ul,
+.prose-docx li > ol {
+  margin: 6px 0 4px;
+}
+
+.prose-docx blockquote {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--color-brand-line);
+  border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
+  background: var(--color-surface-soft);
+  color: var(--color-muted);
+}
+.prose-docx blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.prose-docx hr {
+  margin: 28px 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+
+/* 行内代码与代码块：此前完全没有样式，md 里的 `GET /x` 只能靠系统等宽字体硬撑 */
+.prose-docx code {
+  padding: 1px 5px;
+  border-radius: var(--radius-xs);
+  background: var(--color-surface-sunken);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.prose-docx pre {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-soft);
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 21px;
+}
+.prose-docx pre code {
+  padding: 0;
+  background: none;
+}
+
+.prose-docx table {
+  margin: 0 0 16px;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+.prose-docx th,
+.prose-docx td {
+  padding: 8px 12px;
+  border: 1px solid var(--color-line);
+  text-align: left;
+  vertical-align: top;
+}
+.prose-docx thead th {
+  background: var(--color-surface-sunken);
+  color: var(--color-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.prose-docx tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--color-surface-soft) 70%, transparent);
+}
+
+.prose-docx img {
+  max-width: 100%;
+  height: auto;
+  margin: 8px 0 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+}
+
+/* 文本预览开头的机器信息（生成时间 / 模式 / 来源）：收成一块浅色注释，
+   保留信息但不与正文争视觉重量；虚线分隔换成一整块底色，边界更干净。 */
+.prose-docx .doc-meta {
+  margin: 0 0 20px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-doc-backdrop);
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 19px;
 }
 
 /* ------------------------------------------------------------------
