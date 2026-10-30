@@ -819,6 +819,57 @@ test.describe('Mock 模式：新交互', () => {
     await dialog.getByRole('button', { name: '取消' }).click();
     await expect(dialog).toBeHidden();
   });
+
+  test('设置页：审批工具说人话，外观能调字号 / 字重 / 字体样式', async ({ page }) => {
+    await page.goto('/settings?mock=1');
+
+    // 审批：不再让人在一排 code.run_python 里做选择
+    await page.getByRole('button', { name: '审批与安全' }).click();
+    await expect(page.getByRole('button', { name: '执行 Python' })).toBeVisible();
+    await expect(page.getByText('code.run_python', { exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: '外观', exact: true }).click();
+    // 字号：滑杆右侧带「小 / 默认 / 大」三档说明（不是只有裸滑杆）
+    await expect(page.getByText('字体大小', { exact: true })).toBeVisible();
+    await expect(page.getByText('字体粗细', { exact: true })).toBeVisible();
+    const size = page.getByLabel('字体大小');
+    await size.fill('100');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-scale')),
+      )
+      .toBe('100%');
+
+    const weight = page.getByLabel('字体粗细');
+    await weight.fill('600');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-font-weight')),
+      )
+      .toBe('600');
+
+    // 字体样式：自绘下拉，选项按各自字族渲染
+    await page.getByRole('button', { name: '字体样式' }).click();
+    await page.getByRole('option', { name: '楷体' }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--font-sans')),
+      )
+      .toContain('KaiTi');
+
+    // 恢复默认：四项一起回初始值（内联变量要清掉，不然默认字体栈被顶掉）
+    await page.getByRole('button', { name: '恢复默认' }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--ui-font-weight')),
+      )
+      .toBe('400');
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.style.getPropertyValue('--font-sans')),
+      )
+      .toBe('');
+  });
 });
 
 test.describe('B3 页面与真实后端联调', () => {

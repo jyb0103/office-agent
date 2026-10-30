@@ -2,7 +2,25 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { providerLabel } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
 import { BUILD_ID, onStaleBuild } from '../../shared/lib/build-info';
-import { resetUiScale, setTheme, setUiScale, useTheme, useUiScale } from '../../shared/lib/theme';
+import { toolLabel, truncate } from '../../shared/lib/format';
+import {
+  FONT_FAMILIES,
+  UI_SCALE_DEFAULT,
+  UI_SCALE_MAX,
+  UI_SCALE_MIN,
+  WEIGHT_DEFAULT,
+  WEIGHT_MAX,
+  WEIGHT_MIN,
+  resetAppearance,
+  setFontFamily,
+  setFontWeight,
+  setTheme,
+  setUiScale,
+  useFontFamily,
+  useFontWeight,
+  useTheme,
+  useUiScale,
+} from '../../shared/lib/theme';
 import {
   IconCheck,
   IconFolder,
@@ -19,10 +37,15 @@ import { Select } from '../../shared/ui/Select';
 import { settingsApi } from './api';
 import { DirPickerModal } from './components/DirPickerModal';
 import { EndpointModal } from './components/EndpointModal';
-import { FeedbackCard } from './components/FeedbackCard';
 import { KeyRefModal } from './components/KeyRefModal';
 import { ModelListCard } from './components/ModelListCard';
-import { SettingRow, SettingSection, ThemeSwitch, Toggle } from './components/SettingRows';
+import {
+  ScaleSlider,
+  SettingRow,
+  SettingSection,
+  ThemeSwitch,
+  Toggle,
+} from './components/SettingRows';
 import { isSettingsDirty, toSettingsForm, validateSettings } from './form';
 import { maskedKey } from './keys';
 import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut, ToolOut } from './api';
@@ -100,6 +123,8 @@ export function SettingsPage() {
   const [savingDir, setSavingDir] = useState(false);
   const theme = useTheme();
   const uiScale = useUiScale();
+  const fontWeight = useFontWeight();
+  const fontFamily = useFontFamily();
 
   useEffect(() => onStaleBuild((detail) => setStaleBuild(detail)), []);
 
@@ -607,19 +632,24 @@ export function SettingsPage() {
                     <div className="flex flex-wrap gap-1.5">
                       {approvalToolOptions.map((toolName) => {
                         const checked = form.approvalRules.includes(toolName);
+                        // 界面上说人话，技术名留在 title 里：出问题时要能对着日志找，
+                        // 但让用户在一排 code.run_python 里做选择，是在让他翻译。
+                        const meta = tools.find((tool) => tool.name === toolName);
+                        const hint = meta?.description ? truncate(meta.description, 56) : '';
                         return (
                           <button
                             key={toolName}
                             type="button"
                             aria-pressed={checked}
+                            title={hint ? `${toolName} —— ${hint}` : toolName}
                             onClick={() => toggleRule(toolName)}
-                            className={`rounded-full border px-2.5 py-1 font-mono text-caption transition-colors ${
+                            className={`rounded-full border px-2.5 py-1 text-caption transition-colors ${
                               checked
                                 ? 'border-brand-line bg-brand-soft text-brand-strong'
                                 : 'border-line bg-surface text-muted hover:bg-surface-hover'
                             }`}
                           >
-                            {toolName}
+                            {toolLabel(toolName)}
                           </button>
                         );
                       })}
@@ -655,28 +685,84 @@ export function SettingsPage() {
                 </SettingRow>
 
                 <SettingRow
-                  title="界面缩放"
-                  description="整体缩放字号与间距：100% 最大、85% 最紧凑。100% 时字号落在整数像素，小字最锐利；85%~95% 更紧凑，但在 125%/150% 缩放的屏幕上会略显发虚"
-                  stacked
+                  title="字体大小"
+                  description={`整体缩放字号与间距，当前 ${uiScale}%。100% 时字号落在整数像素最锐利，偏小更紧凑但高分屏上会略发虚`}
+                  controlWidth="w-[16rem]"
                 >
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="range"
-                      min={85}
-                      max={100}
-                      step={1}
-                      value={uiScale}
-                      onChange={(event) => setUiScale(Number(event.target.value))}
-                      aria-label="界面缩放"
-                      className="h-1.5 w-full max-w-[22rem] cursor-pointer appearance-none rounded-full bg-surface-sunken accent-brand"
-                    />
-                    <span className="w-10 shrink-0 text-right text-mini font-medium text-ink-soft">
-                      {uiScale}%
-                    </span>
-                    <Button variant="ghost" size="sm" onClick={resetUiScale}>
-                      重置
-                    </Button>
-                  </div>
+                  <ScaleSlider
+                    value={uiScale}
+                    min={UI_SCALE_MIN}
+                    max={UI_SCALE_MAX}
+                    step={1}
+                    onChange={setUiScale}
+                    label="字体大小"
+                    valueText={`${uiScale}%`}
+                    ticks={[
+                      { label: '小', value: UI_SCALE_MIN },
+                      { label: '默认', value: UI_SCALE_DEFAULT },
+                      { label: '大', value: UI_SCALE_MAX },
+                    ]}
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  title="字体粗细"
+                  description={`正文字重，当前 ${fontWeight}：调细看长文更清爽，调粗在投屏时更清楚；标题与按钮始终比正文重一档`}
+                  controlWidth="w-[16rem]"
+                >
+                  <ScaleSlider
+                    value={fontWeight}
+                    min={WEIGHT_MIN}
+                    max={WEIGHT_MAX}
+                    step={50}
+                    onChange={setFontWeight}
+                    label="字体粗细"
+                    valueText={
+                      fontWeight <= 350
+                        ? '细'
+                        : fontWeight >= 550
+                          ? '粗'
+                          : fontWeight >= 450
+                            ? '偏粗'
+                            : '常规'
+                    }
+                    ticks={[
+                      { label: '细', value: WEIGHT_MIN },
+                      { label: '常规', value: WEIGHT_DEFAULT },
+                      { label: '粗', value: WEIGHT_MAX },
+                    ]}
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  title="字体样式"
+                  description="换一套字形：宋体适合长文，楷体、行楷偏手写感。系统里没装该字体会自动回退，不会变成乱码"
+                  controlWidth="w-[15rem]"
+                >
+                  <Select
+                    value={fontFamily}
+                    options={FONT_FAMILIES.map((item) => ({
+                      value: item.key,
+                      // 选项按各自的字族渲染：不用选完才知道「行楷」长什么样
+                      label: (
+                        <span style={{ fontFamily: item.stack ?? undefined }}>{item.label}</span>
+                      ),
+                      note: item.key === fontFamily ? '当前' : undefined,
+                    }))}
+                    onChange={setFontFamily}
+                    ariaLabel="字体样式"
+                    className="w-full"
+                    hint="只改这台电脑上的显示效果，不会影响导出文件里的字体"
+                  />
+                </SettingRow>
+
+                <SettingRow
+                  title="恢复默认外观"
+                  description="主题、字体大小、字体粗细、字体样式一并回到初始值"
+                >
+                  <Button variant="secondary" size="sm" onClick={resetAppearance}>
+                    恢复默认
+                  </Button>
                 </SettingRow>
               </SettingSection>
             ) : null}
@@ -766,8 +852,9 @@ export function SettingsPage() {
                   </SettingRow>
                 </SettingSection>
 
-                {/* 意见反馈：本机存档 + 系统邮件程序，内容不经过任何第三方服务器 */}
-                <FeedbackCard />
+                {/* 意见反馈卡片暂时下线（第六十一轮）：入口在这里，卡片见
+                    components/FeedbackCard.tsx，功能与测试都还在，需要时把上面这行
+                    的 import 与 <FeedbackCard /> 加回来即可。 */}
               </>
             ) : null}
           </div>

@@ -230,6 +230,9 @@ html.dark {
   /* html 也铺上底色：拖到顶/底的越界回弹区域不会再漏白 */
   html {
     font-size: var(--ui-scale, 90%);
+    /* 基准字重：设置页「外观 · 字体粗细」写这个变量（300~600，默认 400）。
+       下面 body 与字重语义类都读它，调一处整体平移。 */
+    --ui-font-weight: 400;
     background: var(--color-canvas);
   }
 
@@ -245,10 +248,14 @@ html.dark {
     color: var(--color-ink);
     font-family: var(--font-sans);
     font-size: var(--text-body);
+    font-weight: var(--ui-font-weight);
     line-height: var(--text-body--line-height);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
+
+  /* 字重语义类跟着基准走的规则写在文件末尾（必须压过 Tailwind 的 utilities，
+     放这一层会被 utilities 覆盖掉，原因见那一节的注释）。 */
 
   ::selection {
     background: var(--color-brand-line);
@@ -759,4 +766,25 @@ html.dark {
    网页态 --titlebar-h 是 0，max() 兜住负数，等于没加。 */
 .window-inset-top {
   padding-top: max(calc(var(--titlebar-h, 0px) - 0.625rem), 0px);
+}
+
+/* ------------------------------------------------------------------
+   字重语义类：跟着「外观 · 字体粗细」的基准走，而不是写死 500 / 600。
+
+   为什么放在文件最末尾、且**不写进任何 @layer**：
+   Tailwind 的 .font-medium 在 utilities 层里，层级晚于 base；写在 base 里会被它覆盖。
+   而未分层的规则优先于所有分层规则，所以放这里才能真正压住工具类。
+
+   基准 400 时：medium=500、semibold=600、bold=700 —— 与 Tailwind 原值完全一致，
+   不调字重的用户看到的界面一个像素都不变。用户把基准调到 300 或 600 时，
+   三种语义一起平移，标题与正文的相对层级仍然在。
+   ------------------------------------------------------------------ */
+.font-medium {
+  font-weight: calc(var(--ui-font-weight, 400) + 100);
+}
+.font-semibold {
+  font-weight: calc(var(--ui-font-weight, 400) + 200);
+}
+.font-bold {
+  font-weight: calc(var(--ui-font-weight, 400) + 300);
 }

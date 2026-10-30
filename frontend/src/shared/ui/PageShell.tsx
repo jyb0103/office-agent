@@ -59,7 +59,10 @@ export function PageShell({
         <Tooltip label="回到工作台" side="bottom">
           <Link to="/" className="flex items-center gap-2">
             <IconLogo size={21} />
-            <span className="text-regular font-semibold text-ink">Office Agent</span>
+            {/* 窄屏只留图标：品牌名 + 页面标题 + 右侧动作按钮在 390 下会把顶栏挤出屏幕 */}
+            <span className="hidden text-regular font-semibold text-ink sm:inline">
+              Office Agent
+            </span>
           </Link>
         </Tooltip>
         <span className="h-4 w-px bg-line" />
@@ -72,10 +75,11 @@ export function PageShell({
           {/* 中等宽度放不下居中导航，退回行内排布 */}
           <NavLinks className="hidden items-center gap-3.5 md:flex lg:hidden" />
           <span className="hidden h-4 w-px bg-line md:block lg:hidden" />
-          {/* 每个页面都能一键回工作台，不只靠左上角 logo */}
+          {/* 每个页面都能一键回工作台，不只靠左上角 logo。
+              窄屏这条与 logo 重复且最占地方，收掉。 */}
           <Link
             to="/"
-            className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-3 text-mini font-medium text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink"
+            className="hidden h-8 items-center gap-1 rounded-full border border-line bg-surface px-3 text-mini font-medium text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink sm:inline-flex"
           >
             <IconChevronLeft size={13} />
             返回首页
