@@ -622,6 +622,14 @@ html.dark {
   margin: 0 0 14px;
   padding-left: 22px;
 }
+/* Tailwind 的 preflight 把 ul/ol 的 list-style 清成 none：
+   正文里的列表（含 docx 的「来源引用」）必须显式补回来，否则一条圆点都没有。 */
+.prose-docx ul {
+  list-style: disc outside;
+}
+.prose-docx ol {
+  list-style: decimal outside;
+}
 .prose-docx li {
   margin: 0 0 6px;
 }

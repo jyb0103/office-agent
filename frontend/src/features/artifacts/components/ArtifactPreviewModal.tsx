@@ -299,6 +299,10 @@ function docxOptions(): Record<string, unknown> {
   const styleMap = [
     "p[style-name='Caption'] => p.doc-caption:fresh",
     "p[style-name='Title'] => h1.doc-title:fresh",
+    // Word 把项目符号写在样式定义里（numPr），mammoth 只认段落上的编号，
+    // 不映射的话「来源引用」会变成一串没有圆点的普通段落。
+    "p[style-name='List Bullet'] => ul > li:fresh",
+    "p[style-name='List Number'] => ol > li:fresh",
   ];
   type ImageElement = { read: (encoding: string) => Promise<string>; contentType: string };
   const images = (
