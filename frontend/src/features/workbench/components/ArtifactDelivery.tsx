@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes, formatClock } from '../../../shared/lib/format';
@@ -45,8 +45,6 @@ export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
   /** 用户手动收起（连新产物也不看） */
   const [hidden, setHidden] = useState(false);
 
-  if (artifacts.length === 0) return null;
-
   // 最新一批 = 最后一条产物所属的那次运行；同一轮里多份文件一起展开
   const latestRunId = artifacts[artifacts.length - 1]?.run_id;
   const fresh = artifacts.filter(
@@ -57,6 +55,37 @@ export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
   const expanded = !hidden && (showAll || fresh.length > 0);
   const cards = expanded ? (showAll ? artifacts : fresh) : [];
   const foldedCount = artifacts.length - cards.length;
+  const sectionRef = useRef<HTMLElement>(null);
+  /** 最近一次滚动后距底部的距离；展开本身会把 scrollHeight 撑大，必须用滚动时的快照 */
+  const distanceRef = useRef(0);
+  const hasArtifacts = artifacts.length > 0;
+
+  useEffect(() => {
+    const scroller = sectionRef.current?.closest('[data-testid="chat-stream"]');
+    if (!(scroller instanceof HTMLElement)) return;
+    const onScroll = () => {
+      distanceRef.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+    };
+    onScroll();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [hasArtifacts]);
+
+  /**
+   * 展开后要真的看得见：这个区块贴在对话流末尾，卡片是往下长的，
+   * 不跟一下滚动位置，用户点开只看到标题变了、卡片还留在折叠线以下。
+   * 只跟「本来就在底部」的情况——用户正在往上翻旧消息时不抢滚动条。
+   */
+  useEffect(() => {
+    if (!expanded) return;
+    const scroller = sectionRef.current?.closest('[data-testid="chat-stream"]');
+    if (!(scroller instanceof HTMLElement)) return;
+    if (distanceRef.current > 160) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    distanceRef.current = 0;
+  }, [expanded, cards.length]);
+
+  if (artifacts.length === 0) return null;
 
   const toggle = () => {
     if (expanded) {
@@ -69,7 +98,11 @@ export function ArtifactDelivery({ artifacts }: { artifacts: ArtifactItem[] }) {
   };
 
   return (
-    <section aria-label="本次产物" className="flex flex-col gap-1.5 pl-[2.375rem]">
+    <section
+      ref={sectionRef}
+      aria-label="本次产物"
+      className="flex flex-col gap-1.5 pl-[2.375rem]"
+    >
       <button
         type="button"
         onClick={toggle}
