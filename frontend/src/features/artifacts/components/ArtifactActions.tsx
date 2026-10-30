@@ -58,7 +58,8 @@ export function ArtifactActions({
   };
 
   const addToChat = async () => {
-    if (!onAddToChat || busy) return;
+    // 刚加完的 1.6 秒里忽略第二次点击：同一份产物重复加只会多出一份一样的素材
+    if (!onAddToChat || busy || added) return;
     setBusy('add');
     let ok = false;
     try {
@@ -89,8 +90,7 @@ export function ArtifactActions({
         <ActionButton
           label={added ? '已加入对话框' : '添加到对话框'}
           tone={added ? 'brand' : 'default'}
-          /* 刚加完的 1.6 秒里不再接受第二次点击：同一份产物重复加只会多出一份一样的素材 */
-          disabled={busy !== null || added}
+          disabled={busy !== null}
           onClick={() => void addToChat()}
         >
           {busy === 'add' ? (
