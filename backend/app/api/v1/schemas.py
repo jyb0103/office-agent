@@ -252,6 +252,12 @@ class RunRequestIn(BaseModel):
             "all_allow（全权交给 Agent，不再打断）"
         ),
     )
+    attachment_ids: list[str] | None = Field(
+        default=None,
+        description=(
+            "本轮使用的附件 ID（会话内上传的素材）；缺省表示沿用该会话全部素材（兼容旧客户端）"
+        ),
+    )
 
 
 class RunOut(BaseModel):

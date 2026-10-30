@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     # 采样温度与单次运行的 token 预算（此前硬编码在 real_engine/model_router 里）
     model_temperature: float = 0.3
     model_token_budget: int = 200_000
+    # ---- 对话上下文（agents/context_window.py）----
+    # 每轮最多回溯多少轮历史、最多占多少字符；超出的折叠成摘要（context.compacted）。
+    # 0 表示不限制（不建议：长会话会把预算烧光）。
+    context_max_turns: int = 8
+    context_max_chars: int = 6000
+    # 单条历史消息的截断长度：一条万字回复不该挤掉整段对话
+    context_max_turn_chars: int = 1200
+    # 折叠摘要的总长度上限
+    context_summary_chars: int = 800
     # 各家 Key（只从环境读取）
     deepseek_api_key: str = ""
     # 通义千问：qwen_api_key（QWEN_API_KEY）兼顾 DASHSCOPE_API_KEY（旧名）

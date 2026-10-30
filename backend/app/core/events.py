@@ -1,9 +1,10 @@
-"""事件契约 v1.3（只追加）：事件名、data 构造、SSE 帧、JSON Schema。
+"""事件契约 v1.4（只追加）：事件名、data 构造、SSE 帧、JSON Schema。
 
 v1 的 8 类事件语义不变；v1.1 追加 run.cancelled / tool.started / heartbeat；
 v1.2 追加 thinking.delta / thinking.completed（思考过程流，先于 message.* 下发）；
 v1.3 给 message.* 追加可选字段 `channel`（reply=对话里的正式回复，缺省值；
-process=中间旁白，前端收进「执行过程」而不再单独起一个气泡）。
+process=中间旁白，前端收进「执行过程」而不再单独起一个气泡）；
+v1.4 追加 context.compacted（更早的轮次被挤出上下文窗口并折叠成摘要时的通报帧）。
 每帧 data 必带 version 与 run_id；SSE 帧 id 与 run_events.seq 一致。
 """
 
@@ -28,6 +29,8 @@ RUN_COMPLETED = "run.completed"
 RUN_FAILED = "run.failed"
 RUN_CANCELLED = "run.cancelled"
 HEARTBEAT = "heartbeat"
+# v1.4：上下文被压缩（更早的轮次被挤出窗口并折叠成摘要）。只追加，前端可忽略。
+CONTEXT_COMPACTED = "context.compacted"
 
 EVENT_NAMES: tuple[str, ...] = (
     RUN_STARTED,
@@ -44,6 +47,7 @@ EVENT_NAMES: tuple[str, ...] = (
     RUN_FAILED,
     RUN_CANCELLED,
     HEARTBEAT,
+    CONTEXT_COMPACTED,
 )
 
 TERMINAL_EVENTS = frozenset({RUN_COMPLETED, RUN_FAILED, RUN_CANCELLED})
@@ -78,6 +82,7 @@ REQUIRED_FIELDS: dict[str, tuple[str, ...]] = {
     RUN_FAILED: ("error",),
     RUN_CANCELLED: ("reason",),
     HEARTBEAT: (),
+    CONTEXT_COMPACTED: ("turns_total", "kept_turns", "dropped_turns", "summary_chars"),
 }
 
 # 契约测试用的 JSON Schema（只校验公共骨架 + 类型，不追求完备）

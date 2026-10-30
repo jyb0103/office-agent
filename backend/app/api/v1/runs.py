@@ -97,6 +97,7 @@ async def stream_run(
     if body.project_id:
         # 先校验项目存在（目录被移走时给明确 404，而不是等运行到一半才失败）
         container.projects.get(body.project_id)
+    container.runs.validate_attachments(thread_id, body.attachment_ids)
     return _sse_response(
         container.runs.start(
             thread_id,
@@ -107,6 +108,7 @@ async def stream_run(
             project_id=body.project_id,
             project_files=body.project_files,
             approval_mode=body.approval_mode,
+            attachment_ids=body.attachment_ids,
         ),
         request.state.trace_id,
     )
@@ -166,9 +168,14 @@ async def cancel_run(run_id: str, request: Request, container: ContainerDep) -> 
     responses=_SSE_RESPONSE,
 )
 async def retry_run(run_id: str, request: Request, container: ContainerDep) -> StreamingResponse:
-    thread_id, message = container.runs.retry_message(run_id)
+    target = container.runs.retry_message(run_id)
     return _sse_response(
-        container.runs.start(thread_id, message, trace_id=request.state.trace_id),
+        container.runs.start(
+            target.thread_id,
+            target.message,
+            trace_id=request.state.trace_id,
+            attachment_ids=target.attachment_ids or None,
+        ),
         request.state.trace_id,
     )
 

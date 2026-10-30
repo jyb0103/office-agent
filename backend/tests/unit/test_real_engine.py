@@ -263,6 +263,9 @@ def make_ctx(
     settings: Settings | None = None,
     message: str = "把这份材料整理成周报",
     material: str = "本周完成登录联调，接口覆盖 12 个。",
+    history: list[dict[str, Any]] | None = None,
+    context_summary: str = "",
+    context_meta: dict[str, Any] | None = None,
 ) -> RunContext:
     active_settings = settings or router.settings
     artifacts = FakeArtifacts()
@@ -292,6 +295,9 @@ def make_ctx(
                 parsed=True,
             )
         ],
+        history=list(history or []),
+        context_summary=context_summary,
+        context_meta=dict(context_meta or {}),
     )
 
 
@@ -674,3 +680,56 @@ def test_no_fallback_when_model_says_it_cannot() -> None:
     assert completed.data["fallback_actions"] == []
     assert completed.data["stop_reason"] == "completed"
     assert not [event for event in events if event.event == "artifact.ready"]
+
+
+# ---------------- 上下文（多轮历史） ----------------
+def test_initial_messages_place_history_between_system_and_current_turn() -> None:
+    """多轮对话的地基：历史必须真的进 messages，而不是只在界面上连续。"""
+    router = FakeRouter([])
+    ctx = make_ctx(
+        router,
+        history=[
+            {"role": "user", "content": "把这份材料整理成周报"},
+            {"role": "assistant", "content": "已生成《周报.docx》，可在产物中心下载。"},
+        ],
+    )
+    engine = RealEngine(ctx.tools, ["file.delete"], router)  # type: ignore[arg-type]
+    messages = engine._initial_messages(ctx)
+
+    assert messages[0]["role"] == "system"
+    assert [item["role"] for item in messages[1:3]] == ["user", "assistant"]
+    assert messages[1]["content"] == "把这份材料整理成周报"
+    assert messages[-1]["role"] == "user"
+    assert "把它改成八号字" in messages[-1]["content"] or "周报" in messages[-1]["content"]
+    # 历史 + 本轮：system / 用户 / 助手 / 用户
+    assert len(messages) == 4
+
+
+def test_initial_messages_without_history_stay_single_turn() -> None:
+    """首轮对话的形状不能变：老会话、老测试都依赖 system + user 两条。"""
+    router = FakeRouter([])
+    ctx = make_ctx(router)
+    engine = RealEngine(ctx.tools, ["file.delete"], router)  # type: ignore[arg-type]
+    messages = engine._initial_messages(ctx)
+    assert [item["role"] for item in messages] == ["system", "user"]
+
+
+def test_compressed_summary_goes_into_system_prompt() -> None:
+    """被挤出窗口的更早轮次以摘要形式留给模型，避免「完全没提过」的失忆。"""
+    router = FakeRouter([])
+    ctx = make_ctx(
+        router,
+        history=[
+            {"role": "user", "content": "上一轮"},
+            {"role": "assistant", "content": "上一轮答复"},
+        ],
+        context_summary="【更早的对话（已压缩）】\n- 第一轮：出周报 → 已生成周报.docx",
+        context_meta={"turns_total": 5, "kept_turns": 1, "dropped_turns": 4, "summary_chars": 40},
+    )
+    engine = RealEngine(ctx.tools, ["file.delete"], router)  # type: ignore[arg-type]
+    messages = engine._initial_messages(ctx)
+    system = messages[0]["content"]
+    assert "更早的对话（已压缩）" in system
+    assert "已生成周报.docx" in system
+    # 摘要要明确「别照摘要编内容」，否则模型会拿摘要当素材
+    assert "不要凭摘要臆造" in system

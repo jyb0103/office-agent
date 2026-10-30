@@ -46,6 +46,12 @@ class RunContext:
     project: dict[str, Any] | None = None
     """审批策略：always_ask（高风险一律问）/ risky（按配置规则，默认）/ all_allow（全放行）。"""
     approval_mode: str = "risky"
+    """历史对话（已按预算裁切/压缩，成对编排好），直接拼在 system 与本轮用户消息之间。"""
+    history: list[dict[str, Any]] = field(default_factory=list)
+    """被挤出窗口的更早轮次的抽取式摘要（空串表示没有压缩）。"""
+    context_summary: str = ""
+    """上下文装配的统计信息（turns_total / kept_turns / dropped_turns / summary_chars）。"""
+    context_meta: dict[str, Any] = field(default_factory=dict)
 
     @property
     def tool_names(self) -> list[str]:

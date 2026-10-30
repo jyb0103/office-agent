@@ -188,8 +188,13 @@ async def regenerate_artifact(
     artifact_id: str, request: Request, container: ContainerDep
 ) -> StreamingResponse:
     artifact = container.artifacts.get(artifact_id)
-    thread_id, message = container.runs.regenerate_source(artifact)
-    chunks = container.runs.start(thread_id, message, trace_id=request.state.trace_id)
+    target = container.runs.regenerate_source(artifact)
+    chunks = container.runs.start(
+        target.thread_id,
+        target.message,
+        trace_id=request.state.trace_id,
+        attachment_ids=target.attachment_ids or None,
+    )
 
     async def event_stream() -> AsyncIterator[str]:
         try:

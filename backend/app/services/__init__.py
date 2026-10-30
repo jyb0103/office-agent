@@ -2,6 +2,7 @@
 
 from .approval_service import ApprovalService
 from .artifact_service import ArtifactService, UploadInput
+from .conversation_service import ConversationService, PreparedTurn
 from .model_service import ModelService
 from .run_service import RunChunk, RunService
 from .settings_service import SettingsService
@@ -13,7 +14,9 @@ from .usage_service import UsageService
 __all__ = [
     "ApprovalService",
     "ArtifactService",
+    "ConversationService",
     "ModelService",
+    "PreparedTurn",
     "RunChunk",
     "RunService",
     "SettingsService",

@@ -352,6 +352,12 @@ class RealEngine:
         if ctx.prompt_extra.strip():
             # 需求路由的专业规范（文档排版 / 表格清洗 / 比对 …）只在本轮注入
             system = f"{system}\n\n{ctx.prompt_extra.strip()}"
+        if ctx.context_summary.strip():
+            # 更早的对话已被压缩成要点：放在历史消息之前，模型才知道「指代的是什么」
+            system = (
+                f"{system}\n\n{ctx.context_summary.strip()}\n"
+                "（以上是更早的对话要点，如需细节请向用户确认，不要凭摘要臆造文件内容。）"
+            )
         system += (
             f"\n\n【产物格式】{output_format_label(ctx.output_format)}"
             f"（format={ctx.output_format}）"
@@ -370,6 +376,9 @@ class RealEngine:
         user = f"{ctx.message.strip()}\n\n{material_block}"
         return [
             {"role": "system", "content": system},
+            # 历史对话：只带「用户说了什么 / 上一轮交付了什么」，中间的工具调用过程不重放
+            # （过程对模型没用，重放还容易让它以为工具已经调过、直接跳过执行）。
+            *[dict(item) for item in ctx.history],
             {"role": "user", "content": user},
         ]
 

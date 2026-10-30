@@ -20,6 +20,7 @@ from ..agents.runtime import AgentRuntime
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.events import (
+    CONTEXT_COMPACTED,
     RUN_CANCELLED,
     RUN_COMPLETED,
     RUN_FAILED,
@@ -28,7 +29,7 @@ from ..core.events import (
 )
 from ..core.logging import bind_log_context, get_logger, reset_log_context
 from ..core.utils import new_id, now_iso
-from ..domain.entities import Artifact, Message, Run, RunEventEntity, Thread, UploadInfo
+from ..domain.entities import Artifact, Run, RunEventEntity, Thread, UploadInfo
 from ..domain.enums import MessageRole, RunStatus
 from ..domain.ports import (
     ApprovalRepository,
@@ -39,6 +40,7 @@ from ..domain.ports import (
 )
 from .approval_service import ApprovalService
 from .artifact_service import ArtifactService, UploadInput
+from .conversation_service import ConversationService
 from .project_service import MAX_STAGE_BYTES, ProjectService
 from .prompt_packs import PromptPackService
 from .settings_service import SettingsService
@@ -46,6 +48,15 @@ from .thread_service import ThreadService
 from .title_suggester import suggest_title
 
 logger = get_logger("app.services.run")
+
+
+@dataclass(frozen=True)
+class RetryTarget:
+    """重试/重新生成要复原的现场：任务文本 + 当时带的附件（否则重试会多带一屋子旧素材）。"""
+
+    thread_id: str
+    message: str
+    attachment_ids: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -86,6 +97,8 @@ class RunService:
         self.settings_service = settings_service
         self.projects = projects
         self.prompt_packs = prompt_packs or PromptPackService()
+        # 一轮请求的「规范化 → 附件归属 → 上下文计划」全在这一层，run 只负责编排
+        self.conversation = ConversationService(settings, messages, artifacts)
         self._broker: dict[str, set[asyncio.Queue[RunChunk | None]]] = {}
         self._active: dict[str, asyncio.Task[None]] = {}
         # 标题还是自动生成、可以再优化的会话（用户手动改过名的不在此列）
@@ -103,20 +116,25 @@ class RunService:
         project_id: str | None = None,
         project_files: list[str] | None = None,
         approval_mode: str | None = None,
+        attachment_ids: list[str] | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
-        if self.threads.ensure_title(thread_id, message):
-            self._auto_title_threads.add(thread_id)
         approval_rules = self.settings_service.approval_rules()
         engine_pref = self.settings.engine_kind
         selection = await self.runtime.prepare_engine(
             force_mock=(mode_override == "mock") or engine_pref == "mock",
             approval_tools=self.runtime.tools.approval_tools(approval_rules),
         )
+        # 项目素材先入会话（会成为本轮 uploads 的一部分），再做上下文装配
         project, staged_note = self._stage_project(thread_id, project_id, project_files)
-        uploads = self._uploads(thread_id)
+        turn = self.conversation.prepare(thread_id, message, attachment_ids=attachment_ids)
+        if not turn.message:
+            raise AppError(ErrorCode.BAD_REQUEST, "message 不能为空")
+        if self.threads.ensure_title(thread_id, turn.message):
+            self._auto_title_threads.add(thread_id)
+        uploads = turn.uploads
         effective_format = self._resolve_output_format(output_format, uploads)
-        prompt_extra = self.prompt_packs.render(message)
+        prompt_extra = self.prompt_packs.render(turn.message)
         if staged_note:
             prompt_extra = f"{prompt_extra}\n\n{staged_note}".strip()
         run_id = new_id("r")
@@ -132,16 +150,8 @@ class RunService:
             started_at=now_iso(),
         )
         self.runs.add(run)
-        self.messages.add(
-            Message(
-                id=new_id("m"),
-                thread_id=thread_id,
-                role=MessageRole.USER.value,
-                content=message,
-                run_id=run_id,
-                created_at=now_iso(),
-            )
-        )
+        # 用户消息带上本轮附件快照：重试、审计、历史回放都靠它还原现场
+        self.conversation.record_user(turn, run_id, attachment_ids=attachment_ids)
         self.threads.touch(thread_id)
         queue: asyncio.Queue[RunChunk | None] = asyncio.Queue()
         self._broker[run_id] = set()
@@ -149,7 +159,7 @@ class RunService:
             thread_id=thread_id,
             run_id=run_id,
             trace_id=trace_id,
-            message=message,
+            message=turn.message,
             mode=selection.mode,
             model=selection.model,
             degraded=selection.degraded,
@@ -166,6 +176,9 @@ class RunService:
             prompt_extra=prompt_extra,
             project=project,
             approval_mode=normalize_approval_mode(approval_mode),
+            history=turn.plan.messages,
+            context_summary=turn.plan.summary,
+            context_meta=turn.plan.meta(),
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -202,6 +215,17 @@ class RunService:
         seq = 0
         terminal = False
         try:
+            # 压缩过上下文就先报一声：前端可忽略，排障时要能看出「模型看到的历史被裁过」
+            if ctx.context_meta.get("dropped_turns"):
+                seq += 1
+                compacted = EngineEvent(
+                    CONTEXT_COMPACTED,
+                    build_event(run.id, CONTEXT_COMPACTED, **ctx.context_meta),
+                )
+                self._persist_event(run.id, seq, compacted)
+                chunk = RunChunk(seq, compacted.event, compacted.data)
+                self._publish(run.id, chunk)
+                queue.put_nowait(chunk)
             async for engine_event in selection.engine.run(ctx):
                 if engine_event.comment:
                     chunk = RunChunk(None, None, comment=engine_event.comment)
@@ -323,8 +347,17 @@ class RunService:
             "idempotent": False,
         }
 
-    def retry_message(self, run_id: str) -> tuple[str, str]:
-        """取原 run 的用户任务消息，返回 (thread_id, message)，供 retry/regenerate 复用。"""
+    def validate_attachments(self, thread_id: str, attachment_ids: list[str] | None) -> None:
+        """发起前校验附件归属：拼错 id 直接 400，别让模型拿着空素材跑一整轮。"""
+        missing = self.conversation.missing_attachments(thread_id, attachment_ids)
+        if missing:
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                f"附件不属于该会话或已被删除：{'、'.join(missing[:3])}",
+            )
+
+    def retry_message(self, run_id: str) -> RetryTarget:
+        """取原 run 的用户任务消息与当时附件，供 retry/regenerate 复原现场。"""
         run = self.get_run(run_id)
         messages = [
             message
@@ -333,9 +366,14 @@ class RunService:
         ]
         if not messages:
             raise AppError(ErrorCode.BAD_REQUEST, "原始任务消息缺失，无法重试（请重新发起任务）")
-        return run.thread_id, messages[-1].content
+        original = messages[-1]
+        return RetryTarget(
+            thread_id=run.thread_id,
+            message=original.content,
+            attachment_ids=self.conversation.attachments_of_run(run.id, run.thread_id),
+        )
 
-    def regenerate_source(self, artifact: Artifact) -> tuple[str, str]:
+    def regenerate_source(self, artifact: Artifact) -> RetryTarget:
         if artifact.type == "upload":
             raise AppError(ErrorCode.BAD_REQUEST, "上传素材不支持重新生成")
         if not artifact.run_id:
@@ -589,22 +627,9 @@ class RunService:
             )
         )
 
-    def _uploads(self, thread_id: str) -> list[UploadInfo]:
-        uploads: list[UploadInfo] = []
-        for artifact in self.artifacts.list(thread_id=thread_id, type="upload"):
-            extra = artifact.extra or {}
-            uploads.append(
-                UploadInfo(
-                    artifact_id=artifact.id,
-                    filename=artifact.filename,
-                    path=artifact.path,
-                    ext=str(extra.get("ext", "")),
-                    chars=int(extra.get("chars", 0)),
-                    text_path=str(extra.get("text_path", "")),
-                    parsed=bool(extra.get("parsed", False)),
-                )
-            )
-        return uploads
+    def _uploads(self, thread_id: str, attachment_ids: list[str] | None = None) -> list[UploadInfo]:
+        """会话素材（保留了老签名：不传 attachment_ids 就是全量，行为与改造前一致）。"""
+        return self.conversation.uploads_for(thread_id, attachment_ids)
 
     @staticmethod
     def _resolve_output_format(requested: str | None, uploads: list[UploadInfo]) -> str:
