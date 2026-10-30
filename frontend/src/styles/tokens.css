@@ -724,7 +724,11 @@ html.dark {
   margin: 4px 0 22px;
 }
 .prose-docx figure img {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  /* 竖拍照片按整宽铺开会占掉两屏：限高之后居中显示，正文还能接着读 */
+  max-height: 560px;
+  margin-inline: auto;
   border: 0;
   border-radius: var(--radius-panel, 12px);
   box-shadow: var(--shadow-card);

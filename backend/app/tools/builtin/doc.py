@@ -443,6 +443,19 @@ def _is_heading_line(line: str) -> bool:
     )
 
 
+def _strip_source_headers(text: str, sources: list[dict[str, Any]]) -> str:
+    """去掉 file.read 拼进去的「【文件名】」分隔行。
+
+    它是多份素材之间的分隔标记，不是文档标题；留着会被当成第一个小标题，
+    摘要开头就变成「《【24级…docx】》是一篇图文稿」——读起来像文件名坏了。
+    """
+    headers = {f"【{str(source.get('filename') or '').strip()}】" for source in sources}
+    headers.discard("【】")
+    if not headers:
+        return text
+    return "\n".join(line for line in text.splitlines() if line.strip() not in headers)
+
+
 def _doc_blocks(text: str) -> list[tuple[str, str]]:
     """把素材正文切成 (标题 / 图注 / 正文) 三类块，并去掉重复段。
 
@@ -713,7 +726,8 @@ def _build_sections(
         ]
     if template == "summary":
         # 摘要模板不套周报骨架：先认清「这是什么文档、由哪几组图文构成」，再按结构成文。
-        blocks = _doc_blocks(text)
+        body_text = _strip_source_headers(text, sources)
+        blocks = _doc_blocks(body_text)
         groups = _doc_groups(blocks)
         bodies = [line for kind, line in blocks if kind == "body"]
         headings = [line for kind, line in blocks if kind == "heading"]

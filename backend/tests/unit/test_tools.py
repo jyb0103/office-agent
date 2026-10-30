@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from docx import Document
-
 from app.agents.runtime import load_skills
 from app.core.config import Settings
 from app.domain.entities import Artifact
@@ -20,6 +18,7 @@ from app.tools.builtin.doc import (
 )
 from app.tools.registry import REGISTRY, build_schema
 from app.tools.spec import ToolContext
+from docx import Document
 
 BASE_TOOLS = {
     "file.list",
@@ -458,3 +457,10 @@ def test_summary_carries_source_photos_into_the_product(tmp_path: Path):
     assert len(produced.inline_shapes) == 1
     texts = [paragraph.text for paragraph in produced.paragraphs]
     assert "图1 杉道晴光" in texts
+
+
+def test_summary_ignores_material_header_lines():
+    """file.read 拼进来的「【文件名】」不是文档标题，不能被写成《【…docx】》。"""
+    parsed = _summary_sections("【走观秋.docx】\n" + ESSAY_FULL, ["走观秋.docx"])
+    assert parsed["摘要"][0].startswith("《走观秋》")
+    assert "【" not in parsed["摘要"][0]
