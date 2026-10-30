@@ -93,6 +93,11 @@ def _last_error_line(stderr: str) -> str:
 # 常见踩坑 -> 一句能照着改的提示。模型看得到这段，下一轮就不会再撞同一面墙。
 _HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
     (
+        ("NameError", "is not defined"),
+        "函数名不存在（不是格式不支持）：工具库只导出 __all__ 里的函数，先 "
+        "`import docx_utils as u; print(u.__all__)` 拿到真实名单再写调用，不要凭印象拼函数名。",
+    ),
+    (
         ("has no attribute 'paragraphs'",),
         "docx_utils 的函数可以直接收文件路径（read_report(src)）；如果对象是 None，"
         "先确认路径来自 $OA_INPUT_DIR，而不是把 $OA_INPUTS 的 JSON 当路径。",
@@ -265,13 +270,15 @@ def _register_outputs(
     "$OA_INPUTS 是 JSON 清单（含 filename/path/ext/chars），不是目录，别拿它做路径拼接。"
     "产物写入 $OA_OUTPUT_DIR，执行后自动登记。工作目录已预置四个工具库，"
     "函数都接受「Document/Workbook/PdfReader 对象或文件路径」，可直接传路径："
-    "docx_utils（read_report(src)/ensure_doc/open_doc、set_page(doc, PAGE_DEFAULT 或 preset='gongwen')、"
+    "docx_utils（read_report(src)/ensure_doc(src) 可直接收路径、"
+    "set_page(doc, PAGE_DEFAULT 或 preset='gongwen')、"
     "apply_body(doc)、apply_headings(doc)、add_table_simple(doc, header, rows)、replace_text(doc, old, new)、backup(src, out_dir)）、"
     "xlsx_utils（read_report/sheet_records/write_table/append_records/group_sum/add_total_row）、"
     "pdf_utils（read_report/extract_pages/make_pdf/merge_pdfs/split_pdf/watermark）、"
     "text_utils（read_text/normalize_markdown/heading_tree/md_table/md_to_docx）。"
     "按扩展名优先 `from <格式>_utils import *`，不要现场拼 XML 或样式对象；"
-    "不确定签名时先 `import inspect; print(inspect.signature(read_report))`。高风险：执行前需用户确认",
+    "不确定函数名或签名，先 `import docx_utils; print(docx_utils.__all__)` / "
+    "`inspect.signature(read_report)` 查一眼，别猜。高风险：执行前需用户确认",
     risk="high",
 )
 def run_python(

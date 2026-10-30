@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import importlib
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -130,8 +132,7 @@ def test_failure_includes_actionable_hint_for_common_mistakes(tmp_path: Path) ->
     result = code_tools.run_python(
         ctx,
         script=(
-            "import glob, os\n"
-            "src = glob.glob(os.path.join(os.environ['OA_INPUTS'], '*.docx'))[0]\n"
+            "import glob, os\nsrc = glob.glob(os.path.join(os.environ['OA_INPUTS'], '*.docx'))[0]\n"
         ),
     )
 
@@ -220,3 +221,45 @@ def test_inputs_are_copied_into_workspace(tmp_path: Path) -> None:
 
     assert result["ok"] is True
     assert "1 原始内容" in result["stdout"]
+
+
+def test_failure_hint_points_at_real_function_names(tmp_path: Path) -> None:
+    """函数名写错（历史上描述里写过一个不存在的 open_doc）时，不能只丢一句 NameError。
+
+    这类错误看起来像「不支持这种格式」，实际只是名字不对；提示必须把模型引到
+    `__all__` 这份真实名单上，下一轮才不会继续猜。
+    """
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(ctx, script="doc = open_doc('a.docx')")
+
+    assert result["ok"] is False
+    assert "NameError" in result["_summary"]
+    assert "__all__" in result.get("hint", "")
+
+
+def test_description_only_names_functions_that_exist() -> None:
+    """工具描述是模型唯一的 API 文档：描述里写一个不存在的函数，模型就会照着调用。
+
+    所以描述里每个 `xxx_utils（a/b/c）` 的名字都必须真的在对应模块的导出里。
+    这条用例把「描述漂移」挡在提交前，而不是等用户看到 NameError。
+    """
+    spec = REGISTRY.get("code.run_python")
+    assert spec is not None
+    groups = re.findall(
+        r"(docx_utils|xlsx_utils|pdf_utils|text_utils)（([^）]*)）", spec.description
+    )
+    assert groups, "描述里应当按模块列出可用函数"
+
+    checked = 0
+    for module_name, body in groups:
+        module = importlib.import_module(f"app.services.{module_name}")
+        exported = set(getattr(module, "__all__", ()) or ())
+        if not exported:
+            exported = {name for name in dir(module) if not name.startswith("_")}
+        for part in re.split(r"[、/]", body):
+            name = part.strip().split("(")[0].strip()
+            if not name.isidentifier() or name.isupper():
+                continue
+            checked += 1
+            assert name in exported, f"{module_name} 没有 {name}：描述写错了，模型会照着调用"
+    assert checked >= 10, "描述里的函数名太少，可能正则没匹配上"

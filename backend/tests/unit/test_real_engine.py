@@ -629,7 +629,14 @@ def test_system_prompt_states_reply_budget() -> None:
     body, version = load_prompt()
     assert "120 字" in body
     assert "不复述素材原文" in body
-    assert version == "1.5.1"
+    assert version == "1.5.2"
+
+
+def test_system_prompt_declares_output_format_scope() -> None:
+    """格式边界要说在提示词里：不说，模型就会答应用户做 PPT，然后写脚本撞 ModuleNotFoundError。"""
+    body, _ = load_prompt()
+    assert "不支持 PPT" in body
+    assert "docx / pdf / xlsx / md / txt" in body
 
 
 def test_fallback_note_speaks_user_outcome() -> None:
