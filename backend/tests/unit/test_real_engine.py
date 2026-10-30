@@ -629,7 +629,7 @@ def test_system_prompt_states_reply_budget() -> None:
     body, version = load_prompt()
     assert "120 字" in body
     assert "不复述素材原文" in body
-    assert version == "1.5.0"
+    assert version == "1.5.1"
 
 
 def test_fallback_note_speaks_user_outcome() -> None:

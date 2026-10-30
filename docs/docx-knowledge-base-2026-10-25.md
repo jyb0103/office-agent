@@ -15,7 +15,7 @@
 | 主库 | `python-docx` | 项目已安装；读写段落、样式、表格、页边距、字体、行距的主力 |
 | 增强库 | `win32com`（可选，仅 Windows + 本机装有 WPS/Word） | 处理 python-docx 覆盖不到的高级能力：域、修订/批注、样式继承、目录更新、页面背景等，通过 COM 调用 `KWPS.Application`（WPS 文字）或 `Word.Application` |
 | 辅助库 | `pypdf`（已装）、`openpyxl`（已装） | 跨格式读取（PDF 提取内容、xlsx 汇总），供加工后回写 docx |
-| 执行通道 | 项目既有 `code.run_python` | 受控目录执行；`$OA_INPUTS` 读素材、`$OA_OUTPUT_DIR` 写产物，执行完自动登记为产物 |
+| 执行通道 | 项目既有 `code.run_python` | 受控目录执行；`$OA_INPUT_DIR` 读素材（目录）、`$OA_OUTPUT_DIR` 写产物，执行完自动登记为产物 |
 
 **能力定位**：Agent 不直接改文档，而是「读文档 → 生成最小改动脚本 → 交给 `code.run_python` 执行 → 回读校验 → 报告改动」。
 
@@ -350,7 +350,7 @@ import os
 from docx import Document
 from docx_utils import *   # 引入上方函数库（同目录）
 
-SRC = os.path.join(os.environ["OA_INPUTS"], "素材.docx")
+SRC = os.path.join(os.environ["OA_INPUT_DIR"], "素材.docx")   # 目录；OA_INPUTS 是 JSON 清单
 OUT = os.path.join(os.environ["OA_OUTPUT_DIR"], "产物.docx")
 bak = backup(SRC, os.environ["OA_OUTPUT_DIR"])
 
@@ -372,7 +372,8 @@ print("备份:", bak); print("产物:", OUT)
 目标：像资深文员操作 WPS 一样规范、专业、可预期地完成读、改、排版、批量整理。
 
 【执行通道】
-- 只生成 Python 脚本，交给 code.run_python 在受控目录执行；素材从 $OA_INPUTS 读，
+- 只生成 Python 脚本，交给 code.run_python 在受控目录执行；素材从 $OA_INPUT_DIR 读
+  （目录，已按原文件名复制好；$OA_INPUTS 是 JSON 清单，不能当目录拼路径），
   产物写 $OA_OUTPUT_DIR，执行完自动登记为产物。
 - 主库 python-docx；python-docx 覆盖不了的（域、修订、批注、目录更新、样式继承、转 PDF）
   且本机为 Windows + 装有 WPS/Word 时，用 win32com 调 KWPS.Application / Word.Application。
@@ -411,7 +412,7 @@ print("备份:", bak); print("产物:", OUT)
 6. 报告：改动内容、遵循的预设、产物路径、备份路径、未实现项。
 
 【安全与边界】
-- 只操作 $OA_INPUTS / $OA_OUTPUT_DIR 内文件；不触碰其他路径、不连网下载。
+- 只操作 $OA_INPUT_DIR / $OA_OUTPUT_DIR 内文件；不触碰其他路径、不连网下载。
 - 数据必须有来源（用户提供或读取自素材），不得编造；字数/页数/条目实数核对。
 - utf-8 编码；文件名语义化中文名。
 - 能力外（.doc 旧格式/损坏/加密/扫描件）如实说明，不假装成功；扫描件需先 OCR。
@@ -512,7 +513,7 @@ def shade_cell(cell, fill="EEF1F6"):
 | 9 | `doc.save(原路径)` | 覆盖原件且无备份 | 修改前必 `backup()`，产物存 `$OA_OUTPUT_DIR` |
 | 10 | 加密/受保护文档 | python-docx 直接抛错 | 捕获异常并如实提示，不假装成功 |
 | 11 | 超长文档整篇遍历 | 脚本慢（分钟级） | 只遍历目标样式/区域；大批量按章分块处理 |
-| 12 | `add_picture` 传了过期 URL | IOError | 图片先下载到本地再插入（素材来自 `$OA_INPUTS`） |
+| 12 | `add_picture` 传了过期 URL | IOError | 图片先下载到本地再插入（素材来自 `$OA_INPUT_DIR`） |
 
 ### 6.5 与 win32com 的边界（何时放弃 python-docx）
 

@@ -74,6 +74,66 @@ def _clip(text: str, limit: int = MAX_OUTPUT_CHARS) -> str:
     return text[:limit] + f"\n…（已截断，原始 {len(text)} 字符）"
 
 
+def _last_error_line(stderr: str) -> str:
+    """取 traceback 的最后一句异常，而不是 `Traceback (most recent call last):`。
+
+    摘要栏只放一行：`脚本执行失败（exit=1）：Traceback (most recent call last):`
+    对用户和对模型都是废话——真正有用的是 `AttributeError: 'str' object has no attribute ...`。
+    """
+    for line in reversed((stderr or "").strip().splitlines()):
+        text = line.strip()
+        if not text:
+            continue
+        if text.startswith(("Traceback ", "During handling", "The above exception")):
+            continue
+        return text
+    return ""
+
+
+# 常见踩坑 -> 一句能照着改的提示。模型看得到这段，下一轮就不会再撞同一面墙。
+_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (
+        ("has no attribute 'paragraphs'",),
+        "docx_utils 的函数可以直接收文件路径（read_report(src)）；如果对象是 None，"
+        "先确认路径来自 $OA_INPUT_DIR，而不是把 $OA_INPUTS 的 JSON 当路径。",
+    ),
+    (
+        ("list index out of range",),
+        "glob 没匹配到文件：素材目录是 $OA_INPUT_DIR（已把你指定的文件复制进去），"
+        "$OA_INPUTS 是 JSON 清单、不是目录。",
+    ),
+    (
+        ("No such file or directory", "FileNotFoundError"),
+        "路径不存在：素材在 $OA_INPUT_DIR，产物写到 $OA_OUTPUT_DIR，不要用原始上传目录。",
+    ),
+    (
+        ("ModuleNotFoundError", "ImportError"),
+        "依赖不可用：本机只保证 docx / openpyxl / pypdf / reportlab 与标准库，其余库请改用标准库实现。",
+    ),
+    (
+        ("unexpected keyword argument", "positional argument"),
+        "函数签名不符：不要猜参数名，docx_utils/xlsx_utils/pdf_utils/text_utils 里的函数"
+        "可用 `import inspect; print(inspect.signature(函数名))` 先看一眼。",
+    ),
+    (
+        ("PermissionError",),
+        "文件被占用：用户可能正在 Word/WPS 里打开它，产物请写到 $OA_OUTPUT_DIR 换个文件名。",
+    ),
+    (
+        ("UnicodeDecodeError",),
+        "编码问题：读文本先用 text_utils.read_text(path)，它会自动探测编码。",
+    ),
+)
+
+
+def _hint_for(stderr: str) -> str:
+    body = stderr or ""
+    for needles, hint in _HINTS:
+        if any(needle in body for needle in needles):
+            return hint
+    return ""
+
+
 UTIL_MODULES = ("docx_utils", "pdf_utils", "xlsx_utils", "text_utils")
 """工作目录预置的工具库：覆盖 docx / pdf / xlsx / md+txt 四类加工。"""
 
@@ -135,6 +195,10 @@ def _child_env(
             "PYTHONIOENCODING": "utf-8",
             "PYTHONUTF8": "1",
             "OA_RUN_DIR": str(root),
+            # 素材目录单独给一个「就是路径」的变量：
+            # OA_INPUTS 是 JSON 清单，模型常把它当目录丢进 os.path.join/glob，
+            # 于是 glob 拿到一串 JSON 字符、什么也匹配不到，报 IndexError。
+            "OA_INPUT_DIR": str(root / "in"),
             "OA_OUTPUT_DIR": str(outputs),
             "OA_ARTIFACT_DIR": str(ctx.settings.artifacts_path),
             "OA_UPLOAD_DIR": str(ctx.settings.uploads_path),
@@ -196,13 +260,18 @@ def _register_outputs(
 @tool(
     "code.run_python",
     "在本机受控目录执行 Python 脚本，用于复杂的文档加工（如用 python-docx 改写段落、"
-    "用 openpyxl 汇总表格、用 pypdf 合并拆分 PDF）。脚本可读 $OA_INPUTS 指向的素材，"
-    "把结果写入 $OA_OUTPUT_DIR，执行后自动登记为产物。工作目录已预置四个工具库："
-    "docx_utils（样式预设 + set_page/apply_body/apply_headings/add_table_simple/replace_text/backup/read_report）、"
+    "用 openpyxl 汇总表格、用 pypdf 合并拆分 PDF）。"
+    "素材已被复制到 $OA_INPUT_DIR（目录，`glob.glob($OA_INPUT_DIR + '/*.docx')` 即可）；"
+    "$OA_INPUTS 是 JSON 清单（含 filename/path/ext/chars），不是目录，别拿它做路径拼接。"
+    "产物写入 $OA_OUTPUT_DIR，执行后自动登记。工作目录已预置四个工具库，"
+    "函数都接受「Document/Workbook/PdfReader 对象或文件路径」，可直接传路径："
+    "docx_utils（read_report(src)/ensure_doc/open_doc、set_page(doc, PAGE_DEFAULT 或 preset='gongwen')、"
+    "apply_body(doc)、apply_headings(doc)、add_table_simple(doc, header, rows)、replace_text(doc, old, new)、backup(src, out_dir)）、"
     "xlsx_utils（read_report/sheet_records/write_table/append_records/group_sum/add_total_row）、"
     "pdf_utils（read_report/extract_pages/make_pdf/merge_pdfs/split_pdf/watermark）、"
     "text_utils（read_text/normalize_markdown/heading_tree/md_table/md_to_docx）。"
-    "按扩展名优先 `from <格式>_utils import *`，不要现场拼 XML 或样式对象。高风险：执行前需用户确认",
+    "按扩展名优先 `from <格式>_utils import *`，不要现场拼 XML 或样式对象；"
+    "不确定签名时先 `import inspect; print(inspect.signature(read_report))`。高风险：执行前需用户确认",
     risk="high",
 )
 def run_python(
@@ -262,6 +331,7 @@ def run_python(
     duration_ms = int((time.perf_counter() - started) * 1000)
     registered, skipped = _register_outputs(ctx, outputs, known)
     ok = exit_code == 0
+    hint = "" if ok else _hint_for(stderr)
 
     if registered:
         summary = f"脚本执行完成，产出 {len(registered)} 个文件：" + "、".join(
@@ -270,9 +340,11 @@ def run_python(
     elif ok:
         summary = "脚本执行完成，没有新增文件（如需落盘请写入 $OA_OUTPUT_DIR）"
     else:
-        summary = f"脚本执行失败（exit={exit_code}）：{_clip(stderr, 200).strip() or '无错误输出'}"
+        reason = _last_error_line(stderr) or "无错误输出"
+        timeout_note = "（执行超时）" if exit_code == -1 else ""
+        summary = f"脚本执行失败{timeout_note}（exit={exit_code}）：{_clip(reason, 160).strip()}"
 
-    return {
+    result: dict[str, Any] = {
         "ok": ok,
         "exit_code": exit_code,
         "duration_ms": duration_ms,
@@ -283,3 +355,7 @@ def run_python(
         "workspace": str(root),
         "_summary": summary,
     }
+    if hint:
+        # 放在非 _ 字段里：模型能直接读到，下一轮就不用靠猜
+        result["hint"] = hint
+    return result

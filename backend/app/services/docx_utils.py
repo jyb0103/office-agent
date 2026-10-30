@@ -16,7 +16,9 @@ from __future__ import annotations
 import datetime
 import os
 import shutil
+from pathlib import Path
 
+from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -44,6 +46,7 @@ __all__ = [
     "apply_body",
     "apply_headings",
     "backup",
+    "ensure_doc",
     "read_report",
     "repeat_header",
     "replace_text",
@@ -113,6 +116,28 @@ PAGE_PRESETS = {
     "resume": PAGE_RESUME,
     "letter": PAGE_LETTER,
 }
+
+
+def ensure_doc(doc):
+    """把「文件路径」自动换成 Document 对象。
+
+    模型写脚本时最常犯的错，是把路径直接丢给 read_report / apply_body，
+    报出来却是 `'str' object has no attribute 'paragraphs'`——一句看不出所以然的话，
+    于是它再猜一次、再错一次。这里统一兜住：
+    传 str / Path 就按路径打开，传 Document 原样返回，传 None 给一句能照着改的话。
+    """
+    if doc is None:
+        raise ValueError("没有拿到 docx：请传入 Document 对象或 .docx 文件路径（素材在 $OA_INPUT_DIR）")
+    if isinstance(doc, (str, os.PathLike)):
+        path = Path(doc)
+        if not path.is_file():
+            raise FileNotFoundError(f"找不到 docx 文件：{path}（素材在 $OA_INPUT_DIR）")
+        return Document(str(path))
+    if not hasattr(doc, "paragraphs"):
+        raise TypeError(
+            f"这不是 docx 对象（拿到的是 {type(doc).__name__}）：请传 Document 或 .docx 路径"
+        )
+    return doc
 
 # (中文字体, 西文/数字字体, 字号 pt)
 FONT_BODY = ("宋体", "Times New Roman", 12)  # 正文 小四
@@ -224,6 +249,7 @@ def apply_body(
     只动 style=Normal 的段落：标题、题注、表格里的段落保持原样，
     避免把「Heading 1」也拉成 12pt。空段落默认跳过（不参与缩进与行距重置）。
     """
+    doc = ensure_doc(doc)
     if indent_pt is None:
         indent_pt = size * 2  # 2 字符：小四 ≈ 24pt
     touched = 0
@@ -245,6 +271,7 @@ def apply_headings(doc, mapping: dict | None = None) -> int:
     mapping 形如 {"Heading 1": ("黑体", "Arial", 16, True)}；
     `st.element.rPr` 在部分模板里是 None，这里用 get_or_add_rPr 兜住。
     """
+    doc = ensure_doc(doc)
     mapping = mapping or _DEFAULT_HEADING_MAP
     applied = 0
     for name, (cn, en, size, bold) in mapping.items():
@@ -267,9 +294,22 @@ def apply_headings(doc, mapping: dict | None = None) -> int:
     return applied
 
 
-def set_page(doc, spec: dict | None = None) -> int:
-    """设置纸张与页边距（spec 取 PAGE_* 或 PAGE_PRESETS["gongwen"]），返回节数。"""
+def set_page(doc, spec: dict | str | None = None, preset: str | None = None) -> int:
+    """设置纸张与页边距，返回节数。
+
+    spec 可以传 PAGE_* 字典，也可以直接传预设名（"default"/"gongwen"/"thesis"…）；
+    也接受 `set_page(doc, preset="gongwen")` 这种写法——模型经常这么写。
+    """
+    doc = ensure_doc(doc)
+    name = preset if isinstance(preset, str) else (spec if isinstance(spec, str) else None)
+    if name is not None:
+        key = str(name).strip().lower()
+        if key not in PAGE_PRESETS:
+            raise KeyError(f"未知页面预设：{name}；可用：{'、'.join(PAGE_PRESETS)}")
+        spec = PAGE_PRESETS[key]
     spec = spec or PAGE_DEFAULT
+    if not isinstance(spec, dict):
+        raise TypeError(f"页面参数应为 PAGE_* 字典或预设名，收到 {type(spec).__name__}")
     count = 0
     for sec in doc.sections:
         sec.page_width = spec["width"]
@@ -333,6 +373,7 @@ def add_table_simple(
 
     表头加粗并可选浅灰底纹，跨页自动重复表头；列宽按页面可用宽度均分。
     """
+    doc = ensure_doc(doc)
     cols = len(header)
     table = doc.add_table(rows=len(rows) + 1, cols=cols)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -450,6 +491,7 @@ def replace_text(doc, old: str, new: str) -> int:
     """
     if not old:
         return 0
+    doc = ensure_doc(doc)
     total = 0
     for paragraph in doc.paragraphs:
         total += _replace_in_paragraph(paragraph, old, new)
@@ -513,6 +555,7 @@ def read_report(doc) -> dict:
 
     改之前跑一次、改之后跑一次，两份报告对比就是「这次改了什么」。
     """
+    doc = ensure_doc(doc)
     styles: dict[str, int] = {}
     chars = 0
     for paragraph in doc.paragraphs:

@@ -63,8 +63,16 @@ def load_workbook_safe(path: str | Path, data_only: bool = False):
 
 
 def read_report(path: str | Path, max_rows: int = 200_000) -> dict[str, Any]:
-    """先报告再动手：每个 sheet 的行列数、表头、空值、公式、合并单元格。"""
-    workbook = load_workbook_safe(path)
+    """先报告再动手：每个 sheet 的行列数、表头、空值、公式、合并单元格。
+
+    和 docx_utils.read_report 一样兜住两种写法：传路径，或直接传已打开的 workbook。
+    """
+    if hasattr(path, "worksheets"):  # openpyxl.Workbook
+        workbook = path
+        label = "<已打开的 workbook>"
+    else:
+        workbook = load_workbook_safe(path)
+        label = Path(path).name
     sheets: list[dict[str, Any]] = []
     for worksheet in workbook.worksheets:
         rows = min(worksheet.max_row, max_rows)
@@ -94,7 +102,7 @@ def read_report(path: str | Path, max_rows: int = 200_000) -> dict[str, Any]:
                 "merged": [str(item) for item in worksheet.merged_cells.ranges][:20],
             }
         )
-    return {"file": Path(path).name, "sheets": sheets, "active": workbook.active.title}
+    return {"file": label, "sheets": sheets, "active": workbook.active.title}
 
 
 # --------------------------------------------------------------------------- #

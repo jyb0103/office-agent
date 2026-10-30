@@ -51,6 +51,33 @@ describe('ToolCard', () => {
     await user.click(trigger);
     expect(await screen.findByText(/会议记录\.docx/)).toBeTruthy();
   });
+
+  it('工具失败但没有异常对象时，不渲染英文 TOOL_ERROR 空壳', () => {
+    // 脚本 exit=1 属于「工具返回 ok:false」，没有 error 字段；
+    // 以前这里会补一条红色“TOOL_ERROR 工具执行失败”，既重复又吓人。
+    render(
+      <ToolCard
+        tool={makeTool({ tool: 'code.run_python', ok: false, summary: '脚本执行失败：ValueError' })}
+      />,
+    );
+    expect(screen.queryByText('TOOL_ERROR')).toBeNull();
+    expect(screen.queryByText('工具执行失败')).toBeNull();
+  });
+
+  it('有异常对象时展示中文原因，英文错误码退到角落', () => {
+    render(
+      <ToolCard
+        tool={makeTool({
+          tool: 'code.run_python',
+          ok: false,
+          summary: '工具执行失败',
+          error: { code: 'TOOL_ERROR', message: '磁盘写满了' },
+        })}
+      />,
+    );
+    expect(screen.getByText('磁盘写满了')).toBeTruthy();
+    expect(screen.getByText('TOOL_ERROR')).toBeTruthy();
+  });
 });
 
 function makeSubagent(overrides: Partial<SubagentItem> = {}): SubagentItem {

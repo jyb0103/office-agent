@@ -103,7 +103,8 @@ TOOL_RULES = """# 工具调用约定
 - 任务要求"生成/整理/撰写/周报/纪要/报告/文档"时，**必须调用 doc_generate_report 产出文件**（template=weekly/meeting/summary），不能只在回复里给文本。
 - doc_generate_report 的 `format` 必须使用【产物格式】中指定的格式（用户已在界面选择，默认与素材同格式），用户明确要求其他格式时才改用用户格式。
 - doc_generate_report 属高风险动作：内核会先暂停等待用户审批，批准后才真正写盘，被拒绝时本轮不产生文件。
-- 需要改写既有文档、按表格汇总或做模板做不到的格式加工时，调用 code_run_python：脚本用 $OA_INPUTS 读素材、写入 $OA_OUTPUT_DIR，执行后自动登记为产物。该工具同样先审批。
+- 需要改写既有文档、按表格汇总或做模板做不到的格式加工时，调用 code_run_python：脚本从 $OA_INPUT_DIR 读素材（这是目录，你点名的文件已按原文件名复制进去，`glob.glob(os.path.join(os.environ["OA_INPUT_DIR"], "*.docx"))` 即可），$OA_INPUTS 是 JSON 清单（含 filename/path/ext），**不是目录、不能拿它拼路径**；产物写入 $OA_OUTPUT_DIR，执行后自动登记。该工具同样先审批。
+- 四个工具库的函数都接受「对象或文件路径」：直接 `read_report(src)`、`apply_body(src)` 传路径也行，不要先自己 Document(src) 再传错对象；不确定参数时先打印 `inspect.signature(函数名)` 确认，不要猜关键字参数名。
 - 处理 .docx 时工作目录已预置 docx_utils.py：脚本开头写 `from docx_utils import *`，用 set_page / apply_body / apply_headings / set_para / add_table_simple / replace_text / backup / read_report，不要自己拼 w:eastAsia、表框线这类 XML。
 - 处理表格用 xlsx_utils（read_report 先体检、sheet_records 读成记录、write_table/append_records 写、group_sum 分组汇总、add_total_row 加合计），不要现场拼 openpyxl 样式对象。
 - 处理 PDF 用 pdf_utils（read_report 先看页数/加密/是否扫描件、extract_pages 取文本、make_pdf 生成中文 PDF、merge_pdfs/split_pdf/watermark 做拼接），扫描件不要假装读到了文本。

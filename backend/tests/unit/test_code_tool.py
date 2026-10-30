@@ -113,6 +113,69 @@ def test_failed_script_reports_stderr(tmp_path: Path) -> None:
     assert "脚本执行失败" in result["_summary"]
 
 
+def test_failure_summary_is_the_real_exception_not_the_traceback_header(tmp_path: Path) -> None:
+    """摘要要写 `AttributeError: ...`，而不是 `Traceback (most recent call last):`。
+    前者能让人（和模型）一眼看出哪一步错了，后者只是噪音。"""
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(ctx, script="print('x'.nosuchmethod())")
+
+    assert result["ok"] is False
+    assert "Traceback" not in result["_summary"]
+    assert "AttributeError" in result["_summary"]
+
+
+def test_failure_includes_actionable_hint_for_common_mistakes(tmp_path: Path) -> None:
+    """把 $OA_INPUTS 当目录用是最高频的写法错误，失败时要直接告诉模型该用哪个变量。"""
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(
+        ctx,
+        script=(
+            "import glob, os\n"
+            "src = glob.glob(os.path.join(os.environ['OA_INPUTS'], '*.docx'))[0]\n"
+        ),
+    )
+
+    assert result["ok"] is False
+    assert "OA_INPUT_DIR" in result.get("hint", "")
+
+
+def test_input_dir_env_points_at_copied_material(tmp_path: Path) -> None:
+    """$OA_INPUT_DIR 必须是「就是目录」的变量，脚本才能直接 glob。"""
+    source = tmp_path / "素材.txt"
+    source.write_text("原始内容", encoding="utf-8")
+    ctx = _context(tmp_path)
+    ctx.uploads = [
+        type(
+            "Upload",
+            (),
+            {
+                "artifact_id": "up_1",
+                "filename": "素材.txt",
+                "path": str(source),
+                "ext": "txt",
+                "chars": 4,
+                "text_path": "",
+                "parsed": True,
+            },
+        )()
+    ]
+
+    result = code_tools.run_python(
+        ctx,
+        files=["素材.txt"],
+        script=(
+            "import glob, os, pathlib\n"
+            "root = os.environ['OA_INPUT_DIR']\n"
+            "print(sorted(p.name for p in pathlib.Path(root).iterdir()))\n"
+            "print(glob.glob(os.path.join(root, '*.txt'))[0].endswith('素材.txt'))\n"
+        ),
+    )
+
+    assert result["ok"] is True, result
+    assert "['素材.txt']" in result["stdout"]
+    assert "True" in result["stdout"]
+
+
 def test_rejects_empty_or_oversized_script(tmp_path: Path) -> None:
     ctx = _context(tmp_path)
     empty = code_tools.run_python(ctx, script="   ")

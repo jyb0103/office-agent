@@ -148,6 +148,39 @@ def test_read_report_counts_structure(sample: Path) -> None:
     assert "Normal" in report["styles"]
 
 
+def test_read_report_accepts_path_directly(sample: Path) -> None:
+    """模型最常写的 `read_report(src)`（src 是路径）不能报
+    `'str' object has no attribute 'paragraphs'`——这是工具报错的头号来源。"""
+    by_path = d.read_report(str(sample))
+    by_document = d.read_report(Document(sample))
+    assert by_path == by_document
+
+
+def test_ensure_doc_explains_missing_input() -> None:
+    with pytest.raises(ValueError, match="OA_INPUT_DIR"):
+        d.ensure_doc(None)
+    with pytest.raises(FileNotFoundError, match="找不到 docx"):
+        d.ensure_doc("不存在的.docx")
+
+
+def test_set_page_accepts_preset_name_and_kwarg(sample: Path) -> None:
+    """`set_page(doc, "gongwen")` 和 `set_page(doc, preset="gongwen")` 都要能用，
+    等价于 `set_page(doc, PAGE_PRESETS["gongwen"])`。"""
+    by_dict = Document(sample)
+    d.set_page(by_dict, d.PAGE_PRESETS["gongwen"])
+
+    by_name = Document(sample)
+    d.set_page(by_name, "gongwen")
+
+    by_kwarg = Document(sample)
+    d.set_page(by_kwarg, preset="gongwen")
+
+    assert by_name.sections[0].top_margin == by_dict.sections[0].top_margin
+    assert by_kwarg.sections[0].left_margin == by_dict.sections[0].left_margin
+    with pytest.raises(KeyError, match="未知页面预设"):
+        d.set_page(Document(sample), preset="不存在")
+
+
 def test_backup_copies_into_output_dir_without_touching_source(
     sample: Path, tmp_path: Path
 ) -> None:

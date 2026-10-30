@@ -81,10 +81,17 @@ export function ToolCard({
         />
       </button>
 
-      {!tool.ok ? (
-        <div className="mx-2.5 mb-2 rounded-control border border-danger-line bg-danger-soft px-2.5 py-1.5 text-caption text-danger">
-          <span className="font-semibold">{tool.error?.code ?? 'TOOL_ERROR'}</span>
-          <span className="ml-1.5">{tool.error?.message ?? '工具执行失败'}</span>
+      {!tool.ok && tool.error ? (
+        // 失败原因已经写在上面那行的摘要里，这里只补充后端给的真实异常。
+        // 以前无论有没有异常都渲染一条 “TOOL_ERROR 工具执行失败”，
+        // 英文码 + 废话，红色底一压，看着像整次运行都崩了。
+        <div className="mx-2.5 mb-2 flex items-start gap-2 rounded-control border border-danger-line bg-danger-soft px-2.5 py-1.5 text-caption text-danger">
+          <span className="min-w-0 flex-1 break-words">
+            {tool.error.message || '这次没有成功，错误已回传给模型继续处理'}
+          </span>
+          <span className="shrink-0 rounded-chip border border-danger-line/60 px-1 font-mono text-[10px] leading-4 text-danger/70">
+            {tool.error.code}
+          </span>
         </div>
       ) : null}
 
