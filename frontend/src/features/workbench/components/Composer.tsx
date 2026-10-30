@@ -1013,10 +1013,10 @@ export function Composer({
               onClick={submit}
               disabled={disabled}
               aria-disabled={!canSend}
-              className={`ml-0.5 flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+              className={`ml-0.5 flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-150 ${
                 canSend
-                  ? 'bg-ink text-canvas hover:opacity-90'
-                  : 'bg-surface-sunken text-faint hover:bg-surface-hover'
+                  ? 'bg-ink text-canvas hover:bg-ink-soft active:bg-ink'
+                  : 'bg-send-face text-send-ink hover:bg-send-face-hover hover:text-send-ink-hover active:bg-send-face-active'
               } disabled:cursor-not-allowed disabled:opacity-60`}
             >
               {isStreaming ? <IconClock size={15} /> : <IconArrowUp size={16} />}

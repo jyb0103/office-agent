@@ -143,6 +143,25 @@ describe('Composer 发送按钮', () => {
     fireEvent.click(send);
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  /* 空输入时这颗按钮曾经是「浅底浅图标」，在白卡上只差 1.09:1，基本看不见；
+     hover 又只深了 0.02 明度。这里锁住新规则：静息实心深底，悬停转柔和浅底。 */
+  it('空输入：静息是实心深底，悬停转柔和浅底并同步压淡图标', () => {
+    renderComposer();
+    const send = screen.getByRole('button', { name: /发送/ });
+    expect(send.className).toContain('bg-send-face');
+    expect(send.className).toContain('hover:bg-send-face-hover');
+    expect(send.className).toContain('hover:text-send-ink-hover');
+    expect(send.className).not.toContain('bg-surface-sunken');
+  });
+
+  it('有内容：切到 ink 主按钮，悬停改用 ink-soft（不再只靠 opacity）', () => {
+    renderComposer({ value: '把这份纪要整理成周报' });
+    const send = screen.getByRole('button', { name: /发送/ });
+    expect(send.className).toContain('bg-ink text-canvas');
+    expect(send.className).toContain('hover:bg-ink-soft');
+    expect(send.className).not.toContain('hover:opacity-90');
+  });
 });
 
 /* ------------------------------------------------------------------ */

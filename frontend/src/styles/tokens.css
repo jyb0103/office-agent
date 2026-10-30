@@ -58,6 +58,21 @@
   --color-accent-soft: #f4f3ff;
   --color-accent-line: #ddd6fe;
 
+  /* 发送按钮（输入框右下角那颗 32px 圆形控件）单独一组：
+     旧值静息用 surface-sunken(#eef2f7)，对白色输入框只有 1.09:1 —— 浅底浅图标，
+     按钮在白卡上「没有形状」；hover 的 surface-hover(#e7edf5) 又只深了 0.02 明度，
+     鼠标扫过去几乎看不出变化。这里改成「深 → 柔」的方向：
+       静息 face #64748b（对白底 4.76:1，实心、看得见）
+       悬停 face #cbd5e1（回落到 1.5:1 的柔和浅灰，图标同步压淡到 #475569）
+       按下 face #475569（回深一档，给点击一个落点）
+     注意：这是「深→浅」的倒向悬停，只有这颗按钮用——它默认太浅会被当成装饰，
+     而真正的实心主按钮（canSend 态）仍走 ink → ink-soft，也是同一方向。 */
+  --color-send-face: #64748b;
+  --color-send-ink: #ffffff;
+  --color-send-face-hover: #cbd5e1;
+  --color-send-ink-hover: #475569;
+  --color-send-face-active: #475569;
+
   /* 文档预览的一对底色：doc-page = 纸，doc-backdrop = 纸后面的桌面。
      不能直接复用 surface/surface-soft —— 深色主题里 surface 比 surface-soft 更暗，
      套上去纸就成了「凹坑」。这两个值在深浅两套主题里都保持「纸比桌面亮一档」。 */
@@ -172,6 +187,13 @@ html.dark {
   --color-accent: #b8a4f5;
   --color-accent-soft: #221d33;
   --color-accent-line: #3b3364;
+  /* 深色下「加深」等于提亮：静息提到 #66707f（对面板 #1b1e24 约 3.1:1），
+     悬停反而落回 #2e343c —— 和浅色一样是「深 → 柔」，只是亮暗翻了个面。 */
+  --color-send-face: #66707f;
+  --color-send-ink: #f3f6fa;
+  --color-send-face-hover: #2e343c;
+  --color-send-ink-hover: #9aa2ae;
+  --color-send-face-active: #7b8593;
   /* 深色下纸面抬到 #1f232a，桌面压到 #12151a：亮暗关系与浅色一致 */
   --color-doc-page: #1f232a;
   --color-doc-backdrop: #12151a;
