@@ -707,11 +707,35 @@ html.dark {
 }
 
 .prose-docx img {
+  display: block;
   max-width: 100%;
   height: auto;
-  margin: 8px 0 16px;
+  margin: 0;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
+  background: var(--color-surface-sunken);
+}
+
+/* 图文对照（第六十七轮）：图在上、注在下、注小一号。
+   图注以前是普通段落，和正文同字号同色，读者会把它当成正文第一句；
+   现在居中偏左对齐、13px、muted，和上一段的间距比段间距大、和图的间距小，
+   一眼能看出「这句话属于上面那张图」。 */
+.prose-docx figure {
+  margin: 4px 0 22px;
+}
+.prose-docx figure img {
+  width: 100%;
+  border: 0;
+  border-radius: var(--radius-panel, 12px);
+  box-shadow: var(--shadow-card);
+}
+.prose-docx figcaption,
+.prose-docx .doc-caption {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
 }
 
 /* 文本预览开头的机器信息（生成时间 / 模式 / 来源）：收成一块浅色注释，

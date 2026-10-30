@@ -278,6 +278,44 @@ function markDocxMeta(html: string): string {
   return html.replace(/<p>(\s*(?:生成时间|创建时间|更新时间)[：:])/, '<p class="doc-meta">$1');
 }
 
+/**
+ * 图文对照：把「单独一段的图片」和紧跟其后的图注包进 <figure>。
+ *
+ * 不包的时候，图和图注是两个独立段落，图注会继承正文的 15px / 1.8 行高、
+ * 和下一段挤在一起，看着像正文第一句；包成 figure 之后才能做「图居中、
+ * 注在下、注比正文小一号」的版式——和正式 Word 文档的读法一致。
+ */
+function decorateDocxFigures(html: string): string {
+  return html.replace(
+    /<p>(<img\b[^>]*>)<\/p>\s*(?:<p class="doc-caption">([\s\S]*?)<\/p>)?/g,
+    (_match, img: string, caption?: string) =>
+      `<figure>${img}${caption ? `<figcaption>${caption}</figcaption>` : ''}</figure>`,
+  );
+}
+
+/** mammoth 的转换选项：图片转成 data URI（否则图片会被静默丢掉），图注按样式名认出来。
+ *  运行时再拼：单测里 mammoth 是 stub，没有 images 分支，模块加载阶段不能直接调用。 */
+function docxOptions(): Record<string, unknown> {
+  const styleMap = [
+    "p[style-name='Caption'] => p.doc-caption:fresh",
+    "p[style-name='Title'] => h1.doc-title:fresh",
+  ];
+  type ImageElement = { read: (encoding: string) => Promise<string>; contentType: string };
+  const images = (
+    mammoth as unknown as {
+      images?: {
+        imgElement?: (convert: (image: ImageElement) => Promise<{ src: string }>) => unknown;
+      };
+    }
+  ).images;
+  if (!images?.imgElement) return { styleMap };
+  const convertImage = images.imgElement(async (image) => {
+    const base64 = await image.read('base64');
+    return { src: `data:${image.contentType};base64,${base64}` };
+  });
+  return { styleMap, convertImage };
+}
+
 /** 预览器认识这些类型 */
 const PREVIEWABLE = new Set(['docx', 'xlsx', 'pdf', 'txt', 'md', 'csv', 'html']);
 
@@ -517,8 +555,12 @@ export function ArtifactPreviewModal({
           });
           if (!response.ok) throw new Error(`下载不可用（HTTP ${response.status}）`);
           const arrayBuffer = await response.arrayBuffer();
-          const result = await mammoth.convertToHtml({ arrayBuffer });
-          setHtml(markDocxMeta(sanitizeHtml(result.value)));
+          const result = await mammoth.convertToHtml(
+            { arrayBuffer },
+            // mammoth 的类型定义没覆盖 convertImage 的完整签名，这里按库的公开用法传
+            docxOptions() as never,
+          );
+          setHtml(decorateDocxFigures(markDocxMeta(sanitizeHtml(result.value))));
           setState('ready');
           return;
         }

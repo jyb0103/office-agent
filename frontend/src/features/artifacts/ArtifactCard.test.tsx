@@ -240,6 +240,23 @@ describe('ArtifactPreviewModal', () => {
     expect(container.querySelector('.prose-docx')).not.toBeNull();
   });
 
+  it('docx：图和图注包成 figure，预览里能按「图 + 注」排版', async () => {
+    fetchOk(new ArrayBuffer(8));
+    mammothMock.convertToHtml.mockResolvedValue({
+      value:
+        '<p><img src="data:image/jpeg;base64,AAA"/></p>' +
+        '<p class="doc-caption">图1 杉道晴光</p><p>正文</p>',
+      messages: [],
+    });
+    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
+    const figure = container.querySelector('figure');
+    expect(figure).not.toBeNull();
+    expect(figure?.querySelector('img')).not.toBeNull();
+    expect(figure?.querySelector('figcaption')?.textContent).toBe('图1 杉道晴光');
+  });
+
   it('docx：内嵌脚本 / iframe / on* 事件属性被清洗掉', async () => {
     fetchOk(new ArrayBuffer(8));
     mammothMock.convertToHtml.mockResolvedValue({

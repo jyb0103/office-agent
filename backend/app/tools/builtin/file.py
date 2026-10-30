@@ -48,7 +48,16 @@ def read_files(ctx: ToolContext, files: list[str] | None = None) -> dict[str, An
         total += chars
         texts.append({"filename": upload.filename, "chars": chars})
         if text:
-            sources.append({"filename": upload.filename, "text": text, "chars": chars})
+            # path 是给下游「搬运配图」用的（doc.generate_report 要把源 docx 里的照片嵌进摘要），
+            # 只在本进程内传递，不写进材料正文、也不返回给模型
+            sources.append(
+                {
+                    "filename": upload.filename,
+                    "text": text,
+                    "chars": chars,
+                    "path": upload.path,
+                }
+            )
 
     material = "\n\n".join(f"【{source['filename']}】\n{source['text']}" for source in sources)
     ctx.material_text = material

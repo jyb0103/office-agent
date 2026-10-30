@@ -635,7 +635,7 @@ def test_system_prompt_states_reply_budget() -> None:
     body, version = load_prompt()
     assert "120 字" in body
     assert "不复述素材原文" in body
-    assert version == "1.5.2"
+    assert version == "1.5.3"
 
 
 def test_system_prompt_declares_output_format_scope() -> None:

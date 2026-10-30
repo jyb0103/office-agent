@@ -11,12 +11,14 @@ format 参数支持多格式输出（docx / pdf / xlsx / md / txt）：
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import html
+import io
 import json
 import re
 from pathlib import Path
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from ...core.security import safe_filename
 from ...core.utils import (
@@ -84,6 +86,9 @@ def _load_custom_templates(path: Path) -> dict[str, dict[str, Any]]:
 class DocSection(TypedDict):
     heading: str
     paragraphs: list[str]
+    """配图（只有「图文对照」这类章节才有）：data 是图片字节，caption 是图注。
+    图片直接嵌进 docx，纯文本类渲染器退化成一行「（图1 …）」占位。"""
+    images: NotRequired[list[dict[str, Any]]]
 
 
 _DEFAULTS: dict[str, list[str]] = {
@@ -363,8 +368,15 @@ def _key_points(text: str, limit: int = 6) -> list[str]:
     return points
 
 
-def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 4) -> list[str]:
+def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 3) -> list[str]:
+    """来源引用：同一条引用只出现一次。
+
+    一份材料被重复上传（`x.docx` 与 `x(2).docx`）、或同一段在原稿里写了两遍时，
+    以前会把「第 4 段」原样列两遍——用户看到的就是四条引用里两条重复。
+    现在按「去标点后的正文」判重，并优先引用第一份素材。
+    """
     refs: list[str] = []
+    seen: set[str] = set()
     for source in sources:
         filename = source.get("filename", "未知文件")
         paragraphs = [p.strip() for p in re.split(r"\n+", source.get("text", "")) if p.strip()]
@@ -376,6 +388,10 @@ def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 4) -> list[str]:
                 continue
             if len(paragraph) < 6:
                 continue
+            key = _norm_text(paragraph)
+            if key in seen:
+                continue
+            seen.add(key)
             excerpt = paragraph[:80] + ("…" if len(paragraph) > 80 else "")
             refs.append(f"{filename} · 第 {index} 段：{excerpt}")
             picked += 1
@@ -386,12 +402,236 @@ def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 4) -> list[str]:
     return refs
 
 
+# ---------------- 结构识别（摘要用） ----------------
+# 摘要不是「取前两句」，而是先看清文档结构：标题、图注、每组图下的正文，再按结构成文。
+# 这些判定都只用可验证的文本特征，不猜语义——猜出来的「总结」比不写更糟。
+
+_CAPTION_LINE = re.compile(r"^(?:图|表)\s*[0-9一二三四五六七八九十]+")
+_PHOTO_LABEL = re.compile(r"^照片《[^》]{1,24}》")
+_SENTENCE_TAIL = re.compile(r"[。！？!?…]$")
+
+
+def _norm_text(text: str) -> str:
+    """判重用的归一化：去掉空白与标点，只留字词。"""
+    return re.sub(r"[\s，。；、！？：,.!?:;\"'“”‘’（）()《》【】\[\]\-—–_/\\|]+", "", text or "")
+
+
+def _split_sentences(paragraph: str) -> list[str]:
+    text = (paragraph or "").strip()
+    if not text:
+        return []
+    parts = [seg.strip() for seg in re.split(r"(?<=[。！？!?])", text) if seg.strip()]
+    return parts or [text]
+
+
+def _clip_phrase(sentence: str, limit: int = 60) -> str:
+    text = re.sub(r"[。；;，,、\s]+$", "", (sentence or "").strip())
+    return text[:limit] + ("…" if len(text) > limit else "")
+
+
+def _is_heading_line(line: str) -> bool:
+    """短、不带句末标点、不像图注 —— 按标题处理。"""
+    if _CAPTION_LINE.match(line):
+        return False
+    # 「照片《杉道晴光》感悟」是一组图文的标签，不是图注本身
+    if _PHOTO_LABEL.match(line):
+        return True
+    if _HEADING_PREFIX.match(line):
+        return True
+    return (
+        len(line) <= 24 and not _SENTENCE_TAIL.search(line) and not re.search(r"[，,；;、]", line)
+    )
+
+
+def _doc_blocks(text: str) -> list[tuple[str, str]]:
+    """把素材正文切成 (标题 / 图注 / 正文) 三类块，并去掉重复段。
+
+    解析器给的是纯文本，没有样式信息，只能按可判定的特征分类。
+    判重按「去标点后相同」：同一份材料重复上传时，摘要与来源引用会整段重复。
+    """
+    blocks: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw in (text or "").splitlines():
+        line = raw.strip().lstrip("#").strip()
+        if not line:
+            continue
+        key = _norm_text(line)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        if _CAPTION_LINE.match(line):
+            kind = "caption"
+        elif _is_heading_line(line):
+            kind = "heading"
+        else:
+            kind = "body"
+        blocks.append((kind, line))
+    return blocks
+
+
+def _doc_groups(blocks: list[tuple[str, str]]) -> list[dict[str, str]]:
+    """图注 → 该组图下的正文（感悟）。
+
+    既认「照片《杉道晴光》感悟」这种小标题，也认紧随图注的正文；
+    小标题就是文档标题时不算（那只是文章名，不是这一组的标签）。
+    """
+    title = next((line for kind, line in blocks if kind == "heading"), "")
+    groups: list[dict[str, str]] = []
+    for index, (kind, line) in enumerate(blocks):
+        if kind != "caption":
+            continue
+        label = ""
+        for prev_kind, prev in reversed(blocks[:index]):
+            if prev_kind == "heading":
+                label = "" if prev == title else prev
+                break
+            if prev_kind == "caption":
+                break
+        body = ""
+        for next_kind, nxt in blocks[index + 1 :]:
+            if next_kind == "body":
+                body = nxt
+                break
+            if next_kind == "caption":
+                break
+        groups.append({"caption": line, "label": label, "body": body})
+    return groups
+
+
+def _summary_overview(
+    title: str,
+    groups: list[dict[str, str]],
+    bodies: list[str],
+) -> str:
+    """摘要：一句「这是什么 + 有多大」，一到两句「分别写了什么」。
+
+    以前是「取正文前两句」，于是散文摘要永远停在开头的场景描写上——
+    后续内容（第二组照片、作者的感受）全部丢失，读者看完不知道文章写了什么。
+    """
+    chars = sum(len(body) for body in bodies)
+    captions = [group["caption"] for group in groups[:4]]
+
+    if groups:
+        first = (
+            f"《{title}》是一篇图文稿，收录 {len(groups)} 组「照片 + 感悟」"
+            f"（{'、'.join(captions)}），{len(bodies)} 段正文"
+        )
+        first += f"、{chars:,} 字。" if chars else "。"
+    elif len(bodies) > 1:
+        first = f"《{title}》共 {len(bodies)} 段正文" + (f"、{chars:,} 字。" if chars else "。")
+    else:
+        first = f"《{title}》" + (f"共 {chars:,} 字。" if chars else "。")
+    sentences = [first]
+
+    leads: list[str] = []
+    if groups:
+        for group in groups[:4]:
+            first = _split_sentences(group["body"])[0] if group["body"] else ""
+            if first:
+                leads.append(f"{group['caption']}：{_clip_phrase(first, 52)}")
+    else:
+        for paragraph in bodies[:2]:
+            first = _split_sentences(paragraph)[0]
+            if first:
+                leads.append(_clip_phrase(first, 60))
+    if leads:
+        sentences.append("；".join(leads) + "。")
+    return "".join(sentences)
+
+
+def _summary_stats(
+    sources: list[dict[str, Any]],
+    groups: list[dict[str, str]],
+    bodies: list[str],
+    figures: list[dict[str, Any]],
+    facts: dict[str, Any] | None,
+) -> list[str]:
+    """素材构成：按「去重之后」的真实结构计数。
+
+    以前直接用脚本体检的数字，而脚本数的是上传份数——
+    同一份材料传了三次就写成「正文 7 段」，可实际只有 2 段，看着像漏读了内容。
+    """
+    if not bodies and not groups:
+        return []
+    chars = sum(len(body) for body in bodies)
+    unique = (
+        len({_norm_text(str(source.get("text") or "")) for source in sources}) if sources else 0
+    )
+    head = f"素材 {len(sources)} 份"
+    if unique and unique < len(sources):
+        # 同一份稿子重复上传时，段数按去重后算，但要说明「份数少在哪」，否则用户以为漏读
+        head += f"（{len(sources) - unique} 份内容重复，已按正文去重）"
+    lines = [f"{head}，正文 {len(bodies)} 段，合计 {chars:,} 字。"]
+    extras: list[str] = []
+    if figures:
+        extras.append(f"内嵌图片 {len(figures)} 张")
+    tables = int(((facts or {}).get("totals") or {}).get("tables") or 0)
+    if tables:
+        extras.append(f"表格 {tables} 张")
+    if extras:
+        lines.append("结构：" + "、".join(extras) + "。")
+    captions = [group["caption"] for group in groups[:6]]
+    if captions:
+        lines.append("图注：" + "、".join(captions) + "。")
+    return lines
+
+
+def _summary_points(groups: list[dict[str, str]], bodies: list[str], limit: int = 6) -> list[str]:
+    """要点：每组图/每段取「除摘要已引用之外」的那句，按组标注，不按句子序号乱切。
+
+    摘要引了每组的第一句（场景），要点就给这一组的落点句（作者的感受/结论），
+    两处不重复，读起来才是「摘要 + 要点」而不是同一段话被切两半。
+    """
+    points: list[str] = []
+    if groups:
+        for group in groups:
+            sentences = _split_sentences(group["body"])
+            if not sentences:
+                continue
+            pick = sentences[-1] if len(sentences) > 1 else sentences[0]
+            points.append(f"{group['caption']}：{_clip_phrase(pick, 80)}")
+        return points[:limit]
+
+    seen: set[str] = set()
+    for paragraph in bodies:
+        first = _split_sentences(paragraph)[0]
+        key = _norm_text(first)
+        if not first or key in seen:
+            continue
+        seen.add(key)
+        points.append(_clip_phrase(first, 80))
+        if len(points) >= limit:
+            break
+    return points
+
+
+def _apply_outline(sections: list[DocSection], outline: dict[str, Any] | None) -> list[DocSection]:
+    """模型自己写的摘要/要点优先（它读过全文，比规则抽取更准）。
+
+    只允许替换「摘要 / 要点」两节的正文，章节骨架仍由模板决定：
+    模型少给、给错类型都不至于把文档结构搞乱。
+    """
+    if not isinstance(outline, dict) or not outline:
+        return sections
+    summary = outline.get("摘要") or outline.get("summary")
+    points = outline.get("要点") or outline.get("points")
+    for section in sections:
+        if section["heading"] == "摘要" and isinstance(summary, str) and summary.strip():
+            section["paragraphs"] = [summary.strip()[:600]]
+        elif section["heading"] == "要点" and isinstance(points, list):
+            cleaned = [str(item).strip()[:200] for item in points if str(item).strip()]
+            if cleaned:
+                section["paragraphs"] = cleaned[:8]
+    return sections
+
+
 def _build_sections(
     template: str,
     text: str,
     sources: list[dict[str, Any]],
     llm_text: str,
     facts: dict[str, Any] | None = None,
+    figures: list[dict[str, Any]] | None = None,
 ) -> list[DocSection]:
     parts, preamble = _split_sections(text)
     has_parts = bool(parts)
@@ -472,22 +712,25 @@ def _build_sections(
             {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]},
         ]
     if template == "summary":
-        # 摘要模板：不套周报骨架，直接给「读到了什么」
-        lead = (_join_sents(all_sents, 2)[:200] + "。") if all_sents else ""
-        overview = lead or summary
-        # 摘要里已经出现过的那句不再列一遍（只差句末标点也算重复）
-        seen = re.sub(r"[。；;，,、\s]+$", "", overview)
-        points = [
-            sentence
-            for sentence in all_sents
-            if re.sub(r"[。；;，,、\s]+$", "", sentence) not in seen
-        ][:6]
+        # 摘要模板不套周报骨架：先认清「这是什么文档、由哪几组图文构成」，再按结构成文。
+        blocks = _doc_blocks(text)
+        groups = _doc_groups(blocks)
+        bodies = [line for kind, line in blocks if kind == "body"]
+        headings = [line for kind, line in blocks if kind == "heading"]
+        doc_title = headings[0] if headings else (_source_name(sources[0]) if sources else "素材")
+        overview = _summary_overview(doc_title or "素材", groups, bodies)
+        points = _summary_points(groups, bodies)
         sections: list[DocSection] = [
             {"heading": "摘要", "paragraphs": [overview]},
-            {"heading": "要点", "paragraphs": points or progress},
+            # 要点里放的是各组/各段的落点句；一条都没有才退回周报语义词挑出来的句子
+            {"heading": "要点", "paragraphs": points or progress or _DEFAULTS["progress"]},
         ]
-        if stats:
-            sections.append({"heading": "素材构成", "paragraphs": stats})
+        structure = _summary_stats(sources, groups, bodies, figures, facts)
+        if structure:
+            sections.append({"heading": "素材构成", "paragraphs": structure})
+        if figures:
+            # 图文对照：把源文档里的照片按原顺序搬过来，图注照抄，预览才与原件一致
+            sections.append({"heading": "图文对照", "paragraphs": [], "images": figures})
         sections.append(
             {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]}
         )
@@ -502,12 +745,136 @@ def _build_sections(
     ]
 
 
+# ---------------- 配图搬运 ----------------
+_MAX_FIGURES = 4
+_MAX_FIGURE_SIDE = 1400
+_MAX_FIGURE_BYTES = 900_000
+
+
+def _shrink_image(blob: bytes) -> bytes:
+    """大图先压到「正文里放得下」的尺寸：6MB 的随手拍原图塞进摘要，
+    产物会从几十 KB 涨到十几 MB，预览也要多等好几秒。"""
+    if len(blob) <= _MAX_FIGURE_BYTES:
+        return blob
+    try:
+        from PIL import Image
+
+        image = Image.open(io.BytesIO(blob))
+        image.load()
+        if max(image.size) > _MAX_FIGURE_SIDE:
+            image.thumbnail((_MAX_FIGURE_SIDE, _MAX_FIGURE_SIDE))
+        if image.mode not in ("RGB", "L"):
+            image = image.convert("RGB")
+        out = io.BytesIO()
+        image.save(out, format="JPEG", quality=82, optimize=True)
+        shrunk = out.getvalue()
+        return shrunk if len(shrunk) < len(blob) else blob
+    except Exception:  # 图片破损 / 不支持的编码：按原样嵌入，别让整个产物失败
+        return blob
+
+
+def _docx_figures(path: str, limit: int = _MAX_FIGURES) -> list[dict[str, Any]]:
+    """把源 docx 里的图片连同图注一起取出来（图注优先取紧随其后的 Caption 段）。
+
+    这是「文件摘要预览里没有图」的根因：正文抽文本时图片被丢掉了，
+    摘要只能拿到文字，预览自然只剩字。这里按正文顺序回读原始图片。
+    """
+    try:
+        from docx import Document
+        from docx.oxml.ns import qn
+    except Exception:  # pragma: no cover - python-docx 是硬依赖
+        return []
+    try:
+        document = Document(path)
+    except Exception:
+        return []
+
+    paragraphs = document.paragraphs
+    figures: list[dict[str, Any]] = []
+    for index, paragraph in enumerate(paragraphs):
+        blips = paragraph._p.findall(".//" + qn("a:blip"))
+        if not blips:
+            continue
+        caption = ""
+        for neighbour in (index + 1, index - 1):
+            if not 0 <= neighbour < len(paragraphs):
+                continue
+            text = paragraphs[neighbour].text.strip()
+            if not text:
+                continue
+            style = getattr(paragraphs[neighbour].style, "name", "") or ""
+            if _CAPTION_LINE.match(text) or _PHOTO_LABEL.match(text) or style == "Caption":
+                caption = text
+                break
+        for blip in blips:
+            rel_id = blip.get(qn("r:embed"))
+            part = document.part.related_parts.get(rel_id) if rel_id else None
+            blob = getattr(part, "blob", b"") or b""
+            if not blob:
+                continue
+            figures.append({"caption": caption, "data": _shrink_image(blob)})
+            if len(figures) >= limit:
+                return figures
+    return figures
+
+
+def _figures_from_sources(sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """按素材顺序收集配图；同一张图（字节相同）只放一次。"""
+    figures: list[dict[str, Any]] = []
+    seen: set[bytes] = set()
+    for source in sources:
+        path = str(source.get("path") or "")
+        if not path.lower().endswith(".docx"):
+            continue
+        for figure in _docx_figures(path):
+            data = figure.get("data") or b""
+            if not data or data in seen:
+                continue
+            seen.add(data)
+            figures.append(figure)
+            if len(figures) >= _MAX_FIGURES:
+                return figures
+    return figures
+
+
 # ---------- 渲染 ----------
 def _set_cn_font(style: object, font_name: str = "Microsoft YaHei") -> None:
     from docx.oxml.ns import qn
 
     style.font.name = font_name  # type: ignore[attr-defined]
     style.element.rPr.rFonts.set(qn("w:eastAsia"), font_name)  # type: ignore[attr-defined]
+
+
+def _add_figure(document: Any, figure: dict[str, Any], width_cm: float = 14.5) -> None:
+    """一张图 + 图注：图居中按正文宽度铺开，图注用灰色小字跟在下面。
+
+    版式对齐「正式 Word 文档」的读法：图在上、注在下、正文段落跟在后面，
+    不留一段空行把图和说明隔开。
+    """
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Cm, Pt, RGBColor
+
+    data = figure.get("data") or b""
+    if not data:
+        return
+    try:
+        document.add_picture(io.BytesIO(data), width=Cm(width_cm))
+    except Exception:  # 图坏了不该让文档生成失败
+        return
+    document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    caption = str(figure.get("caption") or "").strip()
+    if not caption:
+        return
+    paragraph = None
+    with contextlib.suppress(Exception):
+        # Caption 是 Word 的内置样式名：写进去之后 mammoth 能按样式名认出「这是图注」
+        paragraph = document.add_paragraph(caption, style="Caption")
+    if paragraph is None:
+        paragraph = document.add_paragraph(caption)
+    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    if paragraph.runs:
+        paragraph.runs[0].font.size = Pt(9)
+        paragraph.runs[0].font.color.rgb = RGBColor(0x6B, 0x72, 0x80)
 
 
 def render_docx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
@@ -527,12 +894,21 @@ def render_docx(title: str, sections: list[DocSection], path: Path, meta: dict[s
     paragraph.runs[0].font.size = Pt(9)
     for section in sections:
         document.add_heading(section["heading"], level=1)
-        for text in section.get("paragraphs") or [""]:
+        # 空段落列表不能补一个空段：图文对照这类章节只有图，补空段会在图前多一行空白
+        for text in section.get("paragraphs") or []:
             style = "List Bullet" if section["heading"] == "来源引用" else None
             document.add_paragraph(text, style=style)
+        for figure in section.get("images") or []:
+            _add_figure(document, figure)
     document.save(str(path))
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("DOCX 保存失败")
+
+
+def _figure_note(figure: dict[str, Any]) -> str:
+    """纯文本 / 表格 / PDF 里的图：给一行占位，图注保留，别让「图文对照」变成空章节。"""
+    caption = str(figure.get("caption") or "").strip()
+    return f"（图：{caption}）" if caption else "（图：原素材内嵌图片）"
 
 
 def render_preview_html(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
@@ -557,6 +933,17 @@ def render_preview_html(title: str, sections: list[DocSection], meta: dict[str, 
             parts.extend(
                 f"<p>{html.escape(text)}</p>" for text in section.get("paragraphs") or [""]
             )
+        for figure in section.get("images") or []:
+            data = figure.get("data") or b""
+            if not data:
+                continue
+            encoded = base64.b64encode(data).decode("ascii")
+            caption = html.escape(str(figure.get("caption") or ""))
+            parts.append(
+                f'<figure><img src="data:image/jpeg;base64,{encoded}" alt="{caption}"/>'
+                + (f"<figcaption>{caption}</figcaption>" if caption else "")
+                + "</figure>"
+            )
     parts.append("</div>")
     return "\n".join(parts)
 
@@ -577,6 +964,8 @@ def render_markdown(title: str, sections: list[DocSection], meta: dict[str, Any]
         lines.append("")
         for text in section.get("paragraphs") or [""]:
             lines.append(f"- {text}" if section["heading"] == "来源引用" else text)
+        for figure in section.get("images") or []:
+            lines.append(_figure_note(figure))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -587,6 +976,8 @@ def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) ->
         lines.append(f"【{section['heading']}】")
         for text in section.get("paragraphs") or [""]:
             lines.append(f"  - {text}" if section["heading"] == "来源引用" else text)
+        for figure in section.get("images") or []:
+            lines.append(_figure_note(figure))
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
 
@@ -600,6 +991,8 @@ def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[s
         rows.append([section["heading"]])
         for text in section.get("paragraphs") or [""]:
             rows.append([text])
+        for figure in section.get("images") or []:
+            rows.append([_figure_note(figure)])
     xlsx_utils.write_table(path, rows, headers=["内容"], sheet="报告", widths={"A": 90})
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("XLSX 保存失败")
@@ -614,6 +1007,9 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
         blocks.append({"type": "h1", "text": section["heading"]})
         for text in section.get("paragraphs") or [""]:
             blocks.append({"type": "p", "text": text})
+        for figure in section.get("images") or []:
+            # PDF 版式不走图片解码，给一行图注占位，图文对照章节至少不是空的
+            blocks.append({"type": "bullet", "text": _figure_note(figure)})
     pdf_utils.make_pdf(path, title=title, blocks=blocks, footer_text="Office Agent 生成")
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PDF 保存失败")
@@ -624,7 +1020,11 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
     "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
     "format 支持 docx/pdf/xlsx/md/txt，缺省 docx；用户指定过格式时按用户格式输出。"
     "facts 填 doc.analyze_material 返回的结构数据：份数/段数/字数/图片/表格/图注会写进「关键数据」，"
-    "缺了就只能按正文猜",
+    "缺了就只能按正文猜。"
+    "summary 模板可直接用 outline 传入自己写的摘要与要点（读过全文才写得准）："
+    'outline={"摘要": "两句话讲清这是什么文档、整体写了什么", '
+    '"要点": ["每条一句话，抓落点而不是抄原句", "按小节/图片分组列，3-5 条"]}；'
+    "不给则按素材结构自动抽取。源文档里的照片会随「图文对照」章节一起搬进产品文档",
     risk="high",
 )
 def generate_report(
@@ -634,6 +1034,7 @@ def generate_report(
     files: list[str] | None = None,
     format: str = "",
     facts: dict[str, Any] | None = None,
+    outline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
@@ -651,6 +1052,9 @@ def generate_report(
 
         read_files(ctx, files)
 
+    # 只搬 docx 素材里的图：其它格式没有稳定的图片读取路径，宁可不放也不放错
+    figures = _figures_from_sources(sources) if template == "summary" else []
+
     sections: list[DocSection]
     if custom is not None:
         base = _build_sections("weekly", ctx.material_text, sources, ctx.llm_text, facts)
@@ -667,7 +1071,10 @@ def generate_report(
         ]
         sections.append(DocSection(heading="来源引用", paragraphs=base_map["来源引用"]))
     else:
-        sections = _build_sections(template, ctx.material_text, sources, ctx.llm_text, facts)
+        sections = _build_sections(
+            template, ctx.material_text, sources, ctx.llm_text, facts, figures
+        )
+        sections = _apply_outline(sections, outline)
 
     output_format = (format or "").strip().lower()
     if output_format not in OUTPUT_FORMATS:

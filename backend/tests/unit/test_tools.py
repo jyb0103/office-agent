@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from docx import Document
+
 from app.agents.runtime import load_skills
 from app.core.config import Settings
 from app.domain.entities import Artifact
@@ -330,3 +332,129 @@ def test_artifact_records_sources_for_right_panel(tmp_path: Path):
 
     assert artifact.extra["sources"] == ["随笔.docx", "周记.docx"]
     assert "等2份" in artifact.filename
+
+
+# ---------- 文件摘要：按结构成文，不再「取前两句」 ----------
+
+ESSAY_FULL = (
+    "走观秋\n"
+    "照片《杉道晴光》感悟\n"
+    "图1 杉道晴光\n"
+    "秋日午后，我取完快递往回走，无意间抬头，路旁的水杉不知什么时候就黄了。"
+    "阳光从枝桠间漏下来，在路面洒下一片光影。其实不用特意去找，校园的秋天，走着走着就撞见了。\n"
+    "照片《檐下望秋》感悟\n"
+    "图2 檐下望秋\n"
+    "下课铃一响，我无意间瞥见窗外，扇形的窗缝里露出一树金黄的叶子，亮得像一团暖光。"
+    "恰逢单人独坐，我随之拿出手机拍摄。我在窗边站了一会儿，只觉得秋天这样，也挺好。"
+)
+
+
+def _summary_sections(text: str, names: list[str] | None = None) -> dict[str, list[str]]:
+    sources = [{"filename": name, "text": text} for name in (names or ["走观秋.docx"])]
+    return {
+        section["heading"]: section["paragraphs"]
+        for section in _build_sections("summary", text, sources, "")
+    }
+
+
+def test_summary_covers_every_figure_group_not_just_the_opening():
+    """摘要要覆盖全文结构：以前取正文前两句，第二组照片与作者感受整段丢失。"""
+    parsed = _summary_sections(ESSAY_FULL)
+    overview = parsed["摘要"][0]
+    assert "图1 杉道晴光" in overview
+    assert "图2 檐下望秋" in overview
+    assert "2 组" in overview
+    assert "水杉" in overview and "金黄" in overview
+
+
+def test_summary_points_follow_groups_and_do_not_repeat_the_overview():
+    """要点按图注分组，取每组的落点句；同一句不能在摘要与要点里各出现一次。"""
+    parsed = _summary_sections(ESSAY_FULL)
+    overview = parsed["摘要"][0]
+    points = parsed["要点"]
+    assert len(points) == 2
+    assert points[0].startswith("图1 杉道晴光：")
+    assert points[1].startswith("图2 檐下望秋：")
+    for point in points:
+        body = point.split("：", 1)[1]
+        assert body not in overview
+
+
+def test_summary_refs_do_not_repeat_when_material_uploaded_twice():
+    """同一份稿子传了两次，来源引用不能出现「第 4 段」两遍。"""
+    parsed = _summary_sections(ESSAY_FULL, ["走观秋.docx", "走观秋(2).docx"])
+    refs = parsed["来源引用"]
+    assert len(refs) == 2
+    assert len(set(refs)) == 2
+
+
+def test_summary_structure_counts_deduped_paragraphs():
+    """素材构成按去重后的真实结构计数，并说明重复了几份。"""
+    parsed = _summary_sections(ESSAY_FULL, ["走观秋.docx", "走观秋(2).docx"])
+    line = parsed["素材构成"][0]
+    assert "素材 2 份" in line
+    assert "1 份内容重复" in line
+    assert "正文 2 段" in line
+    assert "图注：图1 杉道晴光、图2 檐下望秋" in "".join(parsed["素材构成"])
+
+
+def test_outline_from_model_overrides_extracted_summary(tmp_path: Path):
+    """读过全文的模型给的摘要/要点优先，章节骨架仍由模板决定。"""
+    ctx = _doc_context(tmp_path, ESSAY_FULL, ["走观秋.docx"])
+    generate_report(
+        ctx,
+        template="summary",
+        outline={"摘要": "这是一份校园秋景摄影随笔。", "要点": ["图1：午后水杉", "图2：窗外金黄"]},
+    )
+    document = Document(ctx.artifacts.items[0].path)  # type: ignore[attr-defined]
+    texts = [paragraph.text for paragraph in document.paragraphs]
+    assert "这是一份校园秋景摄影随笔。" in texts
+    assert "图1：午后水杉" in texts
+    assert "来源引用" in texts
+
+
+def test_summary_carries_source_photos_into_the_product(tmp_path: Path):
+    """源文档里的照片要跟着摘要一起走：否则预览里只剩文字，与原件对不上。"""
+    from PIL import Image
+
+    photo = tmp_path / "shot.png"
+    Image.new("RGB", (320, 200), (206, 184, 128)).save(photo)
+
+    document = Document()
+    document.add_heading("走观秋", level=0)
+    document.add_paragraph("照片《杉道晴光》感悟", style="Heading 2")
+    document.add_picture(str(photo))
+    document.add_paragraph("图1 杉道晴光", style="Caption")
+    document.add_paragraph("秋日午后，路旁的水杉不知什么时候就黄了。阳光从枝桠间漏下来。")
+    source_path = tmp_path / "走观秋.docx"
+    document.save(source_path)
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'db.sqlite'}",
+        artifact_dir=str(tmp_path / "artifacts"),
+        upload_dir=str(tmp_path / "uploads"),
+    )
+    settings.ensure_dirs()
+    ctx = ToolContext(
+        thread_id="th_1",
+        run_id="run_1",
+        trace_id="tr_1",
+        settings=settings,
+        artifacts=_ArtifactRepo(),  # type: ignore[arg-type]
+        storage=LocalFileStorage(settings),
+        material_text="走观秋\n图1 杉道晴光\n秋日午后，路旁的水杉不知什么时候就黄了。",
+        material_sources=[
+            {
+                "filename": "走观秋.docx",
+                "text": "走观秋\n图1 杉道晴光\n水杉黄了。",
+                "path": str(source_path),
+            }
+        ],
+    )
+    result = generate_report(ctx, template="summary")
+    assert "图文对照" in result["sections"]
+
+    produced = Document(ctx.artifacts.items[0].path)  # type: ignore[attr-defined]
+    assert len(produced.inline_shapes) == 1
+    texts = [paragraph.text for paragraph in produced.paragraphs]
+    assert "图1 杉道晴光" in texts
