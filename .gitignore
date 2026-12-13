@@ -113,3 +113,5 @@ oa-visual-review/
 
 cache/
 output/
+# 渲染时 TTS 生成的旁白，属中间产物，每次渲染换一批
+backend/media_runtime/template/public/voice_*.wav
