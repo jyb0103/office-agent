@@ -29,6 +29,7 @@ import {
   renderMedia,
   renderStill,
 } from '@remotion/renderer';
+import { pruneWebpackCache } from './scripts/prune-webpack-cache.mjs';
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -94,6 +95,20 @@ async function main() {
 
   const startedAt = Date.now();
   try {
+    // 先裁掉历史 webpack 缓存。默认缓存已关（见下方 bundle 调用），
+    // 这一步只兜底：万一有别的入口（studio、旧脚本）重新写了缓存桶，
+    // 不至于再次堆到几十 GB。
+    try {
+      const pruned = pruneWebpackCache({ log });
+      if (pruned.removed > 0) {
+        log(
+          `清理历史 webpack 缓存 ${pruned.removed} 个，释放 ${(pruned.freedBytes / 1048576).toFixed(0)} MB`,
+        );
+      }
+    } catch (error) {
+      log(`缓存清理跳过：${error.message}`);
+    }
+
     log(`确保渲染浏览器就绪…`);
     await ensureBrowser();
 
@@ -102,9 +117,16 @@ async function main() {
     // 临时目录，`staticFile('x.wav')` 就会 404（"The requested path
     // ...\\remotion-webpack-bundle-xxx\\public\\x.wav could not be found"）。
     // 人声旁白全靠这条通道进音轨。
+    //
+    // enableCaching 必须显式关掉。Remotion 默认把 webpack 持久化缓存写到
+    // node_modules/.cache/webpack/<版本>/<配置哈希>/，而配置哈希里含 entry
+    // 路径；本模块每次渲染都用新的 tmp/<随机> 项目目录，哈希必然不同，
+    // 缓存 100% 不会命中。实测：新目录开缓存 36.4 秒并写 248 MB，关掉缓存
+    // 27.4 秒且零写入 —— 缓存不但没用，还更慢。此前因此累积到 25 GB。
     const serveUrl = await bundle({
       entryPoint: `${projectDir}/index.ts`,
       publicDir: `${projectDir}/public`,
+      enableCaching: false,
     });
 
     const compositions = await getCompositions(serveUrl);

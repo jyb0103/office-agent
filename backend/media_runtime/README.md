@@ -33,9 +33,35 @@ backend/media_runtime/
 ├── render.mjs        渲染入口：stdin 收 JSON，stdout 回 JSON
 ├── template/         项目模板（index.ts / tsconfig.json）
 ├── scripts/
-│   └── ensure-browser.mjs
+│   ├── ensure-browser.mjs
+│   └── prune-webpack-cache.mjs   裁剪 webpack 磁盘缓存（见下节）
 └── tmp/              每次渲染的临时项目（渲完即删，已 gitignore）
 ```
+
+## 磁盘缓存策略（重要）
+
+webpack 的持久化缓存**已关闭**（`render.mjs` 里显式传 `enableCaching: false`）。
+原因不是省事，而是这份缓存对本项目**完全无效且有害**：
+
+- Remotion 的缓存桶名 = webpack 配置哈希，而配置里含 `entry` 路径。
+- 本模块每次渲染都用新的 `tmp/<随机>` 项目目录，哈希必然不同，
+  因此**缓存永远不会命中**，只会不断新增桶。
+- 每个桶约 248 MB。实测新目录下：开缓存 36.4 秒 + 写 248 MB，
+  关缓存 27.4 秒 + 零写入 —— 开着缓存反而更慢。
+
+历史上因此累积过 **104 个桶 / 25 GB**。
+
+`scripts/prune-webpack-cache.mjs` 是第二道防线：万一有别的入口
+（Remotion Studio、旧版脚本）重新写出缓存桶，`render.mjs` 每次启动都会
+调它按「体积上限 1 GB + 保留 7 天」裁剪。也可手动执行：
+
+```bash
+node scripts/prune-webpack-cache.mjs                 # 默认 1 GB / 7 天
+node scripts/prune-webpack-cache.mjs --max-mb 512 --days 3
+```
+
+调整阈值改 `prune-webpack-cache.mjs` 顶部的 `DEFAULT_MAX_BYTES` /
+`DEFAULT_MAX_AGE_DAYS` 即可。
 
 ## render.mjs 的协议
 
