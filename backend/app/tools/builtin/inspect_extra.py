@@ -73,7 +73,24 @@ def text_stats(
 ) -> dict[str, Any]:
     uploads = _pick(ctx, files)
     if not uploads:
-        return {"ok": False, "note": "这一轮没有可读的素材：先让用户上传文件，或指名要统计哪一份。"}
+        # 名字对不上和「这一轮真没有素材」是两回事：模型常把刚生成的产物名
+        # 当成素材名传进来（2026-12-15 真跑：统计
+        # meeting_notes_产品周会摘要….docx），回「没有素材」会让它以为上传丢了。
+        wanted = [name for name in (files or []) if str(name).strip()]
+        available = [item.filename for item in ctx.uploads]
+        if wanted and available:
+            note = (
+                f"没找到这些素材：{'、'.join(wanted)}。"
+                f"本轮可统计的是：{'、'.join(available)}；"
+                "刚生成的产物不是素材，要量它请直接看文件。"
+            )
+        elif wanted:
+            note = (
+                f"没找到这些素材：{'、'.join(wanted)}；本轮也没有上传任何文件。"
+            )
+        else:
+            note = "这一轮没有可读的素材：先让用户上传文件，或指名要统计哪一份。"
+        return {"ok": False, "note": note}
     limit = max(3, min(int(top or 12), 30))
     items: list[dict[str, Any]] = []
     for upload in uploads:

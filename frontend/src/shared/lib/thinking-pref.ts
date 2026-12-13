@@ -15,7 +15,7 @@ const STORAGE_KEY = 'oa.thinking_view';
 
 export const THINKING_VIEW_OPTIONS: { value: ThinkingView; label: string; note: string }[] = [
   { value: 'full', label: '完全显示', note: '决策行、计划与每一步工具调用都摊开' },
-  { value: 'brief', label: '只看主要步骤', note: '留决策行与计划主线，工具明细和旁白收走' },
+  { value: 'brief', label: '只看主要步骤', note: '明细与深度思考都保留入口，默认收起' },
   { value: 'off', label: '不显示', note: '对话里只留回复与产物，过程全收走' },
 ];
 

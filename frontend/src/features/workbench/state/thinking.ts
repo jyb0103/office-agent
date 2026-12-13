@@ -36,7 +36,11 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 function actionLabel(name: string): string {
-  return ACTION_LABELS[name] ?? toolLabel(name);
+  // 同一件事有两个写法：事件里既出现过 `code.run_python`，也出现过
+  // `code_run_python`。统一按点号查表，查不到才退回工具自带的短标签——
+  // 否则「运行脚本」会以 `↳ code_run_python` 这种接口名出现在思路下面。
+  const dotted = name.replace(/_/g, '.');
+  return ACTION_LABELS[dotted] ?? toolLabel(dotted);
 }
 
 /** 工具名 → 主对话里的短动作；过程区当前动作与「思路」下方动作共用一套文案。 */
@@ -46,7 +50,21 @@ export function toolActionLabel(name: string): string {
 
 /** 是否有登记过的人话短动作；没有时当前动作应退回工具摘要，别显示原始工具 id。 */
 export function hasToolActionLabel(name: string): boolean {
-  return ACTION_LABELS[name] != null;
+  return ACTION_LABELS[name.replace(/_/g, '.')] != null;
+}
+
+/** 有量可报的动作把量带上（「搜索网页 · 3 个来源」），没量就只说动作。 */
+function actionPhrase(name: string, output: unknown, calls: number): string {
+  const label = actionLabel(name);
+  if (name.replace(/_/g, '.') !== 'web.search') return label;
+  // 一次检索报来源条数；连着搜了好几次时报「N 次」：几次的结果会互相重叠，
+  // 把条数加起来会报出一个比真实来源多得多的数字。
+  if (calls > 1) return `${label} · ${calls} 次`;
+  const record = (output ?? {}) as Record<string, unknown>;
+  const raw = record.total ?? (record.data as Record<string, unknown> | undefined)?.total;
+  const total = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isFinite(total) || total < 2) return label;
+  return `${label} · ${Math.round(total)} 个来源`;
 }
 
 /**
@@ -59,19 +77,27 @@ export function buildMicroActions(
   items: readonly TimelineItem[],
 ): Record<string, string[]> {
   const actions: Record<string, string[]> = {};
+  // 每条思路下同一个工具调了几次：检索类要按次数报，不能重复成三行。
+  const counts: Record<string, Record<string, number>> = {};
   let currentMicroId: string | null = null;
 
   for (const item of items) {
     if (item.kind === 'thinking' && item.thinking.kind === 'micro') {
       currentMicroId = item.id;
       actions[currentMicroId] = [];
+      counts[currentMicroId] = {};
       continue;
     }
     if (item.kind !== 'tool' || currentMicroId === null) continue;
 
-    const label = actionLabel(item.tool.tool);
-    const list = actions[currentMicroId];
-    if (list && !list.includes(label)) list.push(label);
+    const key = item.tool.tool.replace(/_/g, '.');
+    const perMicro = (counts[currentMicroId] ??= {});
+    const tally = (perMicro[key] = (perMicro[key] ?? 0) + 1);
+    const label = actionPhrase(item.tool.tool, item.tool.output, tally);
+    const list = (actions[currentMicroId] ??= []);
+    const at = list.findIndex((entry) => entry.split(' · ')[0] === label.split(' · ')[0]);
+    if (at >= 0) list[at] = label;
+    else list.push(label);
   }
 
   return actions;

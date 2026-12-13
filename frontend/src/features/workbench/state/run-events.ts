@@ -177,6 +177,8 @@ export function applyRunEvent(
         task_title: event.task_title,
         // 阶段短句同理：缺省就别写空串，让任务进度卡退回工具动作。
         stage: event.stage?.trim() || undefined,
+        // 兜底计划会带 source=kernel；模型自己排的不带，界面按 model 处理。
+        source: event.source === 'kernel' ? 'kernel' : undefined,
       };
       return {
         ...state,

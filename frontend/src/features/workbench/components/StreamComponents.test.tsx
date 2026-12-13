@@ -265,8 +265,9 @@ describe('ChatStream', () => {
     ];
     const { rerender } = render(<ChatStream items={split} status="streaming" emptyState={null} />);
 
-    // 运行中默认只露一行「当前动作」，点这一行才展开执行过程与思路。
-    fireEvent.click(screen.getByTitle('展开执行过程'));
+    // 运行中默认摊开（标题是「收起执行过程」），不用先点一下才看得到思路。
+    const activity = screen.getByTitle('收起执行过程');
+    expect(activity).toHaveAttribute('aria-expanded', 'true');
 
     // 运行中思路区只放中文旁白：工具动作（列出素材）已经在下面的执行明细里，
     // 不再在思路上重复一遍，所以这里只校验提炼句。
@@ -363,14 +364,10 @@ describe('ChatStream', () => {
     const { rerender } = render(
       <ChatStream items={traceItems} status="streaming" emptyState={null} />,
     );
-    // 默认只露「当前动作」一行，不把主对话刷成调用清单。
-    const activity = screen.getByRole('button', { name: '共 1 个素材文件' });
-    expect(activity).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('先确认这一轮到底要交付什么，再决定读哪些素材。')).toBeNull();
-    expect(screen.queryByText('文档智能体')).toBeNull();
-
-    // 点开当前动作后，才进入既有「思路 / 工具 / 深度思考」层。
-    fireEvent.click(activity);
+    // 运行中默认摊开：计划、明细、子智能体、深度思考入口都在，
+    // 靠分层控制体量，而不是把整块藏成一行。
+    const activity = screen.getByTitle('收起执行过程');
+    expect(activity).toHaveAttribute('aria-expanded', 'true');
     const summary = screen.getByRole('button', { name: /深度思考/ });
     expect(summary).not.toHaveTextContent('1/2');
     expect(summary).not.toHaveTextContent('段');
@@ -380,9 +377,16 @@ describe('ChatStream', () => {
     fireEvent.click(summary);
     expect(screen.getByText('先确认这一轮到底要交付什么，再决定读哪些素材。')).toBeInTheDocument();
 
-    // 跑完后，点「已完成」就直接摊开思路、工具明细与深度思考入口
+    // 想收起来时点这一行仍然能收成一行。
+    fireEvent.click(activity);
+    expect(screen.queryByText('文档智能体')).toBeNull();
+    fireEvent.click(screen.getByTitle('展开执行过程'));
+
+    // 跑完后：「已完成」点开是思路；工具明细收成一行，点开才铺出来
     rerender(<ChatStream items={traceItems} status="done" emptyState={null} />);
     fireEvent.click(screen.getByRole('button', { name: /已完成/ }));
+    expect(screen.queryByText('共 1 个素材文件')).toBeNull();
+    fireEvent.click(screen.getByText('执行明细'));
     expect(screen.getByText('共 1 个素材文件')).toBeInTheDocument();
     expect(screen.getByText('文档智能体')).toBeInTheDocument();
   });
@@ -552,6 +556,9 @@ describe('ChatStream', () => {
     expect(screen.getAllByText('Office Agent')).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: /已完成/ }));
+    // 明细默认折叠，旁白跟着明细一起收着；点开「执行明细」才出现。
+    expect(screen.queryByText('我先把素材读出来，再看它适不适合套周报。')).toBeNull();
+    fireEvent.click(screen.getByText('执行明细'));
     expect(screen.getByText('我先把素材读出来，再看它适不适合套周报。')).toBeInTheDocument();
   });
 
@@ -1011,6 +1018,21 @@ describe('ExecutionTrace 任务进度', () => {
     );
     expect(screen.getByRole('region', { name: '任务进度：整理摘要' })).toBeInTheDocument();
   });
+
+  it('内核兜底计划标明「按已发生动作整理」，模型自己排的不加这行字', () => {
+    const kernelItems = planItems.map((item) =>
+      item.kind === 'plan' ? { ...item, plan: { ...item.plan, source: 'kernel' as const } } : item,
+    );
+    const { unmount } = render(
+      <ChatStream items={kernelItems} status="streaming" emptyState={null} />,
+    );
+    const progress = screen.getByRole('region', { name: '任务进度：整理摘要' });
+    expect(within(progress).getByText('按已发生动作整理')).toBeInTheDocument();
+    unmount();
+
+    render(<ChatStream items={planItems} status="streaming" emptyState={null} />);
+    expect(screen.queryByText('按已发生动作整理')).toBeNull();
+  });
 });
 
 describe('思考过程显示设置', () => {
@@ -1064,18 +1086,26 @@ describe('思考过程显示设置', () => {
     // 一句话的决策行不值得再点开一层
     expect(screen.getByText('先看看原稿现在的行距是多少')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /已完成/ }));
+    // 明细这一层默认折叠，点它才铺出工具行。
+    expect(screen.queryByText('脚本执行完成，产出 1 个文件')).toBeNull();
+    fireEvent.click(screen.getByText('执行明细'));
     expect(screen.getByText('脚本执行完成，产出 1 个文件')).toBeInTheDocument();
   });
 
-  it('只看主要步骤：留计划主线和决策行，工具明细与旁白不出现', () => {
+  it('只看主要步骤：计划主线与决策行都在，明细与深度思考收成入口', () => {
     setThinkingView('brief');
     render(<ChatStream items={trace} status="done" emptyState={null} />);
-    // brief 档只留计划，reasoning 被过滤掉；完成态里不再冒充「深度思考」
+    // brief 档不删内容：计划、明细、深度思考三个入口都在，只是默认收起
     fireEvent.click(screen.getByRole('button', { name: /已完成/ }));
-    expect(screen.getByText(/定下要动的格式项/)).toBeInTheDocument();
     // 决策行就是「主要步骤」本身，这一档不该把它一起藏掉
     expect(screen.getByText('先看看原稿现在的行距是多少')).toBeInTheDocument();
+    // 明细收着，但入口常驻，跑完也丢不了
+    expect(screen.getByText('执行明细')).toBeInTheDocument();
     expect(screen.queryByText('脚本执行完成，产出 1 个文件')).toBeNull();
+    // 计划行属于明细的一部分，跟着明细一起收着，点开才铺出来
+    fireEvent.click(screen.getByText('执行明细'));
+    expect(screen.getByText(/定下要动的格式项/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /展开深度思考/ })).toBeInTheDocument();
   });
 
   it('不显示：过程整块收走，只剩回复正文', () => {

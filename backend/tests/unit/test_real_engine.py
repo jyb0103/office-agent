@@ -411,15 +411,13 @@ def test_tool_failure_does_not_abort_run() -> None:
     assert events[-1].data["status"] == "completed"
 
 
-def test_batched_reasoning_is_emitted_from_one_call(monkeypatch) -> None:
-    # 这条测的是「一次请求覆盖多步」的编排，必须是 model 模式：
-    # local 模式现在抽不到结论句就空着，不再偷偷退回模型。
-    monkeypatch.setattr(real_engine_module, "REASONING_SUMMARY_MODE", "model")
+def test_step_reasoning_is_emitted_while_running() -> None:
+    """深度思考随步骤走：第一步就出现，且不额外来一次摘要调用。"""
     script = [
         chat_result(
             "",
             [ToolCall(id="c1", name="file_read", arguments={})],
-            reasoning="I should read the material first before deciding the next step.",
+            reasoning="首页与栏目页是两个入口，所以结论要按两个日期分开写。",
         ),
         chat_result("已完成。"),
     ]
@@ -433,21 +431,20 @@ def test_batched_reasoning_is_emitted_from_one_call(monkeypatch) -> None:
     ]
     assert reasoning, "有 reasoning 时必须展示深度思考，不能因为参数名不匹配整块丢掉"
     assert "首页与栏目页是两个入口" in reasoning[0]["content"]
-    assert len(router.summary_requests) == 1, "整轮深度思考只能发一次批量摘要请求"
+    assert len(router.summary_requests) == 0, "深度思考不许再额外调一次模型"
 
 
-def test_batched_reasoning_covers_multiple_steps_in_one_call(monkeypatch) -> None:
-    monkeypatch.setattr(real_engine_module, "REASONING_SUMMARY_MODE", "model")
+def test_step_reasoning_covers_multiple_steps() -> None:
     script = [
         chat_result(
             "先读素材。",
             [ToolCall(id="c1", name="file_read", arguments={})],
-            reasoning="First I should read the material before deciding the format.",
+            reasoning="素材还没打开，所以先看目录结构再判断缺哪一节。",
         ),
         chat_result(
             "再核对日期。",
             [ToolCall(id="c2", name="file_read", arguments={})],
-            reasoning="Then I should check the dates before writing the summary.",
+            reasoning="日期要对齐到同一周，否则周报的时间轴是断的。",
         ),
         chat_result("已完成。"),
     ]
@@ -460,9 +457,7 @@ def test_batched_reasoning_covers_multiple_steps_in_one_call(monkeypatch) -> Non
         if event.event == "thinking.completed" and event.data.get("kind") == "reasoning"
     ]
     assert [item["step_index"] for item in reasoning] == [1, 2]
-    assert len(router.summary_requests) == 1
-    batch_prompt = router.summary_requests[0][-1]["content"]
-    assert "第1步" in batch_prompt and "第2步" in batch_prompt
+    assert len(router.summary_requests) == 0
 
     micro = [
         event.data["content"]
@@ -518,20 +513,18 @@ def test_batch_prompt_uses_original_step_numbers_and_maps_them() -> None:
     ) == ["", "", ""]
 
 
-def test_fallback_reasoning_does_not_block_closing_reply(monkeypatch) -> None:
-    monkeypatch.setattr(real_engine_module, "REASONING_SUMMARY_MODE", "model")
+def test_fallback_reasoning_does_not_block_closing_reply() -> None:
     settings = make_settings(model_max_steps=1)
     script = [
         chat_result(
             "",
             [ToolCall(id="c1", name="file_read", arguments={})],
-            reasoning="First I should read the material.",
+            reasoning="材料还没读，所以先按目录推断结构，别急着下结论。",
         ),
     ]
     engine, router, gate, ctx = build_engine_and_ctx(
         script, settings=settings, message="读一下这份材料"
     )
-    router.summary_delay = 0.15
     events = collect_events(engine, ctx, gate)
 
     reply_index = next(
@@ -545,15 +538,16 @@ def test_fallback_reasoning_does_not_block_closing_reply(monkeypatch) -> None:
         if item.event == "thinking.completed"
         and item.data.get("kind") == "reasoning"
     )
-    assert reply_index < reasoning_index, "收尾兜底回复也不能被批量摘要挡在后面"
+    # 每步实时发：深度思考排在收尾回复之前，不再被摘要挡在后面。
+    assert reasoning_index < reply_index, "深度思考应该随步骤先到，不挡收尾回复"
 
 
-def test_batched_reasoning_does_not_block_final_reply() -> None:
+def test_step_reasoning_does_not_block_final_reply() -> None:
     script = [
         chat_result(
             "",
             [ToolCall(id="c1", name="file_read", arguments={})],
-            reasoning="First I should read the material before deciding the format.",
+            reasoning="格式还没定，所以先读素材再决定用哪套周报模板。",
         ),
         chat_result("已完成，周报在附件里。"),
     ]
@@ -572,7 +566,7 @@ def test_batched_reasoning_does_not_block_final_reply() -> None:
         if item.event == "thinking.completed"
         and item.data.get("kind") == "reasoning"
     )
-    assert reply_index < reasoning_index, "正式回复不能被批量摘要挡在后面"
+    assert reasoning_index < reply_index, "深度思考先到，正式回复不被摘要挡在后面"
 
 
 def test_batch_summary_timeout_drops_depth_only() -> None:
@@ -686,26 +680,22 @@ def test_repeated_micro_lines_are_dropped_across_steps() -> None:
     assert engine._accept_micro("先把周报的六个小节排出来，再逐条填进展。") is True
 
 
-def test_repeated_reasoning_sentences_are_dropped_across_steps(monkeypatch) -> None:
-    monkeypatch.setattr(real_engine_module, "REASONING_SUMMARY_MODE", "model")
+def test_repeated_reasoning_sentences_are_dropped_across_steps() -> None:
+    step_line = "这一点还没核实，所以结论先按两套口俓各写一句。"
     script = [
         chat_result(
             "",
             [ToolCall(id="c1", name="file_read", arguments={})],
-            reasoning="First I should read the material.",
+            reasoning=step_line,
         ),
         chat_result(
             "",
             [ToolCall(id="c2", name="file_read", arguments={})],
-            reasoning="Then I should read it again.",
+            reasoning=step_line,
         ),
         chat_result("已完成。"),
     ]
     engine, router, gate, ctx = build_engine_and_ctx(script)
-    router.summary_text = (
-        "第1步：这一点还没核实。页面标题显示活动已经结束。\n"
-        "第2步：这一点还没核实。页面标题显示活动已经结束。"
-    )
     events = collect_events(engine, ctx, gate)
 
     reasoning = [
@@ -744,15 +734,17 @@ def test_batch_summary_for_chinese_request_drops_mostly_english_text() -> None:
     )
 
 
-def test_batch_prompt_follows_the_user_language(monkeypatch) -> None:
-    # 默认 REASONING_SUMMARY_MODE="local" 时不发摘要请求；这里测的是
-    # model 模式下提示词跟不跟用户语言，所以显式切回 model。
-    monkeypatch.setattr(real_engine_module, "REASONING_SUMMARY_MODE", "model")
+def test_step_reasoning_never_calls_the_summary_model() -> None:
+    """深度思考改成边跑边抽之后，一轮里一次摘要请求都不该发。
+
+    model 模式（`REASONING_SUMMARY_MODE="model"`）也不再进主链路：
+    它会给每轮固定加一次调用，换来的只是折叠区的复述。
+    """
     script = [
         chat_result(
             "",
             [ToolCall(id="c1", name="file_read", arguments={})],
-            reasoning="First I should read the material.",
+            reasoning="先看素材结构，再决定分几节。",
         ),
         chat_result("Done."),
     ]
@@ -761,8 +753,7 @@ def test_batch_prompt_follows_the_user_language(monkeypatch) -> None:
     )
     collect_events(engine, ctx, gate)
 
-    assert router.summary_requests
-    assert "English" in router.summary_requests[0][0]["content"]
+    assert router.summary_requests == []
 
 
 def test_local_reasoning_summary_skips_the_extra_model_call() -> None:
@@ -1385,9 +1376,13 @@ def test_read_tier_does_not_escalate_depth_on_tool_calls(monkeypatch) -> None:
 
 
 def test_write_tier_still_escalates_depth_on_tool_calls(monkeypatch) -> None:
-    """写档的短指令仍靠「动手」补开，避免只剩几行工具、没有一句思路。"""
+    """写档的短指令仍靠「动手」补开，避免只剩几行工具、没有一句思路。
+
+    兜底句只在有具体动作可说时才给（这里用 web.search，会落到「先把要核对
+    的页面找出来」）；语气词式的那句「这一步先处理下一步」已经删掉。
+    """
     script = [
-        chat_result("", [ToolCall(id="c1", name="not_exists", arguments={})]),
+        chat_result("", [ToolCall(id="c1", name="web.search", arguments={"query": "周报模板"})]),
         chat_result("已经按周报结构整理好了。"),
     ]
     engine, _router, gate, ctx = build_engine_and_ctx(
@@ -1444,4 +1439,80 @@ def test_mcp_tools_kept_once_a_server_is_configured() -> None:
 
     assert "mcp_servers" in names
     assert "mcp_tools" in names
+
+
+def test_kernel_plan_appears_when_model_skips_todo_write() -> None:
+    """模型漏排计划、但这轮真做了两件事：按已发生的动作补一份，并标明来源。"""
+    script = [
+        chat_result("", [ToolCall(id="c1", name="file.read", arguments={})]),
+        chat_result(
+            "",
+            [ToolCall(id="c2", name="doc.generate_report", arguments={"title": "周报"})],
+        ),
+        chat_result("周报已生成。"),
+    ]
+    engine, _router, gate, ctx = build_engine_and_ctx(script)
+    events = collect_events(engine, ctx, gate)
+
+    plans = [item for item in events if item.event == "plan.updated"]
+    kernel = [item for item in plans if item.data.get("source") == "kernel"]
+    assert kernel, "两次工具调用后应补出内核兜底计划"
+    contents = [todo["content"] for todo in kernel[0].data["todos"]]
+    assert "读素材" in contents
+    assert "生成文件" in contents
+
+    # 收尾那一版里不该留一个永远转圈的步骤。
+    final_todos = plans[-1].data["todos"]
+    assert all(todo["status"] == "completed" for todo in final_todos)
+
+
+def test_kernel_plan_stays_quiet_for_single_action() -> None:
+    """只做成一件（哪怕重复几次）不给计划条：那张表只会让主对话更吵。"""
+    script = [
+        chat_result("", [ToolCall(id="c1", name="file.read", arguments={})]),
+        chat_result("材料看过了，本周重点是登录联调。"),
+    ]
+    engine, _router, gate, ctx = build_engine_and_ctx(script, message="这份材料讲了什么")
+    events = collect_events(engine, ctx, gate)
+
+    assert not [item for item in events if item.event == "plan.updated"]
+
+
+def test_second_deliverable_is_blocked_in_same_run() -> None:
+    """一轮只交一份：模型换模板再生成，第二份直接拦下，产物区只留一份。"""
+    script = [
+        chat_result("", [ToolCall(id="c1", name="file.read", arguments={})]),
+        chat_result(
+            "",
+            [ToolCall(id="c2", name="doc.generate_report", arguments={"title": "周报"})],
+        ),
+        chat_result(
+            "",
+            [ToolCall(id="c3", name="doc.generate_report", arguments={"title": "周报（重做）"})],
+        ),
+        chat_result("已生成。"),
+    ]
+    engine, _router, gate, ctx = build_engine_and_ctx(script)
+    events = collect_events(engine, ctx, gate)
+
+    artifacts = [item for item in events if item.event == "artifact.ready"]
+    assert len(artifacts) == 1, "同一轮不该出现第二份产物"
+
+    reports = [
+        item
+        for item in events
+        if item.event == "tool.finished" and item.data.get("tool") == "doc.generate_report"
+    ]
+    assert len(reports) == 2
+    assert reports[0].data["ok"] is True
+    assert reports[1].data["ok"] is False
+    assert reports[1].data["output"].get("reason") == "duplicate_deliverable"
+
+
+def test_disabled_python_tool_is_named_in_system_prompt() -> None:
+    """code.run_python 被停用时，要在提示词里明说不可用，别让模型白调一次。"""
+    engine, _router, _gate, ctx = build_engine_and_ctx([])
+    system = engine._stable_system(ctx, "deliver")
+
+    assert "code_run_python 这一轮不可用" in system
 

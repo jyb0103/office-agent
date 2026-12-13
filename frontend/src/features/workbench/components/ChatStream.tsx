@@ -135,12 +135,14 @@ function renderTraceItem(item: TimelineItem, superseded?: Set<string>): ReactNod
 /**
  * 按设置裁剪「过程」的可见度。
  * - full：原样全给；
- * - brief：只留计划主线，工具调用、旁白、推理全文都收走；
+ * - brief：内容一条不少，只是默认收起，要看得自己点开；
  * - off：一条都不留，对话里只剩回复与产物。
+ *
+ * brief 以前是把工具与推理整块剥掉，于是跑完只剩「思路」，用户以为执行明细和
+ * 深度思考丢了。可见度该由每层自己的折叠控制，不该让数据消失。
  */
 function filterTraces(traces: TimelineItem[], view: ThinkingView): TimelineItem[] {
   if (view === 'off') return [];
-  if (view === 'brief') return traces.filter((item) => item.kind === 'plan');
   return traces;
 }
 

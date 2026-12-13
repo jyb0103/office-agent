@@ -385,17 +385,23 @@ function DeepThoughtCard({
 
       {open ? (
         <>
-          {/* 只有这段纯文字带悬停边框：边框透明时不占视觉，移入才淡入。 */}
-          <div className="group/thought relative mt-0.5 rounded-[8px] border border-transparent px-2.5 py-1.5 transition-colors duration-200 hover:border-line hover:bg-surface-soft/30">
+          {/* 只有这段纯文字带悬停边框：边框透明时不占视觉，移入才淡入。
+              左边那道淡紫竖线常显，和「思路」的圆点区分开：这一块是推理原文。 */}
+          <div className="group/thought relative mt-0.5 rounded-[8px] border border-transparent border-l-2 border-l-[#8f9dff]/35 px-2.5 py-1.5 transition-colors duration-200 hover:border-line hover:bg-surface-soft/30">
             <div className="relative">
               <div
                 ref={scrollRef}
                 onScroll={syncScroll}
                 data-testid="deep-thought-scroll"
-                className="deep-thought-scroll max-h-[188px] overflow-y-auto overscroll-contain pr-6"
+                className="deep-thought-scroll max-h-[236px] overflow-y-auto overscroll-contain pr-6"
               >
                 <div ref={contentRef}>
                   {reasoning ? <DeepThought text={reasoning} active={active} /> : null}
+                  {/* 网页来源属于深度思考的一部分：展开这一块才看到它，
+                      关掉就跟着一起收起来，不再在外面单独摆一张卡。 */}
+                  {(web.searches.length > 0 || web.fetches.length > 0) && (
+                    <WebEvidence data={web} inline />
+                  )}
                 </div>
               </div>
 
@@ -426,8 +432,6 @@ function DeepThoughtCard({
               ) : null}
             </div>
           </div>
-
-          <WebEvidence data={web} />
         </>
       ) : null}
     </div>
@@ -524,9 +528,14 @@ export function ExecutionTrace({
 }) {
   const active = phase !== 'done';
   const [expanded, setExpanded] = useState(false);
-  const [activityOpen, setActivityOpen] = useState(false);
+  // 运行中默认摊开：用户此刻要看的就是「在计划什么、想到哪一步、查到了什么」，
+  // 只留一行状态等于把这三块都藏起来（以前要自己点一下才看得见，于是「思路
+  // 怎么只有一条」）。跑完之后这次运行会收起成「已完成 + 计时」，不占正文。
+  const [activityOpen, setActivityOpen] = useState(active);
   /** 工具明细默认按工具类型收敛；用户点「展开全部」才看重复检索行。 */
   const [detailsOpen, setDetailsOpen] = useState(false);
+  /** 完成态「执行明细」这一层：默认折叠成一行，点开才铺开工具行。 */
+  const [detailPanelOpen, setDetailPanelOpen] = useState(false);
   // 所有层级默认收起：运行中只露一行状态，深度思考点开再看；
   // 完成态外层也收起，点开后才能进入「继续处理任务过程 / 深度思考」。
   const [deepOpen, setDeepOpen] = useState(false);
@@ -539,6 +548,7 @@ export function ExecutionTrace({
     setExpanded(false);
     setDeepOpen(false);
     setDetailsOpen(false);
+    setDetailPanelOpen(false);
   }, [phase]);
 
   const toggleExpanded = () => {
@@ -624,22 +634,27 @@ export function ExecutionTrace({
       ? '推理摘录 · 公开网页已检索'
       : '推理摘录 · 判断过程';
 
-  const renderDetails = (hidePlan: boolean) => {
+  const renderDetails = (hidePlan: boolean, showHeading = true) => {
     const rows = hidePlan
       ? shownRows.filter((row) => !(latestPlan && row.detail.kind === 'plan'))
       : shownRows;
     if (rows.length === 0 && compactedDetails.hidden === 0) return null;
     return (
       <div className="w-full space-y-1.5">
-        {details.length > 4 ? (
+        {details.length > 4 && (showHeading || compactedDetails.hidden > 0) ? (
           <div className="flex items-center gap-2 px-0.5 text-[11px] text-faint">
-            <span>执行明细</span>
-            <span>{details.length} 次</span>
+            {/* 外层已经写了「执行明细 · N 次」时只留归并说明，避免同一行字出现两遍。 */}
+            {showHeading ? (
+              <>
+                <span>执行明细</span>
+                <span>{details.length} 次</span>
+              </>
+            ) : null}
             {/* 同一站点被搜了几次，折叠后只剩一行；这里说清「几次调用收成了几组」，
                 否则标题写 7 次、屏幕只有 4 行，看着像丢了一半。 */}
             {!detailsOpen && compactedDetails.hidden > 0 ? (
               <span className="text-faint/75">
-                · 归并为 {compactedDetails.items.length} 组
+                {showHeading ? '· ' : ''}归并为 {compactedDetails.items.length} 组
               </span>
             ) : null}
             {compactedDetails.hidden > 0 ? (
@@ -750,7 +765,7 @@ export function ExecutionTrace({
               <MicroThinking items={micros} active actions={microActions} flush />
             ) : null}
             {details.length > 0 ? renderDetails(true) : null}
-            {reasoning ? (
+            {reasoning || hasWeb ? (
               <DeepThoughtCard
                 reasoning={reasoning}
                 web={web}
@@ -759,9 +774,7 @@ export function ExecutionTrace({
                 open={deepOpen}
                 onToggle={() => setDeepOpen((value) => !value)}
               />
-            ) : (
-              <WebEvidence data={web} />
-            )}
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -802,13 +815,36 @@ export function ExecutionTrace({
             </div>
           ) : null}
 
+          {/* 执行明细跑完不再铺开：默认收成一行「执行明细 · N 次」，
+              想核对点一下才展开；否则一段检索就把正文推到屏幕外。 */}
           {details.length > 0 ? (
-            <div className="w-full pl-[27px] pr-1">{renderDetails(false)}</div>
+            <div className="w-full pl-[27px] pr-1">
+              <button
+                type="button"
+                onClick={() => setDetailPanelOpen((value) => !value)}
+                aria-expanded={detailPanelOpen}
+                className="group flex min-h-[24px] w-full items-center gap-2 rounded-[7px] px-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/35"
+              >
+                <span className="text-[12.5px] font-semibold tracking-[0.1px] text-ink-soft">
+                  执行明细
+                </span>
+                <span className="text-[11.5px] tabular-nums text-faint">{details.length} 次</span>
+                <IconChevronDown
+                  size={11}
+                  className={`ml-auto shrink-0 text-faint transition-transform ${
+                    detailPanelOpen ? '' : '-rotate-90'
+                  }`}
+                />
+              </button>
+              {detailPanelOpen ? (
+                <div className="mt-1.5">{renderDetails(false, false)}</div>
+              ) : null}
+            </div>
           ) : null}
 
           {/* 深度思考只保留卡片自己的标题行，点它才展开正文与来源；
               正文的悬停边框在 DeepThoughtCard 里，只包纯文字，不包来源卡。 */}
-          {reasoning ? (
+          {reasoning || hasWeb ? (
             <div className="w-full pl-[27px] pr-1">
               <DeepThoughtCard
                 reasoning={reasoning}
@@ -818,10 +854,6 @@ export function ExecutionTrace({
                 open={deepOpen}
                 onToggle={() => setDeepOpen((value) => !value)}
               />
-            </div>
-          ) : hasWeb ? (
-            <div className="w-full pl-[27px] pr-1">
-              <WebEvidence data={web} />
             </div>
           ) : null}
         </div>

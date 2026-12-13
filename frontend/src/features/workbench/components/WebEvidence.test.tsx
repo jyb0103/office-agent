@@ -282,4 +282,58 @@ describe('WebEvidence', () => {
     const { container } = render(<WebEvidence data={{ searches: [], fetches: [] }} />);
     expect(container.querySelector('[aria-label="网页来源"]')).toBeNull();
   });
+
+  it('校内站点拉不到原文：同站群来源标「原文打不开」，不再给死链', () => {
+    const failedFetch: TimelineItem = {
+      kind: 'tool',
+      id: 'f1',
+      tool: {
+        id: 'f1',
+        run_id: 'run_1',
+        tool: 'web.fetch',
+        ok: false,
+        risk: 'low',
+        summary: '',
+        duration_ms: 0,
+        input: { url: 'https://jwc.zknu.edu.cn/2026/1204/page.htm' },
+        output: null,
+        created_at: AT,
+      },
+    };
+    const data = collectWebEvidence([
+      toolItem('t1', 'web.search', {
+        ok: true,
+        query: '周口师范学院 官网',
+        engine: '360',
+        total: 2,
+        results: [
+          {
+            ref: 'r1',
+            title: '学校召开工程教育认证工作推进会',
+            url: 'https://www.zknu.edu.cn/main.htm',
+            source_tier: 1,
+            source_label: '官方/一手',
+          },
+          {
+            ref: 'r2',
+            title: '招聘流程解读',
+            url: 'https://www.zhihu.com/question/1',
+            source_tier: 3,
+            source_label: '社区/二手',
+          },
+        ],
+      }),
+      failedFetch,
+    ]);
+
+    expect(data.searches[0]?.results[0]?.blocked).toBe(true);
+    expect(data.searches[0]?.results[1]?.blocked).toBeUndefined();
+
+    render(<WebEvidence data={data} />);
+    expect(screen.getByText('原文打不开')).toBeTruthy();
+    expect(screen.getByText(/需要校内网络/)).toBeTruthy();
+    // 打不开的站点不给外链，避免点过去撞安全网关
+    expect(screen.queryByRole('link', { name: /学校召开工程教育认证工作推进会/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /招聘流程解读/ })).toBeTruthy();
+  });
 });

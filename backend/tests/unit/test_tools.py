@@ -435,6 +435,33 @@ def test_artifact_filename_carries_source_name(tmp_path: Path):
     assert first["filename"].split("_")[:2] == ["随笔", "文件摘要"]
 
 
+def test_summary_without_material_does_not_create_empty_file(tmp_path: Path):
+    """没有素材、也没写正文：不生成「文件摘要」空壳，免得被当成交付物。"""
+    ctx = _doc_context(tmp_path, "", [])
+
+    result = generate_report(ctx, template="summary")
+
+    assert result["ok"] is False
+    assert result["_summary"] == "没有可摘要的素材，未生成文件"
+    assert ctx.artifacts.items == []  # type: ignore[attr-defined]
+
+
+def test_body_doc_filename_follows_title(tmp_path: Path):
+    """模型自己写了正文：文件名只跟标题走，不叠素材名、也不叫「工作周报」。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["meeting_notes.docx"])
+
+    result = generate_report(
+        ctx,
+        title="2026 年寒假放假通知",
+        files=["meeting_notes.docx"],
+        body="## 放假安排\n\n具体时间以学校通知为准。",
+        doc_type="通知",
+    )
+
+    assert result["filename"].startswith("2026 年寒假放假通知_")
+    assert "meeting_notes" not in result["filename"]
+
+
 def test_source_name_drops_date_tail_and_keeps_brackets_whole(tmp_path: Path):
     """素材名末尾的日期去掉；截断时不把括号切成「（智慧能源」那种半截。"""
     ctx = _doc_context(tmp_path, ESSAY, ["24级软件工程（智慧能源）2026-10-26.docx"])
@@ -708,3 +735,21 @@ def test_summary_ignores_material_header_lines():
     parsed = _summary_sections("【走观秋.docx】\n" + ESSAY_FULL, ["走观秋.docx"])
     assert parsed["摘要"][0].startswith("《走观秋》")
     assert "【" not in parsed["摘要"][0]
+
+
+def test_text_stats_names_the_missing_file_and_available_uploads():
+    """模型拿产物名当素材名时，要说清「哪些没找到、本来有哪些」。"""
+    from types import SimpleNamespace
+
+    from app.tools.builtin.inspect_extra import text_stats
+
+    ctx = SimpleNamespace(
+        uploads=[SimpleNamespace(filename="meeting_notes.docx")],
+        find_uploads=lambda names=None: [],
+    )
+
+    result = text_stats(ctx, files=["meeting_notes_产品周会摘要.docx"])
+
+    assert result["ok"] is False
+    assert "没找到这些素材" in result["note"]
+    assert "meeting_notes.docx" in result["note"]

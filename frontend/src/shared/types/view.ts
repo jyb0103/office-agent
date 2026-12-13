@@ -30,6 +30,8 @@ export interface PlanSnapshot {
   task_title?: string;
   /** 当前阶段短句（如「正在核对结构」）；没有时用最近一次工具动作兜底 */
   stage?: string;
+  /** 计划来源：模型自己排的（默认）还是内核按已发生动作整理的兜底计划 */
+  source?: 'model' | 'kernel';
 }
 
 export interface ToolCallItem {

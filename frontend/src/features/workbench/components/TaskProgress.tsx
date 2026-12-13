@@ -1,4 +1,5 @@
 import { IconCheck, IconList } from '../../../shared/ui/Icons';
+import { Tooltip } from '../../../shared/ui/primitives';
 import type { PlanSnapshot } from '../../../shared/types/view';
 import type { PlanTodo } from '../../../shared/types/events';
 
@@ -58,6 +59,15 @@ export function TaskProgress({
         <span className="shrink-0 text-[12px] tabular-nums text-faint">
           {allDone ? `共 ${todos.length} 步 · 已完成` : `第 ${stepNumber} 步 / 共 ${todos.length} 步`}
         </span>
+        {plan.source === 'kernel' ? (
+          // 这份计划不是事前排的，是按已完成的动作回头整理的——明说，别让用户
+          // 以为模型一开始就想清楚了。
+          <Tooltip label="模型这一轮没提前排计划，这里按已经做完的操作整理" side="bottom">
+            <span className="shrink-0 cursor-default rounded-[5px] border border-line/70 px-1.5 py-[1px] text-[11px] leading-[14px] text-ink-soft">
+              按已发生动作整理
+            </span>
+          </Tooltip>
+        ) : null}
       </div>
 
       <ol className="relative mt-2 space-y-1">

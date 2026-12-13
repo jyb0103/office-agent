@@ -1375,6 +1375,9 @@ def render_pdf(
     "不给 body 时按素材自己的小节成文：素材写「一、退款率复盘」就是「一、退款率复盘」，"
     "素材没写的节不出现；连小节标题都没有才用最常见的周报分节（摘要/进展/数据/风险/下周计划）。"
     "结构由这一次的素材决定，不要每篇都套同一套。"
+    "**摘要不是纪要**：用户要「摘要/总结」时，body 只留 3–4 个由内容决定的标题，"
+    "不要把素材小节名整套抄来，也不要固定「会议概况/本周进展/风险与阻塞/下周计划/决议」五段；"
+    "没有内容的方面不设节。用户要「完整纪要」时才按议题、结论、待办展开。"
     "title 从内容里起（「退款率复盘」而不是「数据分析报告」），空着会取素材首行标题或素材名。"
     "subtitle 是标题下面那行小字（如「登录模块联调 · 结论先行」），空着就不显示。"
     "layout 选版式：report（默认，就是大标题居中、小节标题左起分档、正文空两格那种）/ "
@@ -1440,6 +1443,21 @@ def generate_report(
     figures = _figures_from_sources(sources) if template == "summary" else []
 
     body = _strip_source_notes((body or "").strip())
+    # 文件摘要必须真有东西可摘：没有素材、也没写正文/要点时，生成出来只是一张
+    # 写着「框架 · 待补素材」的空壳，模型却会把它当成交付物报给用户
+    # （2026-12-15 真跑：没有素材的一轮里凭空多出《文件摘要_2026-12-15.docx》）。
+    if (
+        template == "summary"
+        and not body
+        and not outline
+        and not (ctx.material_text or "").strip()
+        and not sources
+    ):
+        return {
+            "ok": False,
+            "error": "没有可摘要的素材：先让用户上传文件，或把摘要正文写进 body / outline",
+            "_summary": "没有可摘要的素材，未生成文件",
+        }
     # 模型写的摘要里也可能粘一句「来源：…」：成稿不要再出现出处
     llm_text = _strip_source_notes(ctx.llm_text or "")
     subtitle = (subtitle or "").strip()
@@ -1493,10 +1511,18 @@ def generate_report(
     format_spec = OUTPUT_FORMATS[output_format]
 
     prefix = TYPE_LABEL.get(template, safe_filename(str((custom or {}).get("name") or "自定义")))
+    # 模型自己写了正文时，文件名跟着标题走：一份《寒假放假通知》若还叫
+    # 「工作周报_2026-W51.docx」，用户会以为拿错了文件，模型也会以为模板没生效
+    # 再生成一遍（2026-12-15 真跑：通知正文被命名成工作周报，随后触发一次重做）。
+    if body and doc_title:
+        prefix = safe_filename(doc_title)
     date_part = week_label() if template == "weekly" else today[:10]
     # 顺序：素材名_类型_日期。素材名打头，产物列表里一眼就知道是哪份材料出的稿
+    # 模型自己写了正文时不再叠素材名：《meeting_notes_产品周会摘要_…》两个名字
+    # 串在一起，读起来像「素材文件」而不是成品；标题已经说明这是哪份东西。
+    lead = "" if (body and doc_title) else sources_label(sources)
     stem = safe_filename(
-        "_".join(part for part in (sources_label(sources), prefix, date_part) if part)
+        "_".join(part for part in (lead, prefix, date_part) if part)
     )
     path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
     meta = {

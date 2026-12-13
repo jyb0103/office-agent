@@ -230,8 +230,9 @@ REASONING_SUMMARY_MIN_CHARS = 16
 #:           折叠区做装饰，不产出任何东西。要换回模型版改这一行即可。
 REASONING_SUMMARY_MODE = "local"
 
-#: 本地抽取的单句上限。比模型摘要（2–3 句）短，正好一行放得下。
-REASONING_LOCAL_MAX_CHARS = 90
+#: 本地抽取的上限。按模型摘要的口径给到 2–3 句 / 240 字：原来 90 字
+#: 只够一句，用户读到的深度思考被压成一行行电报，AI 复述。
+REASONING_LOCAL_MAX_CHARS = 240
 #: 本地抽取的下限。单句 10 个字就能说清一件事，不需要模型摘要那样的 16 字。
 REASONING_LOCAL_MIN_CHARS = 8
 
@@ -1028,10 +1029,10 @@ def _conclusion_line(text: str, prefer_chinese: bool = True) -> str:
     body = " ".join((text or "").split())
     if not body:
         return ""
-    best = ""
-    best_score = 0
-    for raw in _MICRO_SENTENCE_SPLIT_RE.split(body):
-        sentence = (raw or "").strip()
+    scored: list[tuple[int, str, int]] = []
+    for index, raw in enumerate(_MICRO_SENTENCE_SPLIT_RE.split(body)):
+        # 句子自带句末标点，拼回去时又补一个「。」会变成「。。」，先剥掉。
+        sentence = (raw or "").strip().rstrip("。！？；;!?")
         if len(sentence) < 8:
             continue
         if prefer_chinese and not re.search(r"[\u4e00-\u9fff]", sentence):
@@ -1048,11 +1049,25 @@ def _conclusion_line(text: str, prefer_chinese: bool = True) -> str:
             score += 2
         if 12 <= len(sentence) <= 120:
             score += 1
-        if score > best_score:
-            best, best_score = sentence, score
+        scored.append((index, sentence, score))
+    if not scored:
+        return ""
+    best_index, best, best_score = max(scored, key=lambda item: item[2])
     if best_score < 2:
         return ""
-    return clamp_line(best, REASONING_LOCAL_MAX_CHARS)
+    # 一句往往只有结论、没有依据，读起来像断言。往后接一句同分的判断，
+    # 凑成 2–3 句、不超过 240 字，才像「想清楚了」而不是「冒出来一句」。
+    picked = [best]
+    for index, sentence, score in scored:
+        if index <= best_index or score < 2:
+            continue
+        candidate = "。".join(picked + [sentence])
+        if len(candidate) > REASONING_LOCAL_MAX_CHARS:
+            continue
+        picked.append(sentence)
+        if len(picked) >= 3:
+            break
+    return clamp_line("。".join(picked), REASONING_LOCAL_MAX_CHARS)
 
 
 def _local_reasoning_summaries(
@@ -1547,9 +1562,11 @@ RAG_RULES = """# 依据与引用（这一轮手上有素材，具体事实都要
   拿三个字直接搜命中不了，你会以为素材没写。"""
 
 DELIVERY_RULES = """# 交付约定（这一轮用户确实要你产出或改动东西）
-- 需要拆步骤时用 todo_write 排计划，**拆几步就写几步**：按这件事真实需要来，不设条数上限，也不要为了凑数硬加。
-  措辞写这一步具体做什么（「把行距统一成 1.5」而不是「处理文档」）。
-  一句话就能说清的活儿不要排计划，界面上那张表对用户没有信息量。中途发现原计划不对就重写，不必硬凑已完成。
+- 排计划按 system 里的判断走：交付文件、要动两个以上工具、素材不止一份要对照汇总、用户点名要步骤——占一条就用 todo_write。
+  **拆几步就写几步**：一步写一件能验收的事（「把行距统一成 1.5」而不是「处理文档」），不设条数上限，
+  也不许为凑数硬拆、不许把两件事并成一步。写完计划就把马上要做的那步标 in_progress，
+  做完改成 completed 并把下一步标 in_progress；中途换做法就重写整份，不要谎报「已完成」。
+  一句话问答、查一条信息、一次工具就收尾的活儿不要排计划，界面上那张表对用户没有信息量。
 - 用户要的是文件（「生成/写一份/整理成/周报/纪要/报告/文档/导出」）时，调用 doc_generate_report 产出文件，不能只在回复里给文本。
   「给一段文字」和「交一个文件」是两回事；用户没说要文件，就别生成文件。
 - 动手前先定手段，别先出一版再返工：模板渲染能直接满足的，用 doc_generate_report 一次成稿；
@@ -1559,6 +1576,7 @@ DELIVERY_RULES = """# 交付约定（这一轮用户确实要你产出或改动�
 - **一轮只交一份**：按【产物格式】出那一个文件就收手。不要同一份内容顺手再转成别的格式
   （出了 docx 又转一份 PDF、再存一份 TXT）——他要别格式会自己说；产物仓库里多出来的那几份
   只会让他分不清哪个是成品（用户 2026-11-16 反馈：「只让它生成一个目标文档，却多出很多」）。
+  **换模板重做也算第二份**：第一份不满意就说明哪里不对，等用户点名再重做，别在同一轮里再生成一个文件。
 - **中间稿别写进 $OA_OUTPUT_DIR**：那里每个文件都会登记成产物。中转正文、试排版、核对页数的
   副本写到 `$OA_TMP_DIR`（不进产物仓库）。以 `_` / `.` 开头、或名字里带 tmp / temp / probe /
   scratch 的文件系统也会跳过——但别指望兜底，养成写 tmp 的习惯。
@@ -1829,6 +1847,11 @@ class RealEngine:
         # 单次运行状态（run() 开头重置）
         # 计划只认模型自己写的那份：没有兜底步骤表，也就没有「内核拟好的草稿」
         self._use_model_plan = False
+        # 模型漏了 todo.write 时的兜底计划：只按已经发生的动作整理，不预测未来。
+        self._kernel_todos: list[dict[str, Any]] = []
+        self._action_log: list[list[Any]] = []
+        # 本轮已经交付的文档。按「一轮只交一份」拦第二份，见 _duplicate_doc_block。
+        self._delivered_docs: list[str] = []
         self._had_rejection = False
         self._stop_reason = "completed"
         self._abort = False
@@ -2150,16 +2173,17 @@ class RealEngine:
                 self._micro_step += 1
             else:
                 micro = ""
-            # 深度思考不在每步等模型：先把原始推理收着，收尾时一次批量整理。
-            # 运行中只显示从主模型话里取出的「思路」，深度稍后补；这样每步
-            # 不再多付一次 6–9 秒的串行摘要。
+            # 深度思考随步骤走：这一步想清楚了什么，当下就追加一段，运行中
+            # 折叠区是边跑边长出来的，不是跑完才补一段。
             if thinking_on and result.reasoning:
-                self._remember_reasoning(
+                async for depth_event in self._stream_step_reasoning(
+                    ctx,
+                    event,
                     step,
-                    self._message_id(ctx, f"reason{step}"),
                     result.reasoning,
                     tuple(call.name for call in result.tool_calls),
-                )
+                ):
+                    yield depth_event
             if micro:
                 async for micro_event in self._stream_micro(
                     ctx,
@@ -2213,11 +2237,9 @@ class RealEngine:
                 else:
                     # 没有工具要调了 → 这才是正式回复。深度摘要和回复是两条
                     # 独立的流：摘要先起跑，但不挡正式答复；答复流完后再收摘要。
+                    # 深度思考已经在每步实时发出，这里不再批量补一遍，
+                    # 否则跑完会多出一整份重复的复述。
                     batch_task = None
-                    if self._deep_enabled:
-                        batch_task = asyncio.create_task(
-                            self._prepare_batched_reasoning()
-                        )
                     reply_text = self._guard_reply(result.text)
                     async for engine_event in self._stream_text(
                         ctx,
@@ -2289,14 +2311,8 @@ class RealEngine:
         if self._abort:
             return
 
-        # 没走到「无工具最终答复」就收尾（步数/预算/空转）：深度思考也要补上，
-        # 否则用户只看到思路、看不到这轮到底怎么判断的。和正式回复分支一样，
-        # 摘要在后台起跑，不挡下面的自检 / 兜底 / 收尾文字。
+        # 深度思考已在每步实时发出，收尾不再批量补一遍（补了就是重复复述）。
         fallback_batch_task = None
-        if self._deep_enabled and self._reasoning_blocks:
-            fallback_batch_task = asyncio.create_task(
-                self._prepare_batched_reasoning()
-            )
 
         # 答复落地自检放在兜底之前：检的是模型自己写的那段话，不是内核补的交付说明。
         self._check_grounding(ctx, tool_ctx, last_text)
@@ -2350,9 +2366,12 @@ class RealEngine:
             self._mark_plan_done(tool_ctx)
             # 只收尾「模型自己排过」的那条计划：没排过就别在结束时凭空补一条，
             # 那样刚聊完的问答末尾会突然多出一块「全部步骤已完成」。
-            if self._use_model_plan:
-                final_plan = self._current_plan(tool_ctx)
-                yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=final_plan))
+            final_plan, plan_source = self._final_plan_payload(tool_ctx)
+            if final_plan:
+                payload = event(PLAN_UPDATED, todos=final_plan)
+                if plan_source:
+                    payload["source"] = plan_source
+                yield EngineEvent(PLAN_UPDATED, payload)
 
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         usage = router.usage_snapshot()
@@ -2633,6 +2652,15 @@ class RealEngine:
                 f"\n\n【产物格式】{output_format_label(ctx.output_format)}"
                 f"（format={ctx.output_format}）"
             )
+        # 停用的工具不该出现在提示词的口径里：系统提示第 6 条会让模型「模板做不了就
+        # 用 code_run_python」，而它可能在插件页被关着。不说明白，模型就会去调一个
+        # 根本没有的工具，白烧一步（2026-12-15 真跑：code.run_python 已停用仍被调用）。
+        if not self.tools.is_enabled("code.run_python"):
+            system += (
+                "\n\n【停用工具】code_run_python 这一轮不可用（用户在插件页关着它）："
+                "需要写脚本才能做的加工就别做，直接说明做不到并给替代方案；"
+                "不要调用它，也不要换名字重试。"
+            )
         _note_stable_prefix(system, delivery)
         return system
 
@@ -2856,6 +2884,96 @@ class RealEngine:
                 todo["status"] = "completed"
                 break
 
+    # ---- 内核兜底计划：模型漏了 todo.write 时，按已发生的动作整理 ----
+
+    # 这些工具不进计划步骤：它们本身是计划操作或环境探活，列出来只是噪音。
+    _PLAN_NOISE_TOOLS = {"todo.write", "todo.list", "mcp.servers"}
+
+    def _record_action(self, name: str, ok: bool) -> None:
+        """记下真正做成的动作，供兜底计划使用。
+
+        只记成功的：失败的那一步没产出任何东西，把它写成「已完成」是骗人。
+        """
+        if not ok or name in self._PLAN_NOISE_TOOLS:
+            return
+        for entry in self._action_log:
+            if entry[0] == name:
+                entry[1] += 1
+                return
+        self._action_log.append([name, 1])
+
+    def _kernel_plan_todos(self) -> list[dict[str, Any]]:
+        """按「已经发生的动作」拼计划：做过的标已完成，当前这一步只标正在整理答复。
+
+        不预测未来要做什么——没发生的步骤写上去就是编。
+        """
+        if not self._action_log:
+            return []
+        # 只做成一件（哪怕重复几次也算一件）不值得单开一块计划：一次检索也能
+        # 合并成一行的活儿，多这张表反而让主对话变吵。
+        if sum(count for _name, count in self._action_log) < 2:
+            return []
+        groups = list(self._action_log)
+        todos: list[dict[str, Any]] = []
+        prefix = ""
+        if len(groups) > 4:
+            # 动作太多时把前面的压成一条，避免计划条变成执行明细的翻版。
+            head = groups[:-4]
+            groups = groups[-4:]
+            prefix = f"前面 {sum(count for _name, count in head)} 项处理"
+        if prefix:
+            todos.append({"id": "k-summary", "content": prefix, "status": "completed"})
+        for index, (name, count) in enumerate(groups):
+            label = TOOL_VERB.get(name) or TOOL_VERB.get(name.replace("_", ".")) or name
+            content = f"{label} · {count} 次" if count > 1 else label
+            todos.append({"id": f"k-{index + 1}", "content": content, "status": "completed"})
+        todos.append({"id": "k-answer", "content": "整理结论并作答", "status": "in_progress"})
+        return todos
+
+    def _mark_kernel_done(self) -> None:
+        """收尾：兜底计划里最后那条「整理结论」标完成，不留一个永远转圈的步骤。"""
+        for todo in reversed(self._kernel_todos):
+            if todo.get("status") == "in_progress":
+                todo["status"] = "completed"
+                break
+
+    def _final_plan_payload(
+        self, tool_ctx: ToolContext
+    ) -> tuple[list[dict[str, Any]] | None, str | None]:
+        """收尾时要发的计划：优先模型的，其次内核兜底的，都没有就不发。"""
+        if self._use_model_plan:
+            return self._current_plan(tool_ctx), None
+        if self._kernel_todos:
+            self._mark_kernel_done()
+            return self._kernel_todos, "kernel"
+        return None, None
+
+    # ---- 交付物数量：一轮只交一份 ----
+
+    #: 用户明确要「多份」的说法。命中才允许同一轮生成第二个文档。
+    _MULTI_DOC_RE = re.compile(
+        r"(两|三|四|五|几|多)份|各一份|各来一份|分别生成|分别导出|分别做|两个版本|两版|多种格式|每种格式|都生成|各生成"
+    )
+
+    def _duplicate_doc_block(self, message: str) -> tuple[str, str] | None:
+        """本轮已经交过文档，又调 doc.generate_report：拦下，别在产物区堆副本。
+
+        模型常见于「第一份不满意 → 换个模板再生成」，结果是三份内容相同的文件，
+        用户根本分不清哪份是成品。要重做就等下一轮（用户开口说改哪处再生成）。
+        """
+        if not self._delivered_docs:
+            return None
+        if self._MULTI_DOC_RE.search(message or ""):
+            return None
+        first = self._delivered_docs[0]
+        reason = f"本轮已经交付《{first}》，不再生成第二份"
+        guidance = (
+            f"本轮已经有产物《{first}》。按「一轮只交一份」，不要再生成新文件："
+            "要改就在回复里说明改哪处，等用户下一轮点名再重做。"
+            "如果用户明确要两份/多种格式，他会自己说。"
+        )
+        return reason, guidance
+
     # ================= 工具调用 =================
     def _web_budget_block(self, name: str, args: dict[str, Any]) -> str | None:
         """公网检索的体验预算：重复的不做，超过上限的也不做。
@@ -3060,6 +3178,55 @@ class RealEngine:
             )
             return
 
+        # 产物数量门禁：一轮只交一份。模型换模板/补格式再生成一份，产物区就会
+        # 出现名字不同、内容相同的副本，用户分不清哪个是成品（2026-12-15 真跑：
+        # 同一轮出了 3 份 docx）。这里拦第二次，把「去改那一份」说清楚。
+        if spec.name == "doc.generate_report":
+            duplicate = self._duplicate_doc_block(ctx.message)
+            if duplicate:
+                reason, guidance = duplicate
+                yield EngineEvent(
+                    TOOL_STARTED,
+                    event(
+                        TOOL_STARTED,
+                        tool=spec.name,
+                        risk=spec.risk.value,
+                        input=sanitize(args),
+                        step=step,
+                    ),
+                )
+                yield EngineEvent(
+                    TOOL_FINISHED,
+                    event(
+                        TOOL_FINISHED,
+                        tool=spec.name,
+                        ok=False,
+                        risk=spec.risk.value,
+                        summary=reason,
+                        duration_ms=0,
+                        input=sanitize(args),
+                        output={
+                            "skipped": True,
+                            "reason": "duplicate_deliverable",
+                            "delivered": list(self._delivered_docs),
+                        },
+                        artifact_id=None,
+                        step=step,
+                    ),
+                )
+                messages.append(
+                    self._tool_message(
+                        call_id,
+                        {
+                            "ok": False,
+                            "skipped": True,
+                            "reason": "duplicate_deliverable",
+                            "message": guidance,
+                        },
+                    )
+                )
+                return
+
         # 写权限门控：唯一的关口。它问的是「他到底让你做了没有」——不成立时
         # 这一步直接不做，回一句说明给模型，让它改成先讲打算，而不是把选择权
         # 再抛回给用户（那是两次打扰：先拦一次，再让他点一次「授权」）。
@@ -3229,6 +3396,10 @@ class RealEngine:
                 self._failed_web_hosts.add(failed_host)
         duration_ms = int((time.perf_counter() - tool_started) * 1000)
         artifact_id = output.get("artifact_id")
+        if ok and spec.name == "doc.generate_report":
+            delivered = str(output.get("filename") or output.get("title") or "文档")
+            if delivered not in self._delivered_docs:
+                self._delivered_docs.append(delivered)
         finished = event(
             TOOL_FINISHED,
             tool=spec.name,
@@ -3287,6 +3458,7 @@ class RealEngine:
                     yield engine_event
 
         self._called_tools.add(spec.name)
+        self._record_action(spec.name, ok)
         observation = self._observation(output, summary, ok)
         if spec.name == "file.read" and ok and raw_result is not None:
             observation = self._material_observation(
@@ -3299,6 +3471,8 @@ class RealEngine:
         # 不再由内核按「调了哪个工具」猜进度（读一次文件就勾掉一步，那不是真进度）。
         if spec.name == "todo.write" and tool_ctx.todos:
             self._use_model_plan = True
+            # 模型自己排的计划优先：内核那份兜底直接作废，别让两套步骤打架。
+            self._kernel_todos = []
             yield EngineEvent(
                 PLAN_UPDATED,
                 event(
@@ -3308,6 +3482,13 @@ class RealEngine:
                     # 所以这里只带计划本身；阶段由后续 tool 事件在前端补出。
                 ),
             )
+        elif not self._use_model_plan and not self._had_rejection:
+            # 模型没排计划、但这轮已经真做了两件以上的事：按已发生的动作补一份，
+            # 标 source=kernel，界面上明写「按已发生动作整理」，不冒充事前计划。
+            todos = self._kernel_plan_todos()
+            if todos:
+                self._kernel_todos = todos
+                yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=todos, source="kernel"))
 
     async def _reliability_fallback(
         self,
@@ -3512,8 +3693,12 @@ class RealEngine:
         ):
             yield engine_event
         self._mark_plan_done(tool_ctx)
-        if self._use_model_plan:
-            yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=self._current_plan(tool_ctx)))
+        final_plan, plan_source = self._final_plan_payload(tool_ctx)
+        if final_plan:
+            payload = event(PLAN_UPDATED, todos=final_plan)
+            if plan_source:
+                payload["source"] = plan_source
+            yield EngineEvent(PLAN_UPDATED, payload)
         usage = self.router.usage_snapshot()
         yield EngineEvent(
             RUN_COMPLETED,
@@ -3624,20 +3809,18 @@ class RealEngine:
         把标题写成「原始推理摘录」，不冒充成品摘要。
         """
         if summary.strip():
-            cleaned = strip_for_reasoning(
-                summary, fallback="这一步有几处页面没打开，先用搜索摘要核对。"
-            )
+            # 抽不到就让它空着：以前这里塞「这一步有几处页面没打开，先用搜索
+            # 摘要核对」当兜底，等于让深度区自己编一条没发生过的判断。
+            cleaned = strip_for_reasoning(summary, fallback="")
             # 来源有两种：模型复述（2–3 句，比 16 字长得多）和本地抽取
-            # （单句，10 来个字就说清一件事）。门槛按短的那种定，否则本地
-            # 抽取的有效判断会被这里二次砍掉，深度区直接空掉。
+            # （2–3 句、≤240 字）。门槛按短的那种定，否则本地抽取的有效判断
+            # 会被这里二次砍掉，深度区直接空掉。
             min_chars = REASONING_LOCAL_MIN_CHARS
         else:
             localized = await self._localize_reasoning(text.strip())
             if not localized:
                 return
-            cleaned = strip_for_reasoning(
-                localized, fallback="这一步有几处页面没打开，先用搜索摘要核对。"
-            )
+            cleaned = strip_for_reasoning(localized, fallback="")
             min_chars = 40
         cleaned = self._drop_repeated_reasoning(cleaned)
         if not cleaned or len(cleaned) < min_chars:
@@ -3679,16 +3862,56 @@ class RealEngine:
                 return line
         for name in names:
             if prefer_chinese:
-                label = TOOL_VERB.get(name, "处理下一步")
+                label = TOOL_VERB.get(name, "")
             else:
-                label = TOOL_VERB_EN.get(name, "take the next step")
-            labels.append(label)
+                label = TOOL_VERB_EN.get(name, "")
+            if label:
+                labels.append(label)
         if labels:
             unique = list(dict.fromkeys(labels))
             lead = "这一步先" if prefer_chinese else "Next, "
             separator = "、" if prefer_chinese else ", "
             return clamp_line(lead + separator.join(unique), 40)
+        # 连工具动词都没登记：宁可这一步不出思路，也别给「这一步先处理下一步」
+        # 这种谁看都等于没说的句子。它是模型没写正文时留下的空转，不是判断。
         return ""
+
+    async def _stream_step_reasoning(
+        self,
+        ctx: RunContext,
+        event: Any,
+        step: int,
+        reasoning: str,
+        tool_names: tuple[str, ...] = (),
+    ) -> AsyncIterator[EngineEvent]:
+        """这一步的深度思考，当下就发，不等收尾批量整理。
+
+        以前原始推理全收在内存里，整轮结束才统一摘一次（`_settle_batched_
+        reasoning`）：界面上「深度思考」于是只在跑完之后出现，运行中只剩
+        「思路」，用户会以为深度思考被删了。现在每步抽 2–3 句、≤240 字，
+        边跑边追加；抽不到就这一步不出现，不留编造的兜底句。
+        """
+        text = " ".join((reasoning or "").split())
+        if not text:
+            return
+        block = (
+            step,
+            self._message_id(ctx, f"reason{step}"),
+            text[:REASONING_COLLECT_BLOCK_CHARS],
+            tuple(tool_names),
+        )
+        for _step, message_id, summary in _local_reasoning_summaries(
+            [block], self._prefer_chinese
+        ):
+            async for depth_event in self._stream_reasoning(
+                ctx,
+                event,
+                "",
+                message_id,
+                step,
+                summary=summary,
+            ):
+                yield depth_event
 
     def _remember_reasoning(
         self,
@@ -4045,6 +4268,9 @@ class RealEngine:
         #   在模型开口之前就把「这活分几步」定死了。）
         self._prefer_chinese = prefers_chinese(message)
         self._use_model_plan = False
+        self._kernel_todos = []
+        self._action_log = []
+        self._delivered_docs = []
         self._had_rejection = False
         self._stop_reason = "completed"
         self._abort = False
