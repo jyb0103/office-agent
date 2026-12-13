@@ -136,7 +136,9 @@ def test_full_run_completes_in_one_go(client: httpx.Client):
     assert generated[0]["sources"] == ["会议记录.docx"]
 
     replay = client.get(f"/api/v1/runs/{run_id}/events", params={"after": 0}).json()
-    assert len(replay["events"]) == len(events)
+    # 增量帧只推流不落库，回放拿到的是全部状态帧（数量题为「流里非 delta 的条数」）
+    status_count = sum(1 for name, _data in events if not name.endswith(".delta"))
+    assert len(replay["events"]) == status_count
 
 
 def test_thread_detail_exposes_uploads_for_right_panel(client: httpx.Client):

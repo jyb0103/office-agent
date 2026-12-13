@@ -7,6 +7,7 @@ import mimetypes
 import os
 import platform
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -17,6 +18,7 @@ from typing import Any
 
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
+from ..core.paths import DATA_ROOT
 from ..core.security import (
     SUPPORTED_UPLOAD_EXTS,
     UploadLimits,
@@ -82,6 +84,19 @@ def _inline_md(text: str) -> str:
         escaped,
     )
     return escaped
+
+
+def _ffmpeg_exe() -> str:
+    """找 ffmpeg：PATH 优先，其次 imageio-ffmpeg 随包带的那个。"""
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return ""
 
 
 def _open_with_system(path: Path) -> tuple[bool, str | None]:
@@ -606,6 +621,56 @@ class ArtifactService:
         if not path.exists():
             raise AppError(ErrorCode.NOT_FOUND, "产物文件不存在（可能已被删除）")
         return path, artifact.filename, _media_type(artifact.filename, artifact.content_type)
+
+    def thumbnail(self, artifact_id: str) -> Path:
+        """视频产物的封面：抽第 1 帧存成 jpg，之后一直用缓存。
+
+        为什么在后端抽：右栏一次最多摆 6 个格子，前端每格挂一个 `<video>`
+        只为显示一帧，十几个视频时解码器内存很可观；后端抽一次存盘，
+        前端就是普通 `<img>`，切会话回来直接吃浏览器缓存。
+        """
+        artifact = self.get(artifact_id)
+        if artifact.type != ArtifactType.VIDEO.value:
+            raise AppError(ErrorCode.BAD_REQUEST, "只有视频产物可以抽封面")
+        source = Path(artifact.path)
+        if not source.exists():
+            raise AppError(ErrorCode.NOT_FOUND, "产物文件不存在（可能已被删除）")
+
+        target = DATA_ROOT / "cache" / "thumbs" / f"{artifact.id}.jpg"
+        if target.exists() and target.stat().st_mtime >= source.stat().st_mtime:
+            return target
+        ffmpeg = _ffmpeg_exe()
+        if not ffmpeg:
+            raise AppError(ErrorCode.NOT_FOUND, "机器上没有 ffmpeg，抽不了封面")
+        target.parent.mkdir(parents=True, exist_ok=True)
+
+        # 先取 0.4 秒：避开片头的黑场与淡入；短片取不到时退回第 0 帧重试。
+        for seek in ("0.4", "0"):
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-y",
+                    "-loglevel",
+                    "error",
+                    "-ss",
+                    seek,
+                    "-i",
+                    str(source),
+                    "-frames:v",
+                    "1",
+                    "-vf",
+                    "scale=320:-2",
+                    "-q:v",
+                    "4",
+                    str(target),
+                ],
+                check=False,
+                capture_output=True,
+                timeout=20,
+            )
+            if target.exists() and target.stat().st_size > 0:
+                return target
+        raise AppError(ErrorCode.NOT_FOUND, "这一帧没抽出来（视频可能损坏）")
 
     def preview(self, artifact_id: str) -> str:
         artifact = self.get(artifact_id)

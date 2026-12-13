@@ -195,7 +195,14 @@ export function RightPanel({
                     {visible.map((artifact) => {
                       const style = artifactTypeStyle(artifact.type);
                       const Icon = style.icon;
-                      const thumb = artifact.type === 'image' ? inlineSrc(artifact.download_url) : '';
+                      // 图片用原图；视频用后端抽的封面（后端起 ffmpeg 抽帧，磁盘缓存）。
+                      // 视频格不再挂 <video>：一行三格，六格就是六个解码器，只为显示一帧。
+                      const thumb =
+                        artifact.type === 'image'
+                          ? inlineSrc(artifact.download_url)
+                          : artifact.type === 'video'
+                            ? artifactsApi.artifactThumbnailUrl(artifact.artifact_id)
+                            : '';
                       return (
                         <div
                           key={artifact.artifact_id}
@@ -241,8 +248,10 @@ export function RightPanel({
 
                           {/* 这一层只负责显隐，不接指针：它铺满整格，一旦能接点击，
                               用户在格子中央按下去就会落在两个图标之间的空隙上，什么也不会发生。
-                              能点的只有里面那两枚按钮。 */}
-                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                              能点的只有里面那两枚按钮。
+                              位置贴右：有了封面之后，格子中央是画面主体（人脸、字幕、标题），
+                              操作条压在那儿会挡内容；靠右一条窄带是构图上的空区。 */}
+                          <span className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-1 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                             <span
                               role="toolbar"
                               aria-label={`${artifact.filename} 的操作`}
@@ -252,7 +261,7 @@ export function RightPanel({
                                 type="button"
                                 aria-label="预览"
                                 onClick={() => setPreviewing(artifact)}
-                                className="pointer-events-auto grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+                                className="pointer-events-none grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors group-hover:pointer-events-auto group-focus-within:pointer-events-auto hover:bg-surface-hover hover:text-ink"
                               >
                                 <IconEye size={11} />
                               </button>
@@ -260,7 +269,7 @@ export function RightPanel({
                                 type="button"
                                 aria-label="下载"
                                 onClick={() => void saveArtifact(artifact)}
-                                className="pointer-events-auto grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+                                className="pointer-events-none grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors group-hover:pointer-events-auto group-focus-within:pointer-events-auto hover:bg-surface-hover hover:text-ink"
                               >
                                 <IconDownload size={11} />
                               </button>

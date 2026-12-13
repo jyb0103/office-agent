@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -148,6 +149,28 @@ async def download_artifact(
         # 默认 attachment 是「下载」该有的行为；但预览 iframe 拉同一个地址时，
         # attachment 会让浏览器直接落盘（点预览变成自动下载），所以预览走 inline。
         content_disposition_type="inline" if inline else "attachment",
+    )
+
+
+@router.get(
+    "/artifacts/{artifact_id}/thumbnail",
+    response_model=None,
+    status_code=status.HTTP_200_OK,
+    summary="视频封面（抽第 1 帧，磁盘缓存）",
+    responses={400: {"description": "该产物不是视频"}, 404: {"description": "文件或 ffmpeg 不可用"}},
+)
+async def artifact_thumbnail(artifact_id: str, container: ContainerDep) -> FileResponse:
+    """右栏媒体格用它当封面。
+
+    抽帧是同步阻塞（起 ffmpeg 进程），放线程池：一个 4K 视频解码一帧要几百毫秒，
+    在事件循环里做会把 SSE 心跳一起卡住。
+    """
+    path = await asyncio.to_thread(container.artifacts.thumbnail, artifact_id)
+    return FileResponse(
+        path=str(path),
+        media_type="image/jpeg",
+        # 同一产物的封面不会变：让浏览器直接吃缓存，切会话回来不闪。
+        headers={"Cache-Control": "public, max-age=86400"},
     )
 
 

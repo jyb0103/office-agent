@@ -214,6 +214,14 @@ export const artifactsApi = {
   },
 
   /**
+   * 视频封面地址：后端抽第 1 帧存成 jpg，长期缓存。
+   * 右栏媒体格用它当底图——比每格挂一个 <video> 省解码器内存。
+   */
+  artifactThumbnailUrl(artifactId: string): string {
+    return `${API_V1_BASE}/artifacts/${encodeId(artifactId)}/thumbnail`;
+  },
+
+  /**
    * 内联地址：同一个下载接口加 `inline=1`，让 Content-Disposition 变成 inline。
    * 预览 iframe 必须用它——默认的 attachment 会让浏览器直接下载 PDF，点了「预览」反而落盘。
    */

@@ -117,14 +117,15 @@ def test_run_detail_after_completion(api_client, completed_run: dict):
 
 def test_run_events_json_matches_stream(api_client, completed_run: dict):
     stored = api_client.get(f"{RUNS}/{completed_run['run_id']}/events").json()["events"]
-    streamed = [
-        {"event": name, "seq": seq, "data": data}
-        for name, seq, data in completed_run["frames"]
-        if name != "run.started"
-    ]
+    frames = [(name, seq) for name, seq, _data in completed_run["frames"]]
     assert len(stored) >= 1
     assert [item["seq"] for item in stored] == sorted(item["seq"] for item in stored)
-    assert len(stored) >= len(streamed) * 0.5
+    # 增量帧（*.delta）只推流不落库，所以「存 == 流」不再成立。
+    # 现在的契约是两句话：存的每一条都真实发生过；每一条状态帧都存了。
+    stored_pairs = {(item["event"], item["seq"]) for item in stored}
+    assert stored_pairs <= set(frames)
+    status_pairs = {(name, seq) for name, seq in frames if not name.endswith(".delta")}
+    assert stored_pairs == status_pairs
 
 
 def test_events_after_filter(api_client, completed_run: dict):

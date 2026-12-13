@@ -23,6 +23,7 @@ vi.mock('../../artifacts', () => ({
   artifactsApi: {
     artifactDownloadUrl: (id: string) => `/api/v1/artifacts/${id}/download`,
     artifactInlineUrl: (id: string) => `/api/v1/artifacts/${id}/inline`,
+    artifactThumbnailUrl: (id: string) => `/api/v1/artifacts/${id}/thumbnail`,
   },
 }));
 
@@ -154,7 +155,7 @@ describe('RightPanel', () => {
     expect(tip.textContent).toContain('定位到本会话');
   });
 
-  it('图片格拿 inline 地址当缩略图，视频格留类型图标并挂「视频」角标', () => {
+  it('图片格拿 inline 地址当缩略图，视频格用后端抽的封面', () => {
     const { container } = renderPanel({
       artifacts: [
         makeArtifact({
@@ -169,10 +170,12 @@ describe('RightPanel', () => {
 
     expect(screen.getByText('图片与视频')).toBeTruthy();
     const imgs = [...container.querySelectorAll('img')];
-    // 视频不做缩略图（抽帧要额外解码），只有图片那一格挂 <img>
-    expect(imgs).toHaveLength(1);
+    // 两格都挂 <img>：图片走原图，视频走后端封面（ffmpeg 抽第一帧）。
+    // 视频格不再挂 <video>——一行三格，六格就是六个解码器只为显示一帧。
+    expect(imgs).toHaveLength(2);
     // attachment 会让浏览器当附件处理，必须追加 inline=1 才按图片渲染；已有查询串用 & 续接
     expect(imgs[0]?.getAttribute('src')).toBe('/api/v1/artifacts/ar_img/download?token=x&inline=1');
+    expect(imgs[1]?.getAttribute('src')).toBe('/api/v1/artifacts/ar_vid/thumbnail');
     expect(screen.getByText('视频')).toBeTruthy();
   });
 
