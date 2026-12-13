@@ -51,7 +51,7 @@ function drawer(run: Record<string, unknown>): AuditViewState {
 const noop = vi.fn();
 
 describe('AuditDrawer 调用回执', () => {
-  it('真实调用摆出供应商请求 id，并标注几次带回执', () => {
+  it('真实调用只报次数，完整请求 id 收在悬停提示里', () => {
     render(
       <AuditDrawer
         audit={drawer({
@@ -64,10 +64,10 @@ describe('AuditDrawer 调用回执', () => {
       />,
     );
 
-    expect(screen.getByText('请求 id')).toBeTruthy();
-    // 只露前 8 位，完整值放在 title 里，不把一眼看不完的 uuid 糊一屏
-    const chip = screen.getByTitle('db7bcb64-d901-4e91-a749-0abd8a32dff5');
-    expect(chip).toHaveTextContent('db7bcb64…');
+    // 一排 uuid 糊在脸上没人看，只报「几次请求」；要拿去控制台对账，悬停看完整值
+    expect(screen.getByText('1 次请求')).toBeTruthy();
+    const holder = screen.getByTitle('db7bcb64-d901-4e91-a749-0abd8a32dff5');
+    expect(holder).toHaveTextContent('1 次请求');
     expect(screen.getByText('2/2 次带回执')).toBeTruthy();
   });
 

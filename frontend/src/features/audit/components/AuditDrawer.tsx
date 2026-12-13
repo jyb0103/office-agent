@@ -18,10 +18,8 @@ import type { AuditViewState } from '../../../shared/types/view';
 
 function AuditRunRow({
   run,
-  traceId,
 }: {
   run: NonNullable<AuditViewState['data']>['runs'][number];
-  traceId?: string;
 }) {
   const status = run.status ?? 'unknown';
   const approvals = (run.approvals ?? []) as Array<{
@@ -51,9 +49,6 @@ function AuditRunRow({
         {run.started_at ? (
           <span className="text-caption text-faint">{formatDateTime(run.started_at)}</span>
         ) : null}
-        {traceId ? (
-          <span className="ml-auto font-mono text-caption text-faint">trace: {traceId}</span>
-        ) : null}
       </div>
 
       <div className="mt-2 grid grid-cols-3 gap-2 text-caption">
@@ -80,24 +75,20 @@ function AuditRunRow({
 
       {isReal ? (
         <div className="mt-1.5 flex flex-wrap items-center gap-1 text-caption">
-          <span className="text-faint">请求 id</span>
           {requestIds.length > 0 ? (
-            requestIds.map((id) => (
-              <span
-                key={id}
-                title={id}
-                className="rounded-chip bg-surface-sunken px-1 py-px font-mono text-[calc(10px*var(--font-scale))] text-ink-soft"
-              >
-                {id.length > 8 ? `${id.slice(0, 8)}…` : id}
-              </span>
-            ))
+            <span className="text-faint" title={requestIds.join('\n')}>
+              {requestIds.length} 次请求
+            </span>
           ) : (
             <span className="text-warn">这次没拿到回执（未真正打到官方接口？）</span>
           )}
           {calls > 0 ? (
-            <span className={verified >= calls ? 'text-ok' : 'text-warn'}>
-              {verified}/{calls} 次带回执
-            </span>
+            <>
+              <span className="text-faint">·</span>
+              <span className={verified >= calls ? 'text-ok' : 'text-warn'}>
+                {verified}/{calls} 次带回执
+              </span>
+            </>
           ) : null}
         </div>
       ) : (
@@ -124,17 +115,26 @@ function AuditRunRow({
       ) : null}
 
       {artifacts.length > 0 ? (
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {artifacts.map((artifact) => (
-            <span
-              key={artifact.artifact_id ?? artifact.filename}
-              className="inline-flex items-center gap-1 rounded-chip border border-line bg-surface-soft px-1.5 py-[1px] text-caption text-ink-soft"
-            >
-              <IconDownload size={10} />
-              {artifact.filename ?? artifact.artifact_id}
-            </span>
-          ))}
-        </div>
+        <>
+          {/* 产物一多就压成一块定高区：超过两条就滚，别把弹窗撑成一面墙。
+              超出时补一行计数，否则用户看不出底下还压着东西。 */}
+          {artifacts.length > 6 ? (
+            <div className="mt-2 text-caption text-faint">产物 {artifacts.length} 个 · 可滚动</div>
+          ) : null}
+          <div
+            className={`${artifacts.length > 6 ? 'mt-1' : 'mt-2'} flex max-h-[76px] flex-wrap gap-1.5 overflow-y-auto pr-1`}
+          >
+            {artifacts.map((artifact) => (
+              <span
+                key={artifact.artifact_id ?? artifact.filename}
+                className="inline-flex items-center gap-1 rounded-chip border border-line bg-surface-soft px-1.5 py-[1px] text-caption text-ink-soft"
+              >
+                <IconDownload size={10} />
+                {artifact.filename ?? artifact.artifact_id}
+              </span>
+            ))}
+          </div>
+        </>
       ) : null}
     </Card>
   );
@@ -175,14 +175,11 @@ export function AuditDrawer({
         className="modal-backdrop absolute inset-0 cursor-default bg-[#101828]/40 backdrop-blur-[1px]"
         onClick={onClose}
       />
-      <div className="modal-panel rise-in relative flex max-h-[82vh] w-full max-w-[680px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-pop">
+      <div className="modal-panel rise-in relative flex max-h-[74vh] w-full max-w-[560px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-pop">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
           <span className="text-regular font-semibold text-ink">审计记录</span>
-          <span className="text-caption text-faint">GET /api/threads/:id/audit</span>
           {audit.data?.trace_id ? (
-            <span className="ml-1 font-mono text-caption text-faint">
-              trace: {audit.data.trace_id}
-            </span>
+            <span className="font-mono text-caption text-faint">trace: {audit.data.trace_id}</span>
           ) : null}
           <IconButton label="关闭" wrapperClassName="ml-auto" onClick={onClose}>
             <IconX size={16} />
@@ -203,14 +200,11 @@ export function AuditDrawer({
               hint="完成一次任务后自动记录运行摘要、耗用与产物"
             />
           ) : (
-            runs.map((run) => (
-              <AuditRunRow key={run.run_id} run={run} traceId={audit.data?.trace_id} />
-            ))
+            runs.map((run) => <AuditRunRow key={run.run_id} run={run} />)
           )}
         </div>
 
-        <div className="flex shrink-0 items-center justify-between border-t border-line px-4 py-2.5">
-          <span className="text-caption text-faint">审计包含运行摘要、耗用明细与产物清单</span>
+        <div className="flex shrink-0 items-center justify-end border-t border-line px-4 py-2.5">
           <Button variant="secondary" size="sm" onClick={onClose}>
             关闭
           </Button>

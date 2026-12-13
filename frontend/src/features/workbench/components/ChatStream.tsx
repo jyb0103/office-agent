@@ -231,7 +231,7 @@ export function ChatStream({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="h-full overflow-y-auto overscroll-contain px-gutter pt-[clamp(0.75rem,2.4vh,1.5rem)] pb-[clamp(0.5rem,1.6vh,1rem)]"
+        className="scroll-hidden h-full overflow-y-auto overscroll-contain px-gutter pt-[clamp(0.75rem,2.4vh,1.5rem)] pb-[clamp(0.5rem,1.6vh,1rem)]"
         data-testid="chat-stream"
       >
         {/* 一轮一个块：正文在上、思考过程在下，条目间距同步收紧，一屏能看到更多上下文 */}

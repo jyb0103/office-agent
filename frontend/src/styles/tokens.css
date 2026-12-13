@@ -477,6 +477,19 @@ html.dark {
     background-clip: padding-box;
   }
 
+  /* 整条滚动条都不画。Windows 上 scrollbar-width: thin 会画成 11px 宽、
+     上下各带一个三角箭头的窄条，贴在对话区边上很扎眼；这里直接不画。
+     只影响视觉，滚轮、触控板、键盘翻页、程序里的 scrollTop 全都照常。 */
+  .scroll-hidden {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scroll-hidden::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+
   button {
     cursor: pointer;
   }
