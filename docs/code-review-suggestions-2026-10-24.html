@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>office-agent-mvp 代码审查与修改建议（2026-10-24）</title>
+<style>
+  :root {
+    --ink: #1f2430; --ink-soft: #4b5563; --faint: #8a93a6;
+    --line: #e5e9f0; --bg: #f7f8fa; --surface: #ffffff;
+    --brand: #2563eb; --brand-soft: #e8effc;
+    --p0: #dc2626; --p0-soft: #fee2e2;
+    --p1: #d97706; --p1-soft: #fef3c7;
+    --p2: #2563eb; --p2-soft: #dbeafe;
+    --ok: #16a34a; --ok-soft: #dcfce7;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; background: var(--bg); color: var(--ink); line-height: 1.65; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 24px; }
+  h1 { font-size: 26px; letter-spacing: -0.01em; }
+  .sub { color: var(--ink-soft); margin-top: 6px; font-size: 14px; }
+  .concl { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  .pill { border-radius: 999px; padding: 5px 14px; font-size: 13px; font-weight: 600; }
+  .pill.p0 { background: var(--p0-soft); color: var(--p0); }
+  .pill.p1 { background: var(--p1-soft); color: var(--p1); }
+  .pill.p2 { background: var(--p2-soft); color: var(--p2); }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  h2 { font-size: 19px; margin: 36px 0 14px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 8px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card .num { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .lbl { color: var(--ink-soft); font-size: 13px; margin-top: 2px; }
+  .card.p0 .num { color: var(--p0); } .card.p1 .num { color: var(--p1); } .card.p2 .num { color: var(--p2); }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0 8px; }
+  .chart { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .chart h3 { font-size: 14px; color: var(--ink-soft); font-weight: 600; margin-bottom: 8px; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border-radius: 12px; overflow: hidden; font-size: 13.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { background: #f1f4f9; font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  code { background: #eef1f6; border-radius: 4px; padding: 1px 6px; font-size: 12.5px; font-family: Consolas, Menlo, monospace; }
+  .tag { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 12px; font-weight: 600; margin-right: 6px; }
+  .tag.p0 { background: var(--p0-soft); color: var(--p0); }
+  .tag.p1 { background: var(--p1-soft); color: var(--p1); }
+  .tag.p2 { background: var(--p2-soft); color: var(--p2); }
+  .tag.cat { background: #eef1f6; color: var(--ink-soft); }
+  details { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 10px; padding: 14px 18px; }
+  summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+  .meta { color: var(--ink-soft); font-size: 13px; margin-top: 8px; }
+  .meta b { color: var(--ink); }
+  .sec { margin-top: 8px; }
+  .sec .h { color: var(--ink-soft); font-weight: 600; font-size: 13px; margin-top: 8px; }
+  ul { margin: 4px 0 0 20px; }
+  li { margin: 3px 0; }
+  .ok-list li { color: var(--ink); }
+  footer { margin-top: 40px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--faint); font-size: 12.5px; }
+  @media (max-width: 720px) { .charts { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>office-agent-mvp 代码审查与修改建议</h1>
+  <div class="sub">审查范围：<code>E:\opencode\office-agent-mvp</code>（V2.1，commit <code>b143cae</code>）· 方式：静态通读（backend / frontend / deploy / CI / contracts / docs）· 日期：2026-10-24</div>
+  <div class="concl">
+    <span class="pill p0">P0 × 2 建议尽快</span>
+    <span class="pill p1">P1 × 6 建议近期</span>
+    <span class="pill p2">P2 × 12 可后续</span>
+    <span class="pill ok">亮点 × 8 保持</span>
+  </div>
+</header>
+
+<div class="cards">
+  <div class="card p0"><div class="num">2</div><div class="lbl">P0：API 认证/端口暴露 · nginx SSE 缓冲缺口</div></div>
+  <div class="card p1"><div class="num">6</div><div class="lbl">P1：SSRF · 压缩炸弹 · file.delete 漂移 · 锁文件 · 前端覆盖率 · Docker 未实测</div></div>
+  <div class="card p2"><div class="num">12</div><div class="lbl">P2：docs 开放 · 安全头 · 上传上限脱节 · 大文件 · 内存分页等</div></div>
+</div>
+
+<div class="charts">
+  <div class="chart">
+    <h3>问题分类分布（20 项）</h3>
+    <svg viewBox="0 0 430 230" width="100%" role="img" aria-label="问题分类分布条形图">
+      <g font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif" font-size="12" fill="#4b5563">
+        <!-- 安全 5 -->
+        <text x="0" y="28">安全</text>
+        <rect x="52" y="14" width="210" height="18" rx="4" fill="#dc2626"/>
+        <text x="268" y="28">5</text>
+        <!-- 部署/运行 6 -->
+        <text x="0" y="62">部署/运行</text>
+        <rect x="52" y="48" width="252" height="18" rx="4" fill="#d97706"/>
+        <text x="310" y="62">6</text>
+        <!-- 工程化/质量 5 -->
+        <text x="0" y="96">工程化/质量</text>
+        <rect x="52" y="82" width="210" height="18" rx="4" fill="#2563eb"/>
+        <text x="268" y="96">5</text>
+        <!-- 架构/演进 2 -->
+        <text x="0" y="130">架构/演进</text>
+        <rect x="52" y="116" width="84" height="18" rx="4" fill="#7c3aed"/>
+        <text x="142" y="130">2</text>
+        <!-- 产品/一致性 2 -->
+        <text x="0" y="164">产品/一致性</text>
+        <rect x="52" y="150" width="84" height="18" rx="4" fill="#0891b2"/>
+        <text x="142" y="164">2</text>
+        <!-- 轴说明 -->
+        <text x="52" y="196" font-size="11" fill="#8a93a6">0</text>
+        <text x="168" y="196" font-size="11" fill="#8a93a6">3</text>
+        <text x="288" y="196" font-size="11" fill="#8a93a6">6</text>
+        <line x1="52" y1="184" x2="316" y2="184" stroke="#e5e9f0"/>
+      </g>
+    </svg>
+  </div>
+  <div class="chart">
+    <h3>优先级分布（20 项）</h3>
+    <svg viewBox="0 0 430 230" width="100%" role="img" aria-label="优先级分布环形图">
+      <g font-family="-apple-system,'Segoe UI','Microsoft YaHei',sans-serif">
+        <!-- 环形：P0=2, P1=6, P2=12 (共20) -->
+        <circle cx="130" cy="115" r="72" fill="none" stroke="#dc2626" stroke-width="30"
+                stroke-dasharray="36 360" stroke-dashoffset="0" transform="rotate(-90 130 115)"/>
+        <circle cx="130" cy="115" r="72" fill="none" stroke="#d97706" stroke-width="30"
+                stroke-dasharray="108 360" stroke-dashoffset="-36" transform="rotate(-90 130 115)"/>
+        <circle cx="130" cy="115" r="72" fill="none" stroke="#2563eb" stroke-width="30"
+                stroke-dasharray="216 360" stroke-dashoffset="-144" transform="rotate(-90 130 115)"/>
+        <text x="130" y="110" text-anchor="middle" font-size="26" font-weight="700" fill="#1f2430">20</text>
+        <text x="130" y="132" text-anchor="middle" font-size="12" fill="#4b5563">项问题</text>
+        <g font-size="12.5">
+          <rect x="252" y="52" width="12" height="12" rx="3" fill="#dc2626"/>
+          <text x="272" y="63" fill="#4b5563">P0 · 2 项</text>
+          <rect x="252" y="82" width="12" height="12" rx="3" fill="#d97706"/>
+          <text x="272" y="93" fill="#4b5563">P1 · 6 项</text>
+          <rect x="252" y="112" width="12" height="12" rx="3" fill="#2563eb"/>
+          <text x="272" y="123" fill="#4b5563">P2 · 12 项</text>
+        </g>
+      </g>
+    </svg>
+  </div>
+</div>
+
+<h2>一、问题汇总表</h2>
+<table>
+  <thead><tr><th>#</th><th>优先级</th><th>分类</th><th>问题</th><th>位置</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><span class="tag p0">P0</span></td><td><span class="tag cat">安全</span></td><td>API 无认证 + Docker 端口默认全网暴露</td><td><code>docker-compose.yml</code> L48-49 / L63-64</td></tr>
+    <tr><td>2</td><td><span class="tag p0">P0</span></td><td><span class="tag cat">部署</span></td><td>nginx 未对「断线重放/重新生成」两条 SSE 路径关缓冲</td><td><code>deploy/nginx.conf</code> L20-44</td></tr>
+    <tr><td>3</td><td><span class="tag p1">P1</span></td><td><span class="tag cat">安全</span></td><td>模型 base_url 无 SSRF 防护</td><td><code>services/model_service.py</code> L138-140</td></tr>
+    <tr><td>4</td><td><span class="tag p1">P1</span></td><td><span class="tag cat">安全</span></td><td>OOXML/PDF 压缩炸弹无防护</td><td><code>core/security.py</code>、<code>infra/parsing.py</code></td></tr>
+    <tr><td>5</td><td><span class="tag p1">P1</span></td><td><span class="tag cat">一致性</span></td><td><code>file.delete</code> 配置漂移（工具未实现但被引用）</td><td><code>.env.example</code> L63、compose、前端 settings</td></tr>
+    <tr><td>6</td><td><span class="tag p1">P1</span></td><td><span class="tag cat">工程化</span></td><td>依赖未锁定 + pip-audit 审的是另一份清单</td><td>backend 无 uv.lock、<code>ci.yml</code> L372-383</td></tr>
+    <tr><td>7</td><td><span class="tag p1">P1</span></td><td><span class="tag cat">质量门禁</span></td><td>前端覆盖率 8.61% ≪ 60% 目标</td><td>KNOWN_ISSUES #19</td></tr>
+    <tr><td>8</td><td><span class="tag p1">P1</span></td><td><span class="tag cat">工程化</span></td><td>Docker 编排整链未实测</td><td>KNOWN_ISSUES #1</td></tr>
+    <tr><td>9</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">安全</span></td><td>生产环境仍开放 /docs 与 /openapi.json</td><td><code>backend/app/main.py</code> L153-166</td></tr>
+    <tr><td>10</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">安全</span></td><td>nginx 安全响应头不全</td><td><code>deploy/nginx.conf</code> L16-17</td></tr>
+    <tr><td>11</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">部署</span></td><td>max_upload_mb 热更新与 nginx 20m 固定上限脱节</td><td><code>settings_service.py</code> L212、nginx L13</td></tr>
+    <tr><td>12</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">工程化</span></td><td>Makefile <code>make api</code> 与 README 启动命令不一致</td><td><code>Makefile</code> L73、<code>README.md</code> L146</td></tr>
+    <tr><td>13</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">工程化</span></td><td>.env.example 含无效/不被读取的变量</td><td><code>.env.example</code> L7-10 / L26 / L67</td></tr>
+    <tr><td>14</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">可维护性</span></td><td>前端大文件单体化（4 个 20KB+ 文件）</td><td><code>frontend/src/features/*</code></td></tr>
+    <tr><td>15</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">扩展性</span></td><td>列表/审计全量加载后内存分页</td><td><code>services/run_service.py</code> 等</td></tr>
+    <tr><td>16</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">卫生</span></td><td>git 工作区残留未跟踪删除项</td><td><code>git status</code> → <code> D tmpmopmgbv4</code></td></tr>
+    <tr><td>17</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">架构</span></td><td>单进程 Agent + SQLite + 内存审批（已知项）</td><td>KNOWN_ISSUES #4/#5/#8</td></tr>
+    <tr><td>18</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">配置</span></td><td>token 预算写死不可配置</td><td><code>agents/model_router.py</code> L44</td></tr>
+    <tr><td>19</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">产品边界</span></td><td>真实邮件外发未实现（按设计 mock）</td><td><code>connectors/registry.py</code> L24-29</td></tr>
+    <tr><td>20</td><td><span class="tag p2">P2</span></td><td><span class="tag cat">测试覆盖</span></td><td>千问/GLM 真实链路未逐一验证</td><td>KNOWN_ISSUES #9/#16</td></tr>
+  </tbody>
+</table>
+
+<h2>二、P0 —— 建议尽快处理</h2>
+
+<details open>
+  <summary>1. API 无认证 + Docker 端口默认全网暴露 <span class="tag p0">P0</span><span class="tag cat">安全</span></summary>
+  <div class="meta"><b>位置</b>：<code>docker-compose.yml</code> L48-49（<code>ports: "8000:8000"</code>）、L63-64（<code>"8080:80"</code>）；全部业务路由无认证（KNOWN_ISSUES #6）。</div>
+  <div class="sec"><div class="h">影响</div><ul>
+    <li>上传文件、发起任务（消耗真实模型额度与费用）；</li>
+    <li>下载/删除全部产物（<code>/api/v1/artifacts/{id}/download</code> 无鉴权）；</li>
+    <li>代批/代拒审批（<code>POST /approvals/{aid}</code> 无鉴权）；</li>
+    <li>修改设置（<code>PUT /api/v1/settings</code> 可改 <code>mail_to</code> / <code>mock_mode</code> / <code>approval_rules</code>）。</li>
+  </ul></div>
+  <div class="sec"><div class="h">建议（按成本从低到高）</div><ul>
+    <li>compose 端口绑定回环：<code>"127.0.0.1:8000:8000"</code>、<code>"127.0.0.1:8080:80"</code>；</li>
+    <li>加全局 API Token 校验中间件（请求头 <code>X-API-Token</code>，env 配置，默认关闭、开启即全链路生效）；</li>
+    <li>README 明示「不要直接暴露公网；远程访问前先加认证」。</li>
+  </ul></div>
+  <div class="sec"><div class="h">验收</div> <span>compose 启动后从宿主机以外无法访问 8000/8080；开启 Token 后无 Token 请求返回 401。</span></div>
+</details>
+
+<details open>
+  <summary>2. nginx 对「断线重放 / 重新生成」两条 SSE 路径未关缓冲 <span class="tag p0">P0</span><span class="tag cat">部署</span></summary>
+  <div class="meta"><b>位置</b>：<code>deploy/nginx.conf</code> L20-33 仅 <code>location /api/threads/</code> 设 <code>proxy_buffering off</code> + 300s；L36-44 的 <code>location /api/</code> 为默认 buffering + 120s。</div>
+  <div class="sec"><div class="h">受影响的两条 SSE 端点</div><ul>
+    <li><code>GET /api/v1/runs/{run_id}/events/stream</code>（Last-Event-ID 断线续传，<code>backend/app/api/v1/runs.py</code> L175-187）；</li>
+    <li><code>POST /api/v1/artifacts/{artifact_id}/regenerate</code>（重新生成，<code>backend/app/api/v1/artifacts.py</code> L84-120）。</li>
+  </ul></div>
+  <div class="sec"><div class="h">影响</div><ul>
+    <li>Docker 部署下事件帧被 nginx 缓冲，客户端迟迟收不到增量；</li>
+    <li>120s 读超时可能掐断审批等待（180s）与长任务；</li>
+    <li>dev 直连（5173→8000）不受影响，容易漏测。</li>
+  </ul></div>
+  <div class="sec"><div class="h">建议</div><ul>
+    <li>把上述两条 stream 路径纳入 <code>proxy_buffering off</code> 的 location（正则或显式列举），读超时统一 300s+；</li>
+    <li>补一条「经 nginx（8080）的 SSE 冒烟」用例。</li>
+  </ul></div>
+</details>
+
+<h2>三、P1 —— 建议近期处理</h2>
+
+<details>
+  <summary>3. 模型 base_url 无 SSRF 防护 <span class="tag p1">P1</span><span class="tag cat">安全</span></summary>
+  <div class="meta"><b>位置</b>：<code>services/model_service.py</code> L138-140 仅校验 <code>http(s)://</code> 前缀；L207-214 的 <code>test_model</code> 及真实路由会用该 URL + Bearer Key 发请求；<code>providers/base.py</code> 同理。</div>
+  <div class="sec"><div class="h">影响</div> 本地单用户风险低；一旦 API 暴露（见问题 1），等于开放「带凭据请求任意内网地址」的代理。</div>
+  <div class="sec"><div class="h">建议</div> base_url 增加内网/本机地址段黑名单（127.0.0.0/8、10.0.0.0/8、172.16.0.0/12、192.168.0.0/16、169.254.0.0/16、<code>::1</code>、localhost），或域名白名单；解析后校验 IP 归属。</div>
+</details>
+
+<details>
+  <summary>4. OOXML/PDF 压缩炸弹无防护 <span class="tag p1">P1</span><span class="tag cat">安全</span></summary>
+  <div class="meta"><b>位置</b>：<code>core/security.py</code> L75-87（OOXML 只校验 zip 内目录名）；<code>infra/parsing.py</code> L31-107（python-docx / openpyxl / pypdf 直接解压解析）。</div>
+  <div class="sec"><div class="h">影响</div> 20MB 上限的 zip bomb / 超大 PDF 可解压出巨量内容，拖垮内存与 CPU。</div>
+  <div class="sec"><div class="h">建议</div> 解析前用 <code>zipfile</code> 检查解压总大小（如 ≤256MB）与条目数（如 ≤2000）；PDF 限制页数（如 ≤500 页）；文本解析结果设长度上限（如 ≤1MB 字符）。</div>
+</details>
+
+<details>
+  <summary>5. <code>file.delete</code> 配置漂移 <span class="tag p1">P1</span><span class="tag cat">一致性</span></summary>
+  <div class="meta"><b>位置</b>：<code>.env.example</code> L63、<code>docker-compose.yml</code> L41、<code>frontend/src/features/settings/api.ts</code> L22、<code>SettingsPage.tsx</code> L141、多处测试；但 <code>backend/app/tools/builtin/</code> 下<b>没有</b> <code>file.delete</code> 工具。</div>
+  <div class="sec"><div class="h">影响</div> 审批规则里的 <code>file.delete</code> 永不触发（no-op），设置页却展示为「可审批工具」，误导用户。</div>
+  <div class="sec"><div class="h">建议</div> 二选一——① 实现 <code>file.delete</code>（软删 + 审批，复用 <code>artifact_service.delete</code> 与 trash 逻辑）；② 从所有默认值与前端默认项移除。改完同步 KNOWN_ISSUES。</div>
+</details>
+
+<details>
+  <summary>6. 依赖未锁定 + 安全审计审的是另一份清单 <span class="tag p1">P1</span><span class="tag cat">工程化</span></summary>
+  <div class="meta"><b>位置</b>：backend 无 <code>uv.lock</code>（KNOWN_ISSUES #17）；CI <code>ci.yml</code> L372-383 pip-audit 只审 <code>deploy/requirements.api.txt</code>，而 <code>backend/pyproject.toml</code> 是依赖唯一真源。</div>
+  <div class="sec"><div class="h">影响</div> 干净环境依赖不可完全复现；pyproject 新增依赖但 requirements 未同步时，漏洞扫描漏检。</div>
+  <div class="sec"><div class="h">建议</div> 用 <code>uv</code> 生成并提交 <code>backend/uv.lock</code>；pip-audit 改审锁文件；加 CI 校验两份清单一致（或统一用锁文件）。</div>
+</details>
+
+<details>
+  <summary>7. 前端覆盖率 8.61% ≪ 60% 目标 <span class="tag p1">P1</span><span class="tag cat">质量门禁</span></summary>
+  <div class="meta"><b>位置</b>：KNOWN_ISSUES #19；<code>frontend/coverage/</code>；现有 25 个 vitest 用例。</div>
+  <div class="sec"><div class="h">影响</div> DoD 工程第 13 条不满足；回归风险集中在 reducer / SSE / 表单链路。</div>
+  <div class="sec"><div class="h">建议</div> 按「workbench.ts reducer → shared/lib/sse.ts → settings/form.ts → 卡片组件」补测；<code>sse.ts</code> 的 <code>takeFrame</code> / <code>parseSseFrame</code> 是纯函数，非常适合单测；门槛先设 40% 再冲 60%。</div>
+</details>
+
+<details>
+  <summary>8. Docker 编排整链未实测 <span class="tag p1">P1</span><span class="tag cat">工程化</span></summary>
+  <div class="meta"><b>位置</b>：KNOWN_ISSUES #1；<code>docker-compose.yml</code> / <code>Dockerfile.api</code> / <code>Dockerfile.web</code>。</div>
+  <div class="sec"><div class="h">建议</div> 在有 Docker 的机器补跑 <code>docker compose up --build -d</code> + 8080 冒烟（CI build 门禁已有条件执行路径）；把问题 2 的 nginx SSE 验证一并纳入。</div>
+</details>
+
+<h2>四、P2 —— 可后续处理</h2>
+
+<details>
+  <summary>9. 生产环境仍开放 /docs <span class="tag p2">P2</span><span class="tag cat">安全</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>backend/app/main.py</code> L153-166 未按环境关闭文档路由；<code>environment == "prod"</code> 时 <code>docs_url=None</code>、<code>redoc_url=None</code>（<code>openapi_url</code> 视 gen:api 需要保留或关闭）。</div>
+</details>
+
+<details>
+  <summary>10. nginx 安全响应头不全 <span class="tag p2">P2</span><span class="tag cat">安全</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>deploy/nginx.conf</code> L16-17 仅两项头；补 <code>Content-Security-Policy</code>（至少 <code>frame-ancestors</code>）、<code>Referrer-Policy: no-referrer</code>、<code>Permissions-Policy</code>；本地工具可后置。</div>
+</details>
+
+<details>
+  <summary>11. max_upload_mb 热更新与 nginx 20m 固定上限脱节 <span class="tag p2">P2</span><span class="tag cat">部署</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>settings_service.py</code> L212 允许 1-200MB，<code>nginx.conf</code> L13 固定 20m；Docker 部署时调大设置无效且错误体非业务错误码。compose 用 env 参数化 nginx 上限，或 README 提示两处联动。</div>
+</details>
+
+<details>
+  <summary>12. Makefile 与 README 启动命令不一致 <span class="tag p2">P2</span><span class="tag cat">工程化</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>Makefile</code> L73（<code>cd backend && uvicorn app.main:app</code>）与 <code>README</code> L146（根目录 <code>backend.app.main:app</code>）统一为一种写法。</div>
+</details>
+
+<details>
+  <summary>13. .env.example 含无效/不被读取的变量 <span class="tag p2">P2</span><span class="tag cat">工程化</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>HOST</code> / <code>PORT</code> / <code>APP_ENV</code>（config 无字段，<code>extra="ignore"</code> 静默忽略）、<code>MODEL_TEMPERATURE=0.2</code>（代码硬编码 <code>temperature=0.3</code>，<code>real_engine.py</code> L165）、<code>SETTINGS_HOT_RELOAD</code>（无字段）。删除或实现（temperature 需加入 Settings 并传入 <code>router.chat</code>）。</div>
+</details>
+
+<details>
+  <summary>14. 前端大文件单体化 <span class="tag p2">P2</span><span class="tag cat">可维护性</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>workbench.ts</code>（28KB）、<code>useWorkbench.ts</code>（26KB）、<code>SettingsPage.tsx</code>（28KB）、<code>ArtifactsPage.tsx</code>（16.8KB）、<code>mock-run.ts</code>（19KB）。后续按子状态拆 reducer、按区块拆 SettingsPage；优先级低于测试补齐。</div>
+</details>
+
+<details>
+  <summary>15. 列表/审计全量加载后内存分页 <span class="tag p2">P2</span><span class="tag cat">扩展性</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>run_service.list_runs</code>（limit 2000）、<code>artifact_service.list_artifacts</code>（全量后切片）、<code>export_audit</code>（1000 线程 × 500 runs）。数据量上来后改 SQL <code>LIMIT/OFFSET</code> 或 keyset 分页；MVP 可接受。</div>
+</details>
+
+<details>
+  <summary>16. git 工作区残留未跟踪删除项 <span class="tag p2">P2</span><span class="tag cat">卫生</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>git status</code> 显示 <code> D tmpmopmgbv4</code>；确认来源后删除或加入 <code>.gitignore</code>，避免误导 CI「工作区洁净」断言。</div>
+</details>
+
+<details>
+  <summary>17. 单进程 Agent + SQLite + 内存审批（已知项） <span class="tag p2">P2</span><span class="tag cat">架构</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> KNOWN_ISSUES #4/#5/#8。按 V1.0 计划推进：拆 Agent Server、换 PG、审批状态全落库 + 启动时超时回收；不阻塞当前交付。</div>
+</details>
+
+<details>
+  <summary>18. token 预算写死不可配置 <span class="tag p2">P2</span><span class="tag cat">配置</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>agents/model_router.py</code> L44 <code>TOKEN_BUDGET_PER_RUN = 200_000</code>（<code>real_engine.py</code> L58 同值）。纳入设置（如 <code>MODEL_TOKEN_BUDGET</code>）。</div>
+</details>
+
+<details>
+  <summary>19. 真实邮件外发未实现（按设计） <span class="tag p2">P2</span><span class="tag cat">产品边界</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> <code>connectors/registry.py</code> L24-29 mail 只有 mock 工厂；<code>mail_imap.py</code> 只读骨架。若后续需要，V1.0 实现 SMTP 连接器（注意 OAuth 与合规）。</div>
+</details>
+
+<details>
+  <summary>20. 千问/GLM 真实链路未逐一验证 <span class="tag p2">P2</span><span class="tag cat">测试覆盖</span></summary>
+  <div class="sec"><div class="h">位置/建议</div> KNOWN_ISSUES #9/#16 只有 DeepSeek 单次 PASS。发布前对 qwen / glm 各跑一次真实 smoke（<code>backend/tests/e2e/test_real_deepseek.py</code> 有骨架可扩展）。</div>
+</details>
+
+<h2>五、做得好的亮点（建议保持）</h2>
+<ul class="ok-list">
+  <li><b>分层与依赖方向</b>：<code>api → services → domain ← infra</code>，import-linter / ESLint boundaries 硬约束；domain 零框架依赖（ADR 0004）。</li>
+  <li><b>契约先行</b>：OpenAPI / 事件 Schema 快照入库 + CI diff 门禁 + 前端生成类型一致性；事件 v1.1 只追加。</li>
+  <li><b>上传与路径安全</b>：扩展名 + MIME + magic bytes 三重校验；<code>safe_filename</code> / <code>ensure_within</code> 路径穿越防护。</li>
+  <li><b>密钥与隐私</b>：密钥只存 env 引用、日志/接口脱敏、CI secret/PII 扫描、<code>.env</code> gitignore。</li>
+  <li><b>审批与运行</b>：审批幂等（状态机 + 事件唤醒）、取消/重试/回放接口齐全、SSE 心跳 + Last-Event-ID 断线重放。</li>
+  <li><b>模型路由</b>：错误分类 → 重试 1 次 → fallback 链 → 熔断 → 降级 mock 标 <code>degraded</code>；成本估算 + 用量审计。</li>
+  <li><b>前端工程</b>：统一 <code>ApiError</code>/错误码；SSE 帧解析健壮（注释行/CRLF/多行 data）；组件可访问性有投入；mock 演示机制完整（<code>?mock=1</code>）。</li>
+  <li><b>错误体统一</b>：<code>{trace_id, error: {code, message, details}}</code>；日志结构化 + trace_id 全链路贯穿。</li>
+</ul>
+
+<h2>六、需要你决策的事项</h2>
+<table>
+  <thead><tr><th>决策点</th><th>选项</th><th>影响的问题</th></tr></thead>
+  <tbody>
+    <tr><td>认证方案</td><td>V1.0 再加账号体系，还是现在先加 API Token 兜底</td><td>问题 1 / 3</td></tr>
+    <tr><td>file.delete</td><td>实现该工具，还是从配置与前端默认项中移除</td><td>问题 5</td></tr>
+    <tr><td>依赖锁</td><td>用 uv 还是 pip-tools 生成锁文件</td><td>问题 6</td></tr>
+  </tbody>
+</table>
+
+<footer>本报告为静态审查结论，未实际运行测试；建议在实施每项修改后以仓库现有门禁（lint / test / contract / smoke / e2e）验证。生成于 2026-10-24。</footer>
+
+</div>
+</body>
+</html>
