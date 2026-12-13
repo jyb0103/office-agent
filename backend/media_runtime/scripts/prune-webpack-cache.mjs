@@ -26,7 +26,7 @@ const MEDIA_RUNTIME_ROOT = path.resolve(HERE, '..');
 const CACHE_ROOT = path.join(MEDIA_RUNTIME_ROOT, 'node_modules', '.cache', 'webpack');
 
 const DEFAULT_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB
-const DEFAULT_MAX_AGE_DAYS = 7;
+const DEFAULT_MAX_AGE_DAYS = 2;
 const HASH_DIR = /^[0-9a-f]{32}$/;
 
 /** 递归计算目录字节数。读不了的项按 0 处理，绝不抛错。 */

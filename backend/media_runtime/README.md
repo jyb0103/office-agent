@@ -53,11 +53,11 @@ webpack 的持久化缓存**已关闭**（`render.mjs` 里显式传 `enableCachi
 
 `scripts/prune-webpack-cache.mjs` 是第二道防线：万一有别的入口
 （Remotion Studio、旧版脚本）重新写出缓存桶，`render.mjs` 每次启动都会
-调它按「体积上限 1 GB + 保留 7 天」裁剪。也可手动执行：
+调它按「体积上限 1 GB + 保留 2 天」裁剪。也可手动执行：
 
 ```bash
-node scripts/prune-webpack-cache.mjs                 # 默认 1 GB / 7 天
-node scripts/prune-webpack-cache.mjs --max-mb 512 --days 3
+node scripts/prune-webpack-cache.mjs                 # 默认 1 GB / 2 天
+node scripts/prune-webpack-cache.mjs --max-mb 512 --days 1
 ```
 
 调整阈值改 `prune-webpack-cache.mjs` 顶部的 `DEFAULT_MAX_BYTES` /
