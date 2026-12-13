@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  KNOWLEDGE_PACKS,
+  KNOWLEDGE_TOTAL_PACKS,
+  KNOWLEDGE_TOTAL_RESOURCES,
+} from '../knowledge/knowledgePacks';
 import { providerLabel } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
-import { toolLabel, truncate } from '../../shared/lib/format';
 import {
   FONT_FAMILIES,
   FONT_SCALE_DEFAULT,
@@ -26,6 +31,12 @@ import {
   useUiScale,
 } from '../../shared/lib/theme';
 import {
+  THINKING_VIEW_OPTIONS,
+  setThinkingView,
+  useThinkingView,
+} from '../../shared/lib/thinking-pref';
+import {
+  IconBook,
   IconCheck,
   IconFolder,
   IconInfo,
@@ -50,23 +61,30 @@ import {
   ThemeSwitch,
   Toggle,
 } from './components/SettingRows';
-import { isSettingsDirty, toSettingsForm, validateSettings } from './form';
+import {
+  applyEngineSwitch,
+  applyMockModeSwitch,
+  engineSwitchNote,
+  isSettingsDirty,
+  toSettingsForm,
+  validateSettings,
+} from './form';
 import { maskedKey } from './keys';
-import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut, ToolOut } from './api';
+import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut } from './api';
 import type { FormState } from './form';
 import type { HealthOut, SettingsUpdateIn } from '../../shared/api/types';
 
-type SectionKey = 'model' | 'approval' | 'appearance' | 'data' | 'about';
+type SectionKey = 'model' | 'approval' | 'appearance' | 'data' | 'knowledge' | 'about';
 
 const SECTIONS: {
   group: string;
-  items: { key: SectionKey; label: string; icon: typeof IconShield }[];
+  items: { key: SectionKey; label: string; icon: typeof IconSparkle }[];
 }[] = [
   {
     group: '功能',
     items: [
       { key: 'model', label: '模型与运行', icon: IconSparkle },
-      { key: 'approval', label: '审批与安全', icon: IconShield },
+      { key: 'approval', label: '审批与授权', icon: IconShield },
     ],
   },
   {
@@ -77,6 +95,7 @@ const SECTIONS: {
     group: '数据与安全',
     items: [
       { key: 'data', label: '数据与路径', icon: IconFolder },
+      { key: 'knowledge', label: '知识库来源', icon: IconBook },
       { key: 'about', label: '关于', icon: IconInfo },
     ],
   },
@@ -88,14 +107,54 @@ const ENGINE_OPTIONS = [
   { value: 'deepagents', label: '规划模式（实验中）' },
 ];
 
+/**
+ * 设置页控件统一外观：边框收到 45% 透明、底色一层浅灰，圆角 10px。
+ *
+ * 描边一柔，整页就不再像「一张张带框的卡片拼起来」；悬停时只把边框提到 70%，
+ * 变化很轻，不会跳。数字框的底色只由外层容器画一次——数字和单位共用同一块底，
+ * 不再是「左边灰、右边白」两个色块（2026-12-07 用户点名的问题）。
+ */
 const textInput =
-  'h-8 w-full rounded-control border border-line bg-surface px-2.5 text-mini text-ink placeholder:text-faint focus:border-brand focus:outline-none';
+  'h-8 w-full rounded-control border border-line/45 bg-surface-soft px-2.5 text-mini text-ink placeholder:text-faint transition-colors hover:border-line/70 focus:border-brand focus:outline-none';
 
-/** 设置中心：模型与运行、审批与安全、外观、数据路径、关于。 */
+/**
+ * 带单位的数字框：边框画在外层，数字和单位共用一条完整的控件宽度。
+ *
+ * 之前是「80px 输入框 + 外面再摆单位」，右边缘只对齐了自己，和上下
+ * 那些 15rem 的输入框参差不齐；单位单独漂在右边，也说不清属于哪个框。
+ */
+function UnitInput({
+  label,
+  value,
+  unit,
+  inputMode,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  unit: string;
+  inputMode: 'decimal' | 'numeric';
+  onChange: (next: string) => void;
+}) {
+  return (
+    <div className="flex h-8 w-full items-center overflow-hidden rounded-control border border-line/45 bg-surface-soft transition-colors hover:border-line/70 focus-within:border-brand">
+      <input
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-label={label}
+        inputMode={inputMode}
+        className="h-full min-w-0 flex-1 bg-transparent px-2.5 text-right text-mini text-ink focus:outline-none"
+      />
+      {/* 单位不另铺底色：整格是一块底，数字和「秒 / MB」只是同一块底上的两段文字 */}
+      <span className="shrink-0 pr-2.5 pl-1 text-caption text-faint">{unit}</span>
+    </div>
+  );
+}
+
+/** 设置中心：模型与运行、外观、数据路径、关于。 */
 export function SettingsPage() {
   const [settings, setSettings] = useState<SettingsOut | null>(null);
   const [models, setModels] = useState<ModelOut[]>([]);
-  const [tools, setTools] = useState<ToolOut[]>([]);
   const [health, setHealth] = useState<HealthOut | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -110,7 +169,8 @@ export function SettingsPage() {
   const [keySaving, setKeySaving] = useState(false);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [keyNotice, setKeyNotice] = useState<string | null>(null);
-  // 接口地址是模型能否使用的另一半（WorkBuddy 没有公共默认地址）
+  const [disconnecting, setDisconnecting] = useState<string | null>(null);
+  // 接口地址是模型能否使用的另一半（有的供应商没有公共默认地址，得自己填）
   const [endpointModel, setEndpointModel] = useState<ModelOut | null>(null);
   const [endpointSaving, setEndpointSaving] = useState(false);
   const [endpointError, setEndpointError] = useState<string | null>(null);
@@ -126,18 +186,18 @@ export function SettingsPage() {
   const fontScale = useFontScale();
   const fontWeight = useFontWeight();
   const fontFamily = useFontFamily();
+  const thinkingView = useThinkingView();
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
-    const [settingsResult, modelsResult, toolsResult, healthResult, storageResult] =
-      await Promise.allSettled([
-        settingsApi.getSettings(),
-        settingsApi.listModels(),
-        settingsApi.listTools(),
-        settingsApi.health(),
-        settingsApi.getStoragePaths(),
-      ]);
+    const [settingsResult, modelsResult, healthResult, storageResult] = await Promise.allSettled([
+      settingsApi.getSettings(),
+      settingsApi.listModels(),
+      settingsApi.health(),
+      settingsApi.getStoragePaths(),
+    ]);
     if (settingsResult.status === 'rejected') {
       setLoadError(errorMessage(settingsResult.reason));
       setLoading(false);
@@ -146,7 +206,6 @@ export function SettingsPage() {
     setSettings(settingsResult.value.data);
     setForm(toSettingsForm(settingsResult.value.data));
     setModels(modelsResult.status === 'fulfilled' ? modelsResult.value.data.models : []);
-    setTools(toolsResult.status === 'fulfilled' ? toolsResult.value.data.tools : []);
     setHealth(healthResult.status === 'fulfilled' ? healthResult.value.data : null);
     setStorage(storageResult.status === 'fulfilled' ? storageResult.value.data : null);
     setLoading(false);
@@ -161,19 +220,27 @@ export function SettingsPage() {
     [form, settings],
   );
 
-  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
-    setForm((current) => (current ? { ...current, [key]: value } : current));
-    setSaveError(null);
-    setSavedAt(null);
-  };
+  // 保存的值 ≠ 实际生效的值：没配 Key、探测失败时后端会兜底到演示模式。
+  // 这行说明就是为了让两处（这里和顶栏徽标）不再各说各话。
+  const savedEngine = settings?.engine ?? null;
+  const effectiveEngine = health?.engine_effective ?? null;
+  const engineMismatch = Boolean(effectiveEngine && savedEngine && effectiveEngine !== savedEngine);
+  const engineNote = engineSwitchNote({
+    ready: Boolean(health),
+    saved: savedEngine,
+    effective: effectiveEngine,
+    reason: health?.engine_reason ?? '',
+    formEngine: form?.engine ?? null,
+  });
 
-  const toggleRule = (toolName: string) => {
-    if (!form) return;
-    setForm({
-      ...form,
-      approvalRules: form.approvalRules.includes(toolName)
-        ? form.approvalRules.filter((rule) => rule !== toolName)
-        : [...form.approvalRules, toolName],
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) => {
+    setForm((current) => {
+      if (!current) return current;
+      // 「执行引擎」和「演示模式」是同一个开关：改一个必须带上另一个，
+      // 否则保存后 DB 里会留下 engine=real + mock_mode=true 这种矛盾组合。
+      if (key === 'engine') return applyEngineSwitch(current, value as FormState['engine']);
+      if (key === 'mockMode') return applyMockModeSwitch(current, Boolean(value));
+      return { ...current, [key]: value };
     });
     setSaveError(null);
     setSavedAt(null);
@@ -281,6 +348,17 @@ export function SettingsPage() {
       }`,
     }));
     setTesting(null);
+    // 探测通过说明这套配置此刻真能用：顺手把 /health 的降级结论刷新掉。
+    // 否则「测试连接」显示正常、上面那行却还写着「API Key 无效或已失效」，
+    // 用户只会以为新 Key 又白换了（换 Key 后最常撞到的就是这个）。
+    if (result.ok) {
+      const [healthResult, modelsResult] = await Promise.allSettled([
+        settingsApi.health(),
+        settingsApi.listModels(),
+      ]);
+      if (healthResult.status === 'fulfilled') setHealth(healthResult.value.data);
+      if (modelsResult.status === 'fulfilled') setModels(modelsResult.value.data.models);
+    }
   };
 
   /** 保存从供应商开放平台获取的 Key：落本地 .env，接口只回掩码。 */
@@ -289,16 +367,65 @@ export function SettingsPage() {
     setKeyError(null);
     try {
       await settingsApi.saveModelKey(model.id, { api_key: apiKey, env_name: envName });
-      const response = await settingsApi.listModels();
-      setModels(response.data.models);
+      const [modelsResult, healthResult] = await Promise.allSettled([
+        settingsApi.listModels(),
+        settingsApi.health(),
+      ]);
+      if (modelsResult.status === 'fulfilled') setModels(modelsResult.value.data.models);
+      // 后端保存 Key 时会把「上次探测失败」的降级结论作废，这里同步刷一次，
+      // 免得上面那行还写着旧 Key 的「API Key 无效或已失效」。
+      if (healthResult.status === 'fulfilled') setHealth(healthResult.value.data);
       setKeyModalProvider(null);
       setKeyNotice(
-        `已保存 ${providerLabel(model.provider)} Key（${maskedKey(apiKey)}），下一次运行即生效`,
+        `已保存 ${providerLabel(model.provider)} Key（${maskedKey(apiKey)}），点「测试连接」确认一次就能用了`,
       );
     } catch (error) {
       setKeyError(errorMessage(error));
     } finally {
       setKeySaving(false);
+    }
+  };
+
+  /**
+   * 断开这家的 Key：进程 env、Settings、本地 .env 三处同清。
+   * 项目要分享 / 部署给别人前用它止损——Key 留在 .env 里会跟着数据目录一起被拷走。
+   */
+  const disconnectKey = async (model: ModelOut) => {
+    const label = providerLabel(model.provider);
+    const active = (settings?.model_provider ?? '') === model.provider;
+    if (
+      !window.confirm(
+        `断开 ${label} 的 Key？\n\n断开后本机（含 .env 文件）不再保存这把 Key，${label} 的模型立即不可用${
+          active ? '，当前会话也将无法发送新任务' : ''
+        }。接口地址与模型名会保留，重新粘贴 Key 即可再接上。`,
+      )
+    ) {
+      return;
+    }
+    setDisconnecting(model.id);
+    setKeyNotice(null);
+    try {
+      const response = await settingsApi.removeModelKey(model.id);
+      const [modelsResult, healthResult, settingsResult] = await Promise.allSettled([
+        settingsApi.listModels(),
+        settingsApi.health(),
+        settingsApi.getSettings(),
+      ]);
+      if (modelsResult.status === 'fulfilled') setModels(modelsResult.value.data.models);
+      if (healthResult.status === 'fulfilled') setHealth(healthResult.value.data);
+      if (settingsResult.status === 'fulfilled') {
+        setSettings(settingsResult.value.data);
+        setForm(toSettingsForm(settingsResult.value.data));
+      }
+      setKeyNotice(
+        response.data.persisted
+          ? `已断开 ${label} 的 Key（本机 .env 已清除）`
+          : `已断开 ${label} 的 Key，但 .env 删行失败：请手动打开 .env 删掉对应那一行，否则 Key 仍会随文件分发`,
+      );
+    } catch (error) {
+      setKeyNotice(`断开失败：${errorMessage(error)}`);
+    } finally {
+      setDisconnecting(null);
     }
   };
 
@@ -331,14 +458,41 @@ export function SettingsPage() {
     }
   };
 
-  const approvalToolOptions =
-    tools.length > 0
-      ? tools.filter((tool) => tool.risk !== 'low').map((tool) => tool.name)
-      : ['doc.generate_report', 'file.delete', 'code.run_python'];
+  /** 左栏每项右侧的一句话状态：不点进去也知道当前是什么。 */
+  const navStatus = (key: SectionKey): string => {
+    switch (key) {
+      case 'model': {
+        // 左栏宽度有限，只露模型后缀（deepseek-flash → flash），避免把标题挤成省略号
+        const name = form?.modelName ?? '';
+        return name.includes('-') ? name.split('-').slice(1).join('-') : name;
+      }
+      case 'approval':
+        return settings ? `${Math.round(settings.approval_timeout_seconds / 60)} 分钟` : '';
+      case 'appearance':
+        return theme === 'dark' ? '深色' : '浅色';
+      case 'data': {
+        const path = storage?.artifacts.path ?? settings?.artifact_dir ?? '';
+        const drive = path.match(/^[A-Za-z]:/)?.[0];
+        return drive ? `${drive.toUpperCase()}\\` : '本机';
+      }
+      case 'knowledge':
+        return `${KNOWLEDGE_TOTAL_PACKS} 包`;
+      case 'about':
+        return health?.version ?? '';
+      default:
+        return '';
+    }
+  };
 
   const providerOptions = [
     ...new Set([...models.map((model) => model.provider), form?.provider ?? 'mock']),
   ].map((provider) => ({ value: provider, label: providerLabel(provider) }));
+
+  /** 知识库总来源条数：只用来在「知识库来源」里报个数，不参与任何写入。 */
+  const knowledgeSourceCount = KNOWLEDGE_PACKS.reduce(
+    (total, pack) => total + pack.sources.length,
+    0,
+  );
 
   const statusBanner = (() => {
     if (saveError) {
@@ -400,7 +554,7 @@ export function SettingsPage() {
   return (
     <PageShell
       title="设置"
-      description="模型、审批与外观；保存后立即生效。"
+      description="模型与外观；保存后立即生效。"
       actions={
         <>
           <Button
@@ -433,7 +587,7 @@ export function SettingsPage() {
           <CardError message={loadError} onRetry={() => void load()} />
         </Card>
       ) : !form ? null : (
-        <div className="grid gap-6 lg:grid-cols-[12.5rem_minmax(0,1fr)]">
+        <div className="grid gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
           {/* 左侧分区导航（桌面）；窄屏退化为一行可横滑的 pill */}
           <nav
             aria-label="设置分区"
@@ -459,8 +613,18 @@ export function SettingsPage() {
                           : 'text-muted hover:bg-surface-hover hover:text-ink'
                       }`}
                     >
-                      <Icon size={15} />
-                      {item.label}
+                      <Icon size={15} className="shrink-0" />
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {/* 状态只在桌面端露出来：一眼知道当前是什么，不用点进去才发现 */}
+                      {navStatus(item.key) ? (
+                        <span
+                          className={`hidden shrink-0 font-mono text-[calc(10px*var(--font-scale))] lg:inline ${
+                            active ? 'text-brand/75' : 'text-faint'
+                          }`}
+                        >
+                          {navStatus(item.key)}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
@@ -472,8 +636,9 @@ export function SettingsPage() {
             {statusBanner}
 
             {section === 'model' ? (
-              <>
+              <div className="overflow-hidden rounded-panel border border-line/60 bg-surface shadow-card">
                 <SettingSection
+                  flush
                   title="模型与运行"
                   description="决定下一次运行用哪个引擎与模型。"
                   action={
@@ -487,13 +652,25 @@ export function SettingsPage() {
                     description="「真实」用你配置的模型；「演示」不联网，用预置数据跑一遍流程"
                     error={fieldErrors.engine}
                   >
-                    <Select
-                      value={form.engine}
-                      options={ENGINE_OPTIONS}
-                      onChange={(next) => update('engine', next as FormState['engine'])}
-                      ariaLabel="执行引擎"
-                      className="w-full"
-                    />
+                    <div className="w-full">
+                      <Select
+                        value={form.engine}
+                        options={ENGINE_OPTIONS}
+                        onChange={(next) => update('engine', next as FormState['engine'])}
+                        ariaLabel="执行引擎"
+                        variant="soft"
+                        className="w-full"
+                      />
+                      {/* 保存 ≠ 生效：没 Key、探测失败时后端会兜底到 mock。
+                          不把这件事写在这儿，用户只能从顶栏徽标反推，还以为设置没生效。 */}
+                      {engineNote ? (
+                        <p
+                          className={`mt-1 text-caption ${engineMismatch ? 'text-warn' : 'text-faint'}`}
+                        >
+                          {engineNote}
+                        </p>
+                      ) : null}
+                    </div>
                   </SettingRow>
 
                   <SettingRow
@@ -506,6 +683,7 @@ export function SettingsPage() {
                       options={providerOptions}
                       onChange={(next) => update('provider', next)}
                       ariaLabel="模型供应商"
+                      variant="soft"
                       className="w-full"
                     />
                   </SettingRow>
@@ -528,16 +706,13 @@ export function SettingsPage() {
                     description="单次模型请求的等待上限（秒）"
                     error={fieldErrors.modelTimeout}
                   >
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        value={form.modelTimeout}
-                        onChange={(event) => update('modelTimeout', event.target.value)}
-                        aria-label="模型超时"
-                        inputMode="decimal"
-                        className={`${textInput} w-20 text-right`}
-                      />
-                      <span className="text-caption text-faint">秒</span>
-                    </div>
+                    <UnitInput
+                      label="模型超时"
+                      value={form.modelTimeout}
+                      unit="秒"
+                      inputMode="decimal"
+                      onChange={(next) => update('modelTimeout', next)}
+                    />
                   </SettingRow>
 
                   <SettingRow
@@ -545,16 +720,13 @@ export function SettingsPage() {
                     description="单个素材文件的大小上限"
                     error={fieldErrors.maxUploadMb}
                   >
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        value={form.maxUploadMb}
-                        onChange={(event) => update('maxUploadMb', event.target.value)}
-                        aria-label="上传上限"
-                        inputMode="numeric"
-                        className={`${textInput} w-20 text-right`}
-                      />
-                      <span className="text-caption text-faint">MB</span>
-                    </div>
+                    <UnitInput
+                      label="上传上限"
+                      value={form.maxUploadMb}
+                      unit="MB"
+                      inputMode="numeric"
+                      onChange={(next) => update('maxUploadMb', next)}
+                    />
                   </SettingRow>
 
                   <SettingRow
@@ -563,12 +735,16 @@ export function SettingsPage() {
                     error={fieldErrors.fallbackChain}
                     stacked
                   >
-                    <input
-                      value={form.fallbackChain}
-                      onChange={(event) => update('fallbackChain', event.target.value)}
-                      aria-label="模型降级链"
-                      className={`${textInput} font-mono`}
-                    />
+                    {/* 只占它需要的那段宽度：通栏 1160px 里放一串模型名，
+                        右边空出一条长边框，纯属浪费横向空间 */}
+                    <div className="w-full max-w-[26rem]">
+                      <input
+                        value={form.fallbackChain}
+                        onChange={(event) => update('fallbackChain', event.target.value)}
+                        aria-label="模型降级链"
+                        className={`${textInput} font-mono`}
+                      />
+                    </div>
                   </SettingRow>
 
                   <SettingRow
@@ -584,6 +760,7 @@ export function SettingsPage() {
                 </SettingSection>
 
                 <ModelListCard
+                  flush
                   models={models}
                   activeProvider={settings?.model_provider ?? null}
                   testing={testing}
@@ -591,72 +768,15 @@ export function SettingsPage() {
                   keyNotice={keyNotice}
                   onTest={(model) => void testConnection(model)}
                   onAddKey={setKeyModalProvider}
+                  onDisconnect={(model) => void disconnectKey(model)}
+                  disconnecting={disconnecting}
                   onEditEndpoint={(model) => {
                     setEndpointError(null);
                     setEndpointModel(model);
                   }}
                 />
-              </>
-            ) : null}
 
-            {section === 'approval' ? (
-              <>
-                <SettingSection
-                  title="审批"
-                  description="高风险工具在真正落盘前会暂停，等你确认后才执行。"
-                >
-                  <SettingRow
-                    title="审批超时"
-                    description="超过该时长没有决定，本次动作按超时处理"
-                    error={fieldErrors.approvalTimeout}
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        value={form.approvalTimeout}
-                        onChange={(event) => update('approvalTimeout', event.target.value)}
-                        aria-label="审批超时"
-                        inputMode="numeric"
-                        className={`${textInput} w-20 text-right`}
-                      />
-                      <span className="text-caption text-faint">秒</span>
-                    </div>
-                  </SettingRow>
-
-                  <SettingRow
-                    title="需要人工审批的工具"
-                    description="点选后该工具在调用前必须由你确认；未选中的高风险工具会直接执行"
-                    error={fieldErrors.approvalRules}
-                    stacked
-                  >
-                    <div className="flex flex-wrap gap-1.5">
-                      {approvalToolOptions.map((toolName) => {
-                        const checked = form.approvalRules.includes(toolName);
-                        // 界面上说人话，技术名留在 title 里：出问题时要能对着日志找，
-                        // 但让用户在一排 code.run_python 里做选择，是在让他翻译。
-                        const meta = tools.find((tool) => tool.name === toolName);
-                        const hint = meta?.description ? truncate(meta.description, 56) : '';
-                        return (
-                          <button
-                            key={toolName}
-                            type="button"
-                            aria-pressed={checked}
-                            title={hint ? `${toolName} —— ${hint}` : toolName}
-                            onClick={() => toggleRule(toolName)}
-                            className={`rounded-full border px-2.5 py-1 text-caption transition-colors ${
-                              checked
-                                ? 'border-brand-line bg-brand-soft text-brand-strong'
-                                : 'border-line bg-surface text-muted hover:bg-surface-hover'
-                            }`}
-                          >
-                            {toolLabel(toolName)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </SettingRow>
-                </SettingSection>
-
-                <SettingSection title="安全提示">
+                <SettingSection flush title="安全提示">
                   <ul className="space-y-1.5 px-5 py-3.5 text-caption leading-relaxed text-muted">
                     <li>· 页面不会显示完整的 API Key，只告诉你「已配置 / 未配置」。</li>
                     <li>
@@ -666,11 +786,106 @@ export function SettingsPage() {
                     <li>· 保存后立即作用于下一次运行。</li>
                   </ul>
                 </SettingSection>
-              </>
+              </div>
+            ) : null}
+
+            {section === 'approval' ? (
+              <SettingSection
+                title="审批与授权"
+                description="高风险工具真正执行前会先停下来等你确认。这一页目前是只读视图，还不支持在界面里改。"
+                action={<Badge tone="neutral">只读</Badge>}
+              >
+                <SettingRow
+                  title="审批超时"
+                  description="超过这个时间没有确认，这次调用自动作废，不会一直挂着"
+                >
+                  <span className="tabular-nums text-caption text-ink-soft">
+                    {settings
+                      ? `${settings.approval_timeout_seconds} 秒 · ${Math.round(
+                          settings.approval_timeout_seconds / 60,
+                        )} 分钟`
+                      : '—'}
+                  </span>
+                </SettingRow>
+                <SettingRow
+                  title="需要审批的工具"
+                  description="带改动或对外动作的工具，执行前必须先问你一句"
+                  stacked
+                >
+                  <div className="flex flex-wrap gap-1.5">
+                    {(settings?.approval_rules ?? []).length ? (
+                      settings?.approval_rules.map((rule) => (
+                        <span
+                          key={rule}
+                          className="rounded-chip border border-line/60 bg-surface-soft px-2 py-[3px] font-mono text-caption text-ink-soft"
+                        >
+                          {rule}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-caption text-faint">当前没有需要审批的工具</span>
+                    )}
+                  </div>
+                </SettingRow>
+                <SettingRow title="审批记录" description="每次确认、拒绝都会写进审计，事后可查">
+                  <Button variant="ghost" size="sm" onClick={() => navigate('/audit')}>
+                    去审计页看
+                  </Button>
+                </SettingRow>
+              </SettingSection>
+            ) : null}
+
+            {section === 'knowledge' ? (
+              <SettingSection
+                title="知识库来源"
+                description="知识包与来源随版本内置，页面里改不了；这里把当前规模和收录规则摊开给你看。"
+                action={<Badge tone="neutral">只读</Badge>}
+              >
+                <SettingRow
+                  title="知识包"
+                  description="按领域分好的办公知识单元，每个都带可下载资料与参考来源"
+                >
+                  <span className="tabular-nums text-caption text-ink-soft">
+                    {KNOWLEDGE_TOTAL_PACKS} 个包 · {KNOWLEDGE_TOTAL_RESOURCES} 份资料
+                  </span>
+                </SettingRow>
+                <SettingRow
+                  title="参考来源"
+                  description="只收「打开即正文」的页面；要登录、只到栏目首页的一律不收"
+                >
+                  <span className="tabular-nums text-caption text-ink-soft">
+                    {knowledgeSourceCount} 条
+                  </span>
+                </SettingRow>
+                <SettingRow title="浏览与检索" description="按领域翻，或直接搜关键词">
+                  <Button variant="secondary" size="sm" onClick={() => navigate('/knowledge')}>
+                    打开知识库
+                  </Button>
+                </SettingRow>
+              </SettingSection>
             ) : null}
 
             {section === 'appearance' ? (
               <SettingSection title="外观" description="只影响这台电脑上的当前浏览器。">
+                <SettingRow
+                  title="思考过程"
+                  description="选择想看到多少过程细节：完全显示会摊开决策行、计划与每一步工具调用；只看主要步骤留决策行和计划主线；不显示则对话里只剩回复和产物"
+                  controlWidth="w-[13rem]"
+                >
+                  <Select
+                    value={thinkingView}
+                    options={THINKING_VIEW_OPTIONS.map((item) => ({
+                      value: item.value,
+                      label: item.label,
+                      note: item.value === thinkingView ? '当前' : undefined,
+                    }))}
+                    onChange={(next) => setThinkingView(next)}
+                    ariaLabel="思考过程显示"
+                    variant="soft"
+                    className="w-full"
+                    hint={THINKING_VIEW_OPTIONS.find((item) => item.value === thinkingView)?.note}
+                  />
+                </SettingRow>
                 <SettingRow
                   title="主题"
                   description="默认深色（长时间盯屏更省眼），浅色适合投屏演示；改过之后按本地记忆走"
@@ -685,7 +900,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="界面缩放"
-                  description={`只放大/缩小间距、控件与栏宽，字号不变，当前 ${uiScale}%。想连字一起放大请用下一行的「字体大小」，两个互不影响`}
+                  description={`工作台主区整体缩放（标题、正文、控件一起），侧栏不跟着这个滑块单独变宽；工作台整页按 90% 视觉密度铺满窗口（等同浏览器 90% 观感），其他分页同步缩放间距。当前 ${uiScale}%${uiScale === UI_SCALE_DEFAULT ? '（适中）' : ''}。只想改字号请用下一行的「字体大小」`}
                   controlWidth="w-[16rem]"
                 >
                   <ScaleSlider
@@ -698,7 +913,7 @@ export function SettingsPage() {
                     valueText={`${uiScale}%`}
                     ticks={[
                       { label: '紧凑', value: UI_SCALE_MIN },
-                      { label: '默认', value: UI_SCALE_DEFAULT },
+                      { label: '适中', value: UI_SCALE_DEFAULT },
                       { label: '宽松', value: UI_SCALE_MAX },
                     ]}
                   />
@@ -771,6 +986,7 @@ export function SettingsPage() {
                     }))}
                     onChange={setFontFamily}
                     ariaLabel="字体样式"
+                    variant="soft"
                     className="w-full"
                     hint="只改这台电脑上的显示效果，不会影响导出文件里的字体"
                   />
@@ -778,7 +994,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="恢复默认外观"
-                  description="主题、界面缩放、字体大小、字体粗细、字体样式一并回到初始值"
+                  description="主题、界面缩放、字体大小、字体粗细、字体样式、思考过程显示一并回到初始值"
                 >
                   <Button variant="secondary" size="sm" onClick={resetAppearance}>
                     恢复默认
@@ -845,9 +1061,18 @@ export function SettingsPage() {
                       </span>
                     </span>
                   </SettingRow>
-                  <SettingRow title="运行模式" description="当前供应商与模型">
+                  <SettingRow
+                    title="运行模式"
+                    description="当前供应商与模型"
+                    controlWidth="w-[21rem]"
+                  >
                     <span className="truncate text-caption text-ink-soft">
-                      {health ? `${health.mode} · ${health.provider}/${health.model}` : '—'}
+                      {health
+                        ? `${
+                            ENGINE_OPTIONS.find((option) => option.value === health.mode)?.label ??
+                            health.mode
+                          } · ${providerLabel(health.provider)} / ${health.model}`
+                        : '—'}
                     </span>
                   </SettingRow>
                   <SettingRow title="能力" description="已注册的工具与子智能体数量">

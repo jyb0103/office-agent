@@ -1,0 +1,377 @@
+---
+name: remotion-audio
+title: Remotion 音画
+description: 视频要人声讲解时先调 media.synthesize_voice 合成中文旁白再引用；垫音用 /media/bgm.wav。GIF 与 Lottie 都不可用，这里给能跑的替代写法。
+triggers: [音频, 配乐, 背景音乐, 人声, 旁白, 讲解, 配音, 动图, gif, lottie, 音量]
+category: 视频制作
+icon: video
+enabled: true
+badge: 开源
+source: remotion-dev/remotion
+license: Remotion License
+stars: 78316
+---
+
+# 先看清本机的边界
+
+| 想做的事 | 本机能做吗 | 怎么做 |
+| --- | --- | --- |
+| **人声讲解 / 旁白** | ✅ **能，不花钱** | 先调 `media.synthesize_voice` 拿 file，再走「合成 → 渲染 → `media.dub_video`」 |
+| 背景音乐（垫音） | ✅ 内置一条 | 作为一条 clip 交给 `media.dub_video` |
+| 外部 mp3 | 只有公网 URL 能行 | `files` 只传文本，本地 mp3 传不进去 |
+| `@remotion/gif` 播 GIF | ❌ | 这个包没装，也不能装 |
+| `@remotion/lottie` 播 Lottie | ❌ | 同上 |
+| 用 CSS 做动效 | ✅ | 这是本机推荐做法 |
+
+## 默认不加人声
+
+**用户没提「讲解 / 配音 / 旁白 / 要有声音」，就不要合成旁白，也不要混音。** 一支片子默认是「画面 + 字幕」，加不加人声由用户当次的实际需要决定：
+
+- 「做个视频」→ 只出画面和字幕，不出人声。
+- 「要讲解 / 要有旁白 / 帮我配音 / 有声音」→ 才走下面的三步。
+- 只写了「背景音乐 / 配个乐」→ 只垫 bgm，不加人声。
+
+主动加旁白不是「加分」，是替用户做了一个他没要的决定：片子变长、变贵，语气也未必是他想要的。真要加，先在回复里问一句「要不要配一版人声讲解」。
+
+## 用户要「有讲解」时：合成 → 渲染 → 混音，三步走
+
+**先说一条踩过的坑**：`<Audio>` 在真实的多场景合成里**渲染成功、时长正常、画面正常，但 `ffprobe` 里一条 audio stream 都没有**。三种写法都试过——根级 `<Audio src="http://...">`、`<Sequence>` 包 `<Audio>`、`staticFile()` + `crossOrigin`——统一静默丢音轨，mp4 字节数三次一模一样。最小复现（纯色底 + 一条 Audio）却能出 aac，说明引擎没坏，是这条路在复杂工程里靠不住。**所以别把旁白交给 `<Audio>`**，按下面三步做。
+
+### 第一步：合成旁白
+
+按分镜拆成 3～5 句，每句 15～30 字（一句话读 3～5 秒，15 秒片刚好三四句）。
+
+```
+media.synthesize_voice(text="光伏板把阳光变成电，靠的是半导体里的电子被光撞出来。", voice="female")
+→ { "ok": true, "file": "voice_xxx.wav", "seconds": 4.3, "voice": "zh-CN-XiaoxiaoNeural", "engine": "edge-tts" }
+```
+
+记下每条返回的 `file` 和 `seconds`，后面混音要用文件名。`voice` 可选 `female`（晓晓，默认，最自然）/ `male`（云希，男）/ `female2`（晓伊，少女）/ `male2`（云扬，播音）。文案里**不要写 Markdown、括号注释、emoji**，会被一个字一个字念出来。
+
+引擎是 `edge-tts` 神经音色，比本机 SAPI 自然得多；没有网络时自动退回 SAPI（`engine: "sapi"`，音质明显更机械）——这时候可以如实说一句「这次用的是本机离线音色，不如在线那版自然」。合成失败（`ok: false`）就告诉用户没有可用语音，不要假装加了人声。
+
+### 第二步：渲染画面（字幕要卡死在两句之间）
+
+字幕**放根级、按帧判断**，**不要塞进 `<Sequence>`** ——实测 Sequence 那层里 `absolute` + `bottom` 定位的字幕根本不显示，底下全空。
+
+**每句字幕的结束时间必须等于下一句的开始时间**，不能多给余量：上一版写成 `start + seconds*30 + 24`，几句话的尾巴叠在一起，用户看到的是三四行字糊成一块。
+
+```tsx
+// file: Narrated.tsx
+import React from 'react';
+import { AbsoluteFill, useCurrentFrame } from 'remotion';
+
+const FPS = 30;
+const LINES = [
+  { file: 'voice_a.wav', text: '光伏板把阳光变成电，靠的是半导体里的电子被光撞出来。', at: 0.6, seconds: 4.3 },
+  { file: 'voice_b.wav', text: '电子被推着走，就有了电流。', at: 7.7, seconds: 2.4 },
+];
+
+export const Narrated: React.FC = () => {
+  const frame = useCurrentFrame();
+  return (
+    <AbsoluteFill>
+      {/* 画面：每个分镜的元素要和这一句说的是同一件事，见下文 */}
+      {LINES.map((line, index) => {
+        const start = Math.round(line.at * FPS);
+        const next = LINES[index + 1];
+        // 有下一句就交给下一句（不留余量），最后一句播完 12 帧收掉
+        const end = next ? Math.round(next.at * FPS) : start + Math.round(line.seconds * FPS) + 12;
+        if (frame < start || frame >= end) return null;
+        return <Caption key={line.file} text={line.text} />;
+      })}
+    </AbsoluteFill>
+  );
+};
+```
+
+**字幕和旁白共用同一份 `LINES`**（同一句文案、同一个 `at`、同一个 `seconds`）——字幕和人声天然同步，也不会出现「有字幕没声音」。
+
+### 画面必须跟这句话对得上
+
+这是「效果不好」最常见的原因：字幕写着「光照进来」，画面只有一个空圆圈；旁白说「电子被推着走」，画面上什么都没动。观众会把画面和声音当成两条互不相干的线索。
+
+每写一句旁白，先问自己「这句话里**能看见的那个东西**是什么」，再让那一帧出现它：
+
+| 旁白说 | 画面得有 |
+| --- | --- |
+| 阳光照进来 | 光斑/光线从一侧打进来，亮度随句子爬升 |
+| 电子被光撞出来 | 小圆点从板面弹出、向右飞 |
+| 电子被推着走，有了电流 | 一条线上有一串点在流动，方向明确 |
+| 这些电点亮了一座城 | 楼体逐格亮灯，光晕扩散 |
+
+做法不用复杂：同一条 `LINES` 里给每句挂一个 `scene` 字段（`sun` / `spark` / `flow` / `city`），渲染时按当前帧属于哪一句来切场景。**别整片只放一个光晕圆圈**——那是占位图，不是画面。
+
+### 第三步：混音，把旁白灌进成片
+
+```
+media.dub_video(
+  clips=[{"file": "voice_a.wav", "at": 0.6}, {"file": "voice_b.wav", "at": 7.7}],
+  video="E:/.../xxx.mp4",
+  output_name="xxx_voiced.mp4",
+)
+→ { "ok": true, "path": "E:/.../xxx_voiced.mp4", "seconds": 18.4 }
+```
+
+要点：
+- `at` 是这句人声的起点（秒），照分镜排；两句之间留 0.5 秒以上气口，别咬着说。
+- 原片长不变（不带 `-shortest`），旁白比画面短也不会把片子截断。
+- 混完**一定用 ffprobe 核一遍**有没有 `Audio: aac 48000 Hz`——这是唯一能证明「真有人声」的证据，别只看文件变大了就交付。
+- 想加垫音就把 `bgm.wav` 也作为一条 clip 传进去（`at: 0`），人声那几条的音量工具会自动压。
+
+## 多镜头切换：要「动感」就切镜头，别在一个画面里堆动画
+
+一支片子只有一幕、元素在原地呼吸，看三秒就腻。真正让人觉得「高级」的是**镜头在换**——远景、特写、内部视角、结果镜头，四刀切完，信息密度立刻不一样。
+
+### 时间轴：数组定切点，硬切
+
+```tsx
+const SHOTS = [0, 84, 168, 252];        // 四镜，各 2.8 秒（30fps）
+const index = frame >= SHOTS[3] ? 3 : frame >= SHOTS[2] ? 2 : frame >= SHOTS[1] ? 1 : 0;
+const local = frame - SHOTS[index];
+```
+
+**不要给镜头之间加淡入淡出**。硬切才像剪辑，交叉溶解像 PPT。切点只给 2～3 帧白闪（模拟曝光跳变）：
+
+```tsx
+const cutFlash = [82, 166, 250].reduce((acc, f) => {
+  const d = Math.abs(frame - f);
+  return Math.max(acc, d < 3 ? 0.7 * (1 - d / 3) : 0);
+}, 0);
+```
+
+### 每个镜头内部要动，但不是元素乱动
+
+两件事就够，参数照抄：
+
+```tsx
+// 1. 推镜：整镜从 1.0 推到 1.09，观众感觉摄影机在靠近
+const push = interpolate(local, [0, 84], [1.0, 1.09]);
+
+// 2. 手持抖动：两个不同频率的正弦，幅度 1～2px
+const shake = (f: number) => ({
+  transform: `translate(${Math.sin(f * 0.71) * 1.6}px, ${Math.cos(f * 0.93) * 1.2}px)`,
+});
+```
+
+推镜套在镜头内容上，抖动套在整个舞台外层（`<AbsoluteFill style={shake(frame)}>`），两层分开，不要合并成一个 transform。
+
+### 四镜的类型搭配（赛车片验证过）
+
+| 镜 | 类型 | 画面该有什么 |
+| --- | --- | --- |
+| 01 | 远景 | 环境铺开：透视网格地面、起跑灯、主体剪影 |
+| 02 | 大特写 | 一个细节占满画面：轮毂辐条旋转、火星飞溅 |
+| 03 | 主观视角 | 第一人称看到的东西：挡风玻璃、速度线、仪表数字 |
+| 04 | 结果 | 标志性画面：格旗地面、终点线、主体穿过、白闪收尾 |
+
+这个「远→特→内→果」的顺序换题材也能用：新闻片换成「现场→人物→数据→反响」，产品片换成「场景→细节→使用→结果」。
+
+### 角标和双语字幕
+
+左上角常驻 `CUT 01 起跑` 这种镜头编号，观众知道自己在第几段。字幕中文 46px 粗体 + 英文 21px 灰色带字距（`letterSpacing: 4`），英文全大写更像片头字幕。
+
+**注意字幕和图形别打架**：车身、仪表、转速条这些主视觉要留在字幕区（底部约 200px）之外，撞上了就把主视觉上移，别指望字幕自带阴影能压住。
+
+### 声音：引擎声、环境声可以现合成
+
+没有素材时用 `aevalsrc` 现算，比找素材快：
+
+```
+aevalsrc='0.30*sin(2*PI*(70+26*sin(2*PI*2.2*t))*t)+0.10*sin(2*PI*(140+52*sin(2*PI*2.2*t))*t)':d=12.4:s=48000
+```
+
+两条不同基频的正弦，频率带缓慢调制就是引擎声；再叠一层 `anoisesrc=color=pink` 低通 420Hz 当胎噪。最后 `afade=t=out` 收尾。
+
+## 声音怎么选：先判断，再定参数（别套模板）
+
+一个「低频 pad + 低通」套到所有片子上，得到的就是一片嗡嗡声。判断标准只有一条：
+
+- **200Hz 以下持续不断的低频 = 闷**，观众说不出哪儿不对，只觉得廉价、压抑
+- **高频空气 + 长留白 = 干净**，安静本身就是质感
+
+### 判断顺序（每次照这个走，不要查表）
+
+1. **画面自己能不能说清楚？** 能 → 先考虑静音或极轻空气层，配乐是最后选项
+2. **有没有人声？** 有 → 人声是主体，垫底只负责填缝，不能抢字
+3. **需不需要节奏？** 需要 → 环境声或鼓点，但必须有起伏、有收尾，不能通篇一个音
+4. **观众在什么设备上看？** 手机外放 → 高频要够、低频要收；耳机 → 可以放空间感
+
+### 起点值（不是定数，按片子调）
+
+| 场景 | 总响度起点 | 频段倾向 |
+| --- | --- | --- |
+| 人声讲解 | -15 LUFS | 人声 200Hz~4kHz 为主，垫底压到比人声低 15dB 以上 |
+| 纪实 / 新闻 | -28 ~ -32 LUFS | 400Hz 以下尽量切掉，只留空气层 |
+| 动作 / 赛车 | -18 ~ -22 LUFS | 80~200Hz 给力量，2~6kHz 给锐度 |
+| 科普 / 动画 | -20 ~ -24 LUFS | 中频干净 + 轻节奏 |
+
+**这些数字是为了有个起点，不是规矩。** 片子短、画面密、平台响度卷，都往上抬；片子长、信息重、想压气场，就往下压。
+
+### 新闻片的一次实测（可复用，但别当唯一解）
+
+13.6 秒一支，落到 -30 LUFS：
+
+```
+anoisesrc=color=pink:duration=13.6:sample_rate=48000,
+highpass=f=1500,lowpass=f=6500,volume=0.012,
+afade=t=in:st=0:d=1.2,afade=t=out:st=11.9:d=1.7
+```
+
+切镜点落一声 1568Hz 正弦、0.8 秒衰减、音量 0.045——像翻页，不像背景音乐。
+
+**判断这支片该不该出声**：如果画面本身已经说清楚了，静音比配乐高级。宁可交一支没有音轨的片子，也不要交一支嗡嗡响的。
+
+## 新闻纪实片：事实锁死，素材用真的
+
+### 每一句字幕都得有出处，模型不许自己编
+
+实测过一次：只给了版式和三个动作，它自己补了一句字幕「天亮之前，一万人走上街头」。那次游行是白天从布鲁克林大桥走到市政厅的，「天亮之前」纯属编造——但读起来完全像真的，交给不懂案情的人就会被信。
+
+所以新闻类、事件类、数据类的片子：
+
+- 字幕、数字、日期、时间、地名，全部来自调用方给的原文，或你能说清出处的公开报道
+- 缺一句就空着，或者问；**不许用一句通顺的话把它填上**
+- 不确定的数字宁可写「逾万」，也不写「10,000」
+
+模型擅长的是版式和节奏，不是事实。这条不能越界。
+
+### 真照片是效果提升最大的一步
+
+同一套版式，纯 CSS 图形 和 照片打底，观感差一个量级。图形版像 PPT，照片版才像片子。
+
+图片放进渲染器的 `public/`，JS 里直接 `staticFile('xxx.jpg')`。实测这条路是通的：不用转 base64，不用起本地服务，也不用把图内联进代码。
+
+```tsx
+import { Img, staticFile } from 'remotion';
+
+<Img src={staticFile('r98c_platform_big.jpg')}
+     style={{ position: 'absolute', left: 0, top: '50%', width: '100%',
+              transform: `translateY(-50%) scale(${push})`,
+              filter: 'saturate(0.62) brightness(0.56) contrast(1.12)' }} />
+<AbsoluteFill style={{ background: 'linear-gradient(90deg, rgba(4,8,15,.95) 0%, rgba(4,8,15,.66) 34%, rgba(4,8,15,.34) 62%, rgba(4,8,15,.86) 100%)' }} />
+<AbsoluteFill style={{ background: 'linear-gradient(180deg, rgba(4,8,15,.78) 0%, transparent 32%, transparent 56%, rgba(4,8,15,.94) 100%)' }} />
+```
+
+三个参数是好用的起点：`saturate(0.6)` 压掉彩色杂讯、`brightness(0.55~0.65)` 压到白字能读、双层渐变（左右一层 + 上下一条）让任何构图上的字幕都不糊。
+
+推镜 `1.02 → 1.10`。照片完全静止会像幻灯片，光靠文字动不够。
+
+### 图不够大，先在外面放大再锐化
+
+667×500 的图直接铺 1920，会被浏览器放大成糊的。先用 ffmpeg 拉一遍再交给 CSS：
+
+```
+ffmpeg -i in.jpg -vf "scale=1920:-1:flags=lanczos,unsharp=5:5:0.9" -q:v 3 out.jpg
+```
+
+lanczos 比默认双线性锐得多，unsharp 补回放大丢的边。实测这一步之后，暗部的颗粒反而更像胶片。
+
+### 别处的照片要挡住能认出来的东西
+
+用了不是案发地的照片（地铁站、街景、大桥），画面里凡是能读出具体站名、店招的位置，加 `blur(1.5~2px)` 糊掉，或者在角上加「资料画面」。
+
+踩过：Fulton Street 站的站牌在画面里清清楚楚，可那是 A/C 线，不是案发的 D 线——观众一查就是错信息。
+
+### 不要碰的素材
+
+- 受害者本人和家属的照片
+- 未成年嫌疑人的任何影像
+- 暴力过程、血迹、遗体
+- 带通讯社水印的图（alamy / dreamstime / 视觉中国 这类）
+
+用场景（站台、街道、桥、烛光）代替人。既安全，也比人脸更有余味。
+
+### 照片和图形要配比，别一头沉
+
+全照片是幻灯片，全图形是 PPT。实测有效的配比：
+
+- 开场 1 镜用照片落地（时间、地点）
+- 中间全用信息图形（大字、时间轴、数据、图标）
+- 收尾 1 镜用照片托情绪
+
+中间那几镜如果没有合适的真实照片，宁可做信息图形，**不要找一张不相关的图硬凑**。
+
+### 声音默认不出
+
+信息由字幕承载的新闻片，默认静音。要出声也只给切镜点一记落点（90Hz、0.26 秒、峰值 -28dB 左右），其余时间完全安静。
+
+**绝对不要铺满频段的底噪。** 220–2400Hz 的粉噪正好落在人耳最敏感的语音段，铺满整条片就是耳边一直「嘶」——实测被打回，原话是「太嘈杂了」。
+
+## 音效处理已经内置，不用自己再调
+
+`media.dub_video` 混完会自动做四件事，**不要再自己拼 ffmpeg 滤镜**：
+
+- 响度归一到 **-15 LUFS**（手机外放/短视频平台的舒适区；裸混音只有 -22，听着闷、远、糊在底下）
+- 切掉 85Hz 以下的隆隆声，在 380Hz 挖 2.5dB 去浑浊，3kHz 提 3.5dB 给清晰度，8kHz 提 1.5dB 给空气感
+- 转立体声（人声居中，不再是单声道挤在一点）
+- 垫一层很轻的 A 小调氛围和弦（低通 900Hz，只有人声的百分之几）——只有人声、前后纯静音的片子会显得干
+
+想更响可以以后再抬到 -13 LUFS，但默认 -15 已经够；垫音想关需要改代码，工具层没有开关，所以别在回复里承诺"可以只留人声"。
+
+## 垫音：内置 bgm.wav 也走混音这一步
+
+内置有一条 15 秒、C 大调九和弦、无版权问题的垫音：`/media/bgm.wav`，实体在 `frontend/public/media/bgm.wav`。
+
+**别用 `<Audio>` 引它**（同上，会静默丢音轨）。把它当成一条 clip 交给 `media.dub_video`：
+
+```
+media.dub_video(
+  clips=[
+    {"file": "bgm.wav", "at": 0},
+    {"file": "voice_a.wav", "at": 0.6},
+  ],
+  video="...",
+  output_name="..._voiced.mp4",
+)
+```
+
+有人声时垫音要压到很小（工具默认按条数做了衰减），否则会盖住人声。**注意**：工具现在自己会垫一层氛围和弦，再加 `bgm.wav` 就是两层垫底，多数情况下一层就够——先只用默认的，觉得太空再叠 `bgm.wav`。
+
+## 有公网音频 URL 时
+
+同样不要用 `<Audio>` 直接引——先把文件下到本地（或让用户给本地路径），再交给 `media.dub_video`。`<Audio>` 只在最小合成里偶尔成功，真实工程里不可信。
+
+音量曲线这类细活现在归 `dub_video` 管，它内部用 `amix`（`normalize=0`）叠加，不会把每条输入按条数除一遍。
+
+## 要「动图」效果就用 CSS
+
+GIF 想要的那种「小元素循环摆动」，用 `Math.sin` 做周期运动，零依赖：
+
+```tsx
+// file: Float.tsx
+import React from 'react';
+import { useCurrentFrame, useVideoConfig } from 'remotion';
+
+export const Float: React.FC<{ children: React.ReactNode; amplitude?: number }> = ({
+  children, amplitude = 8,
+}) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const offset = Math.sin((frame / fps) * Math.PI * 2) * amplitude;
+  return <div style={{ transform: `translateY(${offset}px)` }}>{children}</div>;
+};
+```
+
+要点：
+- `Math.sin((frame / fps) * 2π)` 是「一秒一个周期」。想要 2 秒一个周期就乘 `π`。
+- **不要用 CSS `@keyframes` 和 `animation`**：Remotion 逐帧截图，CSS 动画和截图时机不同步，出来的是随机帧。
+- 旋转同理：`transform: rotate(${frame * 2}deg)`，一帧转 2 度，30fps 下 15 秒一圈。
+
+## 没有素材时怎么让画面"有声音感"
+
+配乐拿不到，就让画面本身有节奏：
+
+- 每个节拍点让元素缩放一下：`scale = 1 + 0.04 * Math.exp(-((frame % 15) / 4))`
+- 进度条随帧推进
+- 切换场景时给一个 6 帧的亮度脉冲：`filter: brightness(1 + 0.3 * 衰减)`
+
+比硬塞一个不存在的 mp3 靠谱。
+
+## 明确不要做
+
+- **`<Audio>` 进成片** —— 三种写法（根级、`Sequence` 包、`staticFile` + `crossOrigin`）在真实多场景合成里都静默丢音轨，渲染成功但 `ffprobe` 无 audio stream。旁白/垫音一律走「合成 → 渲染无声片 → `media.dub_video` 混音」。
+- **把字幕塞进 `<Sequence>`** —— 那层里 `absolute` 定位的字幕不显示，字幕要放根级按 `frame` 判断。
+- `<Audio src="./xxx.mp3" />` —— 相对路径取不到东西，且 Audio 本身已弃用。
+- `import { Gif } from '@remotion/gif'`、`import { Lottie } from '@remotion/lottie'` —— 包不存在，一定失败。
+- `import { Video } from '@remotion/media'` 播本地视频 —— 同理，本地二进制传不进去；只有公网 URL 能用，且优先用 `remotion` 主包的 `OffthreadVideo`。

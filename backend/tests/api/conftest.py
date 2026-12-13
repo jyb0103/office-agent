@@ -31,6 +31,18 @@ from fastapi.testclient import TestClient  # noqa: E402
 MATRIX_PREFIX = "/api/v1"
 
 
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """删掉本进程的 matrix 临时目录。
+
+    这里此前没有清理钩子：每跑一次矩阵测试就多一个 `matrix<pid>` 目录，
+    实测 `backend/.pytest-tmp` 里堆到 150 个目录、5.9 万个文件、1.09 GB。
+    清理失败不抛：临时文件删不掉不该让一次绿色的测试变红。
+    """
+    import shutil
+
+    shutil.rmtree(_SESSION_TMP, ignore_errors=True)
+
+
 @dataclass
 class Seed:
     """一份基线数据：只读用例拿它当合法 id，写用例自己另建资源。"""
@@ -64,7 +76,10 @@ def matrix_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         openai_api_key="test-openai-key",
         approval_rules="doc.generate_report,file.delete,code.run_python",
         approval_timeout_seconds=5,
+        # 测试不读仓库里的 frontend/dist：有没有构建过不该影响接口断言。
+        serve_frontend=False,
         database_url=f"sqlite:///{root / 'matrix.db'}",
+        env_path=str(root / ".env"),
         upload_dir=str(root / "uploads"),
         artifact_dir=str(root / "artifacts"),
         trash_dir=str(root / "trash"),
@@ -81,6 +96,14 @@ def api_client(matrix_settings: Settings) -> Iterator[TestClient]:
     settings.ensure_dirs()
     app = create_app(settings)
     with TestClient(app, raise_server_exceptions=False) as client:
+        # 出厂默认是「插件与技能全部未启用」。契约矩阵要覆盖完整能力面，
+        # 这里先全开——测的是接口行为，不是开关的出厂默认值（那条另有单测守着）。
+        container = app.state.container
+        for name in container.tools.registry.names():
+            container.tools.set_enabled(name, True)
+        if container.skills.runtime is not None:
+            for name in list(container.skills.runtime.skills):
+                container.skills.set_enabled(name, True)
         yield client
 
 
@@ -92,7 +115,9 @@ def _iter_sse(client: TestClient, thread_id: str, message: str) -> dict[str, obj
     with client.stream(
         "POST",
         f"{MATRIX_PREFIX}/threads/{thread_id}/runs/stream",
-        json={"message": message, "mode": "mock"},
+        # 种子里要留一条「已经批过」的审批记录（409 用例用），所以显式要逐步审批：
+        # 默认档已经不为写盘弹卡了。
+        json={"message": message, "mode": "mock", "approval_mode": "always_ask"},
     ) as response:
         assert response.status_code == 200, response.text
         current = ""
@@ -209,6 +234,9 @@ def seed(api_client: TestClient, tmp_path_factory: pytest.TempPathFactory) -> Se
     skills = client.get(f"{MATRIX_PREFIX}/skills").json()["skills"]
     # 技能的对外标识就是目录名（SkillOut.name），没有单独的 skill_id
     data.ids["skill_id"] = skills[0]["name"] if skills else "weekly-report"
+    # 技能库条目按目录名（slug）取详情；工具按注册名启停
+    data.ids["slug"] = "pdf"
+    data.ids["tool_name"] = "file.read"
     models = client.get(f"{MATRIX_PREFIX}/models").json()["models"]
     data.ids["model_id"] = models[0]["id"] if models else "deepseek"
     return data

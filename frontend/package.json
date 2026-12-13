@@ -1,10 +1,10 @@
 {
   "name": "office-agent-frontend",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "dev": "vite",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc -b",
     "lint": "eslint .",

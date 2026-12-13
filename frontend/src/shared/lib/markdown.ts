@@ -95,7 +95,38 @@ export function parseMarkdown(source: string): MarkdownBlock[] {
     blocks.push({ type: 'paragraph', text: paragraphLines.join(' ').trim() });
   }
 
-  return blocks;
+  // Markdown 的「松散列表」在条目之间有空行，解析时会断成多个 list 块。
+  // 若直接逐块渲染，每个 <ol> 都从 1 开始，正文就会变成 1./1./1.。
+  // 相邻且同类型的列表合并回一块，编号才连续。
+  //
+  // 模型还常把来源写成「1. 标题 + 空行 + 裸 URL + 空行 + 1. 下一条」：
+  // URL 单独成段会把列表切断，编号又从头开始。这里把夹在两个同类列表之间的
+  // 纯 URL 段落收回上一条，既保持编号连续，也不丢链接。
+  const standaloneUrl = /^(?:https?:\/\/|www\.)\S+$/i;
+  const merged: MarkdownBlock[] = [];
+  for (let index = 0; index < blocks.length; index += 1) {
+    const block = blocks[index];
+    if (!block) continue;
+    const last = merged[merged.length - 1];
+    const next = blocks[index + 1];
+    if (
+      block.type === 'paragraph' &&
+      standaloneUrl.test(block.text) &&
+      last?.type === 'list' &&
+      next?.type === 'list' &&
+      last.ordered === next.ordered
+    ) {
+      last.items[last.items.length - 1] = `${last.items[last.items.length - 1] ?? ''}\n${block.text}`;
+      continue;
+    }
+    if (last?.type === 'list' && block.type === 'list' && last.ordered === block.ordered) {
+      last.items.push(...block.items);
+      continue;
+    }
+    merged.push(block);
+  }
+
+  return merged;
 }
 
 /** 行内解析：[text](url)、`code`、**bold**。 */
@@ -105,17 +136,30 @@ export type InlineToken =
   | { type: 'strong'; text: string }
   | { type: 'link'; text: string; href: string };
 
-const INLINE_PATTERN = /(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\[([^\]]+)\]\(([^)\s]+)\))/g;
+const INLINE_PATTERN =
+  /(`([^`]+)`)|(\*\*([^*]+)\*\*)|(\[([^\]]+)\]\(([^)\s]+)\))|((?<!\]\()(?:https?:\/\/|www\.)[^\s<>()]+|(?<![\w@.])(?:[a-z0-9-]+\.)+(?:com|cn|edu|org|net|gov|io|ai|co|top|info|me|xyz)(?:\/[^\s<>()]*)?)/gi;
 
-export function parseInline(text: string): InlineToken[] {
+/**
+ * 流式输出时，链接可能正好断在 `[标题](https://…` 中间。
+ * 这时先把未闭合的 Markdown 语法收成纯标题，等下一帧拼完整再变蓝可点；
+ * 否则用户会在正文里看到一长串原始括号和 URL。
+ */
+function hideIncompleteLink(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\](?:\([^)]*)?$/, '$1')
+    .replace(/\[([^\]]*)$/, '$1');
+}
+
+export function parseInline(text: string, streaming = false): InlineToken[] {
+  const source = streaming ? hideIncompleteLink(text) : text;
   const tokens: InlineToken[] = [];
   let lastIndex = 0;
   INLINE_PATTERN.lastIndex = 0;
 
-  let match: RegExpExecArray | null = INLINE_PATTERN.exec(text);
+  let match: RegExpExecArray | null = INLINE_PATTERN.exec(source);
   while (match) {
     if (match.index > lastIndex) {
-      tokens.push({ type: 'text', text: text.slice(lastIndex, match.index) });
+      tokens.push({ type: 'text', text: source.slice(lastIndex, match.index) });
     }
     if (match[2] != null) {
       tokens.push({ type: 'code', text: match[2] });
@@ -123,13 +167,27 @@ export function parseInline(text: string): InlineToken[] {
       tokens.push({ type: 'strong', text: match[4] });
     } else if (match[6] != null && match[7] != null) {
       tokens.push({ type: 'link', text: match[6], href: match[7] });
+    } else if (match[8] != null) {
+      // 正文里裸写的网址也要能点：模型常把来源写成「www.xxx.edu.cn」，
+      // 只染蓝不挂链接，用户点不动就会以为来源是假的。
+      const raw = match[8];
+      const visible = raw.replace(/[.,;:!?，。；：！？)】]+$/g, '');
+      if (visible) {
+        tokens.push({
+          type: 'link',
+          text: visible,
+          href: /^https?:\/\//i.test(visible) ? visible : `https://${visible}`,
+        });
+        const suffix = raw.slice(visible.length);
+        if (suffix) tokens.push({ type: 'text', text: suffix });
+      }
     }
     lastIndex = INLINE_PATTERN.lastIndex;
-    match = INLINE_PATTERN.exec(text);
+    match = INLINE_PATTERN.exec(source);
   }
 
-  if (lastIndex < text.length) {
-    tokens.push({ type: 'text', text: text.slice(lastIndex) });
+  if (lastIndex < source.length) {
+    tokens.push({ type: 'text', text: source.slice(lastIndex) });
   }
   return tokens;
 }

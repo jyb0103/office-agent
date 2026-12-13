@@ -31,7 +31,7 @@
 ## 这个项目是什么
 
 一个**单用户、桌面优先**的办公 Agent 工作台：从上传素材 → 计划 → 工具调用 → 高风险审批 →
-产物文件（默认与素材同格式：docx/pdf/xlsx/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
+产物文件（默认与素材同格式：docx/pdf/xlsx/pptx/txt）→ 审计用量，是一条真实链路。V2.1 在 V2.0 毛胚之上补齐了「标准骨架」：
 
 - **分层**：`backend/app/{api,core,domain,services,agents,tools,infra}`；`frontend/src/{app,features,shared}`。
 - **契约可校验**：`contracts/openapi.v1.json`（53 paths / 65 ops）+ `contracts/events.v1.schema.json` 入库，CI diff 锁版本。
@@ -234,6 +234,30 @@ cd frontend && npm ci && cd ..
 
 macOS / Linux 用 `.venv/bin/python` 与相同命令；亦可 `make setup`（需 GNU make）。
 
+> **图片识别 / 会议录音转写（可选）**：这两项要多装几百 MB 的模型与推理框架，
+> 默认不打进依赖里。需要时加装一个 extra：
+>
+> ```bat
+> .venv\Scripts\python.exe -m pip install -i https://mirrors.aliyun.com/pypi/simple -e "backend[media]"
+> ```
+>
+> 装好后 `/api/v1/health` 的 `media` 字段会报 `ocr: true` / `asr: true`；
+> 语音模型（默认 `base`，约 145MB）首次使用才会下载，`ASR_ENDPOINT` 默认走
+> `hf-mirror.com` 镜像。没装也不影响文档类功能，只是上传图片/录音时会提示
+> 「识别组件未安装」。
+>
+> **图片识别想更准就上 PaddleOCR**（推荐，中文与小字明显好于 onnx 版）：
+>
+> ```bat
+> .venv\Scripts\python.exe -m pip install -i https://mirrors.aliyun.com/pypi/simple -e "backend[media,ocr-paddle]"
+> ```
+>
+> `OCR_ENGINE=auto`（默认）会优先用 PaddleOCR，没装就临时退回 RapidOCR，
+> 所以这两步可以只做一步。Paddle 的模型首次识别时联网下载（几十 MB），
+> 之后走本地缓存；要强制某一家就配 `OCR_ENGINE=paddle|rapid`，缺组件时
+> 报错信息里带安装命令。当前实际用的是哪家，看 `/api/v1/health` 的
+> `media.ocr_engine`。
+
 > **镜像源**：本机实测官方 PyPI 与清华镜像不可达，**阿里云镜像可用**
 > （`-i https://mirrors.aliyun.com/pypi/simple`）；npm 使用默认 registry。
 > **依赖事实来源**：`backend/pyproject.toml`；`deploy/requirements.api.txt` 仅用于 CI 依赖审计（需与 pyproject 同步）。
@@ -255,6 +279,30 @@ copy .env.example .env
 > 与 `make api` 完全等价：两者都以**仓库根**为工作目录、模块路径都是 `backend.app.main:app`
 > （`backend/` 与 `backend/app/` 都有 `__init__.py`，`cd backend && app.main:app` 也能跑，
 > 但为与 Dockerfile `CMD` 保持一致，统一用本节写法）。修改其中一处时请同步另一处。
+
+> **起不来 ①：`AssertionError: SRE module mismatch`**
+>
+> 症状是敲完上面这条命令，进程立刻退出，堆栈里全是 `E:\lib\...` 这种**不在 `.venv` 里**的路径，
+> 最后一行是 `assert _sre.MAGIC == MAGIC`。
+>
+> 这不是代码问题，是机器上有一条**用户级环境变量 `PYTHONHOME`** 指向了别处（本机是 `E:\`）。
+> 它优先级高于 venv 自己的配置，等于把标准库换成了另一个 Python 的，两边版本一对不上就崩在
+> `import re`。
+>
+> ```bat
+> set PYTHONHOME=                      :: 临时解：当前窗口清掉再启动
+> .venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+> ```
+>
+> 永久解是删掉这条用户变量（`setx PYTHONHOME ""`，或「系统属性 → 环境变量 → 用户变量」里删除），
+> 然后**新开一个窗口**。用 `启动开发模式.cmd` / `启动 Office Agent.cmd` 启动不受影响——它们开头
+> 就把它清空了（`make` 里也有一份等价的 `unexport`）。
+>
+> 顺手记一条：这时前端 5173 会刷一堆 `http proxy error: /api/v1/health / ECONNREFUSED`、
+> 页面顶部显示「还没连上本地服务」——那只是**后端没起来**的连带反应，不用去查前端的代理配置。
+
+> **起不来 ②：端口被占**：`[Errno 10048] only one usage of each socket address`。
+> 说明已经有一个后端在跑（或上一次没关干净），浏览器直接开 <http://127.0.0.1:8000/docs> 能出页面就不用再启。
 
 验证：
 
@@ -456,7 +504,8 @@ curl -s http://127.0.0.1:8080/api/v1/health
 
 - 本机无 Docker：镜像未实测；无 GNU make；
 - 后端 `uv.lock` 缺失（pyyaml 已由 Lead 补入依赖；clean-install 可启动已验证）；
-- 前端覆盖率 8.61% 未达 60%；生成类型已与契约快照同步；
+- 前端覆盖率已闭环（72.05%，DoD 第 13 条达标）；生成类型已与契约快照同步；
+- 千问/GLM 未逐一实测（缺 Key；DeepSeek 已多次真实链路复测）；
 - Playwright 依赖本机 Chrome（`channel: 'chrome'`）；
 - Windows `NO_PROXY=[::1]` 问题（测试/Makefile/CI 已处理）。
 
@@ -471,6 +520,8 @@ curl -s http://127.0.0.1:8080/api/v1/health
 
 | 文档 | 内容 |
 |------|------|
+| **[docs/README.md](docs/README.md)** | **文档总索引：按用途找（活文档 / 快照 / 契约 / ADR 分得清）** |
+| **[docs/tech/](docs/tech/README.md)** | **技术文档集（15 篇）：架构 · 后端 · 数据 · 事件 · 前端 · 配置 · 部署 · 开发 · 测试 · 安全成本 · 排障** |
 | [docs/api.md](docs/api.md) | API v1 契约（48 paths / 60 ops；旧 /api 兼容） |
 | [docs/events.md](docs/events.md) | SSE 事件 v1.1（12 类；重放/心跳/扩展字段） |
 | [docs/demo.md](docs/demo.md) | 8 分钟 Demo 脚本 + 演示前检查清单 |

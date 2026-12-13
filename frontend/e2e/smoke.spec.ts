@@ -949,29 +949,31 @@ test.describe('B3 页面与真实后端联调', () => {
     await expect(page.getByTestId('skills-catalog').getByText('文档生成')).toBeVisible();
   });
 
-  test('产物中心：列表、类型标注与分页可达', async ({ page, request }) => {
+  test('产物中心：列表、类型分类与分页可达', async ({ page, request }) => {
     test.skip(!(await backendReady(request)), '后端未启动');
 
     await page.goto('/artifacts');
     await expect(page.getByText('产物中心').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByLabel('按类型筛选')).toBeVisible();
 
-    // 等列表加载完再开下拉：加载中页面还在长高，滚动会让自绘下拉自动收起（组件行为：
-    // 页面一滚就关，避免弹层跟触发器错位），抢在加载完之前点就会出现「点了但没展开」。
+    // 等列表加载完再点筛选：加载中页面还在长高，抢在加载完之前点会点空
     await expect(page.getByText(/共 \d+ 个/).first()).toBeVisible();
 
-    // 类型下拉覆盖全部在售类型：自绘下拉要先展开才拿得到 option（md / csv 已下线）
-    // 组件行为：页面一滚就收起（避免弹层与触发器错位）。列表刚渲染完还会有一次布局落位，
-    // 顶掉刚打开的下拉，所以这里允许重点一次——跟真人遇到「点了没反应」会再点一下一致。
-    await expect(async () => {
-      await page.getByLabel('按类型筛选').click();
-      await expect(page.getByRole('listbox')).toBeVisible({ timeout: 1500 });
-    }).toPass({ timeout: 10_000 });
-    const options = await page.getByRole('option').allTextContents();
+    // 类型/会话都收在胶囊里：点开才浮出选项（平铺成两行会把筛选区顶成半屏）
+    const typePill = page.getByRole('button', { name: /^类型/ });
+    await expect(typePill).toHaveAttribute('aria-expanded', 'false');
+    await typePill.click();
+    await expect(page.getByRole('group', { name: '类型筛选' })).toBeVisible();
+    for (const label of ['全部类型', 'Word 文档', 'Excel 表格', 'PDF', '文本']) {
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+    }
+    // Esc 收起，胶囊上仍写着当前选的值
     await page.keyboard.press('Escape');
-    expect(options).toEqual(
-      expect.arrayContaining(['全部类型', 'Word 文档', 'Excel 表格', 'PDF', '文本']),
-    );
+    await expect(page.getByRole('group', { name: '类型筛选' })).toHaveCount(0);
+    await expect(typePill).toHaveTextContent('全部类型');
+
+    // 主视图切换仍独占整宽，排在两个维度下面
+    await expect(page.getByRole('button', { name: /全部产物/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /回收站/ })).toBeVisible();
 
     // 有产物时卡片带类型徽标；分页控件在多页时出现
     const cards = page.locator('.grid > div', { hasText: '下载' });

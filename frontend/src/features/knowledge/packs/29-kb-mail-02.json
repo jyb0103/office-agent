@@ -1,0 +1,94 @@
+{
+  "id": "KB-MAIL-02",
+  "title": "英文邮件：从主题到签名的跨文化写法",
+  "category": "邮件与会议",
+  "summary": "英文邮件不是中文逐句翻译：主题要具体，称呼要按关系选，正文用短句和主动语态，请求与坏消息都要直说。适用于对外商务、国际协作和英文跟进。",
+  "scope": {
+    "solves": "写主题清楚、称呼得体、语气合适的英文邮件，并给出可复用的句型",
+    "notFor": "法律/医学等专业译文的定稿；代替用户发送；跨文化谈判策略与合规审查",
+    "signals": [
+      "用户要写英文邮件/回复海外客户",
+      "英文邮件读起来像中文直译、不够专业",
+      "不知道怎么称呼、怎么拒绝或催进度"
+    ],
+    "requires": [
+      "收件人身份、国家/文化背景",
+      "邮件目的与要对方做的动作",
+      "期限、附件、是否需要抄送上级"
+    ],
+    "handoff": "中文商务邮件走 KB-MAIL-01；正式合同/条款翻译走 KB-TRANS-01；本地化版式走 KB-TRANS-02。"
+  },
+  "audience": "外贸、国际项目、海外客户沟通",
+  "updatedAt": "2026-12-07",
+  "readMinutes": 8,
+  "tags": [
+    "英文邮件",
+    "称呼",
+    "语气",
+    "跨文化",
+    "跟进"
+  ],
+  "sections": [
+    {
+      "id": "subject",
+      "heading": "1. 主题与称呼：先让对方愿意打开",
+      "body": [
+        "Subject 用「Action + Object + Deadline」：请确认报价、请审阅合同、请安排会议。不要用「Question」「Hello」或一长串项目名；对方在手机列表里只看到前十几个字符。",
+        "称呼按关系选：初次或不熟用 Dear Mr./Ms. + 姓；已知对方偏好用 First name；不确定就用正式称呼，宁可稍正式，不要贸然亲昵。不知道姓名时用 Dear Hiring Manager / Dear Team，不要用 To Whom It May Concern。"
+      ],
+      "bullets": [
+        "主题行首字母大写，不用全大写或感叹号；紧急事项写 Urgent 也要说明具体期限。",
+        "一封邮件只放一个主请求；抄送上级时在正文说明「CC'ing XX for visibility」。",
+        "回复时保留原主题，前面加 Re:；换主题说明「New thread: …」。"
+      ]
+    },
+    {
+      "id": "body",
+      "heading": "2. 正文：短句、主动语态、先结论",
+      "body": [
+        "第一句给目的：I'm writing to confirm / request / follow up on…。第二段给背景和事实，每段 2～3 句；第三段给请求：Could you please… by [date]? 需要对方选择时给 A/B 两个选项和各自影响。",
+        "坏消息先给结论再解释：We won't be able to… because…。不要先铺三段背景再拒绝，对方会以为还有余地。请求用 Could you / Would you be able to，比 Please do 更礼貌；催进度用 Just following up on…，不要用 Why haven't you replied。"
+      ],
+      "bullets": [
+        "一句话只表达一个意思；能删的形容词都删掉，英文商务邮件怕的不是短，是含糊。",
+        "数字、日期、货币写清口径：USD 12,000 excluding tax, by 12 Dec 2026。",
+        "附件用 Attached is… / Please find attached…，并说明需要对方看哪一页。"
+      ]
+    },
+    {
+      "id": "close",
+      "heading": "3. 结尾、签名与跟进",
+      "body": [
+        "结尾按关系收：正式用 Best regards / Kind regards，日常用 Thanks / Best；不要同时写「Thank you in advance」又催得很急。签名包含姓名、职位、公司、电话和时区，海外收件人不需要猜你在哪个时区。",
+        "跟进节奏：48 小时没回发一封两行提醒；一周没回换电话或会议。每封跟进都引用原请求和期限，不重复整封正文。"
+      ],
+      "bullets": [
+        "签名不要放太多社交账号；头像和引用语在商务邮件里能省则省。",
+        "发送前检查拼写、收件人姓名、附件、日期格式（12 Dec 2026 比 12/12/26 更不易歧义）。",
+        "需要对方转发给同事时，直接给一段可转发的短说明，降低对方成本。"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "零基础英文邮件写作怎么上手",
+      "publisher": "WPS 官方",
+      "url": "https://365.wps.cn/content/5e4ed67c5bf44a8abecf399c8e1f977d.html",
+      "note": "主题、称呼、正文、结尾敬语与签名五要素。",
+      "origin": "cn"
+    }
+  ],
+  "resources": [
+    {
+      "name": "英文邮件句型卡",
+      "filename": "英文邮件句型卡.md",
+      "description": "按开场、请求、催办、拒绝、附件、结尾分组，每组给正式/日常两种说法。",
+      "content": "# 英文邮件句型卡\n\n用法：先按收件人关系选正式或日常一栏，再把方括号里的内容换成这一轮的事实；不要把整句模板原样发出去。\n\n## 开场\n- 正式：I am writing to confirm [topic] / to follow up on our conversation on [date].\n- 日常：Quick note on [topic] — I wanted to check [question].\n\n## 请求\n- 正式：Could you please [action] by [date]?\n- 日常：Can you [action] by [date]?\n\n## 催办\n- 正式：I am following up on my email of [date] regarding [topic].\n- 日常：Just checking in on [topic] — any update?\n\n## 拒绝/坏消息\n- 正式：We are unable to [action] because [reason]. As an alternative, we can [option].\n- 日常：Unfortunately, we can't [action] this time. Here's what we can do: [option].\n\n## 附件\n- Attached is [file] for [purpose]. Please see [page/section].\n\n## 结尾\n- 正式：Best regards / Kind regards,\n- 日常：Thanks / Best,\n",
+      "formats": {
+        "md": "英文邮件句型卡.md",
+        "txt": "英文邮件句型卡.txt",
+        "html": "英文邮件句型卡.html"
+      }
+    }
+  ]
+}

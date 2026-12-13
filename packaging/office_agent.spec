@@ -64,6 +64,13 @@ BUILD_INFO = _write_build_info()
 datas = [
     # 前端构建产物（SERVE_FRONTEND=1 时由 FastAPI 直接托管）
     (str(ROOT / "frontend" / "dist"), "frontend/dist"),
+    # 专题知识包：页面用 src 里的 JSON，Agent 的 knowledge.pack 也读同一份。
+    # 打包版没有 src，必须带到 backend/app/knowledge_packs；包一改，exe 里的知识线
+    # 才不会变成空的「本机没有专题包」。
+    (
+        str(ROOT / "frontend" / "src" / "features" / "knowledge" / "packs"),
+        "backend/app/knowledge_packs",
+    ),
     # 打包时的 commit / 构建时间：/api/v1/health 与界面「关于」都读它
     (str(BUILD_INFO), "."),
     # 提示词与提示词包

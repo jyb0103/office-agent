@@ -80,7 +80,7 @@ describe('界面缩放与字号互相独立', () => {
 
   it('旧的 --ui-scale 记忆照旧生效：老用户升级后版式不变', () => {
     window.localStorage.setItem('oa:ui-scale', '100');
-    expect(UI_SCALE_DEFAULT).toBe(90);
+    expect(UI_SCALE_DEFAULT).toBe(100);
     resetAppearance();
     setUiScale(100);
     expect(getUiScale()).toBe(100);
@@ -111,15 +111,15 @@ describe('字体样式', () => {
 });
 
 describe('恢复默认外观', () => {
-  it('五项一起回到初始值：深色、界面 90%、字号 100%、400、默认字体', () => {
-    setUiScale(100);
+  it('五项一起回到初始值：深色、界面 100%、字号 100%、400、默认字体', () => {
+    setUiScale(85);
     setFontScale(130);
     setFontWeight(600);
     setFontFamily('songti');
     resetAppearance();
 
     expect(root().classList.contains('dark')).toBe(true);
-    expect(getUiScale()).toBe(90);
+    expect(getUiScale()).toBe(100);
     expect(getFontScale()).toBe(FONT_SCALE_DEFAULT);
     expect(root().style.getPropertyValue('--font-scale')).toBe('1');
     expect(getFontWeight()).toBe(WEIGHT_DEFAULT);

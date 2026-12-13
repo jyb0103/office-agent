@@ -116,10 +116,11 @@ class SettingsService:
 
     def effective(self) -> dict[str, Any]:
         overrides = self._overrides()
+        engine, mock_mode = self._switches(overrides)
         values: dict[str, Any] = {
-            "engine": str(overrides.get("engine", self.settings.engine_kind)),
+            "engine": engine,
             "approval_rules": self.effective_approval_rules(overrides),
-            "mock_mode": bool(overrides.get("mock_mode", self.settings.mock_mode)),
+            "mock_mode": mock_mode,
             "model_provider": str(
                 overrides.get("model_provider", self.settings.configured_provider)
             ),
@@ -211,6 +212,15 @@ class SettingsService:
         if "max_upload_mb" in normalized and not 1 <= normalized["max_upload_mb"] <= 200:
             raise AppError(ErrorCode.BAD_REQUEST, "max_upload_mb 取值范围 1-200")
 
+        # engine 与 mock_mode 是同一个开关的两种写法。以前两个都写进 DB、互不约束，
+        # 于是出现过「engine=real + mock_mode=true」：设置页下拉写着「真实模型」，
+        # 顶栏徽标写着「mock 连接器」，重启后真实模型永远不生效——两处各说各话。
+        # 这里统一以 engine 为准，两个键一起落库，存进去就是一致的。
+        if "engine" in normalized or "mock_mode" in normalized:
+            engine, mock = self._switches(normalized)
+            normalized["engine"] = engine
+            normalized["mock_mode"] = mock
+
         for key, value in normalized.items():
             self.repo.upsert(
                 SettingItem(
@@ -225,13 +235,49 @@ class SettingsService:
         return self.effective()
 
     # ---------- 热更新 ----------
+    def _switches(self, overrides: dict[str, Any]) -> tuple[str, bool]:
+        """把「执行引擎」和「演示模式」归一成一对 (engine, mock_mode)。
+
+        规则：engine 是权威值；只给 mock_mode（老客户端 / 直接调 API）时按它反推 engine。
+        这样无论从哪个入口改，内存里的 settings 和返回给界面的值都不会互相打架。
+        """
+        if "engine" in overrides:
+            engine = str(overrides["engine"]).strip().lower()
+        elif "mock_mode" in overrides:
+            engine = "mock" if bool(overrides["mock_mode"]) else "real"
+        else:
+            engine = self.settings.engine_kind
+        if engine not in ("mock", "real", "deepagents"):
+            engine = "real"
+        return engine, engine == "mock"
+
     def apply_persisted(self) -> None:
-        self._apply(self._overrides())
+        overrides = self._overrides()
+        engine, mock = self._switches(overrides)
+        self._apply(overrides)
+        # DB 里可能留着历史矛盾（engine=real + mock_mode=true，界面两处各说各话的那种）：
+        # 按 engine 修好后写回，否则每次启动都得纠一遍，下一次保存又会把矛盾带回去。
+        mismatch = "engine" in overrides or "mock_mode" in overrides
+        if mismatch and (overrides.get("engine") != engine or overrides.get("mock_mode") != mock):
+            for key, value in (("engine", engine), ("mock_mode", mock)):
+                self.repo.upsert(
+                    SettingItem(
+                        key=key,
+                        value=value,
+                        updated_at=now_iso(),
+                        scope="global",
+                        is_secret=False,
+                    )
+                )
 
     def _apply(self, overrides: dict[str, Any]) -> None:
         settings = self.settings
-        if "engine" in overrides:
-            settings.engine = str(overrides["engine"])
+        if "engine" in overrides or "mock_mode" in overrides:
+            # 只改一个也必须把另一个带上：mock_mode=true 会一票否决真实模型，
+            # 两边不同步就是「设置里选了真实模型，实际还在跑 mock」。
+            engine, mock = self._switches(overrides)
+            settings.engine = engine
+            settings.mock_mode = mock
         if "model_provider" in overrides:
             settings.model_provider = str(overrides["model_provider"])
         if "model_name" in overrides:
@@ -240,8 +286,6 @@ class SettingsService:
             settings.approval_rules = ",".join(self.effective_approval_rules(overrides))
         if "fallback_chain" in overrides:
             settings.model_fallback_chain = ",".join(self.effective_fallback_chain(overrides))
-        if "mock_mode" in overrides:
-            settings.mock_mode = bool(overrides["mock_mode"])
         if "max_upload_mb" in overrides:
             settings.max_upload_mb = int(overrides["max_upload_mb"])
         if "model_timeout_seconds" in overrides:
@@ -256,6 +300,7 @@ class SettingsService:
             # 地址 / 模型 / 供应商都可能刚改过：让路由器丢掉旧实例，改完即生效（不用重启）。
             # provider 构造时把 base_url 拍成了快照，不清缓存就要重启才认新地址。
             self.runtime.router.reset_providers()
+            self._clear_degrade()
 
     def _apply_model_configs(self, overrides: dict[str, Any]) -> None:
         """把模型登记里的 base_url 热应用到 Settings，供 B4 真实路由复用。"""
@@ -287,6 +332,32 @@ class SettingsService:
         if not ref.startswith("env:"):
             return ""
         return os.environ.get(ref.split(":", 1)[1], "")
+
+    def reset_router(self) -> None:
+        """让模型路由器丢掉缓存实例（Key / 地址刚被清掉或改过后调用）。
+
+        provider 构造时把 Key 拍成了快照：断开 Key 后不清缓存，路由器里
+        那个实例还握着旧 Key 继续发请求——断开就白断、费用照扣。
+        「上次探测失败」的结论也一起作废：见 `_clear_degrade`。
+        """
+        if self.runtime is not None:
+            self.runtime.router.reset_providers()
+            self._clear_degrade()
+
+    def _clear_degrade(self) -> None:
+        """配置刚变过：把「上次探测失败」的结论作废。
+
+        `degraded` 只在**真实运行探测成功**时才复位，而 `/health` 只读它、不重新探测。
+        于是出现过这样一条坑：用户换了新 Key、在设置页点「测试连接」也绿了，
+        但设置页与顶栏还挂着旧 Key 的那条 401，写着「API Key 无效或已失效」，
+        用户以为新 Key 根本没生效（实际下一次运行就是好的）。
+        配置一变，旧结论就不该再被当成现状——真不能用的话，下一次运行会重新降级
+        并给出新的原因，而不是把一条过期的报错永远挂在界面上。
+        """
+        if self.runtime is None:
+            return
+        self.runtime.degraded = False
+        self.runtime.degraded_reason = ""
 
     @staticmethod
     def model_config_public(config: ModelConfigEntity | None) -> dict[str, Any]:

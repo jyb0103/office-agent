@@ -23,10 +23,44 @@ from app.tools.spec import ToolContext
 class FakeArtifactRepo:
     def __init__(self) -> None:
         self.items: list[Artifact] = []
+        self.deleted: list[str] = []
 
     def add(self, artifact: Artifact) -> Artifact:
         self.items.append(artifact)
         return artifact
+
+    def list(
+        self,
+        run_id: str | None = None,
+        include_deleted: bool = False,
+        limit: int = 200,
+        **_kwargs: Any,
+    ) -> list[Artifact]:
+        rows = [
+            item
+            for item in self.items
+            if (run_id is None or item.run_id == run_id)
+            and (include_deleted or item.deleted_at is None)
+        ]
+        return rows[:limit]
+
+    def soft_delete(
+        self, artifact_id: str, deleted_at: str, extra: dict[str, Any] | None = None
+    ) -> None:
+        self.deleted.append(artifact_id)
+        for item in self.items:
+            if item.id == artifact_id:
+                item.deleted_at = deleted_at
+                if extra is not None:
+                    item.extra.update(extra)
+
+    def replace_file(self, artifact_id: str, *, size: int, sha256: str, created_at: str) -> None:
+        for item in self.items:
+            if item.id == artifact_id:
+                item.size = size
+                item.sha256 = sha256
+                item.created_at = created_at
+                item.deleted_at = None
 
 
 class FakeStorage:
@@ -88,6 +122,74 @@ def test_runs_script_and_registers_output(tmp_path: Path) -> None:
     assert repo.items[0].filename == "result.md"
     assert repo.items[0].type == "txt"
     assert "1 个文件" in result["_summary"]
+
+
+def test_scratch_names_are_recognised() -> None:
+    """中间稿 / 探针的命名特征：下划线或点开头、名字里整段是 tmp/temp/probe/scratch。"""
+    scratch = ["_tmp_body.md", "_probe(2).pdf", ".DS_Store", "~$报告.docx", "temp_table.xlsx", "probe.pdf"]
+    keep = ["报告.md", "实验二_光照自适应调光_实验报告.pdf", "工作周报_2026-W47.docx", "draft.docx"]
+    assert [name for name in scratch if not code_tools.is_scratch_name(name)] == []
+    assert [name for name in keep if code_tools.is_scratch_name(name)] == []
+
+
+def test_scratch_files_are_not_registered(tmp_path: Path) -> None:
+    """中间稿留在 out/ 里给脚本自己用，但不进产物仓库。
+
+    线上实况：一轮跑完，产物仓库里躺着 `_tmp_body.md`、`_probe(2).pdf`——
+    中转正文和验证排版的副本次次都要占一个卡位，用户只会问「这些是什么」。
+    """
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(
+        ctx,
+        script=(
+            "import os, pathlib\n"
+            "out = pathlib.Path(os.environ['OA_OUTPUT_DIR'])\n"
+            "(out / '报告.md').write_text('# 成品\\n', encoding='utf-8')\n"
+            "(out / '_tmp_body.md').write_text('中转正文', encoding='utf-8')\n"
+            "(out / '_probe.pdf').write_bytes(b'%PDF-1.4 stub')\n"
+        ),
+    )
+
+    repo = ctx.artifacts
+    assert isinstance(repo, FakeArtifactRepo)
+    assert [item.filename for item in repo.items] == ["报告.md"]
+    assert [item["filename"] for item in result["outputs"]] == ["报告.md"]
+    # 文件本身还在 out/ 里：脚本下一步还要读它，只是不对外露面
+    assert any("中间稿" in note for note in result.get("skipped", [])), result
+
+
+def test_rewriting_same_file_reuses_one_artifact(tmp_path: Path) -> None:
+    """同一轮里脚本重跑、再次写同名文件：覆盖上一版，不新增 `(2)` 副本。
+
+    以前是「新建一条 + 把旧记录软删」，用户看到 `X.txt` 和 `X(2).txt` 并排，
+    而界面上那张卡还指着已删的 id——点预览就是 404。
+    """
+    ctx = _context(tmp_path)
+    first = code_tools.run_python(
+        ctx,
+        script=(
+            "import os, pathlib\n"
+            "out = pathlib.Path(os.environ['OA_OUTPUT_DIR'])\n"
+            "(out / 'note.md').write_text('第一版', encoding='utf-8')\n"
+        ),
+    )
+    second = code_tools.run_python(
+        ctx,
+        script=(
+            "import os, pathlib\n"
+            "out = pathlib.Path(os.environ['OA_OUTPUT_DIR'])\n"
+            "(out / 'note.md').write_text('第二版，改长了一点', encoding='utf-8')\n"
+        ),
+    )
+
+    repo = ctx.artifacts
+    assert isinstance(repo, FakeArtifactRepo)
+    assert len(repo.items) == 1, "同名重写不该多出一条记录"
+    assert repo.deleted == [], "旧记录不能被软删（前端还拿着它的 id）"
+    assert first["outputs"][0]["artifact_id"] == second["outputs"][0]["artifact_id"]
+    assert repo.items[0].filename == "note.md"
+    assert "第二版" in Path(repo.items[0].path).read_text(encoding="utf-8")
+    assert repo.items[0].size == Path(repo.items[0].path).stat().st_size
 
 
 def test_child_process_does_not_inherit_secrets(tmp_path: Path) -> None:
@@ -234,7 +336,10 @@ def test_failure_hint_points_at_real_function_names(tmp_path: Path) -> None:
 
     assert result["ok"] is False
     assert "NameError" in result["_summary"]
-    assert "__all__" in result.get("hint", "")
+    hint = result.get("hint", "")
+    assert "__all__" in hint
+    # 光说「去查 __all__」还得猜一轮：直接把最接近的真实函数名递过去
+    assert "ensure_doc" in hint
 
 
 def test_description_only_names_functions_that_exist() -> None:
@@ -263,3 +368,178 @@ def test_description_only_names_functions_that_exist() -> None:
             checked += 1
             assert name in exported, f"{module_name} 没有 {name}：描述写错了，模型会照着调用"
     assert checked >= 10, "描述里的函数名太少，可能正则没匹配上"
+
+
+def _write_script(text: str) -> str:
+    """写一份同名产物的小脚本（同一次运行里跑两遍就是「改完再跑一次」）。"""
+    return (
+        "import os, pathlib\n"
+        "out = pathlib.Path(os.environ['OA_OUTPUT_DIR']) / 'result.md'\n"
+        f"out.write_text({text!r}, encoding='utf-8')\n"
+    )
+
+
+def test_rewrite_in_same_run_keeps_only_the_newest_version(tmp_path: Path) -> None:
+    """改完再跑一遍：产物里不能还躺着上一版，也不该多出一份 `(2)` 副本。
+
+    两条记录会引来两个麻烦：界面上的卡片还指着被软删的那条（点预览 404），
+    以及 `result.md` / `result-1.md` 并排躺着，分不清哪份是刚改的。
+    同一份交付物就在同一条记录上更新。
+    """
+    ctx = _context(tmp_path)
+    first = code_tools.run_python(ctx, script=_write_script("# v1\n"))
+    second = code_tools.run_python(ctx, script=_write_script("# v2\n"))
+
+    repo = ctx.artifacts
+    assert isinstance(repo, FakeArtifactRepo)
+    assert len(repo.items) == 1
+    assert repo.deleted == [], "旧版不该被软删——前端拿着它的 id"
+    assert second["outputs"][0]["artifact_id"] == first["outputs"][0]["artifact_id"]
+    assert Path(repo.items[0].path).read_text(encoding="utf-8") == "# v2\n"
+
+
+def test_unchanged_output_is_not_registered_twice(tmp_path: Path) -> None:
+    """内容没变就别再登记一份：产物中心不该为「又跑了一遍」多出一个同名文件。"""
+    ctx = _context(tmp_path)
+    code_tools.run_python(ctx, script=_write_script("# same\n"))
+    again = code_tools.run_python(ctx, script=_write_script("# same\n"))
+
+    repo = ctx.artifacts
+    assert isinstance(repo, FakeArtifactRepo)
+    assert len(repo.items) == 1
+    assert again["outputs"] == []
+    assert again["unchanged"] == ["result.md"]
+    assert "没有变化" in again["_summary"]
+
+
+def test_failed_script_does_not_register_half_written_output(tmp_path: Path) -> None:
+    """脚本中途抛错时 out/ 里可能是写了一半的文件：登记了用户一下载就是「打不开」。"""
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(
+        ctx,
+        script=(
+            "import os, pathlib\n"
+            "out = pathlib.Path(os.environ['OA_OUTPUT_DIR']) / 'result.md'\n"
+            "out.write_text('half', encoding='utf-8')\n"
+            "raise RuntimeError('boom')\n"
+        ),
+    )
+
+    repo = ctx.artifacts
+    assert isinstance(repo, FakeArtifactRepo)
+    assert result["ok"] is False
+    assert result["outputs"] == []
+    assert result["skipped"] == ["result.md"]
+    assert repo.items == []
+    assert "没有登记" in result["_summary"]
+
+
+def test_reported_filename_points_back_to_the_workspace_file(tmp_path: Path) -> None:
+    """报给模型的 filename 必须能在 out/ 里找到同名文件。
+
+    以前同名重写会被仓库改名成 `result-1.md`，而 out/ 里仍是 `result.md`，
+    模型拿 filename 回去读就是 FileNotFoundError（线上撞过两次）。
+    现在同一条记录上更新内容、不再改名，两个名字天然一致。
+    """
+    ctx = _context(tmp_path)
+    first = code_tools.run_python(ctx, script=_write_script("# v1\n"))
+    second = code_tools.run_python(ctx, script=_write_script("# v2\n"))
+
+    assert first["outputs"][0]["filename"] == "result.md"
+    assert second["outputs"][0]["filename"] == "result.md"
+    assert second["outputs"][0]["workspace_file"] == "result.md"
+
+
+def test_input_can_be_an_artifact_from_this_run(tmp_path: Path) -> None:
+    """点名要读「刚生成的那份」时，它应该像素材一样被送进 in/。"""
+    ctx = _context(tmp_path)
+    produced = code_tools.run_python(ctx, script=_write_script("# v1\n"))
+    name = produced["outputs"][0]["filename"]
+
+    read_back = code_tools.run_python(
+        ctx,
+        script=(
+            "import os, pathlib\n"
+            "p = pathlib.Path(os.environ['OA_INPUT_DIR']) / 'result.md'\n"
+            "print(p.read_text(encoding='utf-8'))\n"
+        ),
+        files=[name],
+    )
+
+    assert read_back["ok"] is True, read_back
+    assert "v1" in read_back["stdout"]
+    assert read_back.get("missing_inputs") is None
+
+
+def test_missing_input_is_named_in_result(tmp_path: Path) -> None:
+    """点名了不存在的素材时要直说是「文件没送去」，别让脚本去 glob 空目录后报 IndexError。"""
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(ctx, files=["不存在.docx"], script="print('noop')")
+
+    assert result["ok"] is True
+    assert result["missing_inputs"] == ["不存在.docx"]
+    assert "不存在.docx" in result["hint"]
+
+
+def test_signature_mismatch_returns_real_signature(tmp_path: Path) -> None:
+    """参数名写错时把真实签名递回去。
+
+    历史现象：模型按「段落一把梭」的习惯写 `set_para(p, size=16, space_after=10)`，
+    旧版 set_para 不认这些名字，一轮里连挂两次，用户只看到一片红。
+    现在常见别名已经认了，剩下的写错也要一次改对——提示里必须带签名。
+    """
+    ctx = _context(tmp_path)
+    result = code_tools.run_python(
+        ctx,
+        script=(
+            "from docx import Document\n"
+            "from docx_utils import *\n"
+            "d = Document()\n"
+            "p = d.add_paragraph('正文')\n"
+            "set_para(p, spacing_after=10)\n"
+        ),
+    )
+
+    assert result["ok"] is False
+    hint = result.get("hint", "")
+    assert "set_para" in hint
+    assert "spacing_after" in hint
+    # 签名本身要露出来，模型才能直接照着改
+    assert "indent_pt" in hint
+
+
+def test_script_mutates_separates_reading_from_writing() -> None:
+    """授权门控只看「这一次会不会写文件」，这条判据就是它的唯一依据。
+
+    判错的代价不对称：把读判成写，模型量个字号也要用户先拍板；把写判成读，
+    是一份没人要的文件。所以读脚本要认得出来，写的脚本一个都不能漏。
+    """
+    read_only = [
+        'from pypdf import PdfReader\nprint(len(PdfReader("a.pdf").pages))',
+        'import pdfplumber\nwith pdfplumber.open("a.pdf") as pdf:\n    print(len(pdf.pages))',
+        "import inspect, pdf_utils\nprint(inspect.signature(pdf_utils.make_pdf))",
+        'import os\nfor name in os.listdir(os.environ["OA_OUTPUT_DIR"]):\n    print(name)',
+        'print("a-b".replace("-", "_"))',
+        'import re\nprint(re.compile("a").findall("aa"))',
+        # 打印不是落盘：`sys.stdout.write` 天天出现在只读脚本里
+        'import sys\nsys.stdout.write("done\\n")',
+    ]
+    writes = [
+        'open("out/a.txt", "w").write("x")',
+        'from pathlib import Path\nwith Path("out/a.txt").open("w") as f:\n    f.write("x")',
+        'from pathlib import Path\nPath("out/a.txt").write_text("x")',
+        'import pdf_utils\npdf_utils.make_pdf("out/a.pdf", title="t")',
+        'from docx import Document\nDocument().save("out/a.docx")',
+        'import shutil\nshutil.copy("a.pdf", "out/a.pdf")',
+        'import os\nos.remove("out/a.pdf")',
+        'exec("print(1)")',
+        "def (",
+        # 线上真实漏判：落盘入口叫 `write` / `build`，不叫 `save`
+        'from pypdf import PdfWriter\nw = PdfWriter(clone_from="a.pdf")\nw.write("out/a.pdf")',
+        'from reportlab.platypus import SimpleDocTemplate\ndoc = SimpleDocTemplate("out/a.pdf")\ndoc.build([])',
+    ]
+
+    missed = [script for script in read_only if code_tools._script_mutates(script)]
+    assert not missed, f"只读脚本被判成写：{missed}"
+    leaks = [script for script in writes if not code_tools._script_mutates(script)]
+    assert not leaks, f"写脚本被判成读：{leaks}"

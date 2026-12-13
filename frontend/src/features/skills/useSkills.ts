@@ -21,7 +21,7 @@ export interface SkillsState {
   /** 正在启停/删除/添加的那一个（按钮转圈用） */
   busyName: string | null;
   notice: string | null;
-  reload: () => void;
+  reload: () => Promise<void>;
   toggle: (name: string, enabled: boolean) => Promise<void>;
   remove: (name: string) => Promise<void>;
   importFile: (file: File) => Promise<void>;
@@ -32,6 +32,8 @@ export interface SkillsState {
   draftError: string | null;
   /** 把草稿当成一份 SKILL.md 导入（复用 importFile 的全部校验与提示） */
   importDraft: (draft: SkillDraft) => Promise<void>;
+  /** 外部动作（GitHub 导入等）完成后报个信，提示条与别的操作一致 */
+  notify: (message: string) => void;
   dismissNotice: () => void;
 }
 
@@ -204,7 +206,8 @@ export function useSkills(): SkillsState {
     catalogError,
     busyName,
     notice,
-    reload: () => void load(),
+    // reload 返回 Promise：页头的「刷新」要等两次请求回来再收起转圈
+    reload: () => load(),
     toggle,
     remove,
     importFile,
@@ -213,6 +216,7 @@ export function useSkills(): SkillsState {
     drafting,
     draftError,
     importDraft,
+    notify: (message: string) => setNotice(message),
     dismissNotice: () => setNotice(null),
   };
 }

@@ -13,11 +13,12 @@ from typing import Any
 
 import httpx
 
+from ..core import call_journal
 from ..core.config import DATA_ROOT, Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.net_guard import UnsafeUrlError, validate_outbound_url
 from ..core.security import masked_secret
-from ..core.utils import new_id
+from ..core.utils import new_id, now_iso
 from ..domain.entities import ModelConfigEntity
 from ..domain.ports import ModelConfigRepository
 from ..infra.http import build_http_client
@@ -251,6 +252,97 @@ class ModelService:
             "persisted": persisted,
         }
 
+    # ---------- Key 断开 ----------
+    def disconnect_key(self, model_id: str) -> dict[str, Any]:
+        """断开某个模型的 Key：进程 env、Settings 字段、本地 .env 三处同清。
+
+        场景是「项目要分享 / 部署给别人」：Key 留在 .env 里会跟着数据目录
+        一起被拷走，别人拿它继续跑、费用记在原主头上。所以断开必须删得干干净净，
+        不能只改内存状态。
+
+        - env 名取登记的 api_key_ref（env:NAME）；没有登记就用该供应商的默认名；
+        - 断开后该行回到「未配置」，但 base_url / 模型名等登记信息保留——
+          换一把新 Key 就能重新接上，不该逼用户重填一遍地址；
+        - .env 删行失败（只读文件系统）返回 persisted=False，由界面提示手动处理；
+        - 顺带清掉这家的探测缓存，避免列表里还挂着一张「上次连接正常」的旧票。
+        """
+        item = self.get_model(model_id)
+        provider = str(item["provider"])
+        ref = str(item.get("api_key_ref") or "")
+        env_name = ref.removeprefix("env:") or API_KEY_ENV.get(
+            provider, f"{provider.upper()}_API_KEY"
+        )
+        persisted = self.settings.clear_secret(env_name)
+        self._probe_status.pop(item.get("id"), None)
+        self._probe_status.pop(f"env:{provider}", None)
+        # 路由器里 provider 构造时把 Key 拍成了快照，不清缓存断开后还能继续用
+        self.settings_service.reset_router()
+        return {
+            "provider": provider,
+            "api_key_ref": f"env:{env_name}",
+            "configured": False,
+            "disconnected": True,
+            "persisted": persisted,
+        }
+
+    # ---------- 账户余额 ----------
+    async def balance(self, model_id: str) -> dict[str, Any]:
+        """查供应商账户余额（目前 DeepSeek 有 /user/balance）。
+
+        这是「界面上的 token 账单到底是不是这个账号花的」最直接的对账方式：
+        拿同一把 Key 去问供应商还有多少钱，跟控制台一比对，账号对不对一目了然。
+        """
+        item = self.get_model(model_id)
+        provider = str(item["provider"])
+        base_url = str(item["base_url"] or "").rstrip("/")
+        api_key = self._resolved_key(item)
+        now = now_iso()
+        result: dict[str, Any] = {
+            "supported": provider == "deepseek",
+            "provider": provider,
+            "currency": "CNY",
+            "checked_at": now,
+        }
+        if provider != "deepseek":
+            result["reason"] = "该供应商没有公开的余额查询接口"
+            return result
+        if not base_url or not api_key:
+            result["reason"] = "缺接口地址或 Key，无法查询"
+            return result
+        _assert_safe_base_url(base_url, self.settings)
+        try:
+            async with build_http_client(self.settings, timeout=8.0) as client:
+                response = await client.get(
+                    f"{base_url}/user/balance",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                )
+                response.raise_for_status()
+                data = response.json()
+        except httpx.HTTPStatusError as exc:
+            result["reason"] = f"HTTP {exc.response.status_code}"
+            return result
+        except (httpx.HTTPError, ValueError) as exc:
+            result["reason"] = f"查询失败：{type(exc).__name__}"
+            return result
+        infos = data.get("balance_infos") if isinstance(data, dict) else None
+        info = infos[0] if isinstance(infos, list) and infos else {}
+        if not isinstance(info, dict):
+            info = {}
+
+        def _amount(key: str) -> float | None:
+            try:
+                return float(info.get(key))
+            except (TypeError, ValueError):
+                return None
+
+        result.update(
+            total_balance=_amount("total_balance"),
+            granted_balance=_amount("granted_balance"),
+            topped_up_balance=_amount("topped_up_balance"),
+            currency=str(info.get("currency") or "CNY"),
+        )
+        return result
+
     # ---------- 探测 ----------
     async def test_model(self, model_id: str) -> dict[str, Any]:
         item = self.get_model(model_id)
@@ -295,14 +387,61 @@ class ModelService:
                 data = response.json()
             returned = ((data.get("choices") or [{}])[0].get("model")) or model
             status.update(ok=True, returned_model=returned)
+            _note_probe(
+                provider,
+                returned,
+                started,
+                request_id=str(data.get("id") or "") or None,
+                usage=data.get("usage") or {},
+            )
         except httpx.HTTPStatusError as exc:
             status["reason"] = f"HTTP {exc.response.status_code}"
+            _note_probe(provider, model, started, error=f"http_{exc.response.status_code}")
         except (httpx.HTTPError, ValueError) as exc:
             status["reason"] = f"探测失败：{type(exc).__name__}"
+            _note_probe(provider, model, started, error=type(exc).__name__)
         status["latency_ms"] = int((time.perf_counter() - started) * 1000)
+        if status.get("ok"):
+            # 探测通过 = 这套配置此刻真能用：把「上次失败」的降级结论与旧 provider 实例
+            # 一起作废。否则用户换完 Key、这里已经显示「连接正常」，设置页和顶栏却还
+            # 挂着旧 Key 的 401（/health 只读 degraded，不重新探测），看着像白换了。
+            self.settings_service.reset_router()
         self._probe_status[model_id] = status
         return status
 
     @staticmethod
     def workdir() -> str:  # pragma: no cover - 仅用于调试
         return str(DATA_ROOT)
+
+
+def _note_probe(
+    provider: str,
+    model: str,
+    started: float,
+    *,
+    request_id: str | None = None,
+    usage: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    """「测试连接」也会真的花一次钱，记进账本。
+
+    它走内联 httpx 而不是 ModelRouter（要验的是用户刚填的这套配置，不是路由里
+    已经生效的实例），所以记账得自己来。漏掉它，账本又会比控制台少一截——
+    而按钮恰恰是「怀疑配置有问题」时最容易被反复点的地方。
+    """
+    usage = usage or {}
+    call_journal.record(
+        call_journal.entry_for(
+            provider=provider,
+            model=model,
+            purpose="probe",
+            status="failed" if error else "ok",
+            request_id=request_id,
+            input_tokens=int(usage.get("prompt_tokens") or 0),
+            output_tokens=int(usage.get("completion_tokens") or 0),
+            cache_hit_tokens=int(usage.get("prompt_cache_hit_tokens") or 0),
+            cache_miss_tokens=int(usage.get("prompt_cache_miss_tokens") or 0),
+            latency_ms=int((time.perf_counter() - started) * 1000),
+            error_code=error,
+        )
+    )

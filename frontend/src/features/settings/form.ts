@@ -1,4 +1,5 @@
 /** 设置表单纯逻辑（无 React 依赖，便于单测）。 */
+import { friendlyEngineReason } from '../../shared/lib/engine-reason';
 import type { SettingsOut } from '../../shared/api/types';
 
 export interface FormState {
@@ -28,6 +29,59 @@ export function toSettingsForm(settings: SettingsOut): FormState {
     maxUploadMb: String(settings.max_upload_mb ?? 20),
     fallbackChain: [...(settings.fallback_chain ?? [])].join(','),
   };
+}
+
+/**
+ * 引擎的中文名；和设置页下拉共用同一套说法，避免两处叫法不同。
+ * 注意：这是前端自己的文案，后端 registry.engine_capabilities() 里的 name
+ * 不会通过接口传过来；要改界面上的叫法，改这里（以及 SettingsPage 的下拉标签）。
+ */
+export const ENGINE_TEXT: Record<string, string> = {
+  real: '真实模型',
+  mock: '演示模式',
+  deepagents: '规划模式',
+};
+
+/**
+ * 改「执行引擎」必须同时改「演示模式」。
+ *
+ * 这两个控件是同一个开关的两种写法。以前各自独立保存，于是出现过
+ * engine=real + mock_mode=true：设置页写着「真实模型」，实际一直在跑 mock，
+ * 重启后也不会变——用户只能怀疑「你根本没调大模型」。
+ */
+export function applyEngineSwitch(form: FormState, engine: FormState['engine']): FormState {
+  return { ...form, engine, mockMode: engine === 'mock' };
+}
+
+export function applyMockModeSwitch(form: FormState, mockMode: boolean): FormState {
+  return { ...form, mockMode, engine: mockMode ? 'mock' : 'real' };
+}
+
+/**
+ * 「执行引擎」下面那行说明：保存的值、实际生效的值、以及为什么不一样。
+ *
+ * 保存 ≠ 生效：没配 Key、探测失败时后端会兜底到演示模式。不写清楚，
+ * 用户看到顶栏徽标写 mock 只会以为设置没保存成功。
+ */
+export function engineSwitchNote(input: {
+  ready: boolean;
+  saved: string | null;
+  effective: string | null;
+  reason?: string | null;
+  formEngine: string | null;
+}): string {
+  if (!input.ready) return '';
+  if (input.saved && input.formEngine && input.formEngine !== input.saved) {
+    return '改动还没保存，保存后才会切换';
+  }
+  const effective = input.effective;
+  if (!effective) return '';
+  const label = ENGINE_TEXT[effective] ?? effective;
+  if (input.saved && effective !== input.saved) {
+    const reason = friendlyEngineReason(input.reason);
+    return `当前实际生效：${label}${reason ? ` · 原因：${reason}` : ''}`;
+  }
+  return `当前实际生效：${label}`;
 }
 
 export function validateSettings(form: FormState): Record<string, string> {

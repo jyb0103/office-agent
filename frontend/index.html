@@ -49,5 +49,35 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+    <script>
+      /*
+       * 白屏自救：入口脚本没跑起来时，页面只剩一块底色，用户没有任何线索。
+       *
+       * 真实会遇到的三种情况：重新构建后资源名变了、Service Worker 还拿着旧外壳、
+       * 服务刚重启时请求落空。这三种都是「刷新一次就好」，但不刷新就是纯白。
+       * 所以这里等 9 秒：`main.tsx` 没把 __OA_BOOTED__ 置起来，就静默刷新一次。
+       *
+       * 三重保险防刷新循环：开发态（Vite 源码入口）直接跳过；30 秒内只重试一次；
+       * sessionStorage 不可用（隐私模式）就不重试。
+       */
+      (function () {
+        var entry = document.querySelector('script[type="module"]');
+        var src = (entry && entry.getAttribute('src')) || '';
+        if (!entry || /\/(src|@vite|node_modules)\//.test(src)) return;
+
+        window.setTimeout(function () {
+          if (window.__OA_BOOTED__) return;
+          try {
+            var key = 'oa:boot-retry-at';
+            var last = Number(sessionStorage.getItem(key) || '0');
+            if (Date.now() - last < 30000) return;
+            sessionStorage.setItem(key, String(Date.now()));
+          } catch (error) {
+            return;
+          }
+          window.location.reload();
+        }, 9000);
+      })();
+    </script>
   </body>
 </html>

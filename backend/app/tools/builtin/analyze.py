@@ -152,6 +152,47 @@ def _pdf(path):
     }
 
 
+def _pptx(path):
+    # 按页读幻灯片文字。图片、表格、SmartArt 数不出来，所以 images/tables 留 0 而不假装体检过
+    import zipfile
+    from xml.etree import ElementTree as ET
+
+    a = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+    p = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+    pages = []
+    with zipfile.ZipFile(path) as archive:
+        names = [
+            name
+            for name in archive.namelist()
+            if name.startswith("ppt/slides/slide") and name.endswith(".xml")
+        ]
+        names.sort(key=lambda name: int("".join(c for c in name.split("/")[-1] if c.isdigit()) or 0))
+        for name in names:
+            raw = archive.read(name)
+            # 上传来的 XML 不装可信输入：slide 里不该有实体声明
+            if b"<!DOCTYPE" in raw[:4096].upper() or b"<!ENTITY" in raw[:4096].upper():
+                raise ValueError("PPTX 内部 XML 含实体声明，拒绝解析")
+            root = ET.fromstring(raw)
+            lines = []
+            for shape in root.iter(p + "sp"):
+                for para in shape.iter(a + "p"):
+                    line = "".join(node.text or "" for node in para.iter(a + "t")).strip()
+                    if line:
+                        lines.append(line)
+            pages.append(lines)
+    paras = [line for page in pages for line in page]
+    return {
+        "paragraphs": len(paras),
+        "headings": [{"text": page[0][:60], "level": 1} for page in pages if page],
+        "images": 0,
+        "tables": 0,
+        "figures": [],
+        "sample": [line[:120] for line in paras[:8]],
+        "text": "\n".join(paras),
+        "pages": len(pages),
+    }
+
+
 def _plain(path):
     raw = None
     for encoding in ("utf-8", "utf-16", "gb18030"):
@@ -189,6 +230,8 @@ def main():
                 detail = _xlsx(path)
             elif ext == "pdf":
                 detail = _pdf(path)
+            elif ext == "pptx":
+                detail = _pptx(path)
             else:
                 detail = _plain(path)
         except Exception as exc:

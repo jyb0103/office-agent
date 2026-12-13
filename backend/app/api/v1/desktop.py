@@ -29,7 +29,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...core.paths import IS_FROZEN, RESOURCE_ROOT
+from ...core.paths import RESOURCE_ROOT, is_frozen
 from ...core.utils import now_iso
 from ..deps import ContainerDep
 
@@ -119,7 +119,7 @@ def local_package() -> Path | None:
         candidate = Path(raw).expanduser()
         if candidate.is_file():
             return candidate
-    if IS_FROZEN:
+    if is_frozen():
         # 打包版自己就是那个可执行文件：把它复制一份到下载目录，等于「留个备份」，
         # 用户删了桌面快捷方式还能从下载目录里重新拿出来
         exe = Path(sys.executable)

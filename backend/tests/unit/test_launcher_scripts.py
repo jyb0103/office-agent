@@ -110,3 +110,62 @@ def test_非终端环境不等待(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(launcher.sys, "stdin", _NotATty())
     launcher.wait_for_key()  # 不抛异常、不读 stdin 就算通过
+
+
+class _FakeResponse:
+    """只够 urlopen 的 with 用法：status + Content-Type 头。"""
+
+    def __init__(self, status: int, content_type: str) -> None:
+        self.status = status
+        self.headers = {"Content-Type": content_type}
+
+    def __enter__(self) -> _FakeResponse:
+        return self
+
+    def __exit__(self, *exc_info: object) -> bool:
+        return False
+
+
+def test_只跑接口的端口不算已经启动(monkeypatch: pytest.MonkeyPatch):
+    """8000 上只有 API、根路径吐 JSON 时，不能再「复用它」。
+
+    真实事故：开发时手动起的 `python -m uvicorn backend.app.main:app` 没有设
+    SERVE_FRONTEND=1，只提供 /api，根路径是一行 JSON。启动器只看 /health 通就
+    复用它 → 浏览器打开的是一行 JSON，用户看到的是「页面没渲染出来」，
+    而服务明明是通的，怎么查都查不到原因。
+    """
+    launcher = _load_launcher()
+    monkeypatch.setattr(launcher, "port_free", lambda port: False)
+
+    def _fake_urlopen(url: str, timeout: float | None = None) -> _FakeResponse:
+        return _FakeResponse(200, "application/json")
+
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", _fake_urlopen)
+
+    assert launcher.already_running_on(8000) is None
+
+
+def test_带界面的实例照旧复用(monkeypatch: pytest.MonkeyPatch):
+    """真正在托管界面的实例（根路径是 HTML）不该被误伤成「没在跑」。"""
+    launcher = _load_launcher()
+    monkeypatch.setattr(launcher, "port_free", lambda port: port != 8000)
+
+    def _fake_urlopen(url: str, timeout: float | None = None) -> _FakeResponse:
+        if ":8000/" in url:
+            return _FakeResponse(200, "text/html; charset=utf-8")
+        return _FakeResponse(200, "application/json")
+
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", _fake_urlopen)
+
+    assert launcher.already_running_on(8000) == 8000
+
+
+def test_根路径不是_html_就不算托管界面(monkeypatch: pytest.MonkeyPatch):
+    launcher = _load_launcher()
+
+    def _fake_urlopen(url: str, timeout: float | None = None) -> _FakeResponse:
+        return _FakeResponse(200, "application/json")
+
+    monkeypatch.setattr(launcher.urllib.request, "urlopen", _fake_urlopen)
+
+    assert launcher.serves_frontend(8000) is False

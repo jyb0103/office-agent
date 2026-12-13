@@ -39,7 +39,9 @@ export function SubagentCard({
   }[subagent.status];
 
   return (
-    <div className="rounded-control border border-[#e9d7fe] bg-accent-soft/35 px-2.5 py-1.5">
+    // 与计划、工具同一套：不套边框，落在执行记录的时间轴上。
+    // 紫色只留给「子智能体」这一个身份标记，不再铺一层浅紫底。
+    <div className="rounded-control px-1 py-1 transition-colors hover:bg-surface-hover">
       <div className="flex items-center gap-2">
         <IconBot size={13} className="shrink-0 text-accent" />
         <span className="shrink-0 text-mini font-medium text-ink">{subagent.name}</span>

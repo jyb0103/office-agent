@@ -22,7 +22,7 @@ from typing import Any
 from pypdf import PdfReader, PdfWriter
 from pypdf.errors import PdfReadError
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_LEFT
+from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY, TA_LEFT
 from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
@@ -60,28 +60,36 @@ PAGE_PRESETS: dict[str, dict[str, Any]] = {
     "default": {
         "size": A4,
         "margin": {"left": 2.54 * cm, "right": 2.54 * cm, "top": 2.54 * cm, "bottom": 2.54 * cm},
-        "body_pt": 10.5,
-        "leading": 18,
     },
     "compact": {
         "size": A4,
         "margin": {"left": 2.0 * cm, "right": 2.0 * cm, "top": 2.0 * cm, "bottom": 2.0 * cm},
-        "body_pt": 10,
-        "leading": 16,
     },
     "gongwen": {
         "size": A4,
         "margin": {"left": 2.8 * cm, "right": 2.6 * cm, "top": 3.7 * cm, "bottom": 3.5 * cm},
-        "body_pt": 15.5,
-        "leading": 28,
     },
     "letter": {
         "size": LETTER,
         "margin": {"left": 2.54 * cm, "right": 2.54 * cm, "top": 2.54 * cm, "bottom": 2.54 * cm},
-        "body_pt": 11,
-        "leading": 18,
     },
 }
+
+# 字号不在这里写第二份：同一份稿子出 docx 和出 PDF 必须一样大，正文小四就是小四。
+# 版式名两边不同（PDF 叫 default，docx 叫 report），这里只做名字对齐。
+_PDF_TO_DOCX_PRESET = {"default": "report", "compact": "compact", "gongwen": "gongwen"}
+
+
+def _docx_layout(preset: str) -> Any:
+    """同名版式在 docx 那边的定义（字号、标题尺寸都从这儿取）。
+
+    延迟导入：doc_render 会拉进 python-docx，PDF 这条路上不一定用得上；
+    反过来 doc_render 不依赖本模块，不成环。
+    """
+    from .doc_render import PRESETS
+
+    return PRESETS.get(_PDF_TO_DOCX_PRESET.get(preset, "report"), PRESETS["report"])
+
 
 PDF_BODY_FONT = "STSong-Light"  # reportlab 内置中文 CID 字体，不需要额外字体文件
 PDF_HEADING_FONT = "STSong-Light"
@@ -100,32 +108,73 @@ def _ensure_font() -> str:
 
 
 def _styles(preset: str = "default") -> dict[str, ParagraphStyle]:
-    spec = PAGE_PRESETS.get(preset, PAGE_PRESETS["default"])
+    """一套段落样式。
+
+    中文必须开 CJK 断行：reportlab 默认只看空格断词，一整段中文会被当成一个
+    「超长单词」硬劈，行尾位置随缘；而且行内没有可拉伸的空格，两端对齐也就落不到实处。
+    开了 CJK，字与字之间都是合法断点，两端对齐靠分配字间距把每行撑满版心——
+    和 Word 里中文两端对齐是同一套做法。
+
+    对齐按层级分工：文首标题块（大标题 / 副标题 / 信息行）居中，各级小节标题
+    从版心左缘起行，正文两端对齐——和 docx 那边是同一套。
+    """
     font = _ensure_font()
-    body = spec["body_pt"]
-    leading = spec["leading"]
+    # 字号从 docx 那套版式取：同一份稿子出 docx 和出 PDF，字必须一样大，
+    # 否则用户对比两个文件的第一句就是「怎么这个字小一圈」。
+    layout = _docx_layout(preset)
+    body = layout.body_size
+    # 1.5 倍行距：Word 的单倍行高约是字号的 1.2 倍，1.5 倍 ≈ 1.8 × 字号
+    leading = round(body * 1.8)
+    heading_pt = layout.heading_sizes[0]
+    sub_heading_pt = layout.heading_sizes[1]
+    cjk = "CJK"
     return {
         "title": ParagraphStyle(
             "title",
             fontName=font,
-            fontSize=body + 8,
-            leading=leading + 10,
+            fontSize=layout.title_size,
+            leading=layout.title_size + 10,
             alignment=TA_CENTER,
+            wordWrap=cjk,
+            spaceAfter=6,
+        ),
+        # 副标题：比正文大一档、居中、加粗——大标题下面那行「基于 xx 的实验」。
+        "subtitle": ParagraphStyle(
+            "subtitle",
+            fontName=font,
+            fontSize=max(layout.subtitle_size, body + 2.0),
+            leading=max(layout.subtitle_size, body + 2.0) + 6,
+            alignment=TA_CENTER,
+            wordWrap=cjk,
             spaceAfter=12,
+        ),
+        # 文首信息行（实验名称 / 姓名 学号 专业 日期）：居中、不缩进、与正文同号。
+        "byline": ParagraphStyle(
+            "byline",
+            fontName=font,
+            fontSize=body,
+            leading=leading + 2,
+            alignment=TA_CENTER,
+            wordWrap=cjk,
+            spaceAfter=3,
         ),
         "h1": ParagraphStyle(
             "h1",
             fontName=font,
-            fontSize=body + 5,
-            leading=leading + 6,
+            fontSize=heading_pt,
+            leading=heading_pt + 8,
+            alignment=TA_LEFT,
+            wordWrap=cjk,
             spaceBefore=10,
             spaceAfter=6,
         ),
         "h2": ParagraphStyle(
             "h2",
             fontName=font,
-            fontSize=body + 2,
-            leading=leading + 3,
+            fontSize=sub_heading_pt,
+            leading=sub_heading_pt + 6,
+            alignment=TA_LEFT,
+            wordWrap=cjk,
             spaceBefore=8,
             spaceAfter=4,
         ),
@@ -134,7 +183,8 @@ def _styles(preset: str = "default") -> dict[str, ParagraphStyle]:
             fontName=font,
             fontSize=body,
             leading=leading,
-            alignment=TA_LEFT,
+            alignment=TA_JUSTIFY,
+            wordWrap=cjk,
             firstLineIndent=body * 2,
             spaceAfter=4,
         ),
@@ -143,15 +193,85 @@ def _styles(preset: str = "default") -> dict[str, ParagraphStyle]:
             fontName=font,
             fontSize=body,
             leading=leading,
+            alignment=TA_LEFT,
+            wordWrap=cjk,
             leftIndent=body * 1.6,
             bulletIndent=body * 0.6,
             spaceAfter=3,
         ),
-        "table": ParagraphStyle("table", fontName=font, fontSize=body - 1.5, leading=leading - 3),
+        "table": ParagraphStyle(
+            "table", fontName=font, fontSize=body - 1.5, leading=leading - 3, wordWrap=cjk
+        ),
         "note": ParagraphStyle(
-            "note", fontName=font, fontSize=body - 2, leading=leading - 4, textColor=colors.grey
+            "note",
+            fontName=font,
+            fontSize=body - 2,
+            leading=leading - 4,
+            wordWrap=cjk,
+            textColor=colors.grey,
         ),
     }
+
+
+class _JustifiedParagraph(Paragraph):
+    """正文段落：中文按「字间距」铺满版心，而不是靠 PDF 的词间距。
+
+    reportlab 的 `TA_JUSTIFY` 只设 Tw（词间距），而 Tw 只作用于半角空格。中文句子里
+    没有空格，Tw 无处可施，每行于是退回左对齐、右边缘一条毛边——用户选了「两端对齐」
+    却看不出差别，等于没选。这里自己铺行：非末行算出剩余宽度，用 `setCharSpace`
+    均摊到每个字上（Word 里调中文字间距是同一件事），行尾正好压在版心右缘。
+
+    只接管「纯文本 + 单片段」的段落。带行内标记（`<b>`、`<br/>`）、条目符号的段落
+    frags 不止一个，仍交回 reportlab 原生 `drawPara`——那条路径本来也不归这里重画。
+    """
+
+    def drawPara(self, debug: int = 0) -> None:  # type: ignore[override]
+        blPara = self.blPara
+        style = self.style
+        lines = blPara.lines
+        if (
+            debug
+            or blPara.kind != 0
+            or style.alignment != TA_JUSTIFY
+            or not lines
+            or getattr(self, "bulletText", None)
+        ):
+            return Paragraph.drawPara(self, debug)
+
+        canvas = self.canv
+        font_name = blPara.fontName
+        font_size = blPara.fontSize
+        leading = style.leading
+        last_index = len(lines) - 1
+
+        canvas.saveState()
+        canvas.setFillColor(blPara.textColor)
+        y = self.height - getattr(blPara, "ascent", font_size)
+        for index, (_extra, words) in enumerate(lines):
+            text = "".join(str(word) for word in words)
+            if not text:
+                y -= leading
+                continue
+            indent = style.firstLineIndent if index == 0 else 0
+            char_space = 0.0
+            if index != last_index:
+                slack = self.width - indent - pdfmetrics.stringWidth(text, font_name, font_size)
+                # Tc 加在每个字形之后（含行尾那一个），所以按字符数摊，不按「间隙」数摊。
+                # 行本来就被撑满、或算法算超了（slack < 0）就不动，宁可右边缘略短一分。
+                if slack > 0:
+                    char_space = slack / len(text)
+            if char_space:
+                # 字间距只存在于文本对象里（canvas 上没有 setCharSpace），一行一个对象
+                tx = canvas.beginText(indent, y)
+                tx.setFont(font_name, font_size, leading)
+                tx.setCharSpace(char_space)
+                tx.textOut(text)
+                canvas.drawText(tx)
+            else:
+                canvas.setFont(font_name, font_size)
+                canvas.drawString(indent, y, text)
+            y -= leading
+        canvas.restoreState()
 
 
 def _escape(text: Any) -> str:
@@ -349,6 +469,25 @@ def _table_block(rows: Sequence[Sequence[Any]], style: ParagraphStyle) -> Table:
     return table
 
 
+_SUBTITLE_STOP = ("。", "！", "？", ".", "!", "?")
+
+
+def _looks_like_subtitle(text: str) -> bool:
+    """紧跟大标题的那一行短句（「基于 Wokwi 的 ESP32 物联网仿真实验」）。
+
+    判据三条：短（不超过一行）、不带句末标点、不是「字段：值」信息行。
+    放宽一点就会把正文第一段判成副标题——那样整段被居中，比不居中更难看。
+    """
+    line = (text or "").strip()
+    if not line or len(line) > 40:
+        return False
+    if any(mark in line for mark in _SUBTITLE_STOP):
+        return False
+    from .doc_render import looks_like_byline
+
+    return not looks_like_byline(line)
+
+
 def make_pdf(
     out_path: str | Path,
     title: str = "",
@@ -356,6 +495,7 @@ def make_pdf(
     preset: str = "default",
     page_numbers: bool = True,
     footer_text: str = "",
+    subtitle: str = "",
 ) -> dict[str, Any]:
     """生成 PDF。
 
@@ -382,11 +522,43 @@ def make_pdf(
     )
 
     flow: list[Any] = []
+    pending = list(blocks)
+    # 文首大标题只有一处居中。调用方没给 title 时，把第一个 h1 提上来当大标题——
+    # 否则整篇最上面那行会以「小节标题」的身份左对齐（用户报过：docx 里居中，
+    # 换成 PDF 就不居中了）。文本与已给的 title 相同时也吃掉，免得排两遍。
+    promoted = False
+    if pending and str(pending[0].get("type") or "") == "h1":
+        head = str(pending[0].get("text") or "").strip()
+        if head and (not title or head == title.strip()):
+            title = title or head
+            pending = pending[1:]
+            promoted = True
     if title:
         flow.append(Paragraph(_escape(title), styles["title"]))
+    # 标题块下面那两行：副标题、信息行（实验名称 / 姓名 学号 专业 日期）。
+    # 它们和小节标题一样，排在文档最上面却又是「非正文」——一律居中、不首行缩进。
+    from .doc_render import looks_like_byline  # 延迟导入：doc_render 不反依赖本模块
+
+    # 大标题是从 blocks 里提上来的（markdown 那条路），才继续往下认副标题：
+    # 调用方显式给了 title 时，紧跟其后的多半就是第一节正文第一段，
+    # 一句不带句号的短句被当成副标题居中，整段排版就散了。
+    if not subtitle and promoted and pending:
+        first = pending[0]
+        head_text = str(first.get("text") or "").strip()
+        if str(first.get("type") or "") == "p" and _looks_like_subtitle(head_text):
+            subtitle = head_text
+            pending = pending[1:]
+    if subtitle:
+        flow.append(Paragraph(_escape(subtitle), styles["subtitle"]))
+    while pending:
+        line = str(pending[0].get("text") or "").strip()
+        if str(pending[0].get("type") or "") != "p" or not looks_like_byline(line):
+            break
+        flow.append(Paragraph(_escape(line), styles["byline"]))
+        pending = pending[1:]
     counts = {"h1": 0, "h2": 0, "p": 0, "bullet": 0, "table": 0}
 
-    for block in blocks:
+    for block in pending:
         kind = str(block.get("type") or "p")
         if kind == "pagebreak":
             flow.append(PageBreak())
@@ -408,7 +580,8 @@ def make_pdf(
             flow.append(Paragraph(_escape(text), styles["bullet"], bulletText="•"))
             counts["bullet"] += 1
         else:
-            flow.append(Paragraph(_escape(text), styles["body"]))
+            # 正文走自己那条「按字铺满」的段落：reportlab 原生 justify 对中文无效
+            flow.append(_JustifiedParagraph(_escape(text), styles["body"]))
             counts["p"] += 1
 
     if not flow:

@@ -82,6 +82,9 @@
 - 重复提交 / 已超时 → `409 APPROVAL_ALREADY_DECIDED`；审批不存在 → `404 NOT_FOUND`；
   `decision` 非法 → `400 BAD_REQUEST`。
 - 超时（`APPROVAL_TIMEOUT_SECONDS`，默认 180s）→ `run.failed`，`error.code=APPROVAL_TIMEOUT`。
+- 审批通道自身故障（落库/事件通道不可用）**不会**终止运行：该工具不执行，
+  推一帧 `tool.finished(ok=false, output.reason="approval_unavailable",
+  error.code=APPROVAL_UNAVAILABLE)`，运行照常 `run.completed`。问不出来 ≠ 默许。
 
 ### 1.6 产物中心
 
@@ -171,7 +174,7 @@
 | POST | `/skills/draft` | 「让模型帮你写」：`{idea}` → 一份可直接导入的 SKILL.md（`markdown/name/title/description/triggers/model/source/note`）。不落盘；`source=local` 表示当时没有可用模型、返回的是本地骨架 |
 | POST | `/skills/import` | 导入 SKILL.md（multipart 字段 `file`）→ 201；同名已存在 → 409 |
 | DELETE | `/skills/{skill_id}` | 删除技能：文件挪进 `app/skills/.trash/`（可恢复），立即影响提示词 |
-| GET | `/tools` | 工具注册表（含 JSON Schema 与 risk），当前 8 个：`doc.analyze_material`（low，只读脚本解析素材结构）、`file.list` / `file.read` / `todo.write` / `todo.list`（low）、`doc.generate_report` / `code.run_python` / `file.delete`（high，默认需审批） |
+| GET | `/tools` | 工具注册表（含 JSON Schema 与 risk），当前 9 个：`doc.analyze_material`（low，只读脚本解析素材结构）、`file.list` / `file.read` / `file.search` / `todo.write` / `todo.list`（low）、`doc.generate_report` / `code.run_python` / `file.delete`（high，默认需审批） |
 | GET | `/subagents` | 子智能体（1 实现 + 2 占位） |
 
 ### 1.10 审计与用量
@@ -179,7 +182,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/threads/{thread_id}/audit` | 会话审计：runs / approvals / artifacts |
-| GET | `/usage/summary` | 用量聚合：`range ∈ 7d|30d|today|all`，可选 `thread_id`；按日/供应商/模型 |
+| GET | `/usage/summary` | 用量聚合：`range ∈ 7d|30d|today|all`，可选 `thread_id`；按日/供应商/模型。响应里 `calls` 是**运行内已记账**口径，`ledger` 是**全量调用账本**（含探测/标题/增强等 run 外调用与失败重试，`since` 给出账本完整起点）；两者并列，不合并 |
 | GET | `/audit/export` | 审计导出：`format ∈ json|csv`，返回文件下载（CSV 带 BOM） |
 
 ### 1.11 意见反馈

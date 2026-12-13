@@ -1,18 +1,65 @@
-import { IconChevronDown, IconFile, IconInbox, IconShield } from '../../../shared/ui/Icons';
-import { Badge, IconButton } from '../../../shared/ui/primitives';
-import { ArtifactCard } from '../../artifacts';
+import { useMemo, useState } from 'react';
+import { errorMessage } from '../../../shared/lib/api';
+import { saveRemoteFile } from '../../../shared/lib/download';
+import {
+  IconChevronRight,
+  IconDownload,
+  IconEye,
+  IconFile,
+  IconShield,
+} from '../../../shared/ui/Icons';
+import { Badge, IconButton, Tooltip } from '../../../shared/ui/primitives';
+import { useToast } from '../../../shared/ui/toast-context';
+import { ArtifactCard, ArtifactPreviewModal, artifactsApi } from '../../artifacts';
+import { artifactTypeStyle } from '../../artifacts/type-style';
 import { DesktopAppCard } from './DesktopAppCard';
 import type { ArtifactItem } from '../state/workbench';
 
 /**
  * 右栏：本会话的产物仓库。
  *
- * 交付物在对话里已经给了卡片（能预览、能下载），这一栏是「仓库」视角：
- * 这个会话一共产出过哪些文件，一行一个，方便回头翻。
+ * 布局照「分组清单」的老办法做，不套卡片：
+ *   组名一行（灰、小）→ 组内一行一条 → 组尾「查看更多」→ 一条极细的分组线。
+ * 上一版每组挂卡片、空组写「暂无」、组名带计数，读起来像四张小报贴在一起；
+ * 现在把每组压成一段清单，右栏才像一列"仓库目录"，一屏能扫完更多东西。
  *
- * 底部「本次素材」已撤掉：素材在输入框和对话里都看得见，这里再列一遍只是重复；
- * 空出来的高度留给产物列表，仓库才装得下更多文件。
+ * 分组是写死的四块（沿用产物类型的两级分类），先不做折叠与拖拽。
  */
+/**
+ * 分组：文档 / 表格 / 图片与视频。
+ * 演示（pptx）不再单独成组，按用户要求并进「文档」——它本质上也是一份要交付的文件。
+ */
+const GROUPS: readonly { id: string; label: string; types: readonly string[] }[] = [
+  { id: 'doc', label: '文档', types: ['docx', 'pdf', 'txt', 'md', 'html', 'pptx'] },
+  { id: 'sheet', label: '表格', types: ['xlsx', 'csv'] },
+  { id: 'media', label: '图片与视频', types: ['image', 'video'] },
+];
+
+const GROUPED_TYPES = new Set(GROUPS.flatMap((group) => group.types));
+
+/**
+ * 每组默认摊开几条。
+ *
+ * 5 是在小窗口下定的口径；屏幕一高，固定 5 条就会在下面留一大片空白，
+ * 同一个界面在大显示器上「看着变稀了」。所以这里只是下限，
+ * 真正显示几条由 render 里的 `limits` 按当前可用高度算出来。
+ */
+function visibleLimit(groupId: string): number {
+  return groupId === 'media' ? 6 : 5;
+}
+
+/* --------------------------------------------------------------------------
+ * 数据来源：真实产物（会话详情里的 artifacts，跑完一轮由 refreshAssets 对账补拉）。
+ * 之前在开发模式下挂了一批示例产物，好让分组清单先有内容可看；
+ * 现在接真实数据，示例整块删掉——右栏显示什么，完全由这个会话真的产出了什么决定。
+ * ----------------------------------------------------------------------- */
+
+/** 图片格用 inline 下载地址当缩略图：attachment 会让浏览器不渲染，inline 才当图片用。 */
+function inlineSrc(url: string): string {
+  if (!url) return '';
+  return `${url}${url.includes('?') ? '&' : '?'}inline=1`;
+}
+
 export function RightPanel({
   artifacts,
   canAudit,
@@ -28,12 +75,62 @@ export function RightPanel({
   /** 把仓库里的旧产物放回对话框：翻到一份上周的稿子，接着说「照这个再改一版」 */
   onAddArtifact?: (artifact: ArtifactItem) => Promise<boolean>;
 }) {
+  const items = artifacts;
+
+  /* 哪几组点了「查看更多」。默认全收起：先看见三组的头，想细看的组自己展开；
+     否则文档一多，第一屏全是文档，表格和图片要往下翻才看得见。 */
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+
+  /** 缩略图点开的那一份（图片看大图 / 视频直接播） */
+  const [previewing, setPreviewing] = useState<ArtifactItem | null>(null);
+  const toast = useToast();
+
+  /**
+   * 缩略图上的下载：跟交付行同一个做法——取一份 blob 再存，存完给一句可见的反馈。
+   * 直接 `<a download>` 在同一地址上点第二次会被浏览器缓存吃掉，用户遇到的是「点了没反应」。
+   */
+  const saveArtifact = async (artifact: ArtifactItem) => {
+    try {
+      await saveRemoteFile(
+        artifactsApi.artifactDownloadUrl(artifact.artifact_id),
+        artifact.filename,
+      );
+      toast.show(`已开始下载《${artifact.filename}》`, { tone: 'ok' });
+    } catch (error) {
+      toast.show(`下载失败：${errorMessage(error)}`, { tone: 'danger' });
+    }
+  };
+
+  /* 分组只算一次：artifacts 变化时才重排，滚动与展开不触发。
+     空组不占位——四段"暂无"叠起来比没有还乱，没有东西的组直接不出。 */
+  const sections = useMemo(() => {
+    const buckets = GROUPS.map((group) => ({
+      ...group,
+      items: items.filter((artifact) => group.types.includes(artifact.type)),
+    })).filter((group) => group.items.length > 0);
+    const rest = items.filter((artifact) => !GROUPED_TYPES.has(artifact.type));
+    if (rest.length > 0) {
+      buckets.push({ id: 'other', label: '其他', types: [], items: rest });
+    }
+    return buckets;
+  }, [items]);
+
+  /* 每组摊几条是固定值：文字组 5 条、缩略图 8 格，超出的走「查看更多」。
+   *
+   * 不再按窗口高度算条数、也不再拉伸行高——屏幕大小由工作台外层的
+   * 1280×720 设计画布统一等比缩放（见 WorkbenchPage 的 useWorkbenchScale），
+   * 画布内永远是同一套密度，所以这里不需要知道视口多高。 */
+  const limits = useMemo(
+    () => sections.map((section) => Math.min(visibleLimit(section.id), section.items.length)),
+    [sections],
+  );
+
   return (
     <div className="flex h-full min-w-0 flex-col bg-surface">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
         <IconFile size={15} className="shrink-0 text-muted" />
         <span className="text-regular font-semibold text-ink">产物仓库</span>
-        <Badge tone={artifacts.length > 0 ? 'brand' : 'neutral'}>{artifacts.length}</Badge>
+        <Badge tone={items.length > 0 ? 'brand' : 'neutral'}>{items.length}</Badge>
         <span className="ml-auto flex items-center gap-1">
           <span className="text-caption text-faint">本次会话</span>
           <IconButton
@@ -47,48 +144,205 @@ export function RightPanel({
         </span>
       </div>
 
-      {/*
-        产物区：只吃掉「剩下的高度」。
-        空态只要一句话说明这里会出现什么——起步示例属于输入框的活儿，
-        放在产物栏里既占高度又抢注意力。
-      */}
-      <div className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto overscroll-contain px-1.5 py-1.5 [&>*]:shrink-0">
-        {artifacts.length === 0 ? (
-          <div className="flex flex-1 flex-col justify-center px-2 pb-6">
-            <div className="mx-auto w-full max-w-[16.5rem]">
-              <span className="grid h-9 w-9 place-items-center rounded-full bg-surface-sunken text-faint">
-                <IconInbox size={16} />
-              </span>
-              <p className="mt-2.5 text-caption leading-snug text-faint">
-                这个会话还没有文件。跑完一轮，产出会先出现在对话里，同时归档到这里。
-              </p>
-            </div>
+      {/* 内容区按列排：三组各占三分之一高度，组尾的「查看更多」贴住组底，
+          三块的上下边界因此是对齐的，中间不会忽然空出一大块。
+          某一组点开「查看更多」后它按内容撑高、其余组保持原高，整栏改为滚动。
+          滚动条走 .scroll-quiet：不滚时看不见，指针进来才浮出来。 */}
+      <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-2 pb-1">
+        {sections.length === 0 ? (
+          /* 空仓库的这句说明放在内容区正中：贴着顶栏写一行，看起来像报错，
+             居中说一句「跑完一轮才有东西」更像引导。 */
+          <div className="flex flex-1 items-center justify-center px-5">
+            <p className="max-w-[17rem] text-center text-note leading-relaxed text-faint">
+              这个会话还没有文件。跑完一轮，产出的文档、表格和图片会按类型收在这里。
+            </p>
           </div>
-        ) : (
-          artifacts.map((artifact) => (
-            <ArtifactCard
-              key={artifact.artifact_id}
-              artifact={artifact}
-              onAddToChat={onAddArtifact}
-            />
-          ))
-        )}
+        ) : null}
 
-        {artifacts.length > 0 ? (
+        {sections.map((section, index) => {
+          const limit = limits[index] ?? visibleLimit(section.id);
+          const expanded = expandedGroups[section.id] === true;
+          const visible = expanded ? section.items : section.items.slice(0, limit);
+          const hiddenCount = section.items.length - visible.length;
+          return (
+            <section
+              key={section.id}
+              /* 高度随内容走：默认五条就占五条的高度，不在组内拉空白。
+                 条目多到超出五条时由「查看更多」往下接，整栏一起滚；
+                 组内不再挂第二根滚动条。 */
+              className="flex shrink-0 flex-col"
+            >
+              {/* 分组线：1px、左右各缩进 1rem。原来是贯穿到边的实线，
+                  压在浅底上像一条硬折痕；现在缩进后只作分节记号，
+                  两端不再顶到栏边，就不像拿尺子划了一刀。 */}
+              {index > 0 ? (
+                <div aria-hidden="true" className="mx-4 my-2 h-px shrink-0 bg-line/70" />
+              ) : null}
+
+              <div className="flex h-6 shrink-0 items-center px-4">
+                <span className="text-[calc(11px*var(--font-scale))] tracking-wide text-faint">
+                  {section.label}
+                </span>
+              </div>
+
+              <div>
+                {section.id === 'media' ? (
+                  /* 图片与视频按缩略图铺：一行三条。
+                     为什么是三条不是四条：一条里要塞得下「预览 / 下载」两个按钮和一行
+                     文件名，四条的格子只剩 61px，三个图标挤在一起谁也点不准。
+                     灰底而不是类型底色：几个彩色方块并排，看着像一排按钮。 */
+                  <div className="grid grid-cols-3 gap-1.5 px-3 pb-1">
+                    {visible.map((artifact) => {
+                      const style = artifactTypeStyle(artifact.type);
+                      const Icon = style.icon;
+                      const thumb = artifact.type === 'image' ? inlineSrc(artifact.download_url) : '';
+                      return (
+                        <div
+                          key={artifact.artifact_id}
+                          className="group relative aspect-square overflow-hidden rounded-control border border-line bg-surface-sunken transition-colors hover:border-line-strong"
+                        >
+                          {/* 整格都是预览：缩略图最自然的点击就是「看大的」 */}
+                          <button
+                            type="button"
+                            aria-label={`预览 ${artifact.filename}`}
+                            onClick={() => setPreviewing(artifact)}
+                            className="absolute inset-0 grid place-items-center focus-visible:ring-2 focus-visible:ring-brand-line focus-visible:outline-none focus-visible:ring-inset"
+                          >
+                            {/* 真图片就用真缩略图；加载失败退回类型图标，格子不会留白 */}
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt=""
+                                loading="lazy"
+                                className="h-full w-full object-cover"
+                                onError={(event) => {
+                                  event.currentTarget.style.display = 'none';
+                                }}
+                              />
+                            ) : (
+                              <Icon size={16} className="text-faint" />
+                            )}
+                          </button>
+
+                          {/* 「视频」角标平时在左上，指针进来就退场——它要让位给操作条 */}
+                          {artifact.type === 'video' ? (
+                            <span className="pointer-events-none absolute top-1 left-1 rounded-[3px] bg-ink/55 px-1 text-[calc(8px*var(--font-scale))] leading-[1.5] text-white transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                              视频
+                            </span>
+                          ) : null}
+
+                          {/* 指针压上来才出现的一层：压暗 → 圆角矩形操作条 → 圆角矩形文件名。
+                              文件名不再用 Tooltip 的胶囊：胶囊是「一句话提示」的形状，
+                              这里要的是贴着图的一条标签，用圆角矩形才不飘。 */}
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute inset-0 bg-ink/22 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+                          />
+
+                          {/* 这一层只负责显隐，不接指针：它铺满整格，一旦能接点击，
+                              用户在格子中央按下去就会落在两个图标之间的空隙上，什么也不会发生。
+                              能点的只有里面那两枚按钮。 */}
+                          <span className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                            <span
+                              role="toolbar"
+                              aria-label={`${artifact.filename} 的操作`}
+                              className="pointer-events-none flex items-center gap-0.5 rounded-[0.4rem] border border-line bg-surface/95 p-0.5 shadow-card"
+                            >
+                              <button
+                                type="button"
+                                aria-label="预览"
+                                onClick={() => setPreviewing(artifact)}
+                                className="pointer-events-auto grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+                              >
+                                <IconEye size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="下载"
+                                onClick={() => void saveArtifact(artifact)}
+                                className="pointer-events-auto grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors hover:bg-surface-hover hover:text-ink"
+                              >
+                                <IconDownload size={11} />
+                              </button>
+                            </span>
+                          </span>
+
+                          <span className="pointer-events-none absolute inset-x-1 bottom-1 truncate rounded-[4px] bg-ink/62 px-1 py-px text-[calc(8px*var(--font-scale))] leading-[1.6] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                            {artifact.filename}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div>
+                    {visible.map((artifact) => (
+                      <ArtifactCard
+                        key={artifact.artifact_id}
+                        artifact={artifact}
+                        dense
+                        onAddToChat={onAddArtifact}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 只在真有余量时出这一行：一条不多不少时下面多一个「查看更多」
+                  等于告诉用户「还有」，点开却是空的。 */}
+              {hiddenCount > 0 || expanded ? (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() =>
+                    setExpandedGroups((value) => ({ ...value, [section.id]: !expanded }))
+                  }
+                  className="mb-0.5 inline-flex h-6 shrink-0 items-center gap-0.5 self-start pr-3 pl-10 text-[calc(10.5px*var(--font-scale))] text-faint transition-colors hover:text-ink"
+                >
+                  {expanded ? '收起' : '查看更多'}
+                  <IconChevronRight
+                    size={10}
+                    className={expanded ? '-rotate-90 transition-transform' : 'transition-transform'}
+                  />
+                </button>
+              ) : null}
+            </section>
+          );
+        })}
+        {/* 三组之后不再放「本会话共 N 项」的小结卡：数量在顶栏那个 Badge 里已经写了一次，
+            再摆一张卡只是把下面本来就够用的空白填上，反而多一层要读的字。 */}
+      </div>
+
+      {/* 「查看本会话全部产物」做成页脚，不跟内容一起滚：
+          内容多时它不会跑出视野，内容少时也不会浮在半空中。 */}
+      {items.length > 0 ? (
+        <Tooltip
+          label="打开产物与回收，并定位到本会话的产物"
+          side="top"
+          delayMs={200}
+          className="block w-full shrink-0 border-t border-line"
+        >
           <button
             type="button"
             onClick={onOpenAllArtifacts}
-            className="mt-1 inline-flex shrink-0 items-center justify-center gap-1 rounded-control px-2 py-1.5 text-caption text-faint transition-colors hover:bg-surface-hover hover:text-ink"
+            className="flex h-9 w-full items-center gap-1 px-4 text-caption text-faint transition-colors hover:text-ink"
           >
-            查看全部产物
-            <IconChevronDown size={11} className="-rotate-90" />
+            查看本会话全部产物
+            <IconChevronRight size={11} />
           </button>
-        ) : null}
-      </div>
+        </Tooltip>
+      ) : null}
 
       {/* 桌面端入口贴在最底下：它是「换一种更顺手的方式用这个产品」，
           不是本轮任务的一部分，所以不跟产物抢上面的位置。 */}
       <DesktopAppCard />
+
+      {previewing ? (
+        <ArtifactPreviewModal artifact={previewing} onClose={() => setPreviewing(null)} />
+      ) : null}
     </div>
   );
 }
+
+
+

@@ -347,9 +347,27 @@ def pick_port(preferred: int) -> int:
     die(f"{preferred} 起的 20 个端口都被占用了", "关掉其他程序后重新双击启动。")
 
 
+def serves_frontend(port: int, timeout: float = 2.0) -> bool:
+    """根路径吐 HTML 才算「带着界面在跑」。
+
+    开发时手动起的 uvicorn（没设 SERVE_FRONTEND=1）只提供 /api，根路径是一行
+    JSON。只凭 /health 通就复用它，浏览器打开只有那行 JSON —— 用户看到的是
+    「页面没渲染出来」，却完全猜不到原因（服务明明是通的）。
+    """
+    url = f"http://127.0.0.1:{port}/"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            if response.status != 200:
+                return False
+            return "text/html" in (response.headers.get("Content-Type") or "").lower()
+    except (urllib.error.URLError, OSError, TimeoutError):
+        return False
+
+
 def already_running_on(preferred: int) -> int | None:
+    """只复用「已经能直接看」的实例；只跑 API 的那种另起一个带界面的。"""
     for port in range(preferred, preferred + 20):
-        if not port_free(port) and health_ok(port):
+        if not port_free(port) and health_ok(port) and serves_frontend(port):
             return port
     return None
 
@@ -486,6 +504,10 @@ def main(argv: list[str] | None = None) -> int:
     ensure_frontend(args.rebuild)
 
     step("启动服务")
+    if not port_free(args.port) and health_ok(args.port):
+        # 能走到这里说明那个端口上的后端没托管界面（否则上面就复用了）。
+        # 不说这一句，用户只会看到端口莫名换成了 8001。
+        say(f"  ! {args.port} 上有个只跑接口的后端（没有界面），另外起一个带界面的。")
     port = pick_port(args.port)
     say(f"      端口：{port}（默认 8000，被占用会自动往后换，这里显示的就是实际用的）")
     detail(f"地址：http://127.0.0.1:{port}")

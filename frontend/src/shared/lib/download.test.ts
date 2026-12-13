@@ -9,7 +9,7 @@
  *   3. objectURL 用完要回收，临时节点不能留在 DOM 里。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { saveRemoteFile } from './download';
+import { saveRemoteFile, saveTextFile } from './download';
 
 const URL_PATH = '/api/v1/artifacts/art_1/download';
 
@@ -25,7 +25,7 @@ function stubFetch() {
 
 function stubObjectUrl() {
   let seq = 0;
-  const createObjectURL = vi.fn(() => {
+  const createObjectURL = vi.fn((_blob: Blob) => {
     seq += 1;
     return `blob:fake-${seq}`;
   });
@@ -111,5 +111,40 @@ describe('saveRemoteFile', () => {
     await expect(saveRemoteFile(URL_PATH, '周报.docx')).rejects.toThrow('下载失败（HTTP 404）');
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(click).not.toHaveBeenCalled();
+  });
+});
+
+describe('saveTextFile', () => {
+  it('把前端生成的文本存成 Blob，文件名和内容都跟着走', async () => {
+    const { createObjectURL } = stubObjectUrl();
+    let downloaded = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloaded = this.download;
+    });
+
+    saveTextFile('Word排版检查清单.md', '# 检查清单\n\n- 页边距', 'text/markdown;charset=utf-8');
+
+    expect(downloaded).toBe('Word排版检查清单.md');
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
+    expect(blob).toBeInstanceOf(Blob);
+    expect(await blob.text()).toContain('页边距');
+    expect(document.querySelector('a[download]')).toBeNull();
+  });
+
+  it('把 Windows 不允许的字符换成下划线', () => {
+    stubObjectUrl();
+    let downloaded = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloaded = this.download;
+    });
+
+    saveTextFile('Word 排版基础:从页面设置到定稿.md', '# 标题');
+
+    expect(downloaded).toBe('Word 排版基础_从页面设置到定稿.md');
   });
 });

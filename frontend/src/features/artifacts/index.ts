@@ -8,9 +8,11 @@ export {
   artifactsApi,
   ACCEPTED_UPLOAD_EXTENSIONS,
   MAX_UPLOAD_BYTES,
+  MAX_MEDIA_BYTES,
+  maxUploadBytesForFile,
   ARTIFACT_TYPES,
   ARTIFACT_TYPE_LABELS,
   artifactTypeTone,
   uploadTypeLabel,
 } from './api';
-export type { ArtifactListQuery, ArtifactListData, UploadResult } from './api';
+export type { ArtifactListQuery, ArtifactListData, UploadResult, ThreadFileListData } from './api';

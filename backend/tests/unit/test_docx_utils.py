@@ -62,7 +62,8 @@ def test_apply_body_leaves_headings_alone(sample: Path) -> None:
 
 def test_apply_headings_writes_style_fonts(sample: Path) -> None:
     doc = Document(sample)
-    assert d.apply_headings(doc) == 3
+    # 四级标题也一起设：三级标题下面的细分项不能退回正文大小
+    assert d.apply_headings(doc) == 4
     style = doc.styles["Heading 1"]
     assert style.font.size == Pt(16)
     assert style.font.bold is True
@@ -214,7 +215,7 @@ def test_set_para_hanging_indent_for_lists(sample: Path) -> None:
 
 
 def test_utils_files_are_shipped_into_code_workspace(tmp_path: Path) -> None:
-    """code.run_python 的工作目录里必须能找到四个工具库，脚本才能直接 import。"""
+    """code.run_python 的工作目录里必须能找到工具库，脚本才能直接 import。"""
     from app.tools.builtin import code as code_tool
 
     root = tmp_path / "workspace"
@@ -223,7 +224,14 @@ def test_utils_files_are_shipped_into_code_workspace(tmp_path: Path) -> None:
     for name in ("docx_utils", "pdf_utils", "xlsx_utils", "text_utils"):
         target = root / f"{name}.py"
         assert target.is_file(), f"{name}.py 没有预置进工作目录"
+    # 词表模块不进提示词清单，但每个 *_utils 都直接 import 自己那份，缺了脚本一跑就 ImportError
+    for name in ("doc_lexicon", "slide_lexicon", "sheet_lexicon", "text_lexicon"):
+        assert (root / f"{name}.py").is_file(), f"词表模块 {name} 没有跟着复制"
     assert "def apply_body" in (root / "docx_utils.py").read_text(encoding="utf-8")
+    assert "FONT_SIZES" in (root / "doc_lexicon.py").read_text(encoding="utf-8")
+    assert "MAX_BULLETS_PER_SLIDE" in (root / "slide_lexicon.py").read_text(encoding="utf-8")
+    assert "NUMBER_FORMATS" in (root / "sheet_lexicon.py").read_text(encoding="utf-8")
+    assert "SECTION_MARKS" in (root / "text_lexicon.py").read_text(encoding="utf-8")
     assert "def make_pdf" in (root / "pdf_utils.py").read_text(encoding="utf-8")
     assert "def group_sum" in (root / "xlsx_utils.py").read_text(encoding="utf-8")
     assert "def md_to_docx" in (root / "text_utils.py").read_text(encoding="utf-8")
@@ -268,3 +276,73 @@ print("ok")
     out = Document(work / "out.docx")
     body = next(p for p in out.paragraphs if p.text.startswith("下阶段重点"))
     assert body.runs[0].font.size == Pt(12)
+
+
+def test_set_page_accepts_constant_name_as_preset(sample: Path) -> None:
+    """模型常把常量名当字符串传：`set_page(doc, preset="PAGE_DEFAULT")`。
+
+    以前直接抛 KeyError「未知页面预设」，看起来像模板不支持，其实只是写法差异。
+    """
+    by_default = Document(sample)
+    d.set_page(by_default, d.PAGE_DEFAULT)
+
+    for name in ("PAGE_DEFAULT", "page_default", "page-default", " Default "):
+        doc = Document(sample)
+        assert d.set_page(doc, preset=name) == 1
+        assert doc.sections[0].top_margin == by_default.sections[0].top_margin
+
+
+def test_add_page_number_accepts_whole_document(sample: Path) -> None:
+    """页码该收 Document：模型写 doc.footer 会直接 AttributeError。"""
+    doc = Document(sample)
+    assert d.add_page_number(doc) == len(doc.sections)
+
+    footer_xml = doc.sections[0].footer.paragraphs[0]._p.xml
+    assert "w:instrText" in footer_xml and "PAGE" in footer_xml
+
+    # 老写法（传单个 section）保持不变
+    one = Document(sample)
+    assert d.add_page_number(one.sections[0], align="右") == 1
+
+
+def test_set_para_accepts_paragraph_level_font_aliases() -> None:
+    """`set_para(p, size=16, bold=True, align='center', space_after=10)` 要能用。
+
+    这是模型最常写的形状（段落 + 字体一把设）。旧版只认 indent_pt/before/after，
+    一次误写就整段脚本失败，用户看到的是「排版又没做」。
+    """
+    doc = Document()
+    p = doc.add_paragraph("标题文字")
+
+    d.set_para(p, size=16, bold=True, align="center", space_after=10)
+
+    assert p.alignment == WD_ALIGN_PARAGRAPH.CENTER
+    assert p.paragraph_format.space_after == Pt(10)
+    run = p.runs[0]
+    assert run.font.size == Pt(16)
+    assert run.font.bold is True
+
+
+def test_set_para_styles_empty_paragraph_instead_of_dropping_it() -> None:
+    """空段落没有 run：别名不能静默丢掉，否则「设了 16pt 却还是正文大小」。"""
+    doc = Document()
+    p = doc.add_paragraph("")
+
+    d.set_para(p, size=22, bold=True, align="center")
+
+    assert p.runs, "空段落应补一个 run 承载字体设置"
+    assert p.runs[0].font.size == Pt(22)
+    assert p.alignment == WD_ALIGN_PARAGRAPH.CENTER
+
+
+def test_set_font_accepts_single_font_keyword() -> None:
+    """`set_font(run, font='Consolas')` 等价于中英文都设成 Consolas。"""
+    doc = Document()
+    run = doc.add_paragraph("code").runs[0]
+
+    d.set_font(run, font="Consolas", size=10)
+
+    rFonts = run._element.get_or_add_rPr().find(qn("w:rFonts"))
+    assert rFonts.get(qn("w:eastAsia")) == "Consolas"
+    assert rFonts.get(qn("w:ascii")) == "Consolas"
+    assert run.font.size == Pt(10)

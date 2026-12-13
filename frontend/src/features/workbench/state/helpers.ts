@@ -177,10 +177,13 @@ export function addSystemMessage(state: WorkbenchState, text: string, at: string
   ];
 }
 
-/** 会话排序：置顶优先，其余按 updated_at 倒序。 */
+/**
+ * 会话排序：只保证「置顶的在前面」，其余保持传入顺序。
+ *
+ * 顺序本身由后端决定（threads.sort_index 优先、没排过的按 updated_at），
+ * 前端再按时间排一遍会把用户拖出来的顺序冲掉——刚拖完、一刷新又回去了。
+ * Array.prototype.sort 是稳定排序，所以同组内的相对顺序原样保留。
+ */
 export function sortSessions(sessions: ThreadSummary[]): ThreadSummary[] {
-  return [...sessions].sort((a, b) => {
-    if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-    return b.updated_at.localeCompare(a.updated_at);
-  });
+  return [...sessions].sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
 }

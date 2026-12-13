@@ -28,26 +28,50 @@ class ThreadService:
 
     def create(self, title: str | None = None) -> Thread:
         now = now_iso()
+        # 新会话排最前：拿当前最小序号再减一。用户手动拖过顺序时，
+        # 「最近更新」已经让位给「他排的顺序」，新会话仍要出现在最上面。
+        lowest = self.threads.min_sort_index()
         thread = Thread(
             id=new_id("th"),
             title=(title or "新会话").strip()[:100] or "新会话",
             created_at=now,
             updated_at=now,
+            sort_index=None if lowest is None else lowest - 1.0,
         )
         return self.threads.add(thread)
+
+    def reorder(self, thread_ids: list[str]) -> int:
+        """按用户拖出来的顺序重写列表顺序，返回真正被改到的条数。"""
+        ids = [thread_id for thread_id in dict.fromkeys(thread_ids) if thread_id]
+        if not ids:
+            raise AppError(ErrorCode.BAD_REQUEST, "thread_ids 不能为空")
+        return self.threads.reorder(ids)
 
     def list(
         self,
         q: str | None = None,
         page: int = 1,
         page_size: int = 20,
+        include_all: bool = False,
     ) -> dict[str, Any]:
-        """会话列表：搜索（标题/ID）+ 分页 + 置顶优先、最近更新优先。"""
+        """会话列表：搜索（标题/ID）+ 分页 + 置顶优先、最近更新优先。
+
+        `include_all=True` 供去掉了左栏分页的前端使用：count 之后一次取全量，
+        返回 `page=1 / page_size=total`，不再有「上一页/下一页」。
+        """
         page = max(1, page)
         page_size = max(1, min(page_size, 100))
         # 搜索与分页都下推 SQL（原实现 list(limit=1000) 后在内存过滤/切片）
         keyword = (q or "").strip()
         total = self.threads.count(q=keyword)
+        if include_all:
+            threads = self.threads.list(limit=max(1, total), offset=0, q=keyword)
+            return {
+                "threads": [self._summary(thread) for thread in threads],
+                "total": total,
+                "page": 1,
+                "page_size": total,
+            }
         threads = self.threads.list(limit=page_size, offset=(page - 1) * page_size, q=keyword)
         return {
             "threads": [self._summary(thread) for thread in threads],
@@ -93,6 +117,7 @@ class ThreadService:
         rows: list[dict[str, Any]] = []
         for artifact in self.artifacts.list(thread_id=thread_id, type="upload"):
             extra = artifact.extra or {}
+            media = extra.get("media") or None
             rows.append(
                 {
                     "file_id": artifact.id,
@@ -103,6 +128,14 @@ class ThreadService:
                     "ext": str(extra.get("ext", "")),
                     "chars": int(extra.get("chars", 0) or 0),
                     "parsed": bool(extra.get("parsed", False)),
+                    # 识别状态与类别必须带上：刷新 / 切回会话后，右栏还要显示
+                    # 「识别中 / 已识别 N 字 / 识别失败可重试」，不能只剩 parsed 一个布尔。
+                    "status": str(
+                        extra.get("status")
+                        or (media or {}).get("status")
+                        or ("ready" if extra.get("parsed") else "processing")
+                    ),
+                    "media": media,
                     "text_preview": str(extra.get("text_preview", "")),
                     "created_at": artifact.created_at,
                 }

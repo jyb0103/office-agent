@@ -13,12 +13,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
 from .agents.runtime import build_runtime
 from .api.auth import ApiTokenMiddleware
+from .api.local_guard import LocalGuardMiddleware
 from .api.deps import AppContainer
+from .api.rate_limit import RateLimitMiddleware
+from .api.security_headers import SecurityHeadersMiddleware
 from .api.v1.router import api_router
+from .core import call_journal
 from .core.config import Settings, get_settings
 from .core.errors import register_exception_handlers
 from .core.logging import (
@@ -29,6 +33,7 @@ from .core.logging import (
 )
 from .core.static_site import mount_spa
 from .core.utils import new_id
+from .infra.db.ledger import DbCallJournal
 from .infra.db.repositories import (
     SqlApprovalRepository,
     SqlArtifactRepository,
@@ -44,6 +49,7 @@ from .infra.http import sanitize_no_proxy_env
 from .infra.parsing import LocalFileParser
 from .infra.storage import LocalFileStorage
 from .plugins import load_plugins
+from .services.account_service import AccountService
 from .services.approval_service import ApprovalService
 from .services.artifact_service import ArtifactService
 from .services.feedback_service import FeedbackService
@@ -53,11 +59,43 @@ from .services.prompt_packs import PromptPackService
 from .services.run_service import RunService
 from .services.settings_service import SettingsService
 from .services.skill_service import SkillService
+from .services.tool_service import ToolService
 from .services.template_service import TemplateService
 from .services.thread_service import ThreadService
+from .services.update_service import UpdateService
 from .services.usage_service import UsageService
 
 logger = get_logger("app.main")
+
+# 后端起来了、但 frontend/dist 还没构建时，根路径回这张说明页。
+# 写成 HTML 而不是一行 JSON：JSON 会被当成「界面渲染坏了」，而真实原因只是没 build。
+# 只依赖系统字体，不外链任何资源（离线机器上也要能看清）。
+_BUILD_MISSING_PAGE = """<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>界面尚未构建 · Office Agent</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+       background:#f6f7f9;color:#1f2328;
+       font:14px/1.7 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+  main{max-width:38rem;padding:2rem 2.25rem;background:#fff;border:1px solid #e3e6ea;
+       border-radius:12px}
+  h1{margin:0 0 .75rem;font-size:1.125rem}
+  p{margin:.5rem 0}
+  code{background:#f2f4f7;padding:.1rem .35rem;border-radius:4px;
+       font-family:Consolas,"Courier New",monospace}
+  pre{margin:.75rem 0;padding:.75rem 1rem;background:#f2f4f7;border-radius:8px;overflow:auto}
+  .hint{color:#6b7280;font-size:13px}
+</style></head>
+<body><main>
+  <h1>后端已启动，但界面还没构建</h1>
+  <p>这个端口只跑接口（<code>/api/v1</code> 可用），浏览器要看到工作台，需要先把前端打包：</p>
+  <pre>cd frontend
+npm.cmd run build</pre>
+  <p>打包完成后刷新本页即可。</p>
+  <p class="hint">改前端代码调试时改用开发模式：<code>npm.cmd run dev</code>，
+  然后打开终端里打印的地址（默认 http://127.0.0.1:5173）。</p>
+</main></body></html>"""
 
 
 def build_container(settings: Settings, database: Database) -> AppContainer:
@@ -80,9 +118,12 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
     settings_service = SettingsService(settings_repo, settings, model_config_repo)
     models = ModelService(model_config_repo, settings, settings_service)
     skills = SkillService(settings_repo, settings)
+    tools = ToolService(settings_repo, runtime.tools)
     projects = ProjectService(settings_repo)
     prompt_packs = PromptPackService()
     feedback = FeedbackService(settings)
+    account = AccountService(settings_repo)
+    updates = UpdateService(settings)
     templates = TemplateService(
         settings_repo,
         settings,
@@ -93,7 +134,7 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
         artifact_repo,
         storage,
     )
-    usage = UsageService(run_repo)
+    usage = UsageService(run_repo, database)
     runs = RunService(
         settings=settings,
         runtime=runtime,
@@ -121,14 +162,18 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
         models=models,
         templates=templates,
         skills=skills,
+        tools=tools,
         projects=projects,
         prompt_packs=prompt_packs,
         feedback=feedback,
+        account=account,
+        updates=updates,
         database=database,
     )
-    # 启动时应用 DB 覆盖（设置中心/模型 base_url/技能开关），并绑定提示词
+    # 启动时应用 DB 覆盖（设置中心/模型 base_url/技能开关/工具开关），并绑定提示词
     settings_service.bind_runtime(runtime)
     skills.bind_runtime(runtime)
+    tools.apply_persisted()
     templates.bind_runtime(runtime)
     return container
 
@@ -146,6 +191,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.to_thread(run_migrations, settings)
         container = build_container(settings, database)
         app.state.container = container
+        # 账本要在任何一次模型调用之前装好：探测发生在健康检查、设置页，
+        # 会话标题发生在首轮收尾，都早于/独立于主流程，靠 later 初始化会漏。
+        call_journal.install(DbCallJournal(database))
         plugins = load_plugins(container.runtime.tools)
         container.runtime.extra["plugins"] = plugins
         logger.info(
@@ -185,6 +233,8 @@ APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
     # 鉴权先于 CORS/observability 注册 → 位于调用链内层，可复用 observability 的 trace_id。
     # 用纯 ASGI 实现，避免 BaseHTTPMiddleware 缓冲 SSE 流。
     app.add_middleware(ApiTokenMiddleware, settings=settings)
+    # 限流放在鉴权外层：未带 token 的刷接口请求不值得进到业务栈。
+    app.add_middleware(RateLimitMiddleware, settings=settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -193,6 +243,11 @@ APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
         allow_headers=["*"],
         expose_headers=["X-Trace-ID"],
     )
+    # 浏览器侧最小防线：禁止 MIME 嗅探 / iframe 嵌套 / 来源泄露。
+    app.add_middleware(SecurityHeadersMiddleware)
+    # 本机守卫：Host 必须是本机名，跨站写请求直接拒（挡 DNS rebinding 与跨站表单 POST）。
+    # 放在 CORS 外层——预检请求先过这道闸，挡掉的流量不必再进 CORS 处理。
+    app.add_middleware(LocalGuardMiddleware, settings=settings)
 
     @app.middleware("http")
     async def observability(
@@ -239,18 +294,38 @@ APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
         """前端 gen:api 使用的版本化 OpenAPI 快照（仅含 /api/v1 路由）。"""
         return JSONResponse(app.openapi())
 
-    # 单端口运行（启动脚本用）：把构建好的前端一起托管，用户只需要开一个地址。
-    # 默认关闭，开发态仍是 uvicorn + vite 双进程，pytest 也不受静态文件影响。
+    # 单端口运行：把构建好的前端一起托管，用户只需要开一个地址。
+    # 默认打开（见 Settings.serve_frontend）：手动起 uvicorn 时浏览器打开根路径
+    # 看到的应该是界面。以前默认关，8080 的根路径只有一行 {"name": ...}，
+    # 被当成「页面渲染不出来」报了两次。
     # 必须放在所有 /api 路由之后：兜底路由会吞掉后注册的路径。
     frontend_dist = settings.frontend_dist_path if settings.serve_frontend else None
     if frontend_dist is not None:
         mount_spa(app, frontend_dist)
         logger.info("前端静态资源已挂载：%s", frontend_dist, extra={"event": "spa_mounted"})
     else:
+        # 想托管、但 frontend/dist 里没有 index.html：给一张写明怎么构建的说明页。
+        # 这里回 JSON 会让人以为「后端起来了、界面坏了」，而真实原因只是没构建。
+        build_missing = settings.serve_frontend
 
         @app.get("/", include_in_schema=False)
-        async def index() -> JSONResponse:
+        async def index() -> Response:
+            if build_missing:
+                return HTMLResponse(_BUILD_MISSING_PAGE)
             return JSONResponse({"name": settings.app_name, "version": settings.version})
+
+        if build_missing:
+            logger.warning(
+                "前端未构建：frontend/dist 里没有 index.html。根路径先给说明页；"
+                "构建命令 `cd frontend && npm.cmd run build`（开发态用 npm.cmd run dev）",
+                extra={"event": "spa_build_missing"},
+            )
+        else:
+            logger.info(
+                "界面未托管（SERVE_FRONTEND=0）：根路径只有一行 JSON。"
+                "要单端口出界面，去掉 SERVE_FRONTEND=0 重启；开发态请用 vite（接口走 vite 代理）",
+                extra={"event": "spa_not_served"},
+            )
 
     return app
 

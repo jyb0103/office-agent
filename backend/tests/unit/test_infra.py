@@ -12,9 +12,9 @@ from app.infra.storage import LocalFileStorage
 
 def test_parse_txt_and_errors():
     assert parse_bytes("本周完成 3 项。".encode("gb18030"), ".txt") == "本周完成 3 项。"
-    # csv / md 已从支持列表下线：开发者格式不再当素材解析
-    with pytest.raises(ParseFailure):
-        parse_bytes("姓名,进度\n张三,80%".encode(), ".csv")
+    # csv / md 能当素材读（表格与笔记都是真实素材），但都不作为产物格式
+    assert "张三 | 80%" in parse_bytes("姓名,进度\n张三,80%".encode(), ".csv")
+    assert parse_bytes("# 标题\n正文".encode(), ".md") == "# 标题\n正文"
     with pytest.raises(ParseFailure):
         parse_bytes(b"x", ".exe")
     with pytest.raises(ParseFailure):
@@ -42,8 +42,11 @@ def test_local_storage_paths(tmp_path: Path):
 
 
 def test_parser_supported_exts():
-    # md / csv 已下线：只保留普通用户会用的四类
-    assert {".docx", ".txt", ".pdf", ".xlsx"} == LocalFileParser().supported_exts
+    # 支持列表与格式表同源：解析器能读的，必须就是白名单允许上传的
+    from app.domain.formats import UPLOAD_EXTS
+
+    assert LocalFileParser().supported_exts == set(UPLOAD_EXTS)
+    assert {".docx", ".pdf", ".xlsx", ".pptx", ".txt", ".md", ".csv"} == set(UPLOAD_EXTS)
 
 
 def test_model_router_providers_without_network(tmp_path: Path):

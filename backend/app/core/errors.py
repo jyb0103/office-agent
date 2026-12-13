@@ -49,6 +49,7 @@ class ErrorCode(StrEnum):
     TOOL_ERROR = "TOOL_ERROR"
     APPROVAL_TIMEOUT = "APPROVAL_TIMEOUT"
     UNAUTHORIZED = "UNAUTHORIZED"
+    FORBIDDEN = "FORBIDDEN"
     INTERNAL = "INTERNAL"
 
 
@@ -71,7 +72,7 @@ _STATUS_BY_CODE: dict[ErrorCode, int] = {
 _STATUS_TO_CODE: dict[int, ErrorCode] = {
     400: ErrorCode.BAD_REQUEST,
     401: ErrorCode.UNAUTHORIZED,
-    403: ErrorCode.BAD_REQUEST,
+    403: ErrorCode.FORBIDDEN,
     404: ErrorCode.NOT_FOUND,
     409: ErrorCode.CONFLICT,
     413: ErrorCode.PAYLOAD_TOO_LARGE,
@@ -143,8 +144,38 @@ def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = _STATUS_TO_CODE.get(exc.status_code, ErrorCode.BAD_REQUEST)
+        message = str(exc.detail)
+        # Starlette 的默认 detail 是英文（"Method Not Allowed" / "Not Found"）。
+        # 原样透到界面上等于什么都没说：用户既不知道哪一步错了，也不知道该做什么。
+        # 405 几乎只有一种成因——界面比后端新（或者反过来），所以要指向「重启」。
+        if exc.status_code == 405:
+            message = (
+                f"这个操作不被支持（{request.method} {request.url.path}）。"
+                "多半是界面和后端不是同一版：关掉启动窗口重开一次，再刷新页面。"
+            )
+            logger.warning(
+                "method not allowed",
+                extra={
+                    "event": "http_405",
+                    "method": request.method,
+                    "path": request.url.path,
+                },
+            )
+        elif exc.status_code == 404 and request.url.path.startswith("/api/"):
+            message = (
+                f"接口不存在（{request.method} {request.url.path}）。"
+                "界面可能比后端新：重启后端再试。"
+            )
+            logger.warning(
+                "api route not found",
+                extra={
+                    "event": "http_404_api",
+                    "method": request.method,
+                    "path": request.url.path,
+                },
+            )
         return JSONResponse(
-            error_body(_trace(request), code, str(exc.detail)),
+            error_body(_trace(request), code, message),
             status_code=exc.status_code,
         )
 

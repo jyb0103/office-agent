@@ -47,6 +47,7 @@ def _real_settings(tmp_path: Path) -> Settings:
             "model_fallback_chain": "deepseek,qwen,glm,mock",
             "approval_rules": "doc.generate_report,file.delete",
             "approval_timeout_seconds": 120,
+            "serve_frontend": False,
             "model_timeout_seconds": 60,
             "model_max_steps": 12,
             "mock_model_speed": 0,

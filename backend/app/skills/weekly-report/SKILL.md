@@ -1,40 +1,40 @@
 ---
 name: weekly-report
 title: 周报写作
-description: 把会议记录/进展素材整理成结构化周报（DOCX）
-triggers: [周报, 周报生成, 本周进展, 工作汇报]
+description: 开源技能（genoffice）：把零散进展整理成可提交的周报/月报，按结果、风险、下周计划组织
+triggers: [周报, 周报生成, 本周进展, 工作汇报, 月报, status report]
 category: 办公文档
 icon: doc
+badge: 开源
 enabled: true
+source: genspark-ai/genoffice
+license: Apache-2.0
+stars: 13467
 ---
 
-# 技能：周报写作（weekly-report）
+> 开源来源：genspark-ai/genoffice（Apache-2.0，★ 13,467）。正文来自上游 `skills/recommended/weekly-report/SKILL.md`。
+> 上游把进展分成 done / in progress / blockers and risks / next week 四桶；本项目沿用这个结构，缺数据就留空，不补编。
 
-> 扩展点 4：技能是"方法论文件"，放入 `app/skills/*/SKILL.md` 即被启动加载，无需改代码。
-> frontmatter 声明 name/description/triggers/enabled（B3 支持热加载与启停）。
+You are a weekly-report specialist. The user gives you this week's progress material (bullet points, chat logs or a task list); you deliver a report that can be submitted as it is.
 
-## 适用场景
+## Workflow
 
-用户上传会议记录、进展素材，要求整理成周报（weekly）。
+1. Sort the material first into four buckets: done / in progress / blockers and risks / next week's plan. Where a key item lacks information (result figures, dates), ask in the reply; never invent it.
+2. Build the document as a Word document with the document tools available here. Title it "Week N YYYY Report" or the name the user gives.
+3. After delivering, say in a sentence or two what the highlights are and where the report could still be adjusted.
 
-## 成文要求
+## Document structure
 
-1. **结构固定**：标题 / 摘要 / 本周进展 / 关键数据 / 风险与问题 / 下周计划 / 来源引用。
-2. **摘要 ≤ 200 字**：先结论后依据，只写材料里出现过的事实。
-3. **进展用短句**：每条一句话，动宾结构，不超过 50 字；只取「本周进展」小节内容。
-4. **关键数据必须有出处**：数字、比例、数量直接引用材料原句，不得换算或推算。
-5. **风险要可行动**：每条风险尽量带"影响 + 建议动作"。
-6. **下周计划与风险对应**：每条风险至少有 1 条计划承接；只取「下周计划」小节内容。
-7. **来源引用格式**：`文件名 · 第 N 段：摘录`，每份素材至少 1 条。
+- Title, then a this-week overview of three lines at most.
+- Key results: one line of conclusion plus one line of data or evidence per item.
+- In-progress items.
+- Risks and support needed.
+- Next week's plan.
 
-## 禁止事项
+## Style
 
-- 不编造人名、数字、日期与结论。
-- 材料未提供的信息统一写"材料未提供"，不要用假设填充。
-- 发送邮件属于高风险动作，必须走审批，不得自动发送。
+- Conclusion first, numbers wherever possible, no item longer than two lines, no filler or boilerplate.
 
-## 模板
+## Output
 
-- `template=weekly`：完整周报
-- `template=meeting`：会议纪要（议题与讨论 / 结论与待办）
-- `template=summary`：文件摘要（要点）
+One Word document. The reply holds only the one- or two-sentence note on highlights and possible adjustments.

@@ -13,24 +13,112 @@ import io
 import json
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from ..agents.engine_protocol import EngineEvent, RunContext, normalize_approval_mode
+from ..agents.model_router import ModelUnavailableError
 from ..agents.runtime import AgentRuntime
+from ..core import call_journal
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.events import (
     CONTEXT_COMPACTED,
+    MESSAGE_COMPLETED,
+    MESSAGE_DELTA,
     RUN_CANCELLED,
     RUN_COMPLETED,
     RUN_FAILED,
     TERMINAL_EVENTS,
+    THINKING_DELTA,
     build_event,
 )
+
+#: 只推流、不落库的事件。
+#:
+#: 为什么：这类事件是「逐句增量」，一轮几十上百条，每条一次事务。而
+#: `message.completed` / `thinking.completed` 都带完整 content，前端收到完成帧
+#: 直接整体覆盖（`run-events.ts` 里 delta 是 `content + delta`，completed 是
+#: `content = event.content`）——重建、刷新、补发都不依赖中间帧。
+#:
+#: 用真实库量过：run_events 24375 行里 17764 行是 delta（73%），单轮最多 230 条。
+#: 不落库后行数和事务数同步砍掉这 73%，SSE 推流路径上不再等磁盘。
+#:
+#: seq 仍然照常自增，所以库里的 seq 会跳号。前端去重用的是 `seq <= lastSeq`
+#: （`useWorkbench.ts`），跳号无影响。
+LIVE_ONLY_EVENTS = frozenset({MESSAGE_DELTA, THINKING_DELTA})
+
+# 历史工具回放只带展示要用的字段：网页正文、代码输出不进会话详情。
+_WEB_SEARCH_RESULT_LIMIT = 10  # 与 web.search 的 count 上限一致，实时/历史同口径
+_WEB_RESULT_FIELDS = (
+    "ref",
+    "title",
+    "url",
+    "canonical_url",
+    "domain",
+    "snippet",
+    "published_at",
+    "source_tier",
+    "source_label",
+    "source_kind",
+    "source_scope",
+    "source_scope_label",
+)
+_WEB_FETCH_FIELDS = (
+    "title",
+    "url",
+    "canonical_url",
+    "domain",
+    "published_at",
+    "source_tier",
+    "source_label",
+    "source_kind",
+    "source_scope",
+    "source_scope_label",
+    "format",
+    "pages",
+    "chars",
+)
+
+
+def _compact_tool_output(tool: str, output: Any) -> dict[str, Any]:
+    """工具输出裁剪成历史展示所需的最小集合。"""
+    if not isinstance(output, dict):
+        return {}
+    if tool in {"web.search", "web_search"}:
+        results = output.get("results")
+        compact_results = []
+        if isinstance(results, list):
+            for item in results[:_WEB_SEARCH_RESULT_LIMIT]:
+                if isinstance(item, dict):
+                    compact_results.append({k: item.get(k) for k in _WEB_RESULT_FIELDS if item.get(k) is not None})
+        return {
+            "query": output.get("query"),
+            "engine": output.get("engine"),
+            # 历史回放里每行要显示「官方 N 条」：这是判断来源质量最直接的一个数，
+            # 两个整型字段的代价可以忽略，裁掉就再也补不回来。
+            "total": output.get("total"),
+            "authoritative_count": output.get("authoritative_count"),
+            "results": compact_results,
+        }
+    if tool in {"web.fetch", "web_fetch"}:
+        return {k: output.get(k) for k in _WEB_FETCH_FIELDS if output.get(k) is not None}
+    if tool == "mcp.servers":
+        # 只留「有没有配、哪几台」，命令与超时属于本机配置，不回传给前端。
+        # 界面要靠 enabled 判断这一行值不值得显示：没配 MCP 时的空转不该占位。
+        servers = output.get("servers")
+        names = (
+            [str(item.get("name")) for item in servers if isinstance(item, dict) and item.get("name")]
+            if isinstance(servers, list)
+            else []
+        )
+        return {"enabled": bool(output.get("enabled")), "servers": names}
+    return {}
 from ..core.logging import bind_log_context, get_logger, reset_log_context
 from ..core.utils import new_id, now_iso
 from ..domain.entities import Artifact, Run, RunEventEntity, Thread, UploadInfo
 from ..domain.enums import MessageRole, RunStatus
+from ..domain.media import KIND_IMAGE, KIND_VIDEO, media_kind
 from ..domain.ports import (
     ApprovalRepository,
     ArtifactRepository,
@@ -46,6 +134,7 @@ from .prompt_packs import PromptPackService
 from .settings_service import SettingsService
 from .thread_service import ThreadService
 from .title_suggester import suggest_title
+from .usage_service import run_usage
 
 logger = get_logger("app.services.run")
 
@@ -101,10 +190,28 @@ class RunService:
         self.conversation = ConversationService(settings, messages, artifacts)
         self._broker: dict[str, set[asyncio.Queue[RunChunk | None]]] = {}
         self._active: dict[str, asyncio.Task[None]] = {}
+        # 用户显式按过「停止」的运行：断流触发的 cancel 不在此列
+        self._explicit_cancel: set[str] = set()
         # 标题还是自动生成、可以再优化的会话（用户手动改过名的不在此列）
         self._auto_title_threads: set[str] = set()
 
     # ---------- 发起运行（SSE） ----------
+    def ensure_model_ready(self, mode_override: str | None = None) -> None:
+        """发送门禁：现在没有能用的模型（真实引擎下没 Key / 没地址）时直接拒。
+
+        前端靠 /health 的 model_ready 先拦一道；这里是后端兜底——没有这条，
+        没配 Key 也能跑出 mock 假数据，用户还以为真模型在工作。
+        演示模式（model_ready 恒 True，或显式 mode=mock）不受影响。
+
+        路由层必须在开 SSE 之前调它：start() 是异步生成器，等它跑到一半再抛
+        AppError，响应头已经发出，只能以断流收场（连 400 都给不出来）。
+        """
+        if not self.settings.model_ready and mode_override != "mock":
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                "还没有可用的模型：先在「设置 → 模型与 Key」里添加 Key，或切换到演示模式",
+            )
+
     async def start(
         self,
         thread_id: str,
@@ -117,10 +224,13 @@ class RunService:
         project_files: list[str] | None = None,
         approval_mode: str | None = None,
         attachment_ids: list[str] | None = None,
+        doc_style: dict[str, Any] | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
         approval_rules = self.settings_service.approval_rules()
         engine_pref = self.settings.engine_kind
+        # 路由层开流前已查过；这里再查一次防的是绕过路由直调 start 的调用方
+        self.ensure_model_ready(mode_override)
         selection = await self.runtime.prepare_engine(
             force_mock=(mode_override == "mock") or engine_pref == "mock",
             approval_tools=self.runtime.tools.approval_tools(approval_rules),
@@ -179,6 +289,8 @@ class RunService:
             history=turn.plan.messages,
             context_summary=turn.plan.summary,
             context_meta=turn.plan.meta(),
+            doc_style=dict(doc_style or {}),
+            delivered=self._delivered_files(thread_id),
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -212,8 +324,13 @@ class RunService:
         selection: Any,
         queue: asyncio.Queue[RunChunk | None],
     ) -> None:
+        # 账本归口：这条 task 里发生的所有模型调用（理解层 + 主循环 + 收尾的
+        # 自动标题）都记到这次运行名下。ContextVar 随 create_task 一起复制，
+        # 并发跑两个会话也不会串账。
+        scope_token = call_journal.bind_scope(run_id=run.id, thread_id=run.thread_id)
         seq = 0
         terminal = False
+        answered = False
         try:
             # 压缩过上下文就先报一声：前端可忽略，排障时要能看出「模型看到的历史被裁过」
             if ctx.context_meta.get("dropped_turns"):
@@ -239,10 +356,18 @@ class RunService:
                     data=engine_event.data,
                     created_at=now_iso(),
                 )
-                self.events.append(entity)
+                # 增量帧只走推流，不进 run_events（见 LIVE_ONLY_EVENTS 的说明）。
+                if entity.event not in LIVE_ONLY_EVENTS:
+                    self.events.append(entity)
                 chunk = RunChunk(seq=seq, event=engine_event.event, data=engine_event.data)
                 self._publish(run.id, chunk)
                 queue.put_nowait(chunk)
+                if (
+                    engine_event.event == MESSAGE_COMPLETED
+                    and str(engine_event.data.get("channel") or "") == "reply"
+                ):
+                    # 正式回复已经落库并推给前端：此后断流不算「没跑完」
+                    answered = True
                 if engine_event.event in TERMINAL_EVENTS:
                     terminal = True
                     if engine_event.event == RUN_COMPLETED:
@@ -260,6 +385,27 @@ class RunService:
             task = asyncio.current_task()
             if task is not None:
                 task.uncancel()
+            if answered and run.id not in self._explicit_cancel:
+                # 正式答复已经完整发出去了，这次断流只是页面关了或客户端收工。
+                # 按「取消」收尾会把一次跑完的运行记成 0 tokens，审计对不上账。
+                done = EngineEvent(
+                    RUN_COMPLETED,
+                    build_event(
+                        run.id,
+                        RUN_COMPLETED,
+                        status=RunStatus.COMPLETED.value,
+                        **self._engine_usage_fields(selection, ctx, run),
+                    ),
+                )
+                seq = max(seq, self.events.max_seq(run.id)) + 1
+                self._persist_event(run.id, seq, done)
+                self._finish_run(run, done, selection.mode)
+                logger.info(
+                    "答复已发出，断流按完成收尾 run_id=%s",
+                    run.id,
+                    extra={"event": "run_closed_after_reply", "run_id": run.id},
+                )
+                return
             logger.info("运行被取消 run_id=%s", run.id, extra={"event": "run_cancelled"})
             seq = max(seq, self.events.max_seq(run.id)) + 1
             cancelled = EngineEvent(
@@ -279,13 +425,15 @@ class RunService:
             self._cancel_pending_approvals(run)
         except Exception as exc:
             logger.exception("运行异常 run_id=%s", run.id)
-            failed = self._internal_failure(run, str(exc)[:300] or "服务内部错误")
+            failed = self._failure_from_exception(run, exc)
             seq = max(seq, self.events.max_seq(run.id)) + 1
             self._persist_event(run.id, seq, failed)
             chunk = RunChunk(seq, failed.event, failed.data)
             self._publish(run.id, chunk)
             queue.put_nowait(chunk)
         finally:
+            self._explicit_cancel.discard(run.id)
+            call_journal.reset(scope_token)
             queue.put_nowait(None)
             self._close_broker(run.id)
             self._active.pop(run.id, None)
@@ -325,6 +473,9 @@ class RunService:
             }
         producer = self._active.get(run_id)
         if producer is not None:
+            # 记下「是用户按了停止」：客户端断流也会走到 producer.cancel()，
+            # 两者的收尾不一样（见 _produce 的 CancelledError 分支）。
+            self._explicit_cancel.add(run_id)
             producer.cancel()
             await asyncio.wait({producer}, timeout=5.0)
         else:
@@ -354,6 +505,26 @@ class RunService:
             raise AppError(
                 ErrorCode.BAD_REQUEST,
                 f"附件不属于该会话或已被删除：{'、'.join(missing[:3])}",
+            )
+        # 识别中的素材还不能用：此时它的文字是空的，放进去模型只能看到文件名，
+        # 然后「凭空总结」。宁可让用户多等一会儿，也不要给一份编出来的纪要。
+        #
+        # 图片 / 视频是例外：视觉模型直接看原图或关键帧，不依赖 OCR / 转写。
+        # 它们慢（首次加载模型要几十秒）不应该把「这张图是什么、这段画面怎么改」
+        # 也卡住；识别完成后文字仍会补进素材文本。视频转写没就绪时，媒体提示会
+        # 明确写「音轨转写暂无」，模型只能描述画面，不能编对话。
+        pending = [
+            upload.filename
+            for upload in self.conversation.uploads_for(thread_id, attachment_ids)
+            if upload.status == "processing"
+            and media_kind(upload.ext) not in (KIND_IMAGE, KIND_VIDEO)
+        ]
+        if pending:
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                f"{'、'.join(pending[:3])} 还在识别中，识别完成后会自动出现在素材里，"
+                "稍等一下再发（不用重新上传）",
+                details={"pending": pending},
             )
 
     def retry_message(self, run_id: str) -> RetryTarget:
@@ -413,6 +584,80 @@ class RunService:
 
     def list_by_thread(self, thread_id: str) -> list[Run]:
         return self.runs.list_by_thread(thread_id)
+
+    def thinking_by_thread(self, thread_id: str) -> list[dict[str, Any]]:
+        """把本会话每一轮的思考事件捞回来，供刷新/切会话后重建。
+
+        思考没有写进 messages 表——它本来就不是对话正文。但 run_events 是
+        完整留存的，所以历史页只要按 run 读 `thinking.completed`，就能把
+        深度思考原文和「思路」微输出原样还原，而不是刷新一次就消失。
+        """
+        entries: list[dict[str, Any]] = []
+        for run in self.runs.list_by_thread(thread_id):
+            for entity in self.events.list_after(run.id, limit=10000):
+                if entity.event != "thinking.completed":
+                    continue
+                data = entity.data or {}
+                kind = data.get("kind")
+                if kind not in {"reasoning", "micro", "decision", "ask", "error"}:
+                    continue
+                content = str(data.get("content") or "").strip()
+                if not content:
+                    continue
+                entries.append(
+                    {
+                        "run_id": run.id,
+                        "message_id": data.get("message_id"),
+                        "kind": kind,
+                        "content": content,
+                        "step_index": data.get("step_index"),
+                        "started_at": data.get("started_at"),
+                        "ended_at": data.get("ended_at"),
+                        "created_at": entity.created_at,
+                        "seq": entity.seq,
+                    }
+                )
+        entries.sort(key=lambda item: (item["created_at"], item["seq"]))
+        return entries
+
+    def tools_by_thread(self, thread_id: str) -> list[dict[str, Any]]:
+        """把本会话每一轮的工具调用捞回来，供刷新后还原明细与网页来源。
+
+        与思考同一套思路：不另建表，直接读 run_events 里的 `tool.finished`。
+        只裁剪出展示字段，网页正文/代码输出不随会话详情回传。
+        """
+        entries: list[dict[str, Any]] = []
+        for run in self.runs.list_by_thread(thread_id):
+            for entity in self.events.list_after(run.id, limit=10000):
+                if entity.event != "tool.finished":
+                    continue
+                data = entity.data or {}
+                tool = str(data.get("tool") or "").strip()
+                if not tool:
+                    continue
+                output = _compact_tool_output(tool, data.get("output"))
+                entries.append(
+                    {
+                        "run_id": run.id,
+                        "tool": tool,
+                        "ok": bool(data.get("ok")),
+                        "skipped": bool(data.get("skipped")),
+                        "risk": str(data.get("risk") or "low"),
+                        "summary": str(data.get("summary") or ""),
+                        "duration_ms": int(data.get("duration_ms") or 0),
+                        "input": data.get("input") if isinstance(data.get("input"), dict) else {},
+                        "output": output,
+                        "artifact_id": data.get("artifact_id"),
+                        "error": data.get("error") if isinstance(data.get("error"), dict) else None,
+                        "step": data.get("step"),
+                        "created_at": entity.created_at,
+                        "seq": entity.seq,
+                    }
+                )
+        entries.sort(key=lambda item: (item["created_at"], item["seq"]))
+        for item in entries:
+            item.pop("seq", None)
+        return entries
 
     def events_json(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         self.get_run(run_id)
@@ -484,10 +729,20 @@ class RunService:
             "provider": run.provider,
             "model": run.model,
             "tokens": run.tokens,
-            "cost_cny": run.cost_cny,
+            # 按现价重算：run 上存的是当时那版价格表算出来的钱，改价后会跟用量页对不上
+            "cost_cny": run_usage(run)["cost_cny"],
             "elapsed_ms": int(extra.get("elapsed_ms", 0)),
             "error_code": run.error_code,
             "degraded": bool(extra.get("degraded", False)),
+            # 调用回执：请求 id 是拿去向供应商控制台对账的凭据。
+            # 只回传最近几条，审计列表不需要整份明细。
+            "request_ids": _request_ids(extra),
+            "calls": _usage_int(extra, "calls"),
+            "verified_calls": _usage_int(extra, "verified_calls"),
+            # 供应商实际跑的模型名。配置名（deepseek-chat）与官方回执
+            # （deepseek-flash）可能不同，控制台按回执名归类账单，
+            # 两边名字对不上常常被误读成「根本没调用」。
+            "provider_model": _provider_model(extra),
             "approvals": [
                 {
                     "approval_id": approval.id,
@@ -546,6 +801,7 @@ class RunService:
             "engine",
             "provider",
             "model",
+            "provider_model",
             "tokens",
             "cost_cny",
             "elapsed_ms",
@@ -617,6 +873,8 @@ class RunService:
             offset += len(batch)
 
     def _persist_event(self, run_id: str, seq: int, event: EngineEvent) -> None:
+        if event.event in LIVE_ONLY_EVENTS:
+            return
         self.events.append(
             RunEventEntity(
                 run_id=run_id,
@@ -630,6 +888,27 @@ class RunService:
     def _uploads(self, thread_id: str, attachment_ids: list[str] | None = None) -> list[UploadInfo]:
         """会话素材（保留了老签名：不传 attachment_ids 就是全量，行为与改造前一致）。"""
         return self.conversation.uploads_for(thread_id, attachment_ids)
+
+    def _delivered_files(self, thread_id: str, limit: int = 8) -> list[dict[str, Any]]:
+        """本会话最近交付过的产物（只给文件名，正文让模型自己 file.read）。
+
+        用户说「你自己斟酌」「看着办」时，指的是在手上这版继续改；模型看不到这份清单，
+        就会当成一次新任务从零再产一份，产物里于是多出一串 `X(2)`、`X(3)`。
+        """
+        try:
+            total = self.artifacts.count(thread_id=thread_id, exclude_type="upload")
+            rows = self.artifacts.list(
+                thread_id=thread_id,
+                exclude_type="upload",
+                limit=limit,
+                offset=max(0, total - limit),
+            )
+        except Exception:
+            return []
+        return [
+            {"filename": row.filename, "type": row.type, "created_at": row.created_at}
+            for row in rows
+        ]
 
     @staticmethod
     def _resolve_output_format(requested: str | None, uploads: list[UploadInfo]) -> str:
@@ -691,6 +970,35 @@ class RunService:
             "需要项目里的其它文件时先告诉用户要读哪个，不要遍历项目目录以外的位置。"
         )
         return project, note
+
+    @staticmethod
+    def _engine_usage_fields(
+        selection: Any, ctx: RunContext, run: Run | None = None
+    ) -> dict[str, Any]:
+        """断流收尾补一份用量：路由器的累计快照还在，别把跑完的一次记成 0。"""
+        router = getattr(selection.engine, "router", None)
+        snapshot = getattr(router, "usage_snapshot", None)
+        usage: dict[str, Any] = {}
+        if callable(snapshot):
+            with contextlib.suppress(Exception):
+                usage = dict(snapshot())
+        elapsed_ms = 0
+        if run is not None and run.started_at:
+            with contextlib.suppress(ValueError):
+                started = datetime.fromisoformat(run.started_at)
+                elapsed_ms = int((datetime.now(started.tzinfo) - started).total_seconds() * 1000)
+        return {
+            "tokens": int(usage.get("total_tokens") or 0),
+            "cost_cny": float(usage.get("cost_cny") or 0.0),
+            "elapsed_ms": elapsed_ms,
+            "artifact_ids": [],
+            "approvals": [],
+            "degraded": ctx.degraded,
+            "engine": selection.engine.name,
+            "model": ctx.model,
+            "stop_reason": "stream_closed",
+            "usage": usage,
+        }
 
     def _finish_run(self, run: Run, engine_event: EngineEvent, mode: str = "") -> None:
         data = engine_event.data
@@ -777,15 +1085,70 @@ class RunService:
             return "mock"
         return fallback
 
-    def _internal_failure(self, run: Run, message: str) -> EngineEvent:
+    def _internal_failure(
+        self,
+        run: Run,
+        message: str,
+        *,
+        code: str = "INTERNAL",
+        retryable: bool = True,
+    ) -> EngineEvent:
         data = build_event(
             run.id,
             RUN_FAILED,
-            error={"code": "INTERNAL", "message": message, "retryable": True},
+            error={"code": code, "message": message, "retryable": retryable},
             degraded=False,
         )
         self._finish_run(run, EngineEvent(RUN_FAILED, data))
         return EngineEvent(RUN_FAILED, data)
+
+    def _failure_from_exception(self, run: Run, exc: BaseException) -> EngineEvent:
+        """把异常翻译成「前端能分档、用户看得懂」的失败事件。
+
+        以前不管什么异常都写成 `INTERNAL / 服务内部错误 / retryable=True`：
+        余额不足也这么说，还默认让用户点「继续」，点几次都一样。这里按
+        模型路由那边留下的 attempts 分类，给出人话文案和不重试的判断。
+        """
+        categories: list[str] = []
+        if isinstance(exc, ModelUnavailableError):
+            categories = [str(item.get("category") or "") for item in exc.attempts]
+
+        from ..providers.base import ProviderError, looks_like_billing  # 局部导入：避免模块环
+
+        text = f"{exc} {getattr(exc, 'message', '')}"
+        billing = "billing" in categories or looks_like_billing(text)
+
+        if billing:
+            return self._internal_failure(
+                run,
+                "模型账户余额不足，充值后可继续（设置 · 用量与额度 里能看余额）",
+                code="BILLING",
+                retryable=False,
+            )
+        if "auth" in categories:
+            return self._internal_failure(
+                run,
+                "模型密钥无效或没有访问权限，检查设置里的 Key 后重试",
+                code="AUTH",
+                retryable=False,
+            )
+        if "unconfigured" in categories and len(categories) == len(getattr(exc, "attempts", [])):
+            return self._internal_failure(
+                run,
+                "还没有配置可用的模型密钥，去设置里填一个",
+                code="UNCONFIGURED",
+                retryable=False,
+            )
+        if "rate_limit" in categories:
+            return self._internal_failure(run, "上游限流了，稍等一会儿再试", code="RATE_LIMIT")
+        if "timeout" in categories or "network" in categories:
+            return self._internal_failure(run, "连不上模型服务，检查网络后再试", code="NETWORK")
+        if "server" in categories:
+            return self._internal_failure(run, "模型服务端出错了，稍后再试", code="SERVER")
+        if isinstance(exc, ProviderError):
+            return self._internal_failure(run, exc.message[:300] or "模型调用失败", code="PROVIDER")
+
+        return self._internal_failure(run, str(exc)[:300] or "服务内部错误")
 
     def _publish(self, run_id: str, chunk: RunChunk) -> None:
         for queue in self._broker.get(run_id, set()):
@@ -821,3 +1184,38 @@ def selection_approval_tools(selection: Any, runtime: AgentRuntime) -> list[str]
     if isinstance(configured, list):
         return list(configured)
     return list(runtime.approval_tools)
+
+
+def _usage_of(extra: dict[str, Any]) -> dict[str, Any]:
+    usage = extra.get("usage")
+    return usage if isinstance(usage, dict) else {}
+
+
+def _usage_int(extra: dict[str, Any], key: str) -> int:
+    try:
+        return int(_usage_of(extra).get(key) or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _provider_model(extra: dict[str, Any]) -> str | None:
+    """供应商回执里的真实模型名；没有回执就没有这个名字。"""
+    by_provider = _usage_of(extra).get("by_provider")
+    if isinstance(by_provider, list):
+        for item in by_provider:
+            if isinstance(item, dict) and item.get("model"):
+                return str(item["model"])
+    return None
+
+
+def _request_ids(extra: dict[str, Any], limit: int = 3) -> list[str]:
+    """最近几条外部调用的请求 id（新的在后）。没有回执的老数据返回空列表。"""
+    detail = _usage_of(extra).get("calls_detail")
+    if not isinstance(detail, list):
+        return []
+    ids = [
+        str(item.get("request_id"))
+        for item in detail
+        if isinstance(item, dict) and item.get("request_id")
+    ]
+    return ids[-limit:]

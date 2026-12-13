@@ -25,17 +25,29 @@ logs/
 *.log
 # 删除技能时后端会把目录挪进 app/skills/.trash（可人工捞回），属于运行时产物
 backend/app/skills/.trash/
+# pytest 的临时根（conftest 把 tempfile.tempdir 指到这里，按 PID 分子目录）。
+# 中断的测试不会走 sessionfinish 钩子，不忽略的话一跑一坨。
+backend/.pytest-tmp/
 # 下面三个是「运行时输出目录」，必须锚定到仓库根目录：
 # 不带前导 / 时 git 会匹配任意层级的同名目录，实测会连带忽略
 # frontend/src/features/artifacts/（整个产物中心 feature 模块，从未入库）。
 /outbox/
 /uploads/
 /artifacts/
+# 语音识别模型（faster-whisper 首次使用下载到 models/asr，一个 base 就 145MB）
+/models/
 
 # ---- Node / 前端 ----
 node_modules/
 dist/
 build/
+
+# ---- 视频渲染运行时（backend/media_runtime）----
+# node_modules 已由上面的通用规则忽略；这里再挡两个运行时产物：
+# tmp/ 是每次渲染的临时项目（渲完即删，但崩了会留下）
+# package-lock.json 不入库：锁版本由 package.json 的固定版本号决定
+backend/media_runtime/tmp/
+backend/scripts/_skill_cache/
 frontend/dist/
 frontend/.vite/
 frontend/coverage/
@@ -86,6 +98,8 @@ scratch/
 /tmp*
 # pytest 会话临时根（conftest 写入 .pytest-tmp/<pid>）
 .pytest-tmp/
+# 临时改名出来的旧根（Windows 上有残留句柄时只能改名不能删）
+.pytest-tmp-*/
 # UI 巡检的逐页截图（几十张、每轮都重拍）：只留 sweep.json 与报告入库，
 # 截图留在本地供人眼复核，避免仓库被二进制证据撑大
 docs/test-evidence-*/shots/

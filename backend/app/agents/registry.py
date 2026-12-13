@@ -1,21 +1,24 @@
-"""引擎注册表：mock / real（/ deepagents 适配器）按配置选择，事件协议一致。"""
+"""引擎注册表：mock / real（/ deepagents 适配器）按配置选择，事件协议一致。
+
+id 与 name 分工（以前混在一起，出过两个问题）：
+
+- ``id`` 是英文标识（mock / real / deepagents），给 /health、契约和前端映射用，
+  ``engine_supported`` 判定与 ``engines`` 列表都只认它；
+- ``name`` 只是给人看的中文名，改它不该影响任何判断，也不该被塞进接口返回值。
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ..core.config import Settings
 from ..tools.registry import ToolRegistry
 from .engine_protocol import AgentEngine
 from .mock_engine import MockEngine
 from .model_router import ModelRouter
 from .real_engine import RealEngine
 
-ENGINE_NAMES = ("mock", "real")
-
 
 def build_mock_engine(
-    settings: Settings,
     tools: ToolRegistry,
     approval_tools: list[str],
     prompt: str = "",
@@ -24,7 +27,6 @@ def build_mock_engine(
 
 
 def build_real_engine(
-    settings: Settings,
     tools: ToolRegistry,
     approval_tools: list[str],
     router: ModelRouter,
@@ -34,18 +36,22 @@ def build_real_engine(
 
 
 def engine_capabilities() -> list[dict[str, Any]]:
+    """引擎清单：id 是机器用的键，name / description 只用于展示。"""
     return [
         {
-            "name": "mock",
+            "id": "mock",
+            "name": "模拟引擎",
             "description": "确定性 mock 引擎，断网可跑，事件顺序可复现",
             "status": "implemented",
         },
         {
-            "name": "real",
+            "id": "real",
+            "name": "真实模型",
             "description": "真实模型 ReAct 引擎（DeepSeek/千问/GLM，工具自主调用 + 审批）",
             "status": "implemented",
         },
         {
+            "id": "deepagents",
             "name": "deepagents",
             "description": (
                 "deepagents(LangGraph) 适配位：实现 AgentEngine 协议并注册即可接入，"

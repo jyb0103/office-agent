@@ -23,6 +23,8 @@ from .paths import RESOURCE_ROOT as RESOURCE_ROOT
 
 # 两个根：RESOURCE_ROOT 放只读资源（前端 dist 等），DATA_ROOT 放用户数据（库/上传/产物/.env）。
 # 源码运行两者都是仓库根；打包成 exe 后必须分开，详见 core/paths.py。
+# 注意：重导出是各自的模块级绑定，且导入时定死。测试里要换数据根得 monkeypatch
+# 这里的 DATA_ROOT（改 paths.DATA_ROOT 不会跟着变），运行中改环境变量也不会重算。
 # PROJECT_ROOT 保留为 RESOURCE_ROOT 的旧名，避免一次性改动所有引用点。
 PROJECT_ROOT = RESOURCE_ROOT
 
@@ -50,7 +52,7 @@ class Settings(BaseSettings):
 
     # ---- 应用 ----
     app_name: str = "office-agent-backend"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     # 环境标识：兼容 APP_ENV（compose/.env.example 用法）与 ENVIRONMENT 两种写法。
     # 此前只有 environment 字段，导致 compose 里的 APP_ENV=prod 被静默忽略，
     # 「生产环境关闭 /docs」等按环境分支的逻辑永远不生效。
@@ -66,12 +68,32 @@ class Settings(BaseSettings):
     model_fallback_chain: str = "mock"
     mock_mode: bool = True
     mock_model_speed: float = 0.05
+    # 演示模式受控联网：**默认不自动出网**，只有用户明确说“联网搜索 / 查公开网页”
+    # 这类话才走真实 web.search；一次演示最多搜一次、必要时打开首条官方来源。
+    # 超时是整轮预算，不是单个 HTTP 请求的超时，避免“搜一半、抓一半”拖住整轮。
+    mock_web_demo: bool = True
+    mock_web_demo_timeout_seconds: float = 8.0
     model_timeout_seconds: float = 30.0
-    model_max_steps: int = 8
-    model_max_tokens: int = 2000
+    # 一次运行的全局步数上限：**只防死循环，不是「做到第几步就交差」**。
+    # 8 → 24 → 60：一次交付里「读 N 份材料 → 检索核对 → 写 → 自查 → 改一版」，
+    # 十几二十步是常态；卡在 24 会在收尾前把任务掐断，用户看到的是「做了一半的文件」。
+    # 到点不会给用户发任何提示，只写 stop_reason 和日志——步数是我们的工程参数，
+    # 不该变成他要关心的东西。真实模式下想更省，在 .env 里把 MODEL_MAX_STEPS 调小即可。
+    model_max_steps: int = 60
+    # 单次调用的输出上限。**0 = 不限制**（默认）：请求里不带 `max_tokens` 字段，
+    # 由供应商按模型自身的上限决定，思考用多少是多少。
+    #
+    # 为什么不再卡：`max_tokens` 是**上限**不是花费，按实际输出计费，卡紧几乎不省钱，
+    # 却会实实在在毁掉答案。实测过两次：2000 时 thinking 先把额度花在推理上、正文变空
+    # （`finish_reason=length`），provider 再放大到 6000 重试——白等 30 秒还多付一次调用；
+    # 写长一点的判断会在半句上截断。留一个正整数仍可当硬顶用（多租户限流等场景）。
+    model_max_tokens: int = 0
     # 采样温度与单次运行的 token 预算（此前硬编码在 real_engine/model_router 里）
     model_temperature: float = 0.3
-    model_token_budget: int = 200_000
+    # 整轮预算：**只用来防跑飞**，不参与「该想多久」。设成 100 万是因为
+    # deepseek-flash 的上下文就是 1M —— 它永远先于上下文溢出触发，正常任务碰不到；
+    # 真触发了说明这轮在空转，停下来比继续烧钱合理。
+    model_token_budget: int = 1_000_000
     # ---- 对话上下文（agents/context_window.py）----
     # 每轮最多回溯多少轮历史、最多占多少字符；超出的折叠成摘要（context.compacted）。
     # 0 表示不限制（不建议：长会话会把预算烧光）。
@@ -97,6 +119,11 @@ class Settings(BaseSettings):
     qwen_base_url: str = ""
     glm_base_url: str = ""
     workbuddy_base_url: str = ""
+    # 语义图像编辑：OpenAI 兼容 /images/edits（换背景、删改元素、按描述重绘）
+    image_edit_base_url: str = ""
+    image_edit_api_key: str = ""
+    image_edit_model: str = ""
+    image_edit_timeout_seconds: float = 120.0
 
     # ---- 代理（统一 HTTP 客户端使用；解决 Windows NO_PROXY=[::1] 问题） ----
     https_proxy: str = ""
@@ -104,6 +131,9 @@ class Settings(BaseSettings):
 
     # ---- 存储 ----
     database_url: str = "sqlite:///data/app.db"
+    # Key 落盘用的 .env 路径。留空 = 数据目录下的 .env（正式运行就该留空）；
+    # 测试一律指到 tmp，否则保存 Key 的用例会把假 Key 写进真实配置。
+    env_path: str = ""
     auto_migrate: bool = True
     upload_dir: str = "./data/uploads"
     artifact_dir: str = "./data/artifacts"
@@ -115,10 +145,12 @@ class Settings(BaseSettings):
     feedback_email: str = ""
 
     # ---- 单端口运行（给「不装开发环境」的人）----
-    # 打开后由 FastAPI 直接托管 frontend/dist，只起一个进程、只开一个地址；
-    # 默认关闭：开发态仍是 uvicorn + vite 双进程，pytest 也不会被静态文件干扰。
-    # 启动脚本（scripts/launch.py）会显式置 True。
-    serve_frontend: bool = False
+    # 打开后由 FastAPI 直接托管 frontend/dist，只起一个进程、只开一个地址。
+    # 默认打开：手动 `uvicorn ... --port 8080` 时浏览器打开根路径看到的应该是界面。
+    # 以前默认关，8080 的根路径只有一行 {"name": ...}，被当成「页面渲染不出来」报了两次。
+    # dist 还没构建时不会挂空白页，而是回一张写明怎么构建的说明页。
+    # 纯接口场景（只调 API、不想读静态文件）显式设 SERVE_FRONTEND=0；pytest 由夹具关掉。
+    serve_frontend: bool = True
     frontend_dist: str = ""  # 留空 = 仓库里的 frontend/dist
 
     # ---- 审批 / 业务 ----
@@ -130,6 +162,68 @@ class Settings(BaseSettings):
     # ---- HTTP ----
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     max_upload_mb: int = 20
+    # 录音 / 视频天然比文档大：20MB 的 mp3 只有二十来分钟，一段两小时的全员会
+    # 上传直接被拒。这两类单独给一个上限，文档仍按 20MB 卡。
+    max_media_mb: int = 200
+    # ---- 媒体识别（图片 OCR / 会议音视频转写）----
+    # 图片用哪家：auto（默认，装了 PaddleOCR 就用它，否则退回 RapidOCR）
+    # | paddle（强制，缺组件时报错并给出安装命令）| rapid（强制，离线兜底）。
+    ocr_engine: str = "auto"
+    # 识别模型语种：ch 中文（中英混排也走它）、en 纯英文、japan/korean 等按需。
+    ocr_lang: str = "ch"
+    # PP-OCR 模型代次，如 PP-OCRv5；留空 = 用当前 PaddleOCR 的默认版本
+    # （不写死：上游换默认模型时不该被迫改代码）。
+    ocr_version: str = ""
+    # 整页方向分类（横向 / 倒置的扫描件）。要多下一个模型，默认关：
+    # 送进识别前已按 EXIF 摆正，真躺倒的图由「旋转 90°/270° 重试」兜住。
+    ocr_doc_orientation: bool = False
+    # 单行方向分类：表格里偶尔有倒着盖的章、竖排标注，开着更稳，代价很小。
+    ocr_textline_orientation: bool = True
+    # 送进识别前会把最长边缩到这个值：手机原图 4000px 宽对识别没有帮助，
+    # 只会让检测阶段多跑几倍时间。
+    ocr_max_side: int = 2200
+    # 置信度下限：反光、遮挡处模型会吐乱码，低于这个分数的块不进正文
+    ocr_min_score: float = 0.5
+    # oneDNN（MKL-DNN）CPU 加速：能快一到两倍，但 Paddle 3.3 在部分 Windows CPU 上
+    # 与 PIR 执行器不兼容，一开就在推理时抛
+    # `ConvertPirAttribute2RuntimeAttribute not support`，整张图直接认不出来。
+    # 默认关。确认自己机器跑得动再打开（真崩了也会自动降级重试一次）。
+    ocr_mkldnn: bool = False
+    # 音视频：faster-whisper，模型首次使用时从 asr_endpoint 下载到 asr_model_dir。
+    # base 约 145MB、中文速度约 4 倍实时；要更准可换 small（约 484MB、1.7 倍实时）。
+    asr_model: str = "base"
+    # 留空或 auto = 自动判语种；固定 zh 时英文会议会被硬翻成中文
+    asr_language: str = "zh"
+    # huggingface.co 在国内常被墙/502，默认走镜像；改成空串则直连官方
+    asr_endpoint: str = "https://hf-mirror.com"
+    # 单次转写的时间上限：一小时会议已足够，再长就分文件传，免得一个任务占满 CPU
+    asr_max_minutes: int = 60
+    # ---------- 听写（输入框里的录音转文字，和上面的素材转写分两套） ----------
+    # 听写只在本地跑、录完立刻转写，单段上限 5 分钟；和素材转写共用 faster-whisper
+    # 但不共用模型实例，免得 60 分钟会议那边把模型换成 base 之后听写也跟着降级。
+    dictation_enabled: bool = True
+    # auto = 按设备分档：有 CUDA 用 large-v3/float16，没有就用 small/int8。
+    # 实测 6 核 CPU 上 small 约 2 倍实时（10 秒录音 5 秒出字），五分钟录音约两分半；
+    # medium 在同一台机器上是 0.6 倍实时，5 分钟要转七分钟，不适合「说完就得看到字」。
+    # 想验证某档效果可以直接填 medium / large-v3（名字就是 faster-whisper 的模型名）。
+    dictation_model: str = "auto"
+    dictation_language: str = "zh"
+    dictation_max_minutes: int = 5
+    # 自定义热词（逗号分隔）：写进来的词永远排在最前面，比「按素材统计」更硬。
+    # 这里放**中文**的人名、内部简称 —— 中文没有词边界，程序抽不出来。
+    asr_hotwords: str = ""
+    # 从素材里自动认的人名取几个，0 = 关闭。只认「参会：A、B、C」和转写稿的
+    # 「[00:12] 张伟：」两种写法，并过姓氏表，宁可漏也不把部门名当人名。
+    asr_people: int = 4
+    # 从素材里自动抽的英数专名（产品名 / 型号 / 内部编号）取几个，0 = 关闭。
+    # 这类词会变（型号换代、项目换编号），所以不写死在配置里，每次从素材现取。
+    asr_proper_nouns: int = 6
+    # 自动学到的热词取多少个（不含自定义的）。prompt 预算只有 224 token，
+    # 十几个词就到顶了，再多会把提示语挤掉。
+    asr_hotword_limit: int = 12
+    # 转写完再用大模型挑一遍同音字（只允许等长换词，不会改写内容）。
+    # 这一步会把**转写文本**发给当前配置的模型供应商；要全程离线就关掉它。
+    asr_proofread: bool = True
     # 单用户兜底鉴权：配置后所有业务接口需带 X-API-Token；留空 = 关闭（本地开发默认）
     api_token: str = ""
     # ---- 解析防护（压缩炸弹 / 超大文档）----
@@ -140,13 +234,36 @@ class Settings(BaseSettings):
     # ---- 模型请求防护 ----
     # 允许模型 base_url 指向的域名白名单（留空 = 只做内网地址段黑名单）
     model_base_url_allowlist: str = ""
-
+    # ---- 技能准入 ----
+    # 严格模式：导入的技能必须过闸门（verdict=pass）才落盘；默认只拦 fail，
+    # 结构不全的旧技能仍可导入，但会在返回里带 gate 报告让人看见缺什么。
+    skill_gate_strict: bool = False
+    # ---- MCP ----
+    # JSON 数组：{"name","command","args","cwd","env","timeout"}。
+    # 留空 = 不启用 MCP；命令只允许 mcp_allowed_commands 里的可执行文件。
+    mcp_servers: str = ""
+    mcp_allowed_commands: str = "python,python3,node"
+    mcp_timeout_seconds: float = 20.0
+    # ---- 入口限流（后端防火墙）----
+    # 每分钟每 IP 的业务请求上限；0 = 关闭。SSE / 健康检查不计。
+    rate_limit_per_minute: int = 600
+    # 创建运行（最贵的一类）单独更严的上限；0 = 继承全局。
+    rate_limit_runs_per_minute: int = 60
+    # ---- 本机访问守卫 ----
+    # 只接受 Host 为本机名的请求、拒绝跨站写操作（挡 DNS rebinding 与跨站表单 POST）。
+    # 要做局域网共享时置 0，并同时配 API_TOKEN。
+    local_guard: bool = True
     def model_post_init(self, _context: Any) -> None:
         # DASHSCOPE_API_KEY 旧名兼容：合并到 qwen_api_key（providers/base 只读该字段）
         if not self.qwen_api_key and self.dashscope_api_key:
             self.qwen_api_key = self.dashscope_api_key
 
     # ---------- 派生属性 ----------
+    @property
+    def asr_model_dir(self) -> str:
+        """语音模型缓存目录：跟上传/产物一样放在数据目录，删库不会连模型一起删。"""
+        return str(DATA_ROOT / "models" / "asr")
+
     @property
     def approval_tools(self) -> set[str]:
         return {t.strip() for t in self.approval_rules.split(",") if t.strip()}
@@ -155,6 +272,26 @@ class Settings(BaseSettings):
     def cors_origins(self) -> list[str]:
         origins = [o.strip() for o in self.allowed_origins.split(",") if o.strip()]
         return origins or ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    @property
+    def mcp_server_configs(self) -> list[dict[str, Any]]:
+        """解析 MCP 服务器配置；坏 JSON 宁可当没配，也不让启动失败。"""
+        raw = (self.mcp_servers or "").strip()
+        if not raw:
+            return []
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if not isinstance(parsed, list):
+            return []
+        return [item for item in parsed if isinstance(item, dict) and item.get("name")]
+
+    @property
+    def mcp_allowed_command_set(self) -> set[str]:
+        return {item.strip().lower() for item in self.mcp_allowed_commands.split(",") if item.strip()}
 
     @property
     def fallback_chain(self) -> list[str]:
@@ -309,6 +446,16 @@ class Settings(BaseSettings):
         )
 
     @property
+    def model_ready(self) -> bool:
+        """发送门禁：现在有没有能用的模型。
+
+        演示模式（engine=mock 或 MOCK_MODE=true）不依赖 Key，恒为 True；
+        真实引擎则要求当前供应商 Key 与接口地址齐备。界面和 RunService 都用它，
+        两边口径必须一致——否则「按钮亮着却发不出去」或「拦住了 API 还能直发」。
+        """
+        return self.engine_kind == "mock" or self.mock_mode or self.real_model_configured
+
+    @property
     def mode(self) -> str:
         return "real" if self.real_model_configured else "mock"
 
@@ -364,9 +511,58 @@ class Settings(BaseSettings):
                 object.__setattr__(self, "qwen_api_key", value)
         # get_settings() 的缓存指向同一实例，无需 cache_clear
 
+    def clear_secret(self, env_name: str) -> bool:
+        """断开 Key：从进程环境、Settings 实例与本地 .env 三处一并抹掉。
+
+        这是「项目要分享/部署给别人」前的止损动作——只清进程内存不够，
+        .env 里的那行会随数据目录一起被拷走，Key 就继续能用。所以必须
+        三处同清，任何一处残留都算没断开。
+
+        返回 True 表示 .env 也清掉了；返回 False 说明 .env 写入失败
+        （只读文件系统等），调用方要提示用户手动删那一行。
+        """
+        env_name = env_name.strip()
+        if not env_name:
+            raise ValueError("环境变量名不能为空")
+        os.environ.pop(env_name, None)
+        field = self._SECRET_FIELDS.get(env_name)
+        if field:
+            object.__setattr__(self, field, "")
+            if field == "dashscope_api_key":
+                object.__setattr__(self, "qwen_api_key", "")
+        return self._remove_env_line(env_name)
+
+    def _remove_env_line(self, env_name: str) -> bool:
+        """从 .env 里删掉 `NAME=...` 那一行（文件或该行不存在视为成功）。"""
+        path = self.env_file_path
+        try:
+            if not path.exists():
+                return True
+            existing = path.read_text(encoding="utf-8")
+            pattern = re.compile(rf"^\s*{re.escape(env_name)}\s*=")
+            lines = [item for item in existing.splitlines() if not pattern.match(item)]
+            if len(lines) == len(existing.splitlines()):
+                return True  # 本来就没有这行
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            with contextlib.suppress(OSError):
+                path.chmod(0o600)
+            return True
+        except OSError:
+            return False
+
     @property
     def env_file_path(self) -> Path:
-        return DATA_ROOT / ".env"
+        """Key 落盘位置：默认数据目录下的 .env，可由 `env_path` 指到别处。
+
+        为什么要能改：这条路径写的是**用户真正的 Key**，而它以前硬绑 DATA_ROOT。
+        测试把所有存储都指到 tmp，唯独漏了它，于是跑一遍 `pytest backend/tests`
+        就会把夹具里的假 Key（`sk-gate-test-…`）写进仓库 .env，用户的真 Key 被覆盖，
+        之后每次运行都降级成演示模式——界面写着「API Key 无效或已失效」，
+        而用户从没动过那把 Key。这是最伤信任的一类自伤，所以不能靠「记得别写」，
+        得让测试天然写不到真实文件。
+        """
+        override = (self.env_path or "").strip()
+        return Path(override).expanduser() if override else DATA_ROOT / ".env"
 
     def persist_secret(self, env_name: str, value: str) -> bool:
         """把 Key 落盘到仓库 .env（已 gitignore），重启后仍生效。

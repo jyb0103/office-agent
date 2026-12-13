@@ -1,6 +1,6 @@
-"""提示词包：把《Agent 提示词合集》里的 7 段规范做成按需求路由注入的片段。
+"""提示词包：把《Agent 提示词合集》里的多段规范做成按需求路由注入的片段。
 
-为什么不在 system.md 里全量堆进去：7 段规范合起来近万字符，每轮都塞给模型既贵又会互相干扰
+为什么不在 system.md 里全量堆进去：这些规范合起来近万字符，每轮都塞给模型既贵又会互相干扰
 （文档排版规范对表格清洗没有任何帮助）。这里按本轮用户消息匹配 1–2 段最相关的注入，
 既保证「专业规范在场」，又不把上下文撑爆。
 
@@ -125,6 +125,16 @@ class PromptPackService:
         used = 0
         for pack in packs:
             body = pack.body
+            # 论文规范不把字号写死在 md 里：每次注入时带上当前知网画像版本，
+            # 用户导入新样本后，下一轮就按新规则执行，不用改提示词或重启。
+            if pack.id == "academic-format":
+                try:
+                    from .cnki_thesis import style_brief
+
+                    body = body + "\n\n" + style_brief()
+                except Exception:
+                    # 画像坏掉不阻断本轮任务：退回 md 里的静态论文规范。
+                    body = pack.body
             if used + len(body) > MAX_INJECT_CHARS:
                 continue
             used += len(body)

@@ -1,0 +1,289 @@
+"""把会话里的图片 / 视频变成模型可看的多模态内容。
+
+以前媒体只走 OCR / 转写，模型拿到的是「文字版」：截图里的表格还能读，
+一张设备照片、一张海报、视频里的画面就只能靠猜。这里把原图（视频取关键帧）
+直接作为 OpenAI 兼容的 `image_url` content block 附到当前用户消息上，
+让模型先看见，再决定是否调用工具处理。
+
+边界：
+- 只附当前轮的上传，不重放历史图片；最多 3 张，视频最多 2 帧。
+- 图片先缩到最长边 1280 再转 JPEG，避免把 10MB 原图塞进上下文。
+- 视频关键帧只用于「看见画面」，完整音轨仍由 media_service 转写。
+- 不把 base64 写进日志、事件或工具结果，只活在本次模型请求里。
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from PIL import Image, ImageOps
+
+from ..domain.media import KIND_AUDIO, KIND_IMAGE, KIND_TRANSCRIPT, KIND_VIDEO, media_kind
+
+_MAX_IMAGE_SIDE = 1280
+_MAX_VIDEO_FRAMES = 2
+_MAX_IMAGES = 3
+_JPEG_QUALITY = 82
+_TEXT_PREVIEW_CHARS = 900
+
+
+@dataclass
+class MediaPayload:
+    """本轮多模态附件：`notes` 拼进用户文字，`parts` 作为 content blocks。"""
+
+    notes: str = ""
+    parts: list[dict[str, Any]] = field(default_factory=list)
+    has_visual: bool = False
+    image_count: int = 0
+    video_count: int = 0
+    manifest: list[dict[str, Any]] = field(default_factory=list)
+    """每个文件一条：来源、通道（画面/OCR/转写）、覆盖情况。
+
+    跨模态理解最容易出的错不是「看不见」，而是「把 A 文件的结论安到 B 文件
+    头上」。清单让模型在写「依据」时有确切的文件名与通道可用。"""
+
+    def as_content(self, text: str) -> str | list[dict[str, Any]]:
+        body = f"{text}\n\n{self.notes}" if self.notes else text
+        if not self.parts:
+            return body
+        return [{"type": "text", "text": body}, *self.parts]
+
+
+_TIMESTAMP_RE = re.compile(r"\[\d{1,2}:\d{2}(?::\d{2})?\]")
+
+_CROSS_MODAL_RULES = (
+    "# 跨模态对照规则\n"
+    "1. 每个结论都要能指到具体文件与通道（画面 / OCR / 转写）；多个文件时不要合并成一个来源。\n"
+    "2. 画面与 OCR 文本冲突时，以画面为准；画面看不清就说看不清，不要用 OCR 猜。\n"
+    "3. 视频优先用关键帧时间点对齐转写；转写带 [mm:ss] 时按时间点取对应发言。\n"
+    "4. 只有音频/转写、没有画面时，只依据文字回答，不要描述表情、场景或动作。\n"
+    "5. 某个通道缺失（如转写还在跑）时，明确说「这部分暂无依据」，不要补编。"
+)
+
+
+def _manifest_note(payload: MediaPayload) -> str:
+    if not payload.manifest:
+        return ""
+    lines = ["# 本轮多模态清单"]
+    for item in payload.manifest:
+        channels = "、".join(item.get("channels") or []) or "无"
+        coverage = item.get("coverage") or ""
+        extra = f"；{coverage}" if coverage else ""
+        lines.append(f"- {item['file']}（{item['kind']}）：可用通道 {channels}{extra}")
+    lines.append(_CROSS_MODAL_RULES)
+    return "\n".join(lines)
+
+
+
+def _read_text(upload: Any) -> str:
+    path = str(getattr(upload, "text_path", "") or "")
+    if not path:
+        return ""
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _data_url(image: Image.Image) -> str:
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG", quality=_JPEG_QUALITY, optimize=True)
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{encoded}"
+
+
+def _image_block(path: str) -> tuple[str, str] | None:
+    """单张图片 → (caption, data_url)。读不出就返回 None。"""
+    try:
+        with Image.open(path) as source:
+            image = ImageOps.exif_transpose(source) or source
+            if image.mode in ("RGBA", "LA", "PA") or (
+                image.mode == "P" and "transparency" in image.info
+            ):
+                rgba = image.convert("RGBA")
+                canvas = Image.new("RGB", rgba.size, (255, 255, 255))
+                canvas.paste(rgba, mask=rgba.getchannel("A"))
+                image = canvas
+            elif image.mode != "RGB":
+                image = image.convert("RGB")
+            image.thumbnail((_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
+            return f"图片 {image.width}×{image.height}", _data_url(image)
+    except Exception:
+        return None
+
+
+def _video_frames(path: str) -> tuple[list[tuple[str, str]], dict[str, Any]]:
+    """抽 1~2 张关键帧；没有 av / 解码失败时返回空列表，不阻断文本链路。"""
+    try:
+        import av
+    except Exception:
+        return [], {"error": "未安装 PyAV，无法读取视频画面"}
+
+    frames: list[tuple[str, str]] = []
+    meta: dict[str, Any] = {}
+    try:
+        with av.open(path, metadata_errors="ignore") as container:
+            stream = next((item for item in container.streams if item.type == "video"), None)
+            if stream is None:
+                return [], {"error": "视频没有画面轨"}
+            duration = (
+                float(container.duration / av.time_base) if container.duration else 0.0
+            )
+            fps = float(stream.average_rate) if stream.average_rate else 0.0
+            meta = {"duration": round(duration, 1), "fps": round(fps, 1)}
+            targets = [duration * 0.15, duration * 0.55] if duration > 1 else [0.0]
+            for index, target in enumerate(targets[:_MAX_VIDEO_FRAMES]):
+                try:
+                    container.seek(int(target * av.time_base), backward=True)
+                    frame = next(container.decode(stream))
+                    image = frame.to_image()
+                    if image.mode != "RGB":
+                        image = image.convert("RGB")
+                    image.thumbnail((_MAX_IMAGE_SIDE, _MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
+                    frames.append((f"视频关键帧 {index + 1}（约 {target:.0f}s）", _data_url(image)))
+                except Exception:  # noqa: S112 - 单帧解码失败就跳过，别让整个视频不可用
+                    continue
+    except Exception as exc:
+        meta = {"error": f"视频解码失败：{type(exc).__name__}"}
+    return frames, meta
+
+
+def build_media_payload(uploads: list[Any]) -> MediaPayload:
+    """为当前轮上传构建多模态附件。"""
+    payload = MediaPayload()
+    image_budget = _MAX_IMAGES
+    notes: list[str] = []
+    for upload in uploads:
+        filename = str(getattr(upload, "filename", "") or "素材")
+        kind = media_kind(str(getattr(upload, "ext", "") or ""))
+        if kind not in (KIND_IMAGE, KIND_VIDEO, KIND_AUDIO, KIND_TRANSCRIPT):
+            continue
+
+        if kind == KIND_IMAGE and image_budget > 0:
+            result = _image_block(str(getattr(upload, "path", "") or ""))
+            if result is None:
+                notes.append(f"- {filename}：图片读取失败，只能使用 OCR 文本。")
+                payload.manifest.append(
+                    {
+                        "file": filename,
+                        "kind": "图片",
+                        "channels": ["OCR"] if _read_text(upload).strip() else [],
+                        "coverage": "画面不可用，仅有文字识别" if _read_text(upload).strip() else "无可用通道",
+                    }
+                )
+                continue
+            caption, data_url = result
+            text = _read_text(upload).strip()
+            payload.parts.append({"type": "text", "text": f"【{filename}｜{caption}】"})
+            payload.parts.append({"type": "image_url", "image_url": {"url": data_url}})
+            if text:
+                payload.parts.append(
+                    {
+                        "type": "text",
+                        "text": f"【{filename} 的 OCR 文本，仅作辅助】\n{text[:_TEXT_PREVIEW_CHARS]}",
+                    }
+                )
+            payload.image_count += 1
+            payload.has_visual = True
+            image_budget -= 1
+            payload.manifest.append(
+                {
+                    "file": filename,
+                    "kind": "图片",
+                    "channels": ["画面", "OCR"] if text else ["画面"],
+                    "coverage": "画面与文字识别均可对照" if text else "仅有画面，无文字识别",
+                }
+            )
+            continue
+
+        if kind == KIND_VIDEO:
+            frames, meta = _video_frames(str(getattr(upload, "path", "") or ""))
+            transcript = _read_text(upload).strip()
+            if frames:
+                for caption, data_url in frames:
+                    payload.parts.append(
+                        {"type": "text", "text": f"【{filename}｜{caption}】"}
+                    )
+                    payload.parts.append(
+                        {"type": "image_url", "image_url": {"url": data_url}}
+                    )
+                payload.video_count += 1
+                payload.has_visual = True
+            summary = "、".join(
+                item
+                for item in (
+                    f"{meta.get('duration', 0):.0f}s" if meta.get("duration") else "",
+                    f"{meta.get('fps', 0):.1f}fps" if meta.get("fps") else "",
+                    str(meta.get("error") or ""),
+                )
+                if item
+            )
+            status = str(getattr(upload, "status", "ready") or "ready")
+            notes.append(
+                f"- {filename}：视频{('（' + summary + '）') if summary else ''}；"
+                f"给了 {len(frames)} 张关键帧，音轨转写{'已附在素材文本中' if transcript else '暂无'}。"
+            )
+            if status == "processing":
+                notes.append("  转写还在后台跑：现在只能依据画面回答，不要编造对话内容。")
+            if transcript:
+                notes.append(f"  转写开头：{transcript[:300]}")
+            channels = []
+            if frames:
+                channels.append("画面")
+            if transcript:
+                channels.append("转写")
+            payload.manifest.append(
+                {
+                    "file": filename,
+                    "kind": "视频",
+                    "channels": channels,
+                    "coverage": (
+                        "关键帧时间点可与转写对齐"
+                        if transcript and _TIMESTAMP_RE.search(transcript)
+                        else ("转写无时间戳，只能按内容大致对应" if transcript else "仅有画面")
+                    ),
+                }
+            )
+            continue
+
+        if kind in (KIND_AUDIO, KIND_TRANSCRIPT):
+            transcript = _read_text(upload).strip()
+            notes.append(
+                f"- {filename}：音频/转写素材，未附画面；"
+                f"{'转写文本已在素材中' if transcript else '暂无可用转写'}。"
+            )
+            payload.manifest.append(
+                {
+                    "file": filename,
+                    "kind": "音频/转写",
+                    "channels": ["转写"] if transcript else [],
+                    "coverage": (
+                        "可按时间戳定位"
+                        if transcript and _TIMESTAMP_RE.search(transcript)
+                        else ("仅有文字，无时间戳" if transcript else "无可用转写")
+                    ),
+                }
+            )
+
+    if payload.has_visual:
+        header = (
+            "# 本轮视觉素材\n"
+            "用户上传的图片/视频关键帧已直接附在下面。先看画面，再回答或修改；"
+            "看不清的细节要明说，不要用 OCR 文本猜画面里没有的东西。"
+        )
+        payload.notes = "\n".join(
+            part for part in [header, *notes, _manifest_note(payload)] if part
+        )
+    elif notes:
+        payload.notes = "\n".join(
+            part for part in ["# 本轮媒体素材", *notes, _manifest_note(payload)] if part
+        )
+    return payload
+
+
+__all__ = ["MediaPayload", "build_media_payload"]

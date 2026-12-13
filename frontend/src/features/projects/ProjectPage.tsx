@@ -6,6 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { UPLOAD_FORMATS } from '../../shared/config/output-formats';
 import { errorMessage } from '../../shared/lib/api';
 import { formatBytes, timeAgo } from '../../shared/lib/format';
 import {
@@ -82,6 +83,7 @@ export function ProjectPage() {
 
   const start = (relPaths: string[]) => {
     navigate('/', {
+      viewTransition: true,
       state: {
         projectId,
         projectName: project?.name ?? '',
@@ -109,6 +111,7 @@ export function ProjectPage() {
       <header className="flex shrink-0 items-center gap-2 border-b border-line bg-canvas px-4 py-2.5">
         <Link
           to="/"
+          viewTransition
           className="flex items-center gap-1 rounded-control px-1.5 py-1 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink"
         >
           <IconChevronLeft size={13} />
@@ -179,7 +182,7 @@ export function ProjectPage() {
               </p>
               <p className="mt-1 text-caption text-faint">
                 {files.length === 0
-                  ? '支持 docx / pdf / xlsx / md / txt 等常见文档，放进去再回来刷新即可。'
+                  ? `支持 ${UPLOAD_FORMATS.join(' / ')} 等常见文档，放进去再回来刷新即可。`
                   : '换个关键词试试。'}
               </p>
             </div>

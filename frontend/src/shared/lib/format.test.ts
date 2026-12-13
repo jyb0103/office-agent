@@ -112,6 +112,11 @@ describe('toolLabel', () => {
   it('已知工具映射为中文', () => {
     expect(toolLabel('file.delete')).toBe('删除产物');
     expect(toolLabel('doc.generate_report')).toBe('生成文档');
+    // 检索和「又读了一遍」在过程里要能分开：前者是按问题取片段
+    expect(toolLabel('file.search')).toBe('检索素材');
+    expect(toolLabel('knowledge.search')).toBe('检索知识库');
+    expect(toolLabel('knowledge.collections')).toBe('查看知识域');
+    expect(toolLabel('knowledge.open')).toBe('打开知识原文');
   });
 
   it('未知工具原样返回', () => {

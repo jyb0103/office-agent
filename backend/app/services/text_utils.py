@@ -18,7 +18,13 @@ from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
+try:  # 脚本工作目录里 *_utils.py 是平铺复制的，没有包结构，只能绝对导入
+    from .text_lexicon import LINE_WIDTH
+except ImportError:  # pragma: no cover - 沙箱里平铺运行时走这条
+    from text_lexicon import LINE_WIDTH  # type: ignore[no-redef]
+
 __all__ = [
+    "LINE_WIDTH",
     "detect_encoding",
     "heading_tree",
     "md_table",
@@ -103,8 +109,17 @@ def txt_stats(text: str) -> dict[str, Any]:
     }
 
 
-def txt_wrap(text: str, width: int = 40) -> str:
-    """按显示宽度折行：中文 2 宽、西文 1 宽；不打断已有的换行。"""
+def txt_wrap(text: str, width: int = LINE_WIDTH) -> str:
+    """按显示宽度折行：中文 2 宽、西文 1 宽；不打断已有的换行。
+
+    **只给定宽排版用**：ASCII 表格、条形图、要逐行对齐的清单。正文不要调它——
+    折行处那句 `rstrip()` 会把断点上的空格吃掉（「组 RunContext」折开再拼回去就成了
+    「组RunContext」），而且换个字号、换台机器就错位。正文一段一行、折行交给阅读器，
+    这是 2026-11-16 定的规矩（见 text-layout 技能）。日志、逐字稿这类「一行一条」
+    的内容也别调，折了就没法按行 grep。
+
+    width 是「半角宽度」，默认 76 ≈ 38 个汉字（见 `text_lexicon.LINE_WIDTH`）。
+    """
     width = max(10, int(width))
     lines: list[str] = []
     for paragraph in (text or "").split("\n"):
@@ -320,10 +335,16 @@ def md_to_docx(
             document.add_heading(match.group(2).strip(), level=min(len(match.group(1)), 4))
             continue
         if stripped.startswith(("- ", "* ")):
-            document.add_paragraph(stripped[2:].strip(), style="List Bullet")
+            # 不用 Word 的「List Bullet / List Number」样式：这两个内置样式自带
+            # 720 twips 左缩进 + 制表位，序号与正文之间会空出两三个字的宽度——
+            # 用户 2026-11-09 反馈「间隔太远，很不合理」。
+            # 改成普通段落、序号写进行首、后面只跟一个空格，和 docx 渲染器
+            # （doc_render.DocxRenderer.items）同一套写法，两处稿子长得一样。
+            document.add_paragraph(stripped[2:].strip())
             continue
-        if re.match(r"^\d+\.\s+", stripped):
-            document.add_paragraph(re.sub(r"^\d+\.\s+", "", stripped), style="List Number")
+        if re.match(r"^\d+[.)]\s+", stripped):
+            # 保留原编号（素材从「3.」起就还是 3.），只把「）」统一成点
+            document.add_paragraph(re.sub(r"^(\d+)[.)]\s+", r"\1. ", stripped))
             continue
         paragraph = document.add_paragraph()
         for chunk in re.split(r"(\*\*.+?\*\*)", stripped):

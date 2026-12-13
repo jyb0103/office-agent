@@ -11,7 +11,7 @@ from app.services.prompt_packs import MAX_PACKS_PER_RUN, PromptPackService, load
 service = PromptPackService()
 
 
-def test_all_seven_packs_are_loaded() -> None:
+def test_all_builtin_packs_are_loaded() -> None:
     ids = {pack.id for pack in load_packs()}
     assert ids == {
         "doc-decision",
@@ -21,9 +21,11 @@ def test_all_seven_packs_are_loaded() -> None:
         "doc-diff",
         "batch-template",
         "info-digest",
+        "translation",
+        "academic-format",
     }
     listed = service.list_packs()
-    assert len(listed) == 7
+    assert len(listed) == 9
     assert all(item["chars"] > 100 for item in listed)
     # 正文一起返回：界面的「内置规范包」弹窗直接读它，不用再发一次请求
     assert all(len(item["body"]) == item["chars"] for item in listed)
@@ -39,6 +41,8 @@ def test_routes_by_intent() -> None:
         "比对一下旧版和新版合同，输出差异清单": "doc-diff",
         "按模板批量生成 30 份通知书": "batch-template",
         "从这几份文件里提取字段，整合成一张表": "data-extract",
+        "把这份合同翻译成英文，保留格式": "translation",
+        "按 GB/T 7714 整理论文参考文献": "academic-format",
     }
     for message, expected in cases.items():
         picked = [pack.id for pack in service.select(message)]
@@ -63,3 +67,10 @@ def test_render_wraps_with_header_and_skips_empty_message() -> None:
 def test_render_has_char_budget() -> None:
     rendered = service.render("把表格数据提取出来，批量生成文档并比对差异")
     assert len(rendered) < 6000
+
+
+def test_academic_pack_renders_current_cnki_profile() -> None:
+    rendered = service.render("按 GB/T 7714 整理论文参考文献")
+    assert "知网论文风格画像" in rendered
+    assert "2026.12.06" in rendered
+    assert "学校模板优先" in rendered

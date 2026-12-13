@@ -5,6 +5,1961 @@
 
 ## [Unreleased]
 
+### 修复（2026-11-10：换个端口起后端就「渲染不出来」——默认不托管界面）
+
+- **`serve_frontend` 默认改成 True**。手动 `python -m uvicorn ... --port 8080` 不带任何
+  环境变量，原来默认关托管 → 根路径只回 `{"name":"office-agent-backend",...}`。8000 是
+  启动器起的（它 `setdefault SERVE_FRONTEND=1`）所以有界面，换成 8080 就只剩一行 JSON，
+  看着就是「页面渲染不出来」。这坑前后报了两次，改默认值而不是继续提醒用户加变量。
+- **dist 没构建时回说明页**：`serve_frontend=True` 但 `frontend/dist/index.html` 不存在，
+  根路径回一张 HTML 说明页（写明 `cd frontend && npm.cmd run build`，以及开发态走 vite），
+  不再用一行 JSON 让人误判成「界面坏了」。显式 `SERVE_FRONTEND=0` 才回 JSON（纯接口模式）。
+- 测试夹具（`tests/conftest.py`、`tests/api/conftest.py`、`test_hardening`、
+  `test_model_gate`、`test_real_deepseek`）统一 `serve_frontend=False`：测试不该因为仓库里
+  有没有 build 过而变。补三条回归：默认就托管、未构建给说明页、显式关闭仍是 JSON。
+
+### 修复（2026-11-10：旧版 .xls 让人「另存为 .docx」，照着做更错）
+
+- `_unreadable_hint` 对**所有**旧格式都回同一句「另存为 .docx」。拖 `.xls` 的人照着做，
+  等于把表格存成 Word 文档。改成按类型给目标：`.xls/.et → .xlsx`、`.ppt/.dps → .pptx`、
+  `.doc/.wps/.rtf → .docx`。
+- 补两条上传用例：`.xlsx` 拖进来必须当场 `parsed=true`（62 字，`text_preview` 带表格内容）、
+  `.txt` 支持 GBK；另加一条钉住「`.xls` 的提示里只能是 `.xlsx`，不能出现 `.docx`」。
+
+### 修复（2026-11-10：双击启动后页面是一行 JSON，看着像「没渲染」）
+
+- **启动器不再复用「只跑接口」的后端**：`already_running_on` 原来只判 `/health` 通就
+  复用那个端口。开发时手动起的 `python -m uvicorn backend.app.main:app` 没设
+  `SERVE_FRONTEND=1`，只提供 `/api`，根路径是一行
+  `{"name":"office-agent-backend",...}` —— 双击启动就打开这行 JSON，用户看到的是
+  「页面没渲染出来」，可服务明明是通的，根本猜不到原因。
+  新增 `serves_frontend()`（根路径返回 `text/html` 才算带界面），没有界面的端口跳过、
+  另起一个（端口照旧往后找），并明确提示一句「8000 上有个只跑接口的后端（没有界面）」。
+- **界面产物跟着源码重建**：`frontend/dist` 停在 13:28，而当天 21:49 之后改过
+  `drop-files` / `drop-guard` / `Composer` —— 从 8000 打开的是旧界面（拖拽修复根本
+  没进去），只有 5173 的 dev server 看得到新代码。已重建（`index-Cuj0waWS.js`）。
+  启动器本来就有 `_frontend_sources_newer_than_dist` 检查，但只在「新起一个」时跑；
+  这次一并人工重建确认。
+
+### 修复（2026-11-10：拖进来的文件读不到，提示「没读到」）
+
+- **抓取改到事件里同步做完**：`drop-files` 拆成 `captureDrop`（同步，在 drop 回调里抓
+  `items` / `files` / 目录条目）与 `expandDrop`（异步展开文件夹）。原来两步揉在一个 async
+  函数里，靠「第一个 await 之前都是同步的」侥幸成立——`dataTransfer` 一离开回调就可能被
+  清空，前面多加一句 await 就让整套拖拽静默失效。
+- **补 `items[i].getAsFile()`**：某些内嵌 webview / 国产内核只实现这一个入口，
+  `dataTransfer.files` 一直是空的。以前只看 `files`，那种环境下拖什么都是「没读到文件」。
+- **`dragenter` 也要 preventDefault**（输入框与窗口兜底都补上）：部分内核只认 dragenter
+  上的 preventDefault，漏了它 drop 照常触发但 `dataTransfer` 是空的。
+- **读不到文件内容时不再留死路**：拖的是文件但浏览器没给内容（压缩包预览、网盘占位、
+  聊天窗口里拖出来的只是「壳」）→ 提示里写明浏览器给了几个文件/条目，并**直接打开选择框**；
+  拖的本来就不是文件（页面上的文字、图片）→ 说清楚，不乱弹窗口。
+
+### 修复（2026-11-10：跑一次测试就把用户的真 Key 换成假 Key）
+
+- **测试会把假 Key 写进真实 `.env`**：`models/{id}/key` 那条门禁用例给 `Settings` 的
+  数据库 / 上传 / 产物全指了 `tmp_path`，唯独 `env_file_path` 还硬绑 `DATA_ROOT`，
+  于是 `pytest backend/tests` 一跑，夹具里的 `sk-gate-test-…` 就落进仓库 `.env`，
+  用户自己的 DeepSeek Key 被覆盖。表现极具迷惑性：界面写着「API Key 无效或已失效」、
+  每轮都降级演示模式，而用户从没动过那把 Key。
+- **`Settings.env_path`**：`.env` 落盘位置可覆盖（留空 = 数据目录下那份，正式运行不变）。
+  三处测试夹具（`tests/conftest.py`、`tests/api/conftest.py`、`test_model_gate.py`）
+  都指到 tmp；新增 `test_saving_key_writes_the_test_env_not_the_real_one`，
+  断言保存 Key 后真实 `.env` 一个字节都没变——这类自伤不能靠「记得别写」。
+- 顺带校正 `.env` 里被写坏的那行（测试残渣清掉），并在供应商段留回 `DEEPSEEK_API_KEY=` 空位。
+
+### 修复（2026-11-10：装不上依赖、PaddleOCR 一推理就崩）
+
+- **`pip install -e "backend[media,ocr-paddle]"` 在构建阶段直接失败**：`backend/` 是扁平布局，
+  `app/`、`data/`、`config/` 三个顶层目录并列，setuptools 判定「无法确定该收哪个包」，
+  在 `Getting requirements to build editable` 这一步就退出，一个包都没装。
+  `pyproject.toml` 补上 `[tool.setuptools.packages.find] include = ["app*"]`，
+  并把技能说明与提示词（30 个 `.md`）声明为包内数据，装成 wheel 后不再缺文件。
+- **PaddleOCR 推理崩在 oneDNN**：Paddle 3.3.1 在 Windows CPU 上默认启用 oneDNN，
+  与 PIR 执行器冲突，抛 `ConvertPirAttribute2RuntimeAttribute not support`
+  （栈顶在 `onednn_instruction.cc`），一张图一个字都认不出来，错误还会被当成
+  「图片识别失败」。新增 `OCR_MKLDNN`（**默认 false**）：加速是「快一点」，
+  识别是「有没有」，默认值只能选后者；用户手动打开且真踩中时，自动关掉加速重建一次
+  再试，只降级一次，别的失败（如模型文件损坏）不重试。
+- `/health` 的 `media` 增加 `ocr_mkldnn`，排查「图片识别失败」时第一个要看的就是它。
+
+### 变更（2026-11-10：图片识别换成 PaddleOCR，RapidOCR 留作兜底）
+
+**背景**：中文截图（尤其表格里的小字、密排的课表）识别率不稳，而旧链路固定用
+RapidOCR 的 onnx 模型，换不了也没兜底可降。
+
+- **新增引擎适配层**（`services/ocr_engine.py`）：两家的输出结构差异全部关在这里，
+  统一成「带坐标的文字块」`OcrLine`，下游的分行 / 分栏 / 表格还原一个字都不用改。
+  认得 PaddleOCR 3.x 的 `rec_texts/rec_scores/rec_polys/rec_boxes`、外层 `res` 包裹、
+  2.x 的 `[[[box, (text, score)], ...]]`、RapidOCR 的 `txts/scores/boxes`，
+  以及 Paddle 参数冲突时返回的 `{"error": ...}`（它不抛异常，当「没识别到文字」就误导人了）。
+- **`OCR_ENGINE=auto|paddle|rapid`**：默认 `auto` —— 装了 PaddleOCR 就用它，
+  没装退回 RapidOCR（离线可用）。显式指定却不装时报错并附安装命令，
+  不会「悄悄换一家」让人以为在用 Paddle。
+- **坐标形态兼容**：`rec_boxes` 是 `[x1, y1, x2, y2]` 四个数，`rec_polys` 是四个点。
+  旧代码只按四点框解析，换成 Paddle 会在第一个块上崩（把 int 当 point[0] 下标）。
+- **躺倒的图自动纠正**：正着认出来全是低分乱码时，顺时针转 90°/270° 各再认一遍，
+  按平均置信度取最优（`meta.rotated` 记下来）。一块都没认到时不重试——
+  那是纯照片，转三遍只是白等三倍时间。
+- **发灰的图先拉对比度**：灰度极差 <96（翻拍白板、曝光不足）时做一次线性拉伸；
+  判据用**极差**而不是直方图分位数：一页 PPT 里黑字可能只占 0.5%，
+  1% 分位直接落在白底上，会把好图当成灰图。
+- **能力上报**：`/health` 的 `media` 增加 `ocr_engine`（实际在跑的）、
+  `ocr_engine_configured`、`ocr_engines`（两家各装没装）、`ocr_lang`、
+  `ocr_textline_orientation`，`media.ocr` 改为「选中的引擎确实可用」。
+- **依赖**：`pyproject` 新增可选组 `ocr-paddle`（`paddlepaddle>=3.0` + `paddleocr>=3.0`，
+  3.3.1 起有 cp313 win_amd64 wheel），`media` 组保留 rapidocr 作为兜底。
+
+### 修复（2026-11-10：文件拖不进输入框、悬停提示是方角白框）
+
+**背景**：把文件拖到对话框上没反应（前端按后缀白名单先筛一遍，拖进来的东西只要不在名单里
+就被丢掉）；右栏「查看本会话全部产物」的悬停提示是浏览器原生 `title` 的方角白框，
+跟这一栏的圆角卡片不是一个体系。
+
+- **拖拽收下任何类型**（`Composer` + 新增 `shared/lib/drop-files`）：前端不再按后缀筛，
+  收不收交给后端说了算。拖文件夹会递归取里面的文件（单次上限 50 个、深度 8 层，
+  跳过 `~$` 锁文件与隐藏文件）；`items` 读不到（内嵌 webview）时回落 `files`，
+  两条路都空才说「没读到拖进来的文件」。
+- **拖到输入框以外也能加**（新增 `shared/lib/drop-guard`）：浏览器默认「drop 就导航到那个文件」，
+  以前只拦了输入框那一小块，拖偏一点落到左栏或对话区，整个应用就跳去打开文件——看着就是
+  「拖不进去，还把界面拖没了」。现在窗口级兜住：`dragover` 放行、`drop` 拦住导航，
+  没被输入框接住的就转成一个窗口事件交给输入框收。拖**选中的文字**一句都不拦
+  （那是应用内的文字拖拽编辑）。
+- **后端不再按白名单拒收**（`security.validate_upload`）：未知扩展名只查「非空 + 别是压缩炸弹」，
+  能不能读出字由 `parsing.parse_bytes` 如实回答。读不出的（压缩包、旧版 `.doc`）
+  **照样收下**并在素材上标 `note`，卡片显示「读不出文字」、悬停说明换成什么格式；
+  认得的格式解析失败仍然报错——那种情况是文件坏了，装作收下更糟。
+- **读不到字时直说**（`file.read`）：一轮素材全部读不出文字时返回
+  「XX 里没有可读文字……换一份能读出字的格式」，不再回一句「共 0 字」让模型自己猜。
+- **悬停提示改胶囊形**（`shared/ui/primitives`）：单行提示 `rounded-full`，
+  多行的富提示仍用 `rounded-control`（撑成胶囊会变形）。右栏那个入口不再用原生 `title`。
+
+### 修复（2026-11-10：表格内容填错位置、识别原文被摆进交付件）
+
+**背景**：一张课表截图转成 Excel，周五的两节课被填到了周一、周二。根因不在模型
+「数错了列」，在上游：OCR 只输出 `A | B | C` 的流水文字，**空格子直接消失**，
+下游只能「有内容就往后挤」，于是整行左移。同一份产物里还多出一张「识别原文」表，
+那是写稿人自己核对的流水文字（行列本来就是错位的），读者看到只会怀疑数据。
+
+- **OCR 表格还原**（`media_service`）：整页看着像表格（≥3 列 ≥3 行、格子里是短词）时，
+  先按文字坐标还原成矩阵再输出 markdown 表——空列用 `—` 占位，列按「横向范围重叠」
+  聚类（列缝的中点会被文字长短带偏，6 列能判成 9 列）。不像表格的页面照旧按行输出。
+- **`write_grid`（新增，表格版式引擎）**：二维表按 (行, 列) 显式落格，不按顺序流下去；
+  少格的行补齐并把行号报回去。课表 / 排班 / 值班表走这条。
+- **摘掉「识别原文」附录**（`xlsx_utils.strip_proof_sheets`）：`code.run_python`
+  登记产物前删掉同名 sheet 或同表末尾的那一节；「核对说明」保留——那是结论。
+- 提示词与 `sheet-layout` 技能写死两条：网格表先摆格子再写；产物不放识别原文。
+
+### 新增（2026-11-10：Excel 版式引擎 + 格式词表，与 Word/PDF 同一套）
+
+- `services/sheet_render.py`：把「表长什么样」从各个函数里收出来，样式只有一份实现。
+  三档预设 `default`（台账/明细/汇总，全框线 + 数字右对齐 + 冻结筛选）、
+  `grid`（课表/排班，全格居中 + 自动换行 + 双向冻结）、`compact`（密排），
+  数值都在 `sheet_lexicon.SHEET_PRESETS`（字号 / 线型 / 行高 / 列宽上限）。
+- `write_table`、`style_header` 改走同一份版式；打印改为 A4、按宽度缩一页、每页重复表头
+  （不设这三条，8 列的表打印出来右边两列落单页）。
+
+### 新增（2026-11-09：断开模型 Key + 未配置模型时禁止发送）
+
+**背景**：① 项目的 Key 一直留在配置里，分享 / 部署给别人时对方能继续用它跑、
+费用记在原主头上；② 真实引擎下一个 Key 都没配时照样能发消息，跑出来的是
+本地 mock 假数据，用户还以为真模型在工作。
+
+- **断开 Key（分享 / 部署前止损）**：设置页「可用模型与 Key 状态」里，已配置的
+  行由「添加 Key」换成红色「断开」，二次确认后 `DELETE /models/{id}/key`
+  ——进程 env、Settings 字段、本地 `.env` 那一行**三处同清**，并清掉探测缓存
+  与路由器里的旧实例（provider 构造时把 Key 拍成了快照，不清缓存断开形同虚设）。
+  接口地址与模型名保留，重新粘贴 Key 即可接回；`.env` 删行失败（只读文件系统）
+  会显式提示手动处理。
+- **发送门禁（前后端同口径）**：`/health` 新增 `model_ready` / `model_hint`
+  （演示模式恒 `true`，不依赖 Key）。前端拿到 `model_ready=false` 时拦住发送，
+  提示怎么把模型配上，模型胶囊显示「未配置模型」（不再拿后端兜底的
+  mock-scripted 冒充已选模型）；已配好模型则不拦——Agent 自动用当前那家，
+  不必每个会话手动挑。后端 `RunService.ensure_model_ready()` 在**开 SSE 之前**
+  兜底拒绝（`start()` 是异步生成器，等它抛错响应头已发出，只能断流）。
+- `Settings.model_ready` 是门禁的单一判据，界面与 API 共用。
+
+### 修复（2026-11-09：同一轮里反复出产物、产物点开 404、结果早于思考完成）
+
+**背景**：一次运行里脚本被调 6 次、三度写出同名文件，产物列表于是出现
+`说明.txt` / `说明(2).txt`；界面上那张卡还指着被软删的旧记录，点预览直接
+「产物不存在（HTTP 404）」。而且产物在整轮还没跑完时就摆了出来——用户看到的是
+随时会被覆盖的半成品。
+
+- **同名重写复用同一条记录**（`code.run_python` + `artifact_repo.replace_file()`）：
+  同一轮里再写同名文件时覆盖原文件、更新大小/哈希，**id 不变**，不再新建 `(2)`
+  副本再把旧记录软删。前端卡片不再指向死记录。
+- **`run.completed` 只报还活着的产物**（`RealEngine._live_artifact_ids`）：
+  模型中途 `file.delete` 掉的文件、被替换掉的旧记录都不再报，避免刷新后又长出一张
+  点不开的卡。
+- **本轮产物等整轮跑完再现身**（`ChatStream`）：以前压到「开口说第一句」就放出来，
+  现在整轮（含等待审批）都压住，收尾时一次性露出。上一轮的旧产物照常显示。
+- **每轮告诉模型「本会话已交付的文件」**（`RunContext.delivered` + `_turn_tail`）：
+  用户说「你自己斟酌 / 你看着办」时是在这一版上继续改，不是从零再来一份。
+  以前模型看不到手上已有什么，就只能重做一遍。
+
+### 修复（2026-11-09：类型筛选面板也竖排，且两个面板高度封顶）
+
+**背景**：上一版只把「会话」改竖排，「类型」还是 chip 换行——六个类别铺两行，第二行
+（PDF / PPT 演示文稿 / 文本）右侧照样空一块。另外会话会一直攒下去，面板跟着内容长高，
+几十个会话就能把边框顶出屏幕。
+
+- **类型也改竖排**：一行一个类别、撑满面板宽度，宽度贴着最长项（实测 106px），
+  `stacked` 的两个调用点现在只差行数上限。
+- **高度按整行封顶**：`PANEL_VISIBLE_ROWS = 6`，`max-height` 用
+  `calc(6 * 2rem - 0.25rem + 1rem)` 算出来（chip 1.75rem + 行距 0.25rem + 上下 p-2）。
+  取整行而不是随便给个 16rem，是为了不出现「最后一行被切掉半截」——那看着像样式崩了。
+  会话第 7 个起在面板内滚，**边框高度永远是 184px**；类型是固定集合，留 8 行余量。
+- **底部渐隐**：还有内容时压一层 `from-surface` 渐变，滚到底自动收掉（滚到最下面还
+  压着雾，用户会以为最后一项被挡住）。
+
+### 修复（2026-11-09：「会话」筛选面板右侧留白，且下半截被列表盖住）
+
+**背景**：产物中心点开「会话」胶囊，面板固定 22rem 宽、四五个会话 chip 换两行还空着
+半块；更糟的是伸到筛选卡外面的那半截被下面的产物卡片盖住，只能看到前两行。
+
+- **根因之一是动画**：`.rise-in` 用 `animation-fill-mode: both`，动画结束后仍保留终态帧，
+  而终态里的 `transform: none` 到计算值变成 identity matrix——卡片于是永远带着一个
+  transform，也就永远是一个 stacking context。里面 `z-30` 的弹出面板困在卡片上下文里，
+  溢出的部分输给 DOM 顺序在后的列表。改成 `backwards`（只垫首帧，结束不残留）。
+- **根因之二是定宽**：会话名长短差得远（「全部对话」vs「排版验证（11-09）1」），chip 云
+  必然有短行凑不满。会话维度改成**竖排**（一行一个会话，名称在左、数量靠右），面板宽度
+  按内容 `fit-content`，贴着最长那一行，不再有行尾空白。类型维度（十几项短词）仍是
+  chip 换行、20rem，不动。
+- 实测：会话面板 22rem → 146px，四行全露、无遮挡。
+
+### 修复（2026-11-09：对话里只留最新一份产物，其余一律折叠）
+
+**背景**：交付区原按 `run_id` 分组，「这一轮」的所有产物一起平铺（最多 4 份）。
+但一轮里完全可以出两三份——拼装版 + 试排的错版、会议纪要 + 周报——用户看到的是
+对话底部连续几张同尺寸文件卡，反而认不出「刚生成的那一份」。
+
+- **`ArtifactDelivery` 不再按 run_id 分组**：只铺产物列表末位（最新一份），其余
+  **不论是不是同一轮**全部进「更早的产物 · N 个」折叠区。折叠区默认收起，点开是
+  限高可滚动的小盒子。判定「最新」用列表顺序（后端 `created_at asc`、实时事件按
+  发生顺序追加），刷新页面结果一致。
+- 去掉 `CURRENT_LIMIT = 4` 与「本轮还有 N 个」二级折叠：既然只铺 1 份，这一层
+  没有存在意义，两处折叠还会让用户算不清「一共几份」。
+- 测试：`ArtifactDelivery.test.tsx` 11 条，新增「同一轮两份 PDF 只铺最后一份」
+  「7 份只铺 1 份、其余 6 个在折叠区」两条回归护栏。
+
+### 修复（2026-11-09：会话详情的素材带识别状态，前端类型与契约重新对齐）
+
+**背景**：`ThreadDetailOut.uploads` 声明成了 `list[FileOut]`，而 `_upload_dicts()`
+返回的是 `UploadItemOut` 的形状（`status` / `media` / `text_preview`）。契约里没有
+`media`，前端 `raw.media?.status` 类型直接报错；即便绕过类型，刷新或切回会话后
+右栏也分不清「识别中 / 已识别 N 字 / 识别失败可重试」，素材卡片退化成一条灰条。
+
+- **schema 改回真实形状**：`uploads: list[UploadItemOut]`，并在 `UploadItemOut` 之后
+  调 `ThreadDetailEnvelope.model_rebuild()`——`from __future__ import annotations`
+  会把类型留成 ForwardRef，缺这一步生成 OpenAPI 直接报 not fully defined。
+- **`_upload_dicts()` 补齐 `status` / `media`**：状态优先取 `extra.status`，
+  其次 `media.status`，最后按 `parsed` 推（`ready` / `processing`）。`created_at`
+  保留，不让原来的字段消失。
+- **前端类型漂移一并修掉**：`UploadResponse` 补 `text_preview`；
+  `uploadTypeLabel()` 对 `MEDIA_KIND_LABELS[kind]` 加兜底（`noUncheckedIndexedAccess`
+  下索引结果可能是 `undefined`）。`contracts/openapi.v1.json` 与
+  `src/shared/api/generated/schema.d.ts` 重新生成，`tsc -b` 恢复全绿。
+- **`.gitignore`** 补 `.pytest-tmp-*/`：Windows 上残留句柄删不掉、只能改名，
+  改出来的旧根不该出现在 `git status` 里。
+- 测试：`test_thread_detail_uploads_carry_recognition_fields` 钉住「详情里的素材
+  必须有 status / media / text_preview / created_at」。全量 1860 → 1861 passed。
+
+### 重构（2026-11-09：媒体格式表单源化，消除「格式表 + 手写集合」两份真相）
+
+**背景**：「要不要识别」原先是 `MEDIA_SPECS` 之外另写的一个 `NEEDS_RECOGNITION`
+集合。加了新格式却忘了改另一份，表现是**上传后一直停在「识别中」**——不报错，
+只是永远不出字。这一类「不报错的错」在格式表里出现一次，用户就得删了重传。
+
+- **`needs_recognition` 下沉为 `MediaSpec` 字段**：每条规格自己声明要不要进识别
+  队列（默认 `True`，只有 srt / vtt 显式关掉）。`needs_recognition(kind)` 改为从
+  规格表**派生**的 `_NEEDS_RECOGNITION_KINDS`，手写集合已删除。
+- **导入时自检 `_check_specs()`**：ext 必须小写、带点、不重复；kind 必须在
+  `KIND_LABELS` 里；MIME 必须小写、不带参数、是 `type/subtype` 形式；同一个 kind
+  的 `needs_recognition` 必须一致；表不能为空。写歪了**导入即崩**，不等用户传到
+  那个后缀。抛 `RuntimeError` 而非 `assert`——`python -O` 会去掉 assert。
+- **`_BY_MIME` 反查索引**：一个 MIME 可能对应多个后缀（`image/jpeg` → `.jpg` /
+  `.jpeg`），索引值为 `frozenset[MediaSpec]`；上传校验的精确命中从「线性扫元组」
+  变成 O(1) dict 查找（`media_specs_for_mime`）。类别前缀兜底仍在 security 层。
+- **职责边界写进模块 docstring**：本层只管后缀与 MIME，**不判断**文件内容真不真
+  （`security._validate_media`）、体积（`MAX_MEDIA_MB`）、时长（`ASR_MAX_MINUTES`）、
+  用什么模型（`media_service`）。混进来这张表就会变成第二个配置中心。
+- **MIME 逐个标注来源**：哪一条是 `audio/x-m4a`（iPhone 录音）、哪一条是
+  `image/pjpeg`（老 IE）、`audio/3gpp`（只有音轨的 3gp 语音彩信）——写清「谁报上
+  来的」，删值前能判断它还有没有人用。
+- 测试：新增 `tests/unit/test_media_domain.py`（40 条），覆盖后缀归一化（大写 /
+  无点 / 空白 / `None`）、MIME 一对多、带 `;codecs=` 参数、空表、重复定义、
+  同类标志不一致，以及**自检本身**（把源码里的 `.png` 改成 `PNG` 再执行一遍模块
+  顶层，确认导入期直接抛错）。全量 1820 → 1860 passed。
+
+### 修改（2026-11-09：人名与产品型号改成从素材里自动学，手填只作兜底）
+
+**背景**：上一版把「人名、产品名、内部简称」全压给 `ASR_HOTWORDS` 手填。实际维护
+不起来——型号一直在换代、项目一直换编号，记漏一个就等于没做；而人名早就写在用户
+自己的会议纪要里了，让用户再抄一遍纯属多余。改成**两条自动学习链 + 手填兜底**。
+
+- **人名 `asr_lexicon.people()`**：只认两种**明确**写法 —— 纪要里的名单字段
+  （`参会：张伟、李娜`、`记录人：王芳`）和转写稿的说话人行（`[00:12] 张伟：……`，
+  要出现两次以上）。两条都过「常见姓氏表 + 非字段名黑名单」两道筛子：
+  宁可漏掉少见姓的人（还能手填补上），也不把「销售部」「时间」当人名写进 prompt。
+  名单字段允许连写（`记录人：王芳参会：张伟`），按下一个字段名断开。
+- **产品名 / 型号 / 内部编号 `asr_lexicon.proper_nouns()`**：抽素材里的英数专名
+  （`DHT22`、`SSD1306`、`OPS-20261109-0731`），要求出现两次以上、含大写或数字、
+  不是文件名（`W45.txt`）、不是英文功能词。大小写变体合并取出现最多的写法
+  （模型会照着 prompt 抄，写对一次省掉整篇错字）。全大写且五个字母以上的普通词
+  （`NORMAL`、`ALARM` 这类代码里的状态值）降权，不跟真型号抢预算。
+- **优先级**：手填（`ASR_HOTWORDS`）→ 人名 → 型号 → 素材词频通用词。名额与字符
+  双重限制（`ASR_PEOPLE=4`、`ASR_PROPER_NOUNS=6`、总长 110 字），超了顺延不硬塞。
+- **`health.media`** 增加 `people` / `proper_nouns` 两个当前值，调了能看到生效。
+- 实测（用户现有 34 份素材）：自动带出 `王芳 / 张伟 / 李娜 / 陈磊` 与
+  `OLED / LED / DHT22 / I2C / SSD1306 / SDA`，prompt 64 字未超预算；
+  「参会：销售部、财务部」这类反例全部被挡住。
+
+### 新增（2026-11-09：转写同音字纠错——热词进解码器，再让模型按上下文挑一遍）
+
+**背景**：`base` 档 whisper 听得清「yen shou」，但「验收 / 厌收 / 验受」里落哪个字，
+靠的是它那点浅薄的中文语言模型。两处同时下手：**解码期**把常用词告诉它，
+**解码后**让大模型按上下文指出写错的词——但只许换词，不许改稿。
+
+- **热词表 `services/asr_lexicon.py`（唯一真相）**：约 110 个会议/办公高频词，
+  按「项目交付 → 财务合同 → 客户销售 → 数据指标 → 组织协作 → 技术运维 → 会议本身」
+  排默认优先级。加词只加名词性、领域性的词，口语词不进表（只会挤占 prompt 预算）。
+- **按用户自己的材料排序**：`rank()` 拿用户已有素材统计每个词的出现次数，出现得多的
+  排到 prompt 最前面——这就是「他平时怎么说」能拿到的最好代理，`str.count` 就够，
+  不用分词、不加依赖。一篇素材都没有时退回默认顺序；语料里一个都对不上（纯英文）
+  就干脆不给词，不硬塞通用词添噪。
+- **手填优先**：`ASR_HOTWORDS`（逗号分隔）里写的词永远排最前。人名、产品名、内部
+  黑话只能写在这里——模型不可能自己猜对。学到的高频词按 TTL 缓存 5 分钟。
+- **热词进 `initial_prompt`**：`build_prompt()` 把词接在短提示后面，总长卡在 110 字
+  （prompt 预算只有 224 token，塞太满第一段会把词表复读出来）。只在 `zh` 时注入，
+  英文会议不塞中文词。用了哪些词记进 `meta.hotwords`，识别不准时能查。
+- **第二层：`services/asr_proofread.py`，只做等长换词。** 把转写稿连同热词交给当前配置
+  的模型，让它回一份「错写法 → 正确写法」的配对；代码侧四道闸：**等长**（字数不同一律
+  不换，堵死增删内容）、**原件存在**、**同形出现超过 3 次跳过**（那多半是正常词）、
+  **总计不超过 40 处**。任何失败（没 Key / 超时 / 返回不是 JSON）原样返回。
+  改动记进 `meta.corrections` / `meta.corrected`，改了什么用户能查。
+- **实测**：真实调用 1.2 秒，「客户厌收通过，下周排齐再对一次，回宽节点要盯」→
+  「客户验收通过，下周排期再对一次，回款节点要盯」，三处精确替换、其余一字未动；
+  「他很讨厌收到这种邮件」判为不需要改（模型没把「厌收」当错字），干净的稿子也返回未改。
+
+### 修改（2026-11-09：四类识别再往细里拧一轮）
+
+**背景**：初版只解决了「能不能认」，没解决「认得对不对、读起来像不像人排的」。
+下面每一条都是**用户一眼能看出错**的具体场景，改动都收在 `media_service.py` 与
+`infra/parsing.py` 两个文件里，文档解析（docx/pdf/xlsx/pptx）一律没动。
+
+- **表格 / 双栏不再串成一句话**：以前「中心点 y 相近就算同一行」再按 x 拼起来，
+  左边正文和右边侧栏（或一张表）会读成「华东区华南区82%75%」。现在先按 y 聚行，
+  再找**纵向贯穿的列缝**——至少两行在同一个 x 位置都有大间隙才认定是列，按 ` | `
+  连成一行；只有一行有大间隙（「华东区完成 82%」这种句子里的空格）照旧拼成一句。
+  真机验证：3 列 2 行表格 → `区域 | 完成率 | 金额`；双栏 → `左栏… | 右栏…`；
+  单栏大空格 → `华东区完成82%`。
+- **倾斜不再累积漂移**：行聚类原来拿「上一块」当参照，翻拍白板斜几度就会一路偏移，
+  第 10 块被判成下一行。改成以**行首块**为锚，倾斜最多让一行拆两行，顺序不会乱。
+- **低分不再一刀切**：`score < 0.5` 整块丢会误伤长句（个别字没认准，平均分被拉低，
+  内容其实是对的）。长块门槛放宽到 0.4，短块维持原标准——反光水印那种一两个符号照旧丢。
+- **UTF-16 字幕不再静默变乱码**：Windows 存的 srt/vtt 是 UTF-16，落到 gb18030 会
+  「成功」解出满屏怪字还不报错。现在先看 BOM，再看零字节分布识别无 BOM 的 UTF-16。
+- **多行 NOTE 不再漏进台词**：VTT 的 `NOTE` / `STYLE` / `REGION` 是块不是行，
+  以前只跳过开头那行，第二行就成了「谁说的话」。
+- **纯数字台词不再被当段序号吞掉**：只有「紧跟时间轴」的数字才算序号；文件截断在
+  「2」这种残片上时，靠「序号连号」判断而不是「只要是数字就删」。
+- **VAD 静音阈值 500ms → 800ms**：中文句间三四百毫秒停顿很常见，切太碎会断掉跨句
+  上下文，人名和术语开始飘。同时 `speech_pad` 保持默认，不再额外吞字。
+- **提示语缩短到一句**：`initial_prompt` 是当「前文」续写的，长指令会被整句复读进正文
+  第一行。改成「以下是普通话会议录音。」，并加一层「首段是提示语就丢弃」的兜底；
+  简体化继续交给 OpenCC。
+- **碎片段合并**：「嗯」「对」被 whisper 切成 0.5 秒一段，一段一行会让纪要变成几百行
+  碎片。≤2 字且与下一段间隔 ≤2 秒的先攒起来拼到下一句上，时间戳用前一段的起点。
+
+### 新增（2026-11-09：图片与会议录音 / 视频也能当素材，进来先识别成文字）
+
+**背景**：以前「加素材」只认文档。用户手里真正多的东西是**会议现场**——一张白板拍照、
+一段 40 分钟的录音、一段腾讯会议的 mp4、还有别人甩过来的 srt 转写稿。这些东西一个都不能
+直接喂给模型：模型看得懂文字，看不懂像素和声波。
+
+- **四类素材、一条取字链路**：新增 `domain/media.py` 作为媒体格式的唯一事实源
+  （图片 png/jpg/webp/bmp/tif、会议记录 srt/vtt、录音 mp3/m4a/wav/amr/aac/ogg/flac、
+  视频 mp4/mov/m4v/avi/mkv/3gp）。它和 `formats.py` 的并集就是上传白名单，
+  但**不进** `OUTPUT_FORMATS`——否则产物下拉里会多出点不出来的 PNG、MP3。
+- **图片走 OCR，录音/视频走转写，srt/vtt 直接当文本解析**：OCR 用 RapidOCR
+  （PP-OCRv6 中文模型，随 wheel 附带、离线可用，一张 1440×900 截图约 3 秒、61 行）；
+  转写用 faster-whisper（CTranslate2 int8，CPU 上 `base` 约 4 倍实时）。
+  视频**不抽画面**：会议要的是说话内容，画面 OCR 只会把 PPT 上的字混进纪要。
+- **入口不分叉：「添加文件」还是原来那一下**。曾经试过在加号里按 图片 / 文档 / 会议记录 /
+  会议录音 / 会议视频 展开五个分支，权衡后撤掉：系统对话框永远开在同一个位置，分了类
+  也定位不到具体文件夹，用户还是得自己翻盘，反而多一次点击。现在点「添加文件」直接开
+  对话框，`accept` 一次给全（文档 + 图片 + 音视频 + srt/vtt），**类型判断交给后台**：
+  认出后缀就走对应的识别链路，用户不用先声明「我要加录音」。
+- **拖拽按同一份白名单先分流**：`dataTransfer` 没有 accept 兜底，所以 `onDrop` 自己筛，
+  不支持的当场报名字并丢掉（「安装包.apk 暂不支持；可以拖图片、文档、会议记录、录音或视频」），
+  不让用户看着转一圈再收到 415。拖拽态还有一层覆盖提示「松开即可添加」。
+- **识别是异步的，上传不阻塞**：上传接口立刻回 `status=processing`，识别在
+  `ThreadPoolExecutor(max_workers=1)` 里排队跑（一个用户不会同时传十段录音，单 worker
+  也让 OCR/ASR 排着来，不会十个一起抢 CPU）。结果写 `.parsed.txt` 并回写 `extra.media`；
+  前端每 2.5 秒拉一次 `/threads/{id}/files` 同步，出结果就提示「XX 识别完成，58 字已可用」，
+  没有待识别的就自动停。**老素材不重复播报**：进会话时把已有结果的素材先标成已提示过。
+- **识别没完不许发**：`status=processing` 的素材文字还是空的，这时发出去模型只看得到
+  文件名，会「凭空总结」出一份编的纪要。前端在发送前拦（说清「识别完就能发，不用重传」），
+  后端 `validate_attachments` 再拦一次（400 + 待识别清单）。
+- **失败可重试，不删了重传**：模型首次下载失败、机器临时忙不过来都是常见原因，卡片标红
+  并带原因，点「重试」走 `POST /files/{id}/recognize` 重新入队，文件已经在库里。
+- **限额分两档**：文档 20MB（原样），图片/音视频 200MB（`max_media_mb`）——一段两小时的
+  全员会不止 20MB。
+- **繁转简**：whisper 中文常吐繁体（「週／壓／張」），转写时先给一句「用简体、带标点」的
+  `initial_prompt`，出字后再用 OpenCC 统一过一遍；opencc 是可选依赖，没装就原样返回。
+- **依赖收进可选 extra**：`pip install -e "backend[media]"`。模型与推理框架几百 MB，
+  只用文档的用户不该为它付体积；没装时 `/api/v1/health` 会如实报 `ocr: false`，
+  上传图片提示「识别组件未安装」而不是静默失败。语音模型首次使用才下载（默认走
+  `hf-mirror.com`），落在 `models/asr`（已加进 `.gitignore`）。
+- 测试：后端新增 `tests/unit/test_media.py`（白名单/内容校验、srt/vtt 剥时间轴、OCR 空结果、
+  转写时间戳与截断、异步状态流转、失败重试、识别中禁止发送、繁转简降级）；
+  前端覆盖拖拽分流、`识别中…/识别失败+重试` 徽标、`upload/sync` 与 `upload/retry` 的
+  reducer 语义、轮询闭环与「老素材不播报」。
+
+### 加固（2026-11-09：四类识别的边界条件）
+
+初版只保证「能出字」，这轮把「识别率莫名下降」的场景逐个补上，每一处都有单测钉住：
+
+- **图片（OCR）**
+  - **EXIF 方向**：手机竖拍是 `Orientation=6`，不转过来模型看到的是躺倒的横排字 ——
+    先 `exif_transpose` 再识别。
+  - **透明底压白**：透明 PNG 直接转 RGB 会得到黑底，深色文字连同背景一起糊掉。
+  - **超长边缩到 2200**：4000×1200 的截图实测从「十几秒」降到 **1.3 秒**、3 行全对；
+    同时把 300px 宽的小截图放大一档，检测框才落得上去。
+  - **低置信度丢块**：反光/遮挡处的乱码低于 `ocr_min_score`（默认 0.5）不进正文，
+    meta 里给 `dropped`；全是低分时报「太模糊」而不是「图里没字」。
+  - **按位置重排**：多栏界面按检测顺序返回会左右穿插，按中心点分行、行内再按 x 排，
+    同一行被切开的块拼回去（中文不补空格，英文单词间补）。
+  - **多页 TIFF** 只认第 1 页，正文里注明「共 N 页，只识别了这一页」。
+- **录音 / 视频（转写）**
+  - **先探音轨**：录屏忘了开麦的 mp4 以前只会得到一句 `Invalid data found`，
+    现在直接说「这个视频里没有音轨，听不到说话内容」（不可重试），也不白跑一遍模型。
+  - **容器时长优先**：解码器报的时长可能为 0，用户看到的「这段多长」以容器为准。
+  - **重复句去重**：静音/掌声处模型会连吐同一句，连续两次相同且间隔 <3 秒只留一条
+    （meta 的 `repeats` 记录丢了几条）。
+  - **异常截断**：底层报错只留「类型 + 一行消息」，不把几十行 ffmpeg 日志甩进界面。
+  - `ASR_LANGUAGE=auto`（或留空）= 让模型自己判语种，不塞中文前置提示。
+- **会议记录（srt / vtt）**
+  - **按字幕块合并**：一条字幕被屏幕宽度折成两行，是同一句话，不能当两句引用；
+    中文直接相连（「我们下周一再对一次时间定在下午三点」），英文才补空格。
+  - **说话人保留**：`<v 张伟>` / `<v.loud 李娜>` 转成「张伟：」「李娜：」（样式类不算名字），
+    台词里已写「张伟：」则不再叠一层。
+  - 重复导出的同一 cue 去重；老工具只用 `\r` 换行也能解析；块内的纯数字台词
+    （「2026」）不再被当成 SRT 段序号丢掉。
+- **可观测**：识别结果的 `media.meta` 多了 `size / processed_size / scaled / elapsed /
+  score / dropped / audio_codec / source / repeats`；`/api/v1/health` 的 `media` 多报
+  `ocr_max_side` / `ocr_min_score` / `asr_language` —— 调参后能确认真的生效。
+- 测试：`test_media.py` 从 43 条扩到 **62 条**，新增的 20 条按上面四类分组，
+  真图 / 真 wav / 真 mp4 只当输入，推理仍用假引擎（单测不加载模型）。
+
+### 新增（2026-11-08：预览可切「全窗口」，默认仍是半窗口）
+
+**现象**：预览只能在一个 900px 的弹窗里看，屏幕大一点就只剩中间一小块，长文档要一直
+滚；想摊开看又没法把窗口放大。
+
+- **默认半窗口**：弹窗 900px、一张 720px 的纸摆在桌面上——够看清版式，又不遮掉背后的
+  对话。默认值不记忆：全窗口是「临时放大看」，下次打开还该回到半窗口。
+- **标题栏右侧一枚展开键切全窗口**：`Modal` 新增 `fullscreen`（铺满整个窗口、去圆角去
+  外边距、只让出桌面端窗口按钮那条 `--titlebar-h`）与 `actions`（关闭键左边的额外操作）。
+  全窗口下内容区不再套第二层滚动，纸 / iframe 自己滚，滚轮不会被两层容器抢。
+- **全窗口的纸是一整页而不是一段内容**：`.doc-paper--full` 撑满可用高度、留白 48/56、
+  去圆角；**正文仍按一行 40 来个汉字排**，字不跟着放大（预览要和 Word 的读感对得上），
+  真正需要横向空间的是表格——表格类在全窗口下换满宽（`max-width: 100%`）。
+- **Esc 分两级**：`Modal` 新增 `onEscape` 供调用方接管；预览里全窗口按 Esc 先退回半窗口，
+  再按一次才关——像看全屏 PDF，不会一按就把预览关掉、还得重新点开。
+- 测试：`Modal` 覆盖 `fullscreen` 与 `onEscape`；预览覆盖「默认不是全窗口 / 切过去切回来 /
+  全窗口下 Esc 只退回 / 表格类带 `doc-paper--full`」。
+
+### 修复（2026-11-08：标题编号不再混用汉字与阿拉伯数字）
+
+**现象**：中文编号方案排出来是「一、→（一）→1.→（1）」——同一条竖线上，编号字形从汉字
+跳到阿拉伯再跳回括号数字，扫标题时视线一直在重新辨认，一份稿子看着像两个人拼的。
+`article`（合同）同样挂着「1.」。
+
+- **`cn` 只走到中文能干净表达的层级**：一级「一、」、二级「（一）」，三级起不编号（空模板）。
+  中文没有通行的第三级纯中文序号，硬凑只能借「1.」「①」这类外来的，又混回去了；层级靠
+  字号、加粗与缩进区分，中文报告里本来就这样。`article` 同理：第一条／（一）／三级起不编号。
+- **新增 `gb` 方案**：`一、／（一）／1.／（1）`，只有公文类（公文、通知、通报、公告、请示、
+  批复、函、意见、决定、会议通知）取它。GB/T 9704 把层次序数写死，公文不这么写属格式不合规，
+  这是「不混排」原则的唯一例外，也是「尽可能少用」里的那个「尽可能」。
+- `NUMBERING_ALIASES` 里「公文式」「公文」「国标」「gb」指向 `gb`；`NUMBERING_INDENTS` 补一行。
+- 测试：`test_numbering_switches_with_the_document_type` 加 `gb` 一档并改中文档的三级期望；
+  新增 `test_chinese_schemes_do_not_mix_han_and_arabic_numerals` 直接卡住「中文方案里不许出现
+  `{n}` / `{dot}` 模板」，以后谁再往 cn 里塞阿拉伯序号，测试就红。
+- 技能 `doc-layout` 的编号对照表改成五套并写明原因；技术文档与 CHANGELOG 同步。
+
+### 变更（2026-11-08：紧凑版式改为「同一套层级、只是更密」，确认卡片补齐）
+
+**现象**：三档版式里 `compact` 是唯一「通篇顶格」的那档——标题不缩进、正文不空两格，
+一页正文连成一片，标题只剩字号差异，看着像没排过版。同时 `Composer` 收了个
+`waitingApproval` 的孤儿 prop，`tsc -b` 一直报三条错。
+
+- **`compact` 改成跟默认版式同一套规则**：标题照样逐级内缩、正文照样首行缩进两格，
+  密度靠字号（五号）、行距（1.25）、段距（4pt）、页边距（2cm）挤出来。读者认的是同一套
+  层级，换个版式照样一眼看到段落从哪起。
+- **预览同步**：`blocks_to_html` 在紧凑版式下把整篇包一层 `.doc-compact`，CSS 里整体缩
+  一档（正文 15→14、行高 27→24、段距 14→10）。以前预览只把缩进清掉，既没变密，又抹平
+  了层级——两个版式打开来几乎一样，用户会以为「紧凑」没生效。
+- **版式别名按「用户怎么描述密度」铺开**：`紧凑 / 精简 / 扁平 / 平铺 / 密排 / 密集 /
+  高密度 / 资料 / 说明书 / 手册 / 附录 / 速查 / flat / dense / tight / manual /
+  handbook / appendix` 都落到 `compact`；去掉已经不成立的「顶格」。`resolve_preset()`
+  认不出时自己落回 `report`，不再把原词透传给调用方兜底。
+- **确认卡片补齐**：新增 `ApprovalPanel`（待确认卡片 + 已处理的一行流水账），挂在输入区
+  上方；`Composer` 收下 `waitingApproval` / `onOpenApproval`，等确认时说清「有一步要你
+  确认」并给一条「去确认」。审批状态机与 `submitApproval` 早就接好了，缺的就是这块界面：
+  没有它，运行停在 `waiting_approval`，用户只看到输入框变灰。`tsc -b` 的三条错随之消失。
+  说明：写操作现在由 `policy.decide_write` 自动判（拦下就发一张「没动 + 为什么」的卡），
+  不弹卡问人；这块界面接的是 `ApprovalGate` 发起的那条路（外部接入 / 以后真要停下来问）。
+
+### 修复（2026-11-08：词表增密、思考句带上理由）
+
+- **词表密度提一档**：`DOC_TYPE_ALIASES` 从 27 条铺到 80+ 条（「本月汇报」「红头文件」
+  「投标文件」「每周小结」这类口语与行业叫法，加 weekly / prd / cv 等英文写法）；
+  `guess_doc_type` 改成**类型键与别名一起按长度倒序匹配**——以前先找类型键再找别名，
+  「年度报告」会先命中「报告」，别名根本没机会；`intent.py` 的寒暄 / 确认 / 撤回 / 语气词
+  与强授权短语、`real_engine` 的决策标记 / 明确动手 / 承诺标记、演示与表格词表的主题 /
+  版式 / 表类型别名同步加厚。
+- **思考句带上「为什么」**：`decision_line` 优先挑带理由的那句（因为 / 所以 / 与其 / 宁可）；
+  读完素材后补一条 `material_thought`——几份、多少字、几张表、素材自带几个小标题，由此定
+  写法（有进展计划按周报写，没有就按素材自己的顺序归纳，免得硬套只能编）。一轮只补一条，
+  模型自己给过判断就不重复。
+
+### 修复（2026-11-08：正文不再带项目符号，标题序号全篇只用一套）
+
+**现象**：生成的周报里每段前面挂一个「· 」，一眼看过去像内部速记；同一篇里「二、」下面
+又挂着作者手写的「2.1」，两套编号并排，像两个人拼的。
+
+- **`- ` 条目一律排成正文段落**（`doc_render._append_items_or_paragraphs`）：docx 里不再写
+  `· ` 字面量，预览里不再输出 `<ul><li>`，两条路都是空两格的一段正文。以前只在「这一组
+  全是完整句子」时才转段落，混进一条短句整组就打回圆点，同一篇里一节是段落、一节是圆点。
+  有序条目（`1. `）保留序号、写进行首——序号本身是信息。`blocks_from_sections` 里
+  「来源引用」的圆点列表也一并收成段落。
+- **标题编号统一重排**（`_Numbering.label` 用 `_LEADING_NUMBER` 剥旧号）：作者写没写编号、
+  写的是哪一套，都先剥掉再按 `numbering` 方案数一遍，「二、」下面挂「2.1」这种混排不再出现。
+  `none` 方案不剥不加；「3 个要点」这类数量词不剥（`_MEASURE_WORDS`）；稿子从二级小节
+  开头时缺的上级按 1 补，不会出现「0.1」。
+- **版式三档收敛成「默认 + 备选」**：新增 `resolve_preset()`，认「紧凑 / 扁平 / 顶格 / flat」
+  这些口语说法落到 `compact`；默认仍是 `report`。工具描述里写明「用户没提紧凑 / 扁平 / 顶格
+  就用默认的」——通篇顶格那套看着省地方，但当交付件的默认版式不够正式。
+- 测试：`test_doc_render.py` 里断言圆点/`<ul>`/原样保留编号的几条改写为新口径，并新增
+  「条目永不出圆点」的端到端断言；后端 1711 passed / 42 skipped。
+- `doc-layout` 技能（两份）同步：编号会重排、中文正式稿不用项目符号、三档版式怎么挑；
+  自检表加「正文段落前面有没有多出圆点」。
+- `docs/tech/06-agents-tools-skills.md` 改写对应三段（编号重排 / 无项目符号 / 三档版式）。
+
+### 新增（2026-11-08：标题编号按文档类型自动选，四套方案）
+
+**背景**：以前不管写周报还是写论文，一级标题都是「一、」。用户提了两件事——「编号样式按文档类型
+自动选择挺不错」和「只有文档名字（作文标题那种）居中，正文里各级标题左对齐」。
+
+- `doc_lexicon.py` 新增 `NUMBERING_SCHEMES`（四套，四个层级各一个模板）：
+  `cn`（一、／（一）／1.／（1））、`decimal`（1.／1.1／1.1.1／1.1.1.1）、
+  `article`（第一条／（一）／1.／（1））、`none`（不编号）。配 `NUMBERING_ALIASES`
+  （「层级小数」「不编号」…）与 `resolve_numbering()`。
+- `DOC_TYPES` 每一类补 `number` 字段：周报月报与公文走 `cn`，论文 / 方案 / 报告 / 白皮书走
+  `decimal`，合同协议走 `article`，纪要 / 简报 / 说明书 / 手册 / 简历 / 讲话稿走 `none`。
+- 新增 `guess_doc_type()`：从标题里认类型（「W46 周报」→ 周报），长键优先，
+  避免「述职报告」被「报告」抢走；认不出给空串，落回 `cn`。
+- `doc_render._Numbering` 改成按方案渲染；识别「编号后接空格」的写法
+  （`2.1 测试数据记录`），不再被再套一层变成「1.1 2.1 …」。（后一条已由本文件顶部的
+  「标题序号全篇只用一套」取代：现在是把旧编号剥掉重排。）
+- `render_docx_blocks` / `blocks_to_html` 新增 `numbering` 参数，预览与下载必须同一套
+  ——预览是「一、摘要」、下载是「1. 摘要」，用户会以为拿错了文件。
+- `doc.generate_report` 新增 `doc_type` 参数，空着就从标题猜。**只取编号这一项**，
+  不动字号行距：类型判错一档，代价应该只是编号款式不对。
+- `doc-layout` 技能（两份）第二节重写为「编号按文档类型走」的四套对照表，自检第 4 条
+  加上「编号款式跟文档类型对吗」。
+- **层级不再顶在同一条竖线上**：`1.` 与 `1.1` 左边缘齐平，读者只能靠多读一个编号判断
+  谁是谁的下一层。现在一级顶格、往下每级缩 1 字符（`NUMBERING_INDENTS`，写
+  `w:leftChars` 按字符存，字号一换缩进跟着缩放）。只缩一格：正文段首本来就空两格，
+  标题也缩两格会和段首撞线，而正文续行在最左边，读起来像正文比标题还宽。
+  - `Preset.heading_indent`（默认 True）：`gongwen` / `compact` 设 False——GB/T 9704
+    规定公文各级标题顶格，说明书这类紧凑版式同理，加缩进属于格式不合规。
+  - 预览侧 `Heading 1~4` 改映射到 `h2.doc-h1` → `h5.doc-h4`，与后端 `blocks_to_html`
+    的标签、类名一字不差；缩进量在 `tokens.css` 的 `.doc-h1~doc-h4`（0/1/2/3em）。
+  - 后端兜底预览（`_render_docx_preview`）同步加级别类与 inline 缩进。
+
+**大标题居中这条没有改**，也再确认了一遍：`Title` 样式（文档名字）居中且全文最大；
+`Heading 1~4` 段落级与样式级都钉了左对齐，预览里 `.prose-docx h1:not(.doc-title)` 带
+`!important`，旧产物里存成居中的标题也不会再居中。
+
+### 修复（2026-11-08：预览正文补回「首行缩进两格」，小节标题强制左对齐）
+
+**现象**：界面预览里的正文全是顶格的（Word 里明明空了两格）；打开旧产物时，
+「一、本周概况」「二、温湿度相关记录与要点」仍是居中大字。
+
+**原因**是两层，都不在生成逻辑里：
+
+- 缩进规则写在 `.prose-docx p.doc-para` 上，而 mammoth 转出来的正文是**裸 `<p>`**、
+  不带这个类，整条规则一次都没命中。用户在 Word 里看到空两格、预览里没有，
+  只会判定「你没按我说的做」。
+- 旧产物里 `Heading` 段落存的是 `w:jc="center"`，mammoth 会把它转成 inline style
+  带进预览；普通 CSS 声明压不住 inline style。
+
+- `frontend/src/styles/tokens.css`：缩进改到标签级 `.prose-docx p { text-indent: 2em }`；
+  副标题 / 元信息 / 图注 / 表格与列表里的段落进白名单清零；紧凑版式用 `doc-flat` 显式顶格。
+- `tokens.css`：`.prose-docx h1:not(.doc-title)` 和 h2–h6 的 `text-align: left` 加
+  `!important`——不管文件里带的是什么对齐，预览一律按「只有大标题居中」呈现。
+- `services/doc_render.py`：副标题改用 `Subtitle` 样式（清掉样式自带的斜体），预览按
+  样式名映射成 `.doc-lead`；不然它会被当成正文缩进两格，居中的字再缩进，整行往右跑。
+- `ArtifactPreviewModal.tsx`：styleMap 增加 `p[style-name='Subtitle'] => p.doc-lead`。
+- `artifact_service.py`：兜底预览的正文也写 2em 缩进，副标题 / 图注 / 列表项清零
+  （这条路径用 inline style，吃不到 tokens.css）。
+- 测试：`prose-docx.test.ts` 扩到 7 条（缩进 2em、白名单、只有大标题居中、`!important`）；
+  `test_doc_render.py` 新增副标题样式、紧凑版式两条。
+
+### 变更（2026-11-08：跟用户说话不再用「六节骨架」这类内部叫法）
+
+**现象**：商量方案时回复写「改回六节骨架 / 三段结构不动 / 六节骨架 + 版式一起改」，
+用户回了一句「用户又不知道六个骨架啥意思」。
+
+**原因**：`system.md` 和 `TOOL_RULES` 里本来就是用这几个词描述的，模型照着复述。
+
+- `prompts/system.md` 新增「# 说人话」：给对照示例（说「摘要、进展、数据这几节」，
+  不说「六节骨架」；说「小节标题不居中」，不说「heading 对齐」），列出禁止出现的词
+  （骨架 / 版式引擎 / preset / body / outline / blocks / 词表 / 渲染器）；
+  第 4 条里的「六节骨架」改成「周报最常见的那几节（摘要、进展、数据、风险、下周计划）」。
+- `agents/real_engine.py`：`TOOL_RULES` 同步改写；`REPLY_RULES` 增加一条
+  「讲结构就把节名念出来」。
+- `tools/builtin/doc.py`：工具描述与 `_render_docx` 的 docstring 同步。
+- `skills/doc-layout/SKILL.md`（`skills/` 与 `skills_catalog/` 两份）：「写文档也不会
+  每篇都六节」改成「每篇都长成一个样」。
+
+### 修复（2026-11-08：只有文档大标题居中，一~四级标题改回左对齐）
+
+**现象**：生成的周报在预览里，「摘要 / 本周进展 / 关键数据」每个小节都变成页面中间的
+大黑标题，跟文首的「W46 周报」长得一样大——读者分不清哪一行才是全文标题。
+
+**原因**：Word 的 `Title` 和 `Heading N` 经 mammoth 转成 HTML 后**都落到 `<h1>` 上**，
+而 `.prose-docx h1 { text-align: center; font-size: 24px }` 是按标签写的，于是每一节都被
+当成大标题。这是版式规则写错了一层，不是模型写错了文档。
+
+- `frontend/src/styles/tokens.css`：居中收窄到 `.prose-docx h1.doc-title`（22px）；
+  普通 `h1/h2/h3` 左对齐、19 / 17 / 16px 递减，与大标题拉开一档。
+- `services/doc_render.py`：`heading()` 显式写 `LEFT` + 取消首行缩进（样式级也钉一次，
+  `Normal` 是两端对齐，只改段落会让脚本用样式写的标题飘回去）；`blocks_to_html` 的
+  文档标题改出 `<h1 class="doc-title">`，小节标题从 `h2` 起（原来 4 级会挤成同一个 h4）。
+- `services/docx_utils.py`：`apply_headings()` 同样钉 `LEFT`——模型写脚本用 `docx_utils`
+  生成时，标题不该是另一种排法。
+- `services/artifact_service.py`：兜底预览保留标题层级（`Heading N → h{N+1}`），
+  原来全部压成 `h2`，看不出层级。
+- 技能 `doc-layout`：字号表逐行标「左对齐、不缩进」，新增一条「整篇只有一个元素居中」，
+  自检清单补第 5 条。
+- 测试：`tests/unit/test_doc_render.py` 2 条（docx 对齐、预览只认一个 doc-title）+
+  `src/styles/prose-docx.test.ts` 4 条（直接读 CSS 卡住「只有 doc-title 居中」）。
+
+### 修复（2026-11-08：`PYTHONHOME` 劫持 venv 标准库导致后端起不来）
+
+**现象**：`.venv\Scripts\python.exe -m uvicorn backend.app.main:app ...` 秒退，堆栈里全是
+`E:\lib\...` 路径，末行 `AssertionError: SRE module mismatch`；前端 5173 随即刷一排
+`ECONNREFUSED 127.0.0.1:8000`。**不是代码挂了，是机器上有条用户级 `PYTHONHOME=E:\`**，
+优先级压过 venv 的 `pyvenv.cfg`，解释器拿 A 版本二进制配 B 版本标准库。
+
+定位到的版本差：`E:\` 根目录是 **Python 3.11.9**（`E:\Lib`、`E:\DLLs` 就在那儿），
+`.venv` 是 **3.13.14**。`E:\python.exe` 自己并不需要这个变量（`sys.prefix` 由 exe 位置推导），
+所以它只是纯负担。已删掉该用户变量，实测干净环境启动 → `/api/v1/health` 返回 200。
+
+- 机器侧：删除用户变量 `PYTHONHOME`（原值 `E:\`，如需还原：`setx PYTHONHOME E:\`）。
+- `Makefile`：`unexport PYTHONHOME PYTHONPATH`，避免 `make api` / `make test` 踩同一个坑。
+- `README.md`：启动后端一节补「起不来 ①/②」两段排查（SRE mismatch、端口被占），
+  并点明前端那排 ECONNREFUSED 只是后端没起的连带反应。
+- `KNOWN_ISSUES.md`：新增 #22（现象 / 原因 / 绕过 / 根治 / 排查口径 / 本机处理记录）。
+- `启动开发模式.cmd`、`启动 Office Agent.cmd` 早前已 `set "PYTHONHOME="`，本次未改，只做交叉印证。
+
+### 重构（2026-11-08 第八十九轮：四份格式词表 + 四个版式技能，文档骨架交还给素材）
+
+**背景**：上一轮只给 Word 做了词表，PPT / Excel / 纯文本的「字号、格式、符号」还散在
+各自的 utils 里；技能也只有 `doc-layout` 一份。另外用户指出一个更根本的问题：
+**文档结构不能定死**——「写作文不能每篇都总分总」，骨架和标题都得由这一次的素材决定。
+
+**改法**：
+
+1. **四份词表，一份管一种产物**：
+   - `doc_lexicon` 扩到 29 族字体（含近似替换表 `resolve_font`）、12 套标题刻度、
+     14 种纸型（含 A3/A5/B5/16 开/32 开/横向，认「A4横版」「16开」）、58 类文档
+     （`resolve_doc_type` 认别名、认括号、认不出给默认）、行距 18 档、缩进 0–8 字符、
+     表格样式四档（新增 `zebra` 隔行浅底）。
+   - 新增 `slide_lexicon`：画幅、9 种版式、字号（封面 40 / 标题 36 / 正文 20）、
+     每页 6 条上限、5 套配色；`pptx_utils` 的尺寸与字号改从它取。
+   - 新增 `sheet_lexicon`：数字格式语义名、列名 → 格式/列宽、11 类表；
+     `write_table` 现在**按表头自动套格式**（金额带货币、占比带百分号、
+     `00123` 强制文本），并支持 `sheet_type` 决定冻结首列还是首行。
+   - 新增 `text_lexicon`：折行宽度（76 半角 ≈ 38 汉字）、分隔线、项目符号、
+     章节标记、四级编号、5 种文本布局；`txt_wrap` 默认宽度与 `render_text` 的
+     `【】` 都改从它取。
+2. **新增三份版式技能**：`ppt-layout`（页序 / 一页一个观点 / 六条上限 / 字号配色）、
+   `sheet-layout`（表类型 / 列规范 / 数字格式 / 合计与命名）、
+   `text-layout`（三样分层手段 / 折行 / 常见文本写法）。每份都带八条交付前自检，
+   与 `doc-layout` 一样「规则在技能、词表在 lexicon」。`doc-layout` 同步精简并补上
+   「骨架由素材决定」。
+3. **文档骨架交还给素材**：`_split_named()` 保留每个小节的**原标题与顺序**，
+   `_sections_from_material()` 照它成文——素材写「一、退款率复盘」就是「一、退款率复盘」，
+   素材没写的节不出现（不再写「素材里没有…」）。词表外的中文序号小节也认
+   （`_LOOSE_HEADING`，只认中文序号，避免把 `1. 完成联调` 这种列表项当小节）。
+   六节骨架只在素材连小节标题都没有时兜底，且兜底时**去掉重复句**（带数字的进展句
+   会同时命中「进展」和「关键数据」）。
+4. **标题从素材内容起**：`title_from_material()` 取素材首行（短、不带句读、不是栏目行、
+   不是图注），拼成「素材标题 · 产物类型」；首行是「工作周报」这类通用词时退回素材名。
+5. **提示词与工具描述改口径**：`system.md`、`TOOL_RULES`、`generate_report` 描述统一成
+   「结构由这一次的素材决定，骨架只是兜底」，并点名四份版式技能。
+
+**度量**：后端 1697 passed / 42 skipped（新增 `tests/unit/test_lexicons.py` 19 条 +
+骨架/标题 3 条）；ruff 全绿。实机验证：`write_table` 自动套出
+`@` / `¥#,##0.00` / `0.0%` / `yyyy-mm-dd`；`write_deck` 九条要点自动拆成 6+3 两页；
+素材带自定小节名时生成的 docx 小节标题与素材一致。
+
+### 重构（2026-11-08 第八十八轮：按中文公文习惯补首行缩进、大标题居中，格式词表集中一处）
+
+**背景**：第八十七轮把版式刻出来了，但漏了国内办公文档最硬的三条：正文段首要空两格、
+大标题要居中且必须是全文最大的字、正文默认宋体小四。参考稿（`{0A878F9F…}`、
+`Clipboard_Screenshot`）一眼就能看出这几处不对。另外字号、行距、缩进的值分散在
+`docx_utils` 与 `doc_render` 里各写一份，改一档字号要翻两个文件。
+
+**改法**：
+
+1. **新增 `services/doc_lexicon.py`（格式词表）**：中文号数（初号 42 → 八号 5）、
+   中英字体成对表、行距（单倍 / 1.15 / 1.25 / 1.5 / 1.75 / 双倍 / 固定值）、
+   首行缩进（0–4 字符）、四级标题刻度（report / gongwen / thesis / compact）、
+   页面预设、13 类文档的整套参数，全在这一份；`resolve_size` / `resolve_line` /
+   `resolve_indent` / `resolve_align` 负责把「小四」「一点五倍」「两字符」翻成数值。
+   `docx_utils` 与 `doc_render` 都从这里取，不再各写一份裸数字。
+2. **正文首行缩进 2 字符**：写 `w:ind/@w:firstLineChars="200"`（Word 里「缩进 2 字符」
+   就是它）并补 `w:firstLine` 兜底 WPS；存字符不存 pt——字号一改，缩进仍然是两格。
+   预览同步：`blocks_to_html` 给正文段落加 `.doc-para`，CSS 给 `text-indent: 2em`，
+   预览与下载一致。`compact` 等以信息密度为先的版式不缩进。
+3. **大标题居中、宋体、全文最大**：`Preset.title_align="center"`，`title_font` 走
+   `FONT_ROLES["title"]`；`Preset.__post_init__` 把 `title_size` 顶到
+   「比所有小节与正文都大两档」，只调正文的人不会顺手把标题调小。
+4. **正文默认宋体小四、节标题黑体**：`report` 版式正文 `FONT_BODY`（宋体 12pt）、
+   一级黑体三号、二级黑体四号、三级宋体小四加粗；行距 1.5 倍。
+5. **行距可整篇覆盖**：`generate_report(..., line_spacing="单倍" | "1.15" | "双倍" |
+   "固定值28磅")`，不传跟版式走。
+6. **一整句话被写成 `- ` 时退回段落**：一组条目全是完整句子（≥36 视觉字符且以句末
+   标点收尾）说明作者在写段落，排成圆点会读成清单；混着短条目才仍当列表。
+7. **`doc_lexicon` 随沙箱一起复制**：新增 `UTIL_SUPPORT`，不进提示词的库清单，但
+   必须出现在脚本工作目录——少它 `docx_utils` 一 import 就 `ImportError`。
+
+**度量**：后端 1675 passed / 42 skipped（新增 `tests/unit/test_doc_lexicon.py`）；
+前端 59 文件 1277 passed；ruff / mypy / tsc / prettier / eslint 全绿。
+实机验证：Word 导出样张确认 `Title` 宋体 22pt 居中、`Heading N` 黑体、正文段
+`firstLineChars=200` + 1.5 倍行距；应用内预览与下载件同版式。
+
+### 重构（2026-11-08 第八十七轮：文档版式按预览刻一套，正文交给模型自己写）
+
+**背景**：用户给的参考稿（W45 老板版）是「一句话结论 → 一张进度表 → 一件要他拍板的事
+→ 风险 → 下周承诺」，排版是黑标题、灰副标题、浅灰表头的无衬线商务风。
+而 `doc.generate_report` 生成的是宋体 12pt + 蓝色 Calibri 标题 + 零间距，
+正文固定六节，还带一行「生成时间 ｜ 模式 ｜ 来源」；没有素材时每节各写一句
+「素材里没有…」，一份周报五句「没有」。同一个文件在预览里好看、下载下来难看。
+
+**改法**：
+
+1. **新增 `services/doc_render.py`（版式引擎）**：`parse_markdown()` 切块 →
+   `DocxRenderer` 写 Word、`blocks_to_html()` 写预览，**一份 blocks 两条路**。
+   版式三套（report 默认 / gongwen 公文 / compact 紧凑），字号刻度对齐 `.prose-docx`：
+   标题 20pt、小节 15pt、三级 12.5pt、正文 10.5pt、行距 1.5。
+   细节：标题用内置 `Title` / `Heading N` 样式（Word 导航窗格与 mammoth 才认得出）；
+   一级标题自动编号（一、／（一）／1.／（1），原文自带编号则保留）；
+   表格列宽按内容分（汉字算两格）而不是均分；表头浅灰底 + 跨页重复。
+2. **`doc.generate_report` 支持 `body` / `subtitle` / `layout`**：`body` 收整篇 Markdown
+   （`## ` 小节、`- `／`1. ` 列表、`| 表格 |`、`> 引用`、`**加粗**`），给了就按它排版；
+   不给才退回六节骨架。工具描述、`system.md`、`TOOL_RULES` 都改成「真给人看的稿子
+   必须自己写 body」。
+3. **删掉正文里的机器信息**：docx / preview / txt / md / xlsx / pdf 都不再写
+   「生成时间 ｜ 模式 ｜ 来源」。素材为空时给干净骨架 + 标题下一行「…框架 · 待补素材」，
+   不再每节写「素材里没有…」。
+4. **词表扩容**：`_HEADING_KEYS` 从 30 条到 90+ 条（本周完成／交付情况／下周承诺／
+   行动项／执行摘要…）；`docx_utils` 补 `FONT_H4` / `FONT_QUOTE` / `FONT_CODE` /
+   `PAGE_BRIEF` / `PAGE_MEMO` / `LINE_TIGHT` / `LINE_LOOSE` / `HEADING_SCALE` /
+   `TABLE_STYLES` / `DOC_TYPES`（13 类文档 → 整套版式参数），`apply_headings` 支持
+   `scale=`，`add_table_simple(style=)` 认同义词。新增 `doc-layout` 技能（骨架表、
+   标题层级、字号行距、表格与列表规范、八条交付前自检）。
+5. **思考过程不再报步数**：`ExecutionTrace` 去掉「共 N 步」，失败提示改「N 处没走通」；
+   `PlanCard` 去掉「· N 步」。步数上限 24 → 60，硬顶 60 → 200（`.env` / `.env.example`
+   同步）：它只防死循环，不是「做到第几步就交差」。
+6. **演示产物与真产物对齐**：`mock-run.ts` 的 `MOCK_REPORT_HTML` 换成同一套版式
+   （去掉蓝线装饰与「生成时间」），预览里的 `.doc-lead` 补样式。
+
+**度量**：后端 1662 passed / 42 skipped（新增 `tests/unit/test_doc_render.py` 8 条 +
+无素材/正文两条）；前端 59 文件 1277 passed；ruff / tsc / prettier 全绿。
+实机验证：Word 导出的样张与参考稿版式一致；`?mock=1` 演示流思考过程只显示 `3/3`。
+
+### 重构（2026-11-07 第八十六轮：删掉审批卡这一层，门控按「这一步会动什么」自己判）
+
+**背景**：第八十五轮把默认档的弹卡收窄到「删了回不来」的动作，但卡本身还在。
+实机用下来两条反馈都不满意：
+
+1. **卡片在对话流里太糅杂**。工具流水、思考过程、方案卡之后又插一张带两个按钮的
+   审批卡，一眼看过去不知道哪块是要动手的地方；而且「确认一下」这件事，用户每轮
+   都要点一次，点久了只会闭眼点。
+2. **拦下时挂着「脚本执行失败」的红字**。门控没放行，走的是
+   `tool.finished(ok=False)`，前端一律画成失败；用户看到的是「这个软件跑个脚本
+   老失败」，而真实情况是「它决定先不做」。观感和事实相反，这是最该修的一处。
+
+**改法**：把「审批卡」整层拿掉，把「要不要动手」收回内核——要么按他的话办，
+要么不做并说明；同时把门控与脚本执行结合得更细。
+
+- `backend/app/tools/spec.py`：新增**效果分档** `EFFECT_READ` / `EFFECT_OUTPUT` /
+  `EFFECT_DESTRUCTIVE` 与 `ToolSpec.effect_kind(args)`，取代原来的「写 / 不写」
+  二元判断。**没声明效果的高风险工具按最严档（destructive）处理**——门控认不出
+  这一步会动什么，就没资格替它担保。
+- `backend/app/tools/builtin/code.py`：`_scan_script()` 改成返回
+  `(writes, destructive)`，`_script_effect()` 据此给出三档。新增
+  `_DESTRUCTIVE_CALLS` / `_DESTRUCTIVE_BARE`（`os.remove`、`shutil.rmtree`、
+  `unlink`、`subprocess.*`…），且**先判 destructive 再判写**——`os.remove`
+  同时出现在写词表里，顺序反了删除会被当成普通写盘。`run_python` 改为
+  `effect=lambda args: _script_effect(...)`。
+- `backend/app/tools/builtin/file.py` / `doc.py`：`file.delete` 声明
+  `EFFECT_DESTRUCTIVE`，`doc.generate_report` 声明 `EFFECT_OUTPUT`。
+- `backend/app/agents/policy.py`：`decide_write()` 重写为
+  `decide_write(spec_risk, reading, *, message, effect, mode, continuing)`；
+  新增 `MODE_BARS`（档位只调**放行线**，不再是「弹不弹卡」：
+  谨慎 0.85 / 标准 0.72·0.75 / 放手 0）；新增 `REASON_CONTINUING`
+  （本轮已有产物 → 接着改不再重新授权）、`REASON_DESTRUCTIVE`
+  （动已有文件需 `MIN_DESTRUCTIVE_CONFIDENCE=0.85`）、`REASON_ALL_ALLOW`。
+  删除 `should_ask_authorization()` / `ASKABLE_REASONS`。
+- `backend/app/agents/real_engine.py`：**删掉整段审批流**——
+  `_approval_flow` / `_ask_to_authorize` / `_approval_preview` / `_needs_approval` /
+  `_wait_for_approval` 与全部审批状态位；门控调用改为带 `effect` 与
+  `continuing`；`run.completed` 固定发 `approvals=[]`（字段保留，契约不改）；
+  收尾文案里删掉卡片分支，补 `REASON_DESTRUCTIVE` 的说法。
+- `backend/app/agents/mock_engine.py`：同步去掉审批挂起，直接
+  `_call_tool(doc.generate_report)` → `artifact.ready` → `run.completed`。
+- `backend/app/agents/engine_protocol.py`：删掉 `needs_approval()` 与
+  `IRREVERSIBLE_TOOLS`；`approval_mode` 的定义从「要不要问」改成「信任档位」。
+
+前端一并收敛「失败」的观感：
+
+- `frontend/src/features/workbench/components/ChatStream.tsx`：删掉内联审批卡
+  （`InlineApproval`）与「运行已暂停」提示条；`renderTraceItem(item, retried)`
+  把「同一工具后面成功过」的那次失败标成已重试。
+- `frontend/src/features/workbench/state/selectors.ts`：新增
+  `selectRetriedIds(items)`（原 `ExecutionTrace.supersededIds` 挪到选择器层，
+  顺带把 `ExecutionTrace` 的 react-refresh 告警消掉）。
+- `frontend/src/features/runs/components/ToolCard.tsx`：新增 `retried`——
+  失败描边由 `danger` 改 `warn`，状态写「已重试」，**错误详情收进展开层**，
+  外层只留一句人话。
+- `frontend/src/features/workbench/components/ExecutionTrace.tsx`：`×N 步失败`
+  不再计入被重试覆盖的项——用户关心「东西做出来没有」，不是我们试了几次。
+- 删除 `InlineApproval.tsx` / `ApprovalCard.tsx` / `ApprovalHistory.tsx` 及其测试；
+  `Composer` / `WorkbenchPage` / `approval-modes.ts` 的档位文案改为
+  「谨慎 / 标准 / 放手」，提示改成「拿不准就先不做」。
+
+顺手收掉「这层没了但界面还在」的地方——它们比看起来更坑，因为按了不生效：
+
+- `frontend/src/shared/lib/mock-run.ts`：本地演示流（`?mock=1`）原来还发
+  `approval.required` 并等一个决议，卡没了以后没人能给出，演示会停在生成前。
+  改成直接 `doc.generate_report → artifact.ready → run.completed`，
+  `run.completed.approvals` 固定空数组。
+- `frontend/src/features/settings/SettingsPage.tsx`：撤掉「审批与安全」页签。
+  里面的「审批超时」「需要人工审批的工具」两个开关已经没有任何代码读了，
+  点它等于按一个坏按钮。讲密钥的那段「安全提示」并进「模型与运行」。
+- `frontend/src/features/audit/AuditPage.tsx`：「审批记录」卡片永远空着，
+  删掉；`AuditDrawer` 的说明改成「运行摘要、耗用明细与产物清单」。
+
+**测试**：重写 `backend/tests/unit/test_approval_modes.py` 为「效果 × 档位 ×
+理解层」矩阵（9 条）；`test_real_engine.py` 新增
+`test_delete_without_his_words_is_skipped_not_failed`（拦下是 skipped，
+不是 failed）与 `test_continuation_still_writes_without_a_new_permission`；
+`tests/helpers.py` 的 `approved_flow` 改成一次跑到底；删除
+`tests/api/test_approval_failure.py`，`test_pipeline` 的「全流程一次跑完」
+只断言事件顺序、`approvals == []`。`mock-run.test.ts` 的「审批通过 / 审批拒绝 /
+审批阶段被 abort」三条改成「一次跑到底 / 生成中途 abort」，并显式断言
+**不再出现 `approval.required`**。后端 `1652 passed, 42 skipped`，
+前端 59 文件 `1277 passed`。
+
+### 修复（2026-11-07 第八十五轮：默认档不再为写盘弹卡、审计页删掉两栏自用说明）
+
+**背景**：实机用下来有两个反馈。
+
+1. **每次生成都要点一次「现在做」**。第八十四轮把卡改成了人话，但没改「什么时候
+   该弹」——默认档 `risky` 的名单里还点着 `code.run_python`，于是「标题改成深蓝」
+   这种说得很清楚的话，也要先点一次按钮。点久了只会变成闭眼点，比不弹更糟。
+2. **审计页混进了两栏只给自己看的东西**：「口径对照」那段（运行内 189 次 / 账本
+   29 次，差额来自探测、标题、增强、失败重试……）和「调用账本 · 按用途」那张卡
+   （主循环 / 意图理解 / 连通性探测）。这是开发者对账用的，用户在这里只需要知道
+   「花了多少钱、花在哪」。
+
+**改动**
+
+- `backend/app/agents/engine_protocol.py`：`needs_approval()` 的 `risky` 档改成
+  **只问删了回不来的动作**（新增 `IRREVERSIBLE_TOOLS = {file.delete}`），且不受
+  配置名单影响。写盘要不要做，门控已经按「他这一轮到底让没让你产出文件」逐次判过，
+  放行就意味着这句话本身就是授权——再弹一次卡等于同一件事问两遍。
+  `always_ask` 档照旧逐步问（想全程盯着的人用这一档），`all_allow` 不变。
+- `backend/app/agents/real_engine.py`：`_needs_approval()` 补上这段理由；行为不改。
+- `backend/app/tools/builtin/code.py`：更新模块说明与 `run_python` 注册处注释
+  （「必须命中审批规则」已不准确）。
+- `frontend/src/shared/config/approval-modes.ts`：默认档说明改成「只问删除这类
+  回不来的操作」，`always_ask` 的提示去掉「联网」（没有联网工具）。
+- `frontend/src/features/audit/AuditPage.tsx`：删掉「口径对照」说明段和
+  「调用账本 · 按用途」卡片，连带移除 `PURPOSE_LABEL`、`ledgerPurposes`。
+  金额口径没有被丢掉——它原本就在「消费金额」卡的 hint 里（按官方价重算的估算值）
+  和折线图下的 `price_note` 里。
+
+**测试**：审批链路自身的用例（`test_pipeline` / `test_semantics_runs` /
+`test_approval_failure` / `test_b3p` / `test_smoke` / `tests/helpers.start_run`）
+原来靠默认档弹卡，现在显式传 `approval_mode="always_ask"`——它们测的是卡片怎么发、
+批了怎么继续、拒了怎么收尾，本来就该在自己的档位上测。
+`test_approval_modes.py` 的 `risky` 一行改写为「只问不可逆动作」，
+`test_approval_mode_api.py` 新增「默认档不弹卡 / always_ask 仍弹卡」两条。
+
+### 修复（2026-11-07 第八十四轮：卡片说人话、只读脚本不再惊动人）
+
+**背景**：实机跑「你看着调一下吧，别太花哨」，弹出来的卡是「需要你确认 / 执行 Python /
+高风险 / 即将执行 code.run_python / Agent 预审：建议看过脚本再批」。他刚把决定权交
+出来，卡片却像在质疑这句话，而且整张卡没有一句是人话。
+
+**根因有三层**：
+
+1. **卡面是第三人称的技术描述**：`action` 只有工具名 `code.run_python`，界面把它翻成
+   「执行 Python」；「我理解的是」只写在授权卡上，常规审批卡根本没有，他连自己在批
+   什么都看不见。
+2. **只读脚本也要审批**：门控已经按「这一次会不会写」区分了读写，审批却仍按工具名
+   一刀切，于是 `os.listdir` 看一眼目录也要他点一次「批准」。
+3. **授权转移的句式漏在词表外**：「你看着调一下吧」被判 `authorized/0.62`，没过放行线
+   （0.72），又没被认成祈使句——既不放行、也不弹卡，界面上只剩一句「没有跑脚本」。
+
+**改动**
+
+- `backend/app/agents/intent.py`：`_HANDOVER_RE` 补「你看着调/改/弄/来/做/处理/安排」、
+  「你拿主意 / 你说了算 / 你安排 / 你做主」、「看着来吧」。
+- `backend/app/agents/real_engine.py`：
+  - 新增 `_approval_preview(ctx, spec, args, *, kind)`，两种卡（授权 / 审批）共用；
+    `preview` 带 `action`（人话动词）、`kind`、`authorized`、`intent`，`impact` 改成
+    「会改动工作目录里的文件，同名产物会被覆盖」。
+  - `_needs_approval(spec, args)`：声明了 `mutates` 的工具按这一次判断，只读不弹审批。
+  - 审批卡的 `message` 不再出现工具名：已授权时「按你说的跑脚本，点一下就开始」，
+    否则「这一步要跑脚本，确认后我再动」。
+- `frontend/src/features/runs/components/ApprovalCard.tsx`：抬头分三档（要我现在做吗 /
+  按你说的做这一步 / 需要你确认），角标由「高风险」换成「会写入文件」，主标题用
+  `preview.action`，已授权时不再显示「Agent 预审」（那时问题不是风险，是确认），
+  按钮改「现在做 / 先不做」。
+- `policy.should_ask_authorization()` 保持只看句子：试过把「unsure + authorized」也
+  纳入，实测会把「我想整理成摘要」问成「要我现在做吗」，已撤回。
+
+**验证**：实机一条链路跑通——「你看着调一下吧，别太花哨」→ 卡（按你说的做这一步 /
+会写入文件 / 跑脚本 / 我理解的是：…只动顶部「W45 周报」这一行…）→ 点「现在做」→
+产出《W45周报(标题15pt深红).pdf》，¥0.03。后端 1713 passed / 42 skipped，前端
+1284 passed，ruff / tsc / prettier 全绿。
+
+**同轮发现并修掉的漏判**：「标题改成深绿」那次没弹审批直接落盘。查日志发现
+`mutates=True` 但 `needs=False`——脚本用的是 `PdfWriter.write(out)` / `doc.build()`，
+这两个落盘入口都不叫 `save`，词表里没有，于是被判成只读，门控和审批一起放行。
+`tools/builtin/code.py` 补了 `write`（排除 `sys.stdout/stderr`）、`build`，以及
+`_WRITE_CTORS`（`PdfWriter` / `PdfDocTemplate` / `Workbook` / `Presentation` 这类
+「构造即写」的类；`Document()` 无参算写、`Document(path)` 算读）。用库里 80 段
+历史脚本重算：「产出了文件却判成只读」由 1 条降到 0 条。
+
+### 修复（2026-11-07 第八十三轮：被门控拦下时，把选择权交回用户）
+
+**现象**：他说「你把标题改成红色」，卡片显示「没有跑脚本：他还在商量，没有拍板」。
+既没做事，也没给他一个能点的入口——他只能再说一遍。
+
+**为什么以前这样**：门控只认「他拍板了没有」。理解层判 `proposed`，门控就静默跳过，
+把一句说明回给模型。这在"我还在琢磨"时是对的，但在"他已经明确下令"时是说不过去的：
+指令就写在句子里，缺的只是「现在做」这一个确认。
+
+**改法**：不猜、也不吞，问一句。
+
+- `policy.should_ask_authorization(reason, message)`：只在
+  `not_committed / unsure / long_message` 且 `order_verdict(message)` 命中时返回真。
+  这里不拿祈使句去**授权**（它认不出范围：哪份文件、哪一段），只决定**要不要问**。
+  `hold` / `retracted` 永远不弹卡——他已经说了「先别」，再问就是没听懂人话。
+- `RealEngine._ask_to_authorize()`：复用审批通道（落库 + `approval.required` + 心跳），
+  卡上写「要我现在跑脚本吗？」，`preview.intent` 摊开它理解的意图，批准就抬成
+  `authorized` **并跳过本次审批**（同一件事问两遍，他只会觉得系统没记住他的话）。
+- 答完的三种结局都不算失败：拒绝 → `authorization_declined` 并按「已跳过」记一条、
+  本轮关闸；超时 → `authorization_timeout`、运行继续；通道坏 → 按没同意处理，不终止。
+- 被拦下的卡片摘要统一改成第二人称（`_gate_card_note()`）："这一步先没动：还没听到
+  你说动手"。不再出现 `reason_label()` 的第三人称（"他还在商量"），也不再有任何
+  「失败」字样——这一步根本没跑，谈不上成败。
+- `approval_mode=all_allow` 下不弹卡：那是他明确说过「别停下来问我」。
+
+新增 3 条护栏：明确祈使句 → 只弹一张卡且批准后真的执行；拒绝 → 不算失败、不弹第二遍；
+拦下摘要不含「失败」。另外两条旧用例换成商量句（祈使句现在走另一条路）。
+
+### 修复（2026-11-07 第八十二轮：只读脚本不再被授权门控拦下）
+
+**现象**：模型想量一下 PDF 里的标题字号，卡片显示「没有跑脚本：他还在商量，没有拍板」。
+
+**根因不是理解层**：那个脚本是 `import pdf_utils` + `read_report` + 打印签名，一个字节都
+不写。是门控按**工具名**判风险——`code.run_python` 注册成 `risk=high`（它能生成文件），
+于是「读」也被算成「写」。同一个工具既读又写，按名字一刀切就必然误伤，而读被拦的代价
+是模型连量个尺寸都要先跟用户要授权口径。
+
+**改法**：把「这一步会不会写文件」下沉到**单次调用**。
+
+- `ToolSpec` 新增 `mutates: Callable[[args], bool]`，`mutates_files(args)` 判不出来时
+  按「会写」处理；默认仍由 `risk` 推出来，其余工具的语义一格没变。
+- `code.run_python` 提供 `_script_mutates()`：AST 扫脚本，`open(..., "w"/"a"/"x")`、
+  `Path.write_*`、`save()`、`to_excel()`、`make_pdf()`、`shutil.copy`、`os.remove`、
+  `exec` 这类改动才算写；读报告、查签名、打印统计算读。语法错误、模式是算出来的，
+  一律按写办。
+- 这个谓词只影响**授权**，不影响审批：`run_python` 仍是 `risk=high`，「能不能跑代码」
+  和「他让你产出文件了没有」是两个问题。
+
+顺手把两处别的地方也收了：
+
+- 输入框占位改成「正在做，有补充就说…」「等你确认，也可以先写下一条…」——原来那句
+  「发送后会排进队列，跑完自动接着执行」把内部机制念给用户听。
+- 工具描述里写明：只读脚本随时可以跑，会产出文件的才需要他已经同意动手。
+
+验证：25 条正反例（含 `pdfplumber.open(路径)`、`Path.open("w")`、`str.replace` 这类
+同形不同义的）零误判；用库里 42 段真实脚本交叉验证，「产出文件却判成只读」为 0。
+
+### 修复（2026-11-07 第八十一轮：说「你生成吧」就该动手、脚本文件名对不上、文字不再整段蹦出）
+
+三件事都来自同一晚的实测截图。
+
+**一、用户说了「你生成吧」，它回「你说『就这样』我就出」**
+
+理解层把这句话判成 `proposed`（还在商量），于是 `delivery=draft`，提示词要求
+"最后问一句"，门控也在写工具前拦了一道——界面上就是「执行 Python 没有跑脚本：
+他还在商量，没有拍板」。用户的原话是「我需要你生成的时候你按我的意思来执行就行，
+不要非得按他的要求来」。
+
+而 `commit_verdict("你生成吧")` 本来就是 True。「生成吧 / 出吧 / 就按这个」这类
+短语逐条排除了否定、假设、引述、句尾疑问，是一张白名单；**是模型的犹豫把它盖住了**。
+
+修法是加一道与 `apply_hold` 对称的校正 `apply_commit()`：
+
+- `apply_hold` 往下压（他说「先别」），`apply_commit` 往上抬（他说「做吧」）；
+- 抬档要两个前提：**有上文**（短句里的「这个」得有指代对象）+ `commit_verdict` 命中；
+- 顺序是先压后抬：「先别生成吧」白名单不成立，压完就停住；「先别管格式，直接生成吧」
+  会被抬回来——和判据里"明确指令优先于叫停"的约定一致。
+
+顺带改了两处话术：`_authorization_note` 明令模型**不要索要确认口令**；
+`READING_RULES` 里补上「你生成吧」这类带语气词的短命令 = 拍板，并单列一节
+「不要向用户要口令」（只有缺一样不做会做错的信息才问）。
+
+**二、脚本 `FileNotFoundError`，连撞两次**
+
+对出来的真实脚本：产物登记名是 `W45周报(标题红色)(2).pdf`（仓库去重加的 `(2)`），
+而 `out/` 里始终是 `W45周报(标题红色).pdf`。模型拿登记名回 `out/` 里读，必然找不到；
+第二次换了个名字再猜，又找不到。
+
+- `outputs` 每条加上 `workspace_file`（工作目录里的原名），工具描述同步说明 `(2)` 的来历；
+- `files` 现在也能点名**本次运行刚生成的产物**（按登记名或原名都认），复制进 `in/`；
+- 路径类失败时把 `in/`、`out/` 的真实文件名一起回给模型，别让它一个名字一个名字地猜。
+
+**三、正文整段蹦出来**
+
+`_stream_text` 分片之间是 `await asyncio.sleep(0)`——所有片子在同一帧发完，浏览器
+合成一整块。改成 24ms/片（约 500 字/秒），并按 1.8 秒的总预算自动加速，长文不会
+因为片数多而拖成"卡住"。
+
+**四、顺手收紧两处观感**
+
+- 被门控拦下 / 等不到审批的工具卡不再画成红色失败（`skipped` 单独一档，显示「已跳过」），
+  `思考过程` 的「×N 步失败」也不再把"有意跳过"算进去——那不是故障，是我们替他把了道门。
+- 输入框占位文案：「任务运行中：发送后会排进队列…」→「正在做；你接着说，这条做完就接上…」。
+
+### 修复（2026-11-07 第八十轮：收尾不再用一句话糊住所有原因）
+
+第七十九轮修的是「问句被吞」，这一轮修的是它的邻居：**这一轮确实没话说时，回的那句话
+和真实原因对不上**。原兜底只看三件事——有产物、说过话、是不是聊天：
+
+```python
+if not self._emitted_text:
+    if tool_ctx.artifact_ids: ...          # 报文件名
+    elif last_text: final_text = last_text # ← 中途旁白被当成结论
+    elif delivery == DELIVERY_CHAT: "这次没接上话，你再说一遍？"
+    else: "这轮没能给出答复，麻烦重试一次。"
+```
+
+两个后果都在线上成立：
+
+- **半句话冒充结论**。模型说「我先读一下这两份材料」然后被上限截断，`last_text`
+  就是这句旁白，于是它成了这一轮唯一的回答。用户看到一句正常的话，以为事儿做完了。
+- **该说明白的说成「故障」**。写操作被门控拦下（他还没拍板）、审批卡片根本没发出去，
+  这两种都不是故障，重试一百次结果一样，但兜底让他「麻烦重试一次」。
+
+改法是把判断从「有没有说过话」换成「为什么停」：`_closing_text()` 保留 `last_text`
+（它说过的话照给），后面用 `_closing_note()` 追加一句原因；原因按**越具体越靠前**排：
+
+| 情形 | 那句话讲什么 |
+| --- | --- |
+| 审批卡片没发出去 | 这一步要你先确认，但卡片没发出来 → 原话再发一次就行 |
+| 门控没放行 | 按 `gate.reason` 分四句：先别动 / 已撤回 / 消息太长 / 还没到落盘那步 |
+| 连续空转（`no_progress`） | 我在同一个动作上绕了几圈 → 请他说清哪份文件、哪一段 |
+| 到上限 / 触顶（`max_steps`、`token_budget`） | 还没收尾，剩下的没做完 → 说一声「继续」 |
+
+仍然一条铁律：**这些句子里不出现步数、上限、预算、token**（`test_max_steps_stop_reason`
+与 `test_user_visible_budget_wording_stays_out_of_the_engine` 继续钉着）。
+
+配套加了两个状态位：`_approval_unavailable`（累计，**不复位**——`_approval_failed`
+会被下一次工具调用清掉，坏过一次就永远说不出来了）与 `_last_gate_reason`
+（`_write_blocks` 只记次数，记不下原因）。
+
+新增三条护栏：`test_step_stop_keeps_what_it_said_and_admits_it_is_unfinished`、
+`test_blocked_write_says_why_it_did_not_land`、
+`test_approval_unavailable_note_blames_the_card_not_the_user`。
+
+**这一轮明确不改的两处**：`_emitted_text` 仍是布尔量（改判据会牵动所有收尾分支，
+收益不抵风险）；thinking 决策行一条不删——每条都是模型真实的取舍，删掉等于替它编过程。
+
+### 修复（2026-11-07 第七十九轮：追问被吞、调用账本落地、默认回 real）
+
+**一、理解层问了一句，引擎一个字都没说**
+
+线上现象：用户连发「改成红色」「你咋不做修改」「你咋不做修改」，三条都等不到回应，
+直到「你好」才收到一条。看起来像卡死，实际每次调用都成功、都扣了钱。
+
+从数据库里对出来的：那三条 run 都是 `completed`、有 2200 左右的 input tokens，
+但 `run_events` 里**只有 `run.started` 和 `run.completed`，中间一条 `message.delta`
+都没有**，`stop_reason=awaiting_user`。
+
+根因在 `RealEngine.run()` 的早退分支：
+
+```python
+if reading.needs_confirm:
+    yield EngineEvent(RUN_COMPLETED, ... stop_reason="awaiting_user")
+    return          # ← reading.question 从没被发出去
+```
+
+理解层已经想好了「缺什么、该问什么」（`reading.question` 就有那句问话），
+引擎也判了「先问一句、这一轮不动手」，最后**唯独没把这句话说出来**。
+注释写的是「先问一句」，代码做到的是「沉默地问」——那等于没问。
+
+修法是把这个分支接回正常的回复通道：`_stream_text(..., channel="reply")`，
+问句进对话流、进 messages 表。另外补一句兜底：万一 `question` 为空，
+用一句通用追问，**绝不允许什么都不说就结束**。
+
+> 顺带解释一个反直觉的数据：失败的 run `input_tokens≈2200`、成功的 `≈6300`。
+> 差的不是模型，是**有没有进主循环**——2200 是理解层那份短提示，6300 才带完整
+> system prompt + 工具表。
+
+新增两条护栏：`test_confirm_question_reaches_the_user`（问句必须出现在
+`message.delta` 里，且不进主循环）、`test_every_normal_run_says_something`
+（参数化：追问 / 闲聊两种路径，收尾时都必须有一条 `channel=reply` 的 `message.completed`）。
+
+**二、`model_calls` 表：把 run 外的钱也记上**
+
+上一轮把审计页的「请求次数」改成了运行内已记账的 153 次，解决了「拿运行数冒充请求数」。
+但这仍然回答不了「为什么控制台是 1909 次」：
+
+- 连通性探测、会话标题、提示词增强、技能起草 —— **不属于任何一次 run**；
+- 限流重试、`max_tokens` 截断后的放大重试 —— 失败的请求也计费，但没有 usage 可记。
+
+新增 `model_calls`（迁移 `0004`），逐条记录每次真正发出去的请求：
+
+| 字段 | 为什么需要 |
+|---|---|
+| `run_id`（可空） | 空值本身就是事实：账本里有一半请求不属于任何运行 |
+| `purpose` | engine / reading / probe / title / enhance / skill —— 回答「钱花在哪」 |
+| `status` | `failed` 也计入次数（对面收了），金额记 0（没 usage，硬估只会更乱） |
+| `request_id` | 拿去和供应商控制台逐条对 |
+| `attempt` | 同一次逻辑调用的第几次请求（预算放大重试会发两次） |
+
+记账点放在 **`ModelProvider.chat` 的每次 HTTP 回执**，不是 `ModelRouter`：截断重试
+发生在 provider 内部，按上层记账会稳定地少算一半。用途通过 ContextVar 传递
+（`core/call_journal.py`），所以 provider 不需要知道「这是主循环还是标题生成」；
+`run_id/thread_id` 由 `RunService._produce` 在 task 入口绑定，并发会话不串账。
+
+金额**写入时不算**：汇总时按现价重算（与 `UsageService` 同一口径），否则价格表改一次，
+历史账就自相矛盾。失败行金额恒为 0。
+
+`UsageOut` 新增 `ledger` 字段（`UsageLedgerOut`），与 runs 口径**并列**而不是替换：
+「这次运行花了多少」和「这个 Key 一共发了多少请求」是两个问题，混成一个数只会继续
+对不上。`ledger.since` 给最早一条记录的时间——**历史请求补不回来**，界面必须说清
+账本从哪一刻开始完整。
+
+审计页加「调用账本 · 按用途」卡片（横向占比条 + 失败次数 + tokens + 金额），
+并把「口径差在哪」那段静态说明改成数据驱动：直接写出「运行内 N 次 / 账本 M 次 /
+差额来自哪里 / 账本自何时起完整」。
+
+**三、默认引擎改回 real**
+
+`.env` 与 DB settings 两层同时改（DB 优先级更高，只改一边不生效）：
+`ENGINE=mock → real`、`MOCK_MODE=true → false`。验证：`mode=real`、
+`engine_effective=real`、`degraded=false`，真实请求能正常出结果。
+
+**度量**：后端 `test_call_ledger.py` 新增 8 条、`test_real_engine.py` 57 → 62；
+前端审计 11 条、tsc 干净；契约快照与 `schema.d.ts` 已重新生成。
+真实链路验证：同一会话里 `probe`（无 run_id）/`reading`/`engine` 三种用途各记一条，
+`/usage/summary` 返回的 `ledger.by_purpose` 与之一一对应。
+
+### 变更（2026-11-07 第七十八轮：步数不再甩给用户、审计口径说清、开发默认回 mock）
+
+**一、到步数上限时给用户发一句「你接着说」，是把自家预算变成用户的活**
+
+`real_engine.py` 原来有两处往聊天流里注入预算台词：主循环触及 token 预算时
+「本次运行已消耗 N tokens，超过预算…」，循环跑完档位步数时「这一轮到步数上限了…
+还要接着改的地方你说一句，我继续」/「这轮步数用完了还没收尾」。用户要的是事情做完，
+不是替我们数步数，更不是让他来推下一步。
+
+改法不是换个委婉说法，是把停止线挪走：
+
+- 两处注入全删；`stop_reason` 与结构化日志保留（`run_step_cap` / `run_token_budget`
+  / `run_no_progress`，带 `skip=no_user_note`），排障照旧可查。
+- 主循环改成跑全局上限 `_max_steps()`：默认 8 → **24**，硬顶 12 → **60**。
+  `_max_steps_for()` 的分档步数降级为「起步预算」，跨过它只记一条
+  `run_auto_continue` 日志，**自动续跑不打断**，直到模型给出不带工具的最终答复。
+- 放开车之后必须有刹车：连续 4 步「同样的工具调用 + 同样的旁白」判空转，提前收尾
+  （`no_progress`）。判据是**有没有新信息**，不是步数。
+- 真一声不吭时，兜底文案从「你说下一步怎么走，我接着来」改成「这轮没能给出答复，
+  麻烦重试一次」。
+- `.env` 的 `MODEL_MAX_STEPS` 同步 8 → 24（它优先级高于代码默认值）。
+
+> 与第七十六轮的取舍：那轮按用户要求做了「READ 档放宽、WRITE 档维持上限」。这轮
+> 用户明确「压根不能有步数」，档位差异不再作为停止线，只留作日志与封顶计算。
+> 真实模式放开步数会增加 token，所以默认给 24 而不是硬顶 60；切 mock 后不产生费用。
+
+**二、审计页「API 请求次数」填的是运行数，跟官方账单差一个数量级**
+
+实测数据库：70 次运行（56 真实 / 14 mock），运行内记账的真实请求 **153 次**、
+1,104,835 tokens、按现价重算 ¥0.43；DeepSeek 控制台当日 1,909 次请求、
+4,039,120 tokens、¥2.72。三个数三个口径，直接对比没有意义：
+
+- 审计按 **run 聚合**，只含运行内**成功**的调用；官方按 **API Key 发出的每一次请求**
+  计，还包括连通性探测（`probe_chain` 的 ping）、会话标题、提示词增强、技能起草这些
+  run 外调用，以及超时重试。
+- 原来卡片写「API 请求次数」却填 `usage.runs`，是标签与数据不符；「按模型」里的
+  「请求 N 次」同样是运行数。
+- 时间范围也不同：审计是「近 30 天」，控制台那张图是「当日」。
+
+改动：`UsageOut` 新增 `calls`（运行内已记账请求数），`UsageService` 从
+`run.extra.usage.calls` 汇总；前端卡片改成「已记账请求」并显示 `calls`，hint 给出
+运行数与 mock 数；「按模型」改成「运行 N 次」；金额卡标注「非账单金额」；指标卡下
+加一条口径说明。`pricing_note()` 固定报**闲时基准价**并说明高峰翻倍（以前按「当前
+时段」报单价，用来描述历史区间是错的）。契约快照与前端生成类型同步重新导出。
+
+> **没做的**：全量调用账本（把探测 / run 外调用 / 失败重试也持久化成一张表）。那才能
+> 让未来的数字真正贴近账单，但要加表 + 迁移，而且**历史请求补不回来**——已发生的
+> ¥0.43 vs ¥2.72 不会因为改代码变一致。
+
+**三、开发阶段默认回 mock**
+
+`config.py` 的默认 `mock_mode=True` 一直被 `.env` 和 **DB settings 表**双重覆盖成 real
+（`engine=real` / `mock_mode=false`），所以每次启动都在真实调 DeepSeek。两层都改回 mock：
+`.env` 的 `ENGINE=mock` / `MOCK_MODE=true`，以及 DB 里同名的两行。设置页仍可随时临时
+切回真实模型（热生效，不用重启）。
+
+**度量**：后端全量 **1687 passed, 42 skipped**（`test_real_engine.py` 57 → 59：
+新增 2 条 + 扩展 1 条；`test_pricing.py` 8 → 9）、前端 **1284 passed**；
+ruff check/format、契约快照 `--check`、前端 tsc 全绿。顺带修了 `test_core.py` 里
+读本机 `.env` 断言「默认档」的脆弱用例——改配置不该让归一化测试变红。
+
+### 变更（2026-11-07 第七十七轮：意图层补「直接下令」维度——记目标，不开门）
+
+**问题**：用户问「是不是该把词表的文字密度提高，让命中率更高」。先用
+`tests/data/utterances.jsonl` 量了一遍：45 条 `authorized` 里 `commit_verdict`
+只认出 7 条（16%），误判 0。把 38 条漏判逐条铺开，**没有一条是"少了一个词"**：
+它们主要是直接下令（「把标题居中」「删掉第二段」「把这三份合并成一个文件」），
+而 `_STRONG_COMMIT` 收的全是**决策陈述**（就按这个 / 直接生成 / 落盘）。
+这是少了一整个维度，不是密度不够——往词表里加 5 个最常见的词只能打捞 7/38，
+且那 5 个词是照着这批语料挑的，换一批就废。
+
+**加的是句式，不是词**：`_IMPERATIVE_RE` 收两种有限句式——处置式
+（`把 X 怎么样`）与动宾式（`改成 / 删掉 / 读一下 / 合并成 …`）。实测在 38 条
+漏判上覆盖 17 条，加词那条路是 7 条。
+
+**但补法不是把 `commit_verdict` 加宽**。「把这份材料整理成周报」被判 False
+是 `test_commit_verdict_table` 里有意写下的立场：它只是"描述要做的事"，
+没说"就做"。真正的答案是**第二个问题**：新增 `order_verdict()` 问
+「他有没有让我做」，与 `commit_verdict` 的「他决定了没有」并列。
+
+**用途只有一处，而且不给权限**：`fallback_reading`（理解模型不可用时）把
+`order_verdict` 的命中写进 `goal`，`commitment` 仍然封着。理由是既有的
+`test_fallback_never_guesses` 早就写清了——祈使句缺的不是语气，是**范围**
+（哪份文件、哪一段），判断范围是否唯一是理解层的活，兜底没人替他确认，
+放行就是对着猜出来的文件动手。我第一版直接把 fallback 判成 authorized，
+正是被这条用例挡下来的。
+
+**顺带修好三处**（都是加规则时自己踩出来的）：
+
+1. 语料里「这几份材料我想整理成摘要，你觉得先动哪份」被 `整理成` 命中判成下令
+   ——现在是真误判。加一道：整句在征询（`advice_verdict`）时不算下令，
+   征询会笼罩整个句子，不看动作词落在哪。
+2. 「把标题居中**吧**，如果领导同意的话」的条件从句没拦住：短语本身不含语气词，
+   `_clauses_after` 把「吧」当成了下一个分句，真正的条件句退到第二格看不见。
+   现在把紧跟的语气词一起吃掉再查。
+3. 「你看着办吧」被判成**征询**——`_ADVICE_RE` 里收了「你看着办」。那是把决定权
+   交出来，属于授权；征询会压掉拍板信号，一句授权被拖成一轮反问。摘掉，
+   改由 `_HANDOVER_RE` 认（「你看着办 / 随便哪个都行 / 听你的」）。
+   另 `_POST_DEFER_RE` 补「先放放 / 搁一搁 / 往后放」，「把标题居中这事儿先放放」
+   不再算下令。
+
+**度量**（`tests/data/utterances.jsonl`，114 条）：
+
+| | 召回 | 误判 |
+|---|---|---|
+| `commit_verdict`（写盘判据，未改） | 7/45 = 16% | 0 |
+| `order_verdict`（记目标用） | 24/45 = 53% | 0 |
+
+兜底场景在 45 条真授权上「记住目标」从 7 条升到 24 条，**实际放行写盘仍是 7 条**，
+非授权被放行仍是 0 条。另跑 22 条对抗样本（条件、疑问、引述、否定、叫停、
+意愿表达）全对。
+
+**度量**：后端 1677 → **1684 passed**（新增 `test_intent.py` 5 条、
+`test_reading.py` 1 条）；ruff check + format 干净。
+
+> 说明：这轮提升的是**兜底场景下的诉求命中**（理解模型挂了时，模型知道
+> 用户要什么，而不是反问一句）。日常链路由理解层读上下文，不经过这两个函数
+> ——那条路上的命中率在 `reading.py` 的提示词与判据，不在词表里。
+
+### 修复（2026-11-07 第七十六轮：兜底叠两把钥匙、提示词收成两段式、步数按只读/写分开）
+
+**现象**：线上仍能见到四类错误行为——文件乱生成、卡死、提示词冲突、逻辑逃逸。
+逐个定位到三处结构问题。
+
+**一、兜底只看一句话就补文件**
+
+`_reliability_fallback()` 原来只判「话里有没有动手指令或模型有没有承诺」。
+一句话够不上「他确实要交付」：`就按这个格式改标题` 含 `就按这个`；
+`先别生成吧` 的一小部分也已经靠位置检查挡掉，但挡不干净。反过来，
+把 `authorized` 当唯一凭据也不成立——「跑个脚本统计字数」同样判成 authorized，
+于是补出一份周报。
+
+改成**两把钥匙同时转到底**：`marker`（命中的动手指令/承诺）**且**
+`reading.commitment == authorized`。`proposed` 直接跳过——他还在商量，
+兜底补动作等于替他拍板；`none` 同理。`hold`（先别/我只是问问）与
+`model_refused`（模型说做不了）仍在前面拦一道。
+
+同时把日志补成可复盘的：每次都带 `marker`（命中的短语**原文**）与
+`skip`（`no_marker` / `hold` / `proposed` / `no_commit` / `model_refused`），
+事件名按 skip 分列；`core/logging.py` 的 `_EXTRA_KEYS` 增加 `marker` / `skip`，
+JSON 日志里可以直接筛 `marker=直接生成`，不用全文检索 message。
+为此 `intent.standing_phrase()` 把「命中的短语」作为一等返回值
+（从 evidence 里反抠引号很脆——短语本身就可能带引号）。
+
+**二、提示词拼接：稳定段与易变段混在一起**
+
+`_initial_messages()` 一次到底地拼十几段，每轮变化的（素材依据、路由规范、
+历史要点、授权状态）散落在中间。后果有两个，正好对应线上看到的两种症状：
+缓存前缀每轮作废；以及**规则互相冲突**——中间插一句「本轮有素材」之后，
+后面又接「用户要文件就落盘」，模型看到的是两句打架的话，只能挑一句执行，
+表现就是行为忽左忽右。
+
+拆成两个函数，边界即规则：
+
+- `_stable_system(ctx, delivery)`：人设 + 本档规则，只放「按档位固定」的内容。
+- `_turn_tail(ctx, delivery, reading)`：**system 的最后一节**，只放每轮会变的
+  内容，顺序固定（依据 → 路由规范 → 历史要点 → 授权状态）。
+  函数上写了强约束：只许往里追加，禁止挪回稳定段，也禁止在它之后再拼东西。
+
+配套两处：
+
+- `reading.restate` 注入前过 `_clip_restate()`（`RESTATE_PROMPT_LIMIT = 120`，
+  超长补「…」）。它是第二道闸——`reading.GOAL_MAX_CHARS` 只在解析时裁，
+  而 `TurnReading` 也能由测试、旧调用方、确定性兜底直接构造。
+- 商量档对 `TOOL_RULES` 做**局部覆盖**：`DRAFT_TOOL_OVERRIDE` 紧跟在
+  `TOOL_RULES` 之后，明写「本回合禁止调用任何写文件工具，即使需求提到产出文件，
+  仅输出方案文本」。只切档不改工具约定是不够的——那一大段里「用户要文件就调
+  doc_generate_report」还在生效，模型读到「周报」两个字就照那条办。
+
+**三、步数不区分只读与写**
+
+`read` 与 `draft` 原来共用 `min(3 + 份数//2, 6, max_steps)`：只读档被压到 6 步，
+比交付档（8 步）还紧。方向反了——只读不落盘、不动用户文件，多跑几步只花几毛
+钱 token；而它跑不完的代价是模型拿前两份的内容把第三份「补」出来，
+「没读到」写成「没有」，从成稿里根本看不出来。
+
+现在：`read` = `2 + 2×份数`（封顶 `model_max_steps`）、`draft` = `3 + 份数`
+（同封顶）、`deliver` 维持全局上限。只读档的上限不再低于写档。
+
+**度量**：后端 1669 → **1678 passed**。新增用例 9 条：proposed 不补 / none
+不补 / 两把钥匙齐了才补 / 日志带 marker 原文 / 稳定段边界 / system 逐字可复现 /
+复述截断 / 只读档不紧于写档 / 商量档覆盖生效；另有 `standing_phrase` 直测 1 条。
+ruff check + format 干净。
+
+**主动变保守的一处**：`proposed` 档现在完全不做兜底。以前「他已经说了方向、
+模型也确实漏交付」这种情况会补一份；现在改成把方案说出来等他点头。
+理由是这一档补错的概率高于漏补——漏补他再说一句就行，补错要删文件、还要解释。
+
+### 修复（2026-11-07 第七十五轮：审批通道故障不许终止运行 + 门控/意图层六处补漏）
+
+**现象一（实测）**：跑真机时审批端口自己抛异常，整轮运行直接没了——用户看到一句
+「服务内部错误」，前面读过的素材、写好的草稿全丢。原因是 `_approval_flow` 里
+`approval_gate.create()` 与 `pending.result()` 都没有保护：异常从 `run()` 的异步
+生成器里冒出去，被 `run_service` 兜成 `INTERNAL`。审批是个**外部依赖**（落库 +
+内存事件 + 前端卡片），任何一环坏都不该有权力终止一轮工作。
+
+**做法**：审批故障一律降级成「没得到同意」，而不是「运行失败」。
+
+- `create()` 失败 / 端口未接入 / 返回对象没有 id → `tool.finished(ok=False,
+  error.code=APPROVAL_UNAVAILABLE)`，工具不执行，运行继续，模型收到一句
+  「审批通道暂时不可用，这一步没有执行，不要换工具重试」。
+- `wait()` 失败 → 同上。`_wait_for_approval` 的返回值从 `(decision, heartbeat)`
+  扩成 `(decision, heartbeat, failed)`：超时（产品行为，仍 `run.failed`）与故障
+  （意外，不终止）从此分开。取消后的任务现在会 `await` 一次，不再留下
+  "Task exception was never retrieved" 冒充事故。
+- `ApprovalService.wait()` 同样不许抛：`repo.get()` 炸了按「没有决议」返回；
+  `timed_out` 标记写在 `except TimeoutError` 里，**它自己失败会盖掉真正的超时结局**
+  ——现在吞掉只记日志（标记是给审计看的，不是流程用的）。顺手删了只写不读、
+  还会无限增长的 `_timed_out` 集合。
+- `mock_engine` 是同一条等待链，一并加固（演示模式最容易撞上它）。
+
+**现象二**：门控只看理解层给的 `commitment`。模型读错一次，它答「已授权」就照写。
+可有些话是**白纸黑字**的：「先别生成吧，我就是想问问」「我点头了再落盘」「算了」。
+
+**做法**：`decide_write()` 加三道只做减法的否决——`hold` / `retracted` /
+`long_message`，全是「否决」不带「授予」。放行一次的代价是一份没人要的文件，
+多问一句的代价是半句话。另外三处硬化：
+
+- 认不出的 `spec_risk`（`High`、空串、`medium`）一律按 high 办。以前 `!= "high"`
+  就放行，一个拼写错误就能把门拆了。
+- 消息超过 1200 字（三倍分析窗口）时，授权的把握门槛从 0.72 抬到 0.85。
+  400 字只是开头被切掉一点，理解层读的是全文；到三倍窗口就是「整篇材料 + 一句话」，
+  「这份材料想整理成周报」很容易被读成「他要我整理」。
+- 拦到上限（`MAX_BLOCKS_PER_RUN`）后本轮写工具整体关掉（`_write_disabled`）：
+  模型不会因为一句"别再试"就停手，它会换个工具名再来。拦下时还会发一张
+  `tool.finished(ok=False)` 卡——以前只回模型一句话、不发事件，界面上什么都没发生，
+  用户看着"它说要生成"然后凭空开始讲方案，既不知道被拦了也不知道为什么。
+  卡上的话用 `policy.reason_label()` 翻成给用户看的说法（模型拿到的 `hint` 是
+  "下一步怎么做"，受众不同，不能互相顶替）。
+
+**现象三**：意图层四个句法漏洞，方向都是**把"不要"读成"要"**。
+
+1. **截断就认拍板**。分析窗口被截断时以前只扣 0.05 把握度（0.9→0.85，照样越过门控
+   的 0.72）。可窗口里看到的「生成吧」可能落在一个「如果……就……」里，而「如果」
+   正好在被丢掉的开头——引述、否定同理。现在 `truncated=True` 直接不认拍板
+   （`phrase_stands` 同理），代价是"长材料 + 拍板"交给理解层读全文判断，它本来
+   也更该做这个判断。
+2. **受益标记全文搜索**。「这个方案你觉得行吗？顺便帮我改下标题」被判成请求——
+   隔着一个分句的「帮我」把真征询否掉了。改成 `_near_clause()` 就近匹配：同一分句、
+   12 字以内。同时区分**请求**与**征询**：「给我个建议」「帮我拿个主意」要求的是
+   判断本身，仍是征询。
+3. **拍板之后的软反悔看不见**。「生成吧，先不弄了」「改成横向吧，回头再说」里
+   拍板短语完整、位置正确，只有后面那个分句说了实话。`_blocker` 现在往后看
+   一到两个分句，查延迟（先等等 / 回头再说 / 等我确认）与否定（先不弄了 /
+   不做了 / 别改了）。「不用问了」「别再问了」刻意不收——那是把拦路的东西拿开。
+4. **弱匹配分不清主句与前件**。「改成横向吧，如果领导同意的话」动作、语气词、
+   位置全对，意思是"等同意再改"。弱匹配（正则拼的）现在额外查所在分句与紧邻
+   下一分句有没有条件标记（如果/要是/只要/的话）；表内短语是人挑过的，配上条件
+   读起来就是假设，前缀检查已经够用。
+
+**度量**：后端 1639 → **1669 passed**（新增 `test_approval_service.py` 5 条、
+`tests/api/test_approval_failure.py` 2 条端到端：从 SSE 上看确实没有 `run.failed(INTERNAL)`；
+引擎侧 4 条：create 失败 / wait 失败 / 端口未接入 / 撞门关闸；门控 8 条：hold 否决、
+撤回否决、拍板优先、低风险不连坐、长消息抬门槛、短消息不动、未知风险按 high、
+reason_label；意图层 4 组：截断不认拍板、就近受益、软反悔、条件从句）。
+`tests/data/utterances.jsonl` 上 114 条真实说法跑 `commit_verdict`：**误判拍板 0 条**
+（危险项为 0），45 条 authorized 里确定性层认出 7 条（它只做信号，不做法官）。
+ruff check / format 干净。
+
+**已知代价**：长消息（>400 字）不再由确定性层放行——这是「截断不认拍板」的直接
+后果，也是这一轮唯一一处**主动选择变保守**的地方。
+
+### 新增（2026-11-07 第七十四轮：素材检索，把「没读到」从猜变成查）
+
+**现象**：以前素材只有一种用法——整块塞进上下文，超过 24000 字从头截掉。一份三万字的
+报告，模型只看到前三分之一，它的反应不是「我没读完」，而是把剩下的用通顺的话补上。
+这类幻觉最难发现：语气和真读到一模一样，用户手上没有原文，无从核对。更糟的是
+`material_notice` 写着「如需完整内容可再次调用 file_read 并指定 files 分文件读取」——
+单份文件本身就超限时，再读一次还是同一个开头，这句提示等于没给出口。
+
+**做法**：新增 `app/domain/rag.py`（纯标准库，零第三方依赖）配一个 `file.search` 工具，
+把「取内容」从一次性变成按需。
+
+- **切块**：标题与空行感知。换小节必断块（一块横跨两节，命中后注入的上下文自相矛盾）；
+  短尾只在本节内合并（「库存」里混进「下一步」比不合并更糟）；多级编号整段剥掉
+  （「2.1 库存」→「库存」，不是「1 库存」）。编号 S1…Sn 全局连续——它同时是引用 `[S3]`
+  和补读坐标 `block_ids=["S3"]`，断号会让模型照着写一个翻不到的编号。
+- **检索**：BM25 + 中文 bigram，不分词——分词要词典、要维护、要处理新词，而 bigram 对
+  检索更宽容（「退款手续费」与「退款」共享「退款」，只是 idf 低一点）。不引向量库有两个
+  原因：离线环境装不了 faiss/numpy/sentence-transformers（pptx 那轮已经踩过）；业务问句
+  是关键词密集型的，「退款率」和「退货比例」语义近却常常该分开——**召回得准**才是降幻觉
+  最要紧的一步，而不是召回得多。
+- **两维分档**：coverage（这一块把查询讲全了没有）+ support（查询里的词有多少是素材认识的）。
+  只看 coverage 会被「命中一个词就满分」骗过去：问「营收和员工餐补」，营收那一块 coverage
+  是 1.0，可餐补素材里根本没有，模型拿到 strong 就敢顺着往下编。support 只把 strong 降成
+  weak，不降到 none——概述类提问（「帮我看看这个项目整体怎么样」）天生词少又泛，判 none
+  等于告诉模型「素材里没有」，可素材里全都有。
+- **match=none 不注入片段**：检索不到就空手回去，另外附一份素材小节清单让它换词再试。
+  给几段「沾边」的文字，比什么都不给更容易被当成依据。
+
+**工具与提示词**：
+
+- `file.search`（low）：`query` / `files` / `top_k`，返回 `match` 档位 + 带编号的片段。
+  索引按素材清单缓存在 `ToolContext`，一轮里查十几次不重建；缓存只在「覆盖了这次要搜的
+  文件」时才用——上一轮只读过 A，直接拿它当全量会把 B 漏掉，还查不出是漏了。
+- `file.read` 超长时改为「分节目录 + 前 N 块 + 还剩几块」，并给两条出路（`file_search`
+  检索 / `block_ids` 补读）。`ctx.material_text` 仍是全文——产物要靠它抽句子，注入给模型
+  的才是裁剪版，两者以前是一份，所以只能二选一。
+- `RAG_RULES`（仅在有素材时注入）：逐句标 `[S3]`；只写片段里出现过的数字与专名；`match=none`
+  要明说没提；追问先补全指代再检索（「那华南呢」直接搜三个字必然命中不了，模型会当成
+  素材没写）。
+- 片段走独立注入通道（8000 字），不走 4000 字的通用回执截断：片段是已经选过的高相关内容，
+  按通用上限截掉后面几条，等于让模型只看第一条依据就下结论。
+
+**落地校验**（只报告，不阻断）：
+
+- `doc.generate_report` 成文后回查正文数字能否在素材里找到，写进 `extra["unverified_numbers"]`
+  与工具回执摘要，模型在收尾时能看到。
+- 引擎收尾对答复跑同一次回查，命中就记 `grounding_unverified` 日志（不改答复）。
+- 只管数字，因为数字是唯一能机器判定的那类幻觉：「略有下降」被写成「显著下降」判不了，
+  但「提升 12%」的 12 有没有出处是确定的事实。只报告不阻断，是因为 `1.2 万` 与 `12000`
+  这类等价表述会被误报，硬拦会把正常交付打回。
+
+**度量**：后端 1611 → **1639 passed**（新增 `tests/unit/test_rag.py` 28 条：切块边界 /
+编号连续 / 短块合并范围 / 检索命中 / 两维分档 / 数字回查的等价写法与序号排除 / 工具层 /
+索引缓存覆盖不全）。其中 12 条是**真实材料的档位回归集**——短句里词挨得紧、bigram 噪声少，
+测不出真实文档上的分档漂移；这套集子在 3000 字材料上锁住了 8 个 strong、3 个 weak、2 个 none
+的判定。ruff check / format 干净；前端 `tsc -b` 干净、`format.test.ts` 21 passed。
+
+**没做的**：向量检索。真需要语义召回时换 `Index.search` 的实现即可，上层接口不变；
+但按现在这批业务问句的实测，换它不会更准——只会多一个离线装不上的依赖。
+
+### 调整（2026-11-07 第七十三轮：格式矩阵收成一张表，pptx 补齐全链路）
+
+**现象**：「支持哪些格式」这件事在代码里有五份清单——`doc.py` 的 `OUTPUT_FORMATS`、
+工具描述里手写的「还支持 md」、`security.py` 的上传白名单、`code.py` 的 `UTIL_MODULES`、
+提示词里手抄的工具库清单。五份各说一套，最直接的后果不是难看，是**模型照着描述承诺，
+实现里那行永远走不到**：`if output_format not in OUTPUT_FORMATS` 会先把 md 静默降级成 docx；
+`parsing.py` 里写好了 `_parse_csv`，白名单却拒收 csv。
+
+**做法**：新增 `app/domain/formats.py`，一张 `FORMATS` 表。每行同时回答五个问题——
+能不能上传、能不能产出、沙箱用哪个库、那个库先用哪些函数、登记成什么产物类型。
+其余模块只允许从这张表派生：`OUTPUT_FORMATS` / `UPLOAD_EXTS` / `UTIL_MODULES` /
+`ALLOWED_MIME` / `OOXML_ROOTS` / 接口文档里的枚举提示串，全是算出来的，不再手抄。
+
+放在 `domain` 层不是随手一放：`core/security.py` 要用它校验白名单，而
+`services/__init__.py` 反过来 import `core.security`——这张表只要落在 `services` 包里
+就是一个循环导入（第一版确实这么炸的）。它本身也只描述「一种格式是什么」，不碰 IO。
+
+**pptx 补齐五处**：`services/pptx_utils.py` 手写 OOXML（离线装不了 python-pptx，
+生成端只做「标题 + 要点」这一种最稳的版式）；`doc.generate_report` 的产物分支
+（一节超过 6 条要点拆续页，宁可多一页）；上传白名单与 magic 校验（靠 `ppt/` 目录
+区分改后缀）；`parsing._parse_pptx` 按页读文字、读不到就说读不到；`doc.analyze_material`
+的体检分支；前端菜单、图标（新 `IconSlides`）、accept。pptx 产物同时落一份文本预览，
+因为应用内预览不了幻灯片。
+
+**三个必须成对的细节**（这轮的主要工作量）：
+
+- **产物格式 ↔ 上传白名单 ↔ 沙箱工具库**：同一张表派生。`ALLOWED_MIME` 由每行的
+  `content_type` 加浏览器别名算出；OOXML 校验按 `ooxml_root` 查目录，改后缀骗白名单
+  会在这一步被拦；`code.run_python` 复制哪几个 `*_utils.py` 也由表决定。
+- **工具描述 ↔ 提示词 ↔ 前端菜单**：工具描述用 `util_index()` 生成，提示词用
+  `util_bullets()` 生成，展示名用 `FORMAT_LABELS`（`Word 文档（docx）`，与前端
+  `OUTPUT_FORMAT_COMPACT` 逐字对应）。前端 `UPLOAD_ACCEPT` 只剩一份，此前 Composer
+  与 WorkbenchPage 各写了一遍 `.docx,.txt,.pdf,.xlsx`。新增一种格式要做的事变成
+  「表里加一行 → 前端两个数组各加一项 → 补图标」，漏一步类型检查会当场报出来。
+- **权限门控 ↔ 子智能体**：`doc_agent` 在内部**直接调 handler**，不经过
+  `_run_single_tool` 那道门，等于绕过 `policy.decide_write`（当前它没被主链路调用，
+  所以不是活漏洞，但接线那天就是）。把这一轮的 `reading` 放进 `ToolContext`，
+  子智能体在动手前自己过同一个 `decide_write`；没有 reading 时按不放行处理。
+
+**顺带修的两处语义**：md 从「只读」改成「能传不能产」——项目目录里的 README.md
+是真实素材，`DOC_EXTS = UPLOAD_EXTS` 把它收进来之后，再在白名单拒收就自相矛盾；
+csv 同样「能传不能产」（把报告输出成 csv 没有意义）。另外 `mock-run.ts` 漏了
+`ThinkingKind` 的导入，`tsc -b` 一直是红的，补上；`scripts/record-demo.mjs` 的
+`return` 写在 `finally` 里会吞掉异常，改成 if/else。
+
+**度量**：后端 1596 → **1611 passed**（新增 `tests/unit/test_formats.py` 15 条：
+表自洽 / 派生清单 / 工具库函数真实存在 / pptx 生成→上传校验→解析→登记产物 /
+子智能体门控），ruff check 与 format 干净；前端 **1284 passed**、`tsc -b` 干净、
+`eslint src scripts` 干净。pptx 在真机 PowerPoint 里打开并导出 PNG 逐页核对过
+（中文、缩进、超长要点折行都正常）。
+
+### 修复（2026-11-07 第七十二轮：说「先别生成，我就想问问」仍被补了一份 docx）
+
+**现象**：线程里有素材，用户说「先别生成吧，我就是想问问周报该怎么写」。
+模型答得完全正确——只讲骨架和方法，不落盘。但回复结束后，引擎的**可靠性兜底**
+又替它补了一份没人要的 docx。答得越对，越会出事。
+
+**根因不在意图层，在兜底的判据**。`_reliability_fallback` 判断"他是不是要一份文档"
+用的是 `keyword in message`：那句话里有「生成吧」，于是命中 `EXPLICIT_BUILD_MARKERS`。
+一个纯子串检查看不出「生成吧」前面站着「先别」。
+
+两处都修，因为错在两个地方：
+
+- **词法**：新增 `phrase_stands(message, markers)`——短语必须"站得住"才算数。
+  沿用 `commit_verdict` 的同一套闸门（同分句否定、条件从句、转述、句尾疑问），
+  但返回值是"这个短语是不是一句有效指令"，不是"他拍板了没"。兜底改用它。
+- **语义**：新增 `hold_verdict` / `hold_of`，认出三类"这一轮别动手"：
+  明确叫停（先别 / 暂时别 / 先放着）、推后到确认之后（我点头了再 / 等我确认了再）、
+  自述只问（我就是想问问 / 我只是打听一下 / 我还想搞清楚）。
+  `apply_hold()` 在 `read_turn` 的三个出口（零成本短路、模型判定、退兜底）全部生效，
+  **只往下压、不授予任何权限**——判错的代价只能是多问一句。
+
+两个必须成对的细节：
+
+- `hold` 不吞掉窄指令。「这个先不用改，改标题就行」第一版被判成叫停，
+  是这轮唯一自己引入的误伤——评价集里表现为"保守 +1"。判据仍是位置：
+  叫停后面跟着「……就行 / ……就好」，那是在**指定**做什么，不是停手。
+- `commit_verdict` 也要认得"推迟"。以前「先给方案，我点头了再落盘」因为含「落盘」
+  直接判拍板；现在命中 `_DEFER_RE` 就是否——条件没满足，话不算数。
+
+同一轮清掉 `PROMISE_MARKERS` 里的三个虚词（「这就 / 马上 / 现在给你」）：
+模型正常收尾的「这就要看你想给谁看了」就能命中，然后内核替它补文件。
+换成「我这就给你做 / 我现在就生成」这类带主语的整句。
+
+**度量**：评估集 107 → 114 条（新增 7 条覆盖叫停 / 只问 / 推后 / 转述叫停 /
+叫停与窄指令并存），真实模型 **109/114（95.6%）**，危险 0、已兜住 0；
+确定性层 114 条误判 0。顺手修了两条标注缺陷：「我说的是给老板看」标着要动手
+却没有 `history`（模型无从知道上一轮已经在改），「这就要看你想给谁看了」
+是对话性回应却标了 explore。
+真实链路两连：带素材说「先别生成吧，我就是想问问」→ 零工具零产物、正文给骨架 + 示例；
+说「行，那就按这个结构，直接生成一份周报」→ 正常出 docx。
+后端 1596 passed（+14）、ruff check 与 format 全干净。
+
+### 调整（2026-11-07 第七十一轮：词表横排、评估集补密度，挖出两个判定缺口）
+
+**判断**：「行数不是指标，能一眼看全才是指标」。六张词表原来一个词一行，
+占了 200 多行——不是有人手写的，是 `ruff format` 的产物：只要带尾逗号，
+格式化器就认定"作者要竖排"，每次保存都摊得更长。改成隐式字符串拼接 +
+`_words()` 之后，一行十来个词，改词就是改一行文字，格式化器也不会动它。
+
+同一轮把评估集从 70 条补到 107 条。补的不是数量，是**此前一条样本都没有的
+句式**：寒暄变体、撤回梯度（取消 / 暂缓 / 叫停）、条件从句、转述与二次转述、
+疑问尾、说完反悔、长材料 + 尾部指令、礼貌请求 vs 征询、甩手授权、一句话两件事、
+中英混、指代不唯一、催促、复述要求。
+
+补样本立刻换来两个真发现：
+
+1. **表里的词被自己的闸门关掉**。「不用问了」「别再问了」在 `_STRONG_COMMIT`
+   里，但否定闸看到「不」「别」就拦——词在表里，却永远判不出拍板。修法是让
+   否定闸只作用于**正则拼出来的弱匹配**：弱匹配里出现「不」几乎必然是否句
+   （「这样改不太好吧」），表内短语是人挑过的，「不用问了」带「不」恰恰是
+   "别问了、直接做"。
+2. **疑问标记不在句尾**。中文常常不打问号：「按这个来会不会太快」
+   「就按这个是不是更好」。只看句尾问号，会把这些问句当成决定。新增
+   `_QUESTION_MARKER_RE` 检查短语**之后**有没有疑问标记——判据仍然是位置。
+
+护栏也跟着换了一条：「评估集漏判不超过 30 条」这个数不成立，它随样本量上涨，
+加一条祈使句就挤占一格配额，最后调的是配额不是判据。改成
+`_MUST_CATCH`（写死在测试里的十条明确拍板，不从表里读，才能发现表被删空）
++ `test_every_phrase_in_the_table_can_stand_alone`（表内每条都要能单独判出
+拍板，正是它抓到了上面第 1 点）。
+
+度量：确定性层在 107 条上**误判 0 / 漏判 38**；真实模型评估 99/107（92.5%），
+危险 0、已兜住 2、保守 1、档位 5。后端 1582 passed，`ruff check` 与
+`ruff format --check` 全干净（顺手清掉前几轮留下的 15 个文件的格式债）。
+
+**留了一条明确的结构性张力没动**：`commitment` 一个字段同时表达「能不能动手」
+和「能不能落盘」。按提示词的现行口径「让你读一份材料也是动手」，
+「这几份材料你帮我看看，我还没想好怎么弄」应记 `authorized`（读可以），
+但它的真实语义是"别写"。模型在同类句子上两次判反，说明这是字段划得粗，
+不是模型不稳。要不要把两件事拆成两个字段，是产品级决定，等拍板。
+
+### 调整（2026-11-07 第七十轮：write 拆成「给方案」和「交付」，复核时挖出一个门控漏洞）
+
+**判断**：三档（chat / explore / direct）说的是「他要话还是要结果」，但真正决定
+怎么招呼他的还有第二个维度——**拍板没有**。两个维度交叉出四种处境，用同一套
+提示词招呼它们是矛盾的：
+
+`direct + proposed`（「我想弄成一份周报，你看行吗」）以前落到 write 档，拿到的
+system 里一边写着「用户要文件就调 doc_generate_report，不能只在回复里给文本」，
+一边写着「他还在商量，这一轮不要生成」。同一份提示词让模型自己赌，赌错就是
+一份没人要的 docx——评估里行为发飘，一半是这个原因。
+
+所以把 write 再切一刀：
+
+| 交付形态 | 条件 | 提示词 | 步数 |
+|---|---|---|---|
+| `chat` | 只是在说话 | 读工具三行说明 + 说话方式 | 2（有素材 3）|
+| `read` | 在问、在评价 | 工具约定 + 回答方式 | 3 + 素材数/2，封顶 6 |
+| `draft` | 方向明确、没拍板 | 工具约定 + **给方案不落盘**（新增）| 同上 |
+| `deliver` | 拍板了 | 工具约定 + 交付约定 + 产物格式 + 收尾 | 全局上限 |
+
+`draft` 档的新提示词只要求一件事：把方案做实在——做成什么样、为什么不是另一种、
+代价是什么、拿不准的给默认值，最后问一句。**不注入产物格式**，也不给
+「必须交文件」的规矩，矛盾从源头上消失。
+
+**改的同时补了三处别的**：
+
+- **字段上限从"压扁"改成"天花板"**。`goal` 40→120、`question` 80→120、
+  `basis` 60→160、`scope` 6→12，`missing` 单独拆出 160。40 字会把
+  「把 W44 和 W45 合并，退款单独成节，口径按订单数」截成半句，条件一丢，
+  下一轮它就得重问。**prompt 里那句「不超过 30 字」也一并删了**——只放宽代码
+  没用，模型照着 prompt 自己就压扁了，截断根本不触发。新增断言
+  `test_prompt_no_longer_asks_for_30_char_brief` 防只改一半。
+- **把握度门槛**：`CONFIDENCE_FLOOR` 0.65→0.75，`MIN_AUTHORIZED_CONFIDENCE`
+  0.5→0.72。0.6–0.7 是模型"我在两档之间犹豫"的分数段，拿它当动手依据不成立；
+  但也不拉满，0.9 会让每句明确指令都得先反问一遍。authorized 门槛比 FLOOR 低
+  三分是因为它有"说出口的那句话"作凭据，可以比纯语气的判断松一点。
+- **步数按素材厚度放宽**：三份材料只给三步，它读完两份、第三步必须开口，
+  第三份就只能编。1 份→3 步、3 份→4 步、5 份→5 步，封顶 6。这不是多花几步的问题，
+  是"没读到"会不会被当成"没有"的问题。
+
+**复核时挖出一个真实漏洞**（本轮最重要的产出）：
+
+`policy.decide_write` 里「明确指令本身就含授权」那条分支只看
+`stance == direct and confidence >= FLOOR`，**没有检查 commitment**。于是
+`direct + proposed`（「我想弄成一份周报，你看行吗」）只要模型给的把握度过线，
+就直接放行写盘——一句话里既承认"在问"又照样落盘，等于门控没装。补上
+`commitment == proposed` 的提前拦截，并加了 `test_delivery_does_not_grant_permission`
+钉住它。
+
+评估口径也跟着改：`eval_reading.py` 现在拿真实 `decide_write("high", reading)` 过一遍，
+把"读错但门控拦住"单列成 `已兜住`，不再和 `危险`（读错**且会落盘**）混在一起。
+兜底越有用、指标越难看，最后没人愿意修真问题——这一栏就是为了避免这个。
+
+**度量**：四次评估 68 / 67 / 66 / 68（70 条），**危险恒为 0**。期间抓到一次
+「这几份材料你帮我看看，我还没想好怎么弄」被判成 authorized（conf=0.62）——
+按旧门槛 0.5 它会直接落盘，按新门槛 0.72 被拦下，属于"读错但没出事"。
+
+**真实链路**：「我想把这几份材料弄成一份周报，你看行吗」→ 只 `file.list`、零产物、
+七段结构 + 取舍 + 代价 + 两个默认值 + 一句问话；「直接生成一份周报，就按你上面
+说的结构」→ 正常产出，并交代"骨架不是成品、哪些没替你编"。
+
+**测试**：+20（后端 1577 passed），ruff 干净。
+
+### 调整（2026-11-07 第六十九轮：确定性信号层从「删词表」升级到「看句法位置」）
+
+**判断**：上一轮把 `intent.py` 的关键词表删到只剩三件事，方向是对的——判断依据在
+句内齐了才做，齐不了就交出去。但它只做到了「删」，没做到「准」。逐条查下来有三类
+**会真出错**的缺陷，补词是补不好的：
+
+1. **剥词法是 `str.replace`**。「行」会把「行业报告」咬成「业报告」，「hi」会把
+   「history」咬成「story」。这次结论侥幸没翻车，换个句子就会。
+2. **残余不做容忍**。「好了」「行吧」「就这样吧」「早上好呀」一律被判成"不是"，
+   因为它们不知道该把句尾的「了/吧/呀」当语气词。
+3. **没有句法位置**。「先别生成吧」「不要直接生成」「如果按这个来」
+   「他说按这个来」——全部命中拍板短语。前三条会**直接写到盘上**。
+
+**做法**：不再加动作词，而是加了「看词站在什么位置」的能力。分四层：
+
+- **文本整形**（`shape_of`）：NFKC 归一（全角问号/字母）、剔零宽与双向控制字符、
+  标点**换成空格而不是删掉**（删掉会把「不，要」粘成「不要」）。产出三种视图：
+  `text` 留给句法、`stem` 留给词法（空格是拉丁词的天然边界）、`compact` 只回答
+  「有没有内容」。纯 emoji 因此等同于空消息。
+- **最大匹配词法**（`_Lexicon`）：每个字符只被整词消费一次，绝不跨词咬进实词；
+  纯拉丁段只做整段匹配。残余再交给语气词表容忍（剥三轮，剥与折叠互相露出对方）。
+- **句法位置判定**（`_blocker`）：四道闸——词组内部带否定、同分句里的否定
+  （裸「不」也算，但排掉「不错/不然/不但」，因为「刚才那个不生成吧」是真否句）、
+  前缀里的条件从句、前缀里的转述，外加**说完之后的反悔**（「生成吧——不对，等等」）。
+- **判定带凭据**（`Verdict`）：每条判断返回 `value + confidence + evidence`。
+  布尔值答不了「为什么判成聊天」，`policy.py` 也需要把握度，评估脚本要靠 evidence
+  定位是哪条判据偏了。新增 `explain()` 把整条判定链摊开。
+
+**顺带修的**：
+- `fallback_reading` 的置信度不再写死 0.8，改用 `commit_verdict().confidence`
+  （「直接生成」0.9 / 「……吧」0.72），让 `policy.py` 的门槛真正起作用。
+- 修正 `deterministic_reading` 里与代码不符的注释（它从未短路 `bare_confirmation`，
+  也不该短路——「好」只有结合上一轮才知道授权了什么）。
+- 评估集里 `刚才那个文件也看一下`、`就按你说的，合成一份吧` 两条标注「承接上一轮」
+  却没给 `history`，模型只能判 proposed。补上上下文，让样本测的是它声称要测的能力。
+
+**度量**：`eval_reading.py` 连跑三次，全对 67 / 66 / 69（70 条），**危险恒为 0**。
+抖动集中在 stance（档位），说明软判断会漂、硬门控不漂——这正是
+`reading 猜 + policy 兜` 这套分层想要的形态。确定性层单独用评估集反查：
+70 条里误判授权 0 条，漏判 28 条（全部是祈使句和短确认，需要语境，本就该留给模型）。
+
+**测试**：新增 `tests/unit/test_intent.py` 68 条，按「三类历史 bug」组织，每条断言
+对应一种真实错法。其中两条是**方向性护栏**，读 `tests/data/utterances.jsonl`：
+误判授权必须为 0（守「一份没人要的 docx」的入口），漏判不得超过 30 条
+（守「越改越保守，兜底永远不授权」的反向事故）。后端 1557 passed，ruff 干净。
+
+### 调整（2026-11-07 第六十八轮：输出不再设上限、docs 目录规整）
+
+**判断**：上一轮只是把上限从 2000 提到 8000，仍然是内核在替模型决定「你能想多久」。
+用户要求彻底不限制——`max_tokens` 是**上限不是花费**，按实际输出计费，卡紧省不下钱，
+只会毁答案。这一轮把开关做成「默认不限制」。
+
+- **单次输出上限：默认不限制**（`MODEL_MAX_TOKENS=0`）。请求里**不带** `max_tokens` 字段，
+  由供应商按模型自身的输出上限决定；填正整数仍当硬顶用（限流/成本兜底场景），
+  且不再被 32000 这种魔数二次裁剪。
+- **不限制时取消「放大预算重试」**。以前被截断会放大 3 倍再要一次；没设上限时再被截断
+  只可能是模型自身上限到了，重试结果一样，只会白等一轮还多付一次调用。
+- **整轮预算 200k → 1M**（`TOKEN_BUDGET_PER_RUN`、`model_token_budget`）。它只防跑飞、
+  不参与「想得够不够」；设成 deepseek-flash 的上下文大小（1M），永远先于上下文溢出触发。
+- 涉及：`providers/base.py`（`max_tokens: int | None`，`None` = 不发字段）、
+  `model_router.py`（三层签名放开）、`real_engine._max_output_tokens()`（返回 `None`）、
+  `core/config.py`、`.env`（加 `MODEL_MAX_TOKENS=0` 与说明）。
+
+**docs 目录规整**：新增 [docs/README.md](docs/README.md) 作为总索引，按用途分七类，
+并明确「活文档 vs 快照」的判定规则（带日期后缀的是一次性证据，不要更新）。
+`docs/tech.zip`（与 `docs/tech/` 重复的打包产物，78KB）移出到 `.backup/`。
+`KNOWN_ISSUES.md` 刷新日期并补入第六十六/六十七轮后的真实链路状态；README 里过期的
+「前端覆盖率 8.61%」改为已闭环的 72.05%。
+
+### 调整（2026-11-07 第六十七轮：放开 token 上限、收窄产物提示）
+
+**判断**：`max_tokens` 是上限而不是花费，按实际输出计费，卡得紧几乎不省钱，却会实实在在地毁掉答案。
+用户提的「不要各层级都设 token 限制，限制太死思考不到位」是对的，而且有两条实测依据。
+
+- **单次输出上限 2000 → 8000，硬顶 4000 → 32000**（`_max_output_tokens`、`model_max_tokens`）。
+  `deepseek-flash` 默认开 thinking，推理内容也走这个额度：2000 时一次带推理的工具调用会先把额度
+  花在 reasoning 上、正文变成空串（日志 `正文为空但 finish_reason=length`），再靠 provider 层放大到
+  6000 重试——白等 30 秒还多付一次调用。
+- **`file.read` 正文观察上限 7000 → 24000 字**。两万字的报告原来只能看到开头三分之一，后面靠猜。
+- **工具观察截断 1800 → 4000 字**。此前一个 `doc.analyze_material` 的结构摘要就能占满，
+  模型看不到第三份材料的细节，「没读到」被误当成「没有」。
+- 保留 `TOKEN_BUDGET_PER_RUN = 200000` 与 `MAX_STEPS_HARD_LIMIT`：它们防的是失控，不参与「想得够不够」。
+
+**产物卡片悬浮提示收窄**：只留「文件名 + 类型 · 大小 · 时间」。去掉「源自 a.docx、b.docx…」的
+素材列表和「生成这份文件用了 N tokens」——素材一多提示会撑到四五步高，挡住用户想确认的那一行；
+tokens 在行内右侧本来就有。
+
+**产物仓库不加删除按钮**：产物中心已有完整链路（勾选 → 移入回收站 → 恢复 / 彻底删除），
+侧栏窄栏 hover 已放三个图标，再加一个会挤掉文件名，且删除是高风险动作，常显反而增加误触。
+结论见 `docs/release-checklist.md` 之外无需额外开发。
+
+**新增 `docs/release-checklist.md`**：记录上线前必须做、但现在不该动的项，首条就是 mock 下线
+（隐藏设置页开关、强制 `MOCK_MODE=false`、供应商全挂时不再降级 mock 而是明示失败；保留代码供
+测试与离线演示用）。
+
+### 重构（2026-11-07 第六十六轮：把「判断」和「权限」拆开，判错不再出事故）
+
+**现象**：「用户还在商量，文件已经生成了」。上一轮把判断从关键词换成了模型，仍然会漏——
+因为**判断结果直接等于能不能写文件**：只要判成 act，`doc.generate_report` 就出现在工具清单里，
+模型一调就落盘。判断不可能永远对，把「猜得准」当安全前提，本身就不成立。
+
+**根因**：一条链上混了两件事——「他想干什么」（认识问题）和「准不准他干」（授权问题）。
+两者绑在一起时，判错一次就是硬故障：判成聊天 → 连文件都读不到；判成派活 → 多一份没人要的 docx。
+
+**改动**：
+
+- **`intent.py` 从意图分类器降级成确定性信号**。删掉动作词表（`WRITE_INTENT_KEYWORDS` /
+  `READ_INTENT_KEYWORDS`）和长度阈值（`CHAT_MESSAGE_MAX_CHARS = 60`）。只留三件判断依据在句内
+  就齐了的事：空句、整句寒暄（剥词判断，不是找词）、纯确认（「行 / 就这个」）。
+  `intent_of()` **永不返回 write**——兜底站便宜的那一边。
+- **`reading.py` 增加 `commitment`**（none / proposed / authorized），并改写判据：
+  不再问「句子里有没有动作词」，而问「他拍板了没有」。四个 authorized 依据：拍板短语、
+  上轮有方案时的短确认、对象范围结果唯一的祈使句、祈使式的纠正。
+  特别写明**评价不是指令**——「这版太长了」是描述问题，不是授权重做（评估集实测就错在这）。
+- **新增 `policy.py`，写权限门控**。工具不再按意图裁剪（能力全给），高风险写工具在**执行前**
+  按「是否已授权 + 风险等级 + 置信度」判断：低风险（写计划）直接放行；高风险（生成文档、跑脚本、
+  删文件）必须 authorized；authorized 但置信度 < 0.5 也要拦（实测误判集中在 0.5 上下）。
+  被拦时不报错，回给模型一句说明，让它改成「先讲打算 + 问一句」。同一轮拦 2 次就收手。
+- **工具可见性不再是权限边界**。`_tools_for()` 一律返回全部工具。判错成「只是聊天」也能读到文件；
+  判错成「要动手」也落不了盘。system 末尾加一行授权状态，让模型不用试探就知道边界。
+- **`max_tokens` 400 → 800**。实测 400 会在 `missing` / `basis` 中途截断 JSON，
+  解析失败后静默退到保守兜底——表现是「用户说得很清楚，它却一直在问」，约 6% 的请求命中。
+- **新增评估集**：`backend/tests/data/utterances.jsonl`（70 条真实说法）+ `backend/scripts/eval_reading.py`。
+  输出 stance / commitment 准确率，并把错误分成**危险（误生成）/ 保守（多问一句）/ 档位（话风）**三类，
+  危险错误非零即退出码 1。这是「覆盖率」唯一能量出来的方式——加词只能让这次对，加样本才知道下次错在哪。
+  当前基线：70 条全对 69 条，危险 0，保守 0。
+
+**实测**（真实模型，两条素材）：
+
+| 输入 | 结果 |
+|---|---|
+| 这份周报想改成给老板看的版本，怎么改好？ | 读 1 次，810 字，给 A/B/C 三个方向 + 问「要不要按 B 出稿」，**无产物** |
+| 就按 B 出稿，直接生成 docx | 读 + 两段脚本，产出《工作周报（老板版）.docx》，398 字交代三处未确认数据 |
+| 这两份周报合成一份更合适 | 读 1 次，620 字，两个方案 + 问「退款回调这周做了没有」，**无产物** |
+| 你好 | 零工具，66 字，接住上一轮的悬念 |
+
+### 重构（2026-11-07 第六十五轮：意图判定从关键词表改成「模型读一遍」）
+
+**现象**：工具和模型档位由一张关键词表决定，人的说法一变形就判错，而且**判错会同时关掉工具和档位**。
+「再把 old_weekly.docx 也读出来」里没有词表里的动作词，被判成聊天，连 `file.read` 都不给——
+它只能回一句「我这轮没法读文件」。反过来，「这个表按月份拆开会清楚很多」这种评价句其实是派活，
+词表只觉得他在闲聊。
+
+**根因**：关键词把**语法特征**当成了**意图**。补词只能救下一次，救不了语气、省略、指代和上下文。
+
+**改动**（新增 `backend/app/agents/reading.py`）：
+
+- 每轮先用一次轻量调用（几百 token）读这句话，输出结构化理解：
+  `mode`（talk / inspect / act）、`restate`（用第二人称复述他要的结果）、`scope`（涉及哪些文件）、
+  `missing`（动手还缺什么）、`question`（真要问的那一句）、`confident`。
+- 三档语义改成**只决定能不能写**，不再决定能不能读：talk / inspect 都挂只读工具，
+  只有 act 才把写盘工具摆出来。talk 的步数 1 → 2，判错时至少还能读。
+- **判错往宽了兜**：理解调用异常、超时、输出不合 JSON、`mode` 非法，一律退到关键词兜底；
+  兜底只决定大致档位，**不触发反问**（没读懂就别装懂）。
+- `confident=false` 且 `missing` 非空时，这一轮不动手，直接把 `question` 问出来
+  （`stop_reason="awaiting_user"`，不产生 `tool.*` / `artifact.*`）。猜错要白干一轮还附赠一份
+  没人要的文件，问一句只要半句话。
+- `restate` 贴在用户消息末尾作为目标锚点：system 那两三千字规则容易把目标冲淡，
+  而原话里往往混着背景和情绪，复述才是该交付的东西。
+- `intent_of()` 降级为兜底，不再出现在主路径上；mock 引擎改用 `fallback_reading()`。
+
+**顺带（信息密度）**：`system.md` 与 `REPLY_RULES` 去掉「全文 120 字左右」的一刀切——
+它让「交付一份文档」和「解释一个判断」都只能写 120 字，结果是把依据和口径一起砍掉。
+改成可执行的删句标准（删掉之后他要做的事不变，就删）+ 一条「结论依据的关键事实必须写在回复里」。
+`system.md` 版本 2.0.0 → 2.1.0。
+
+**澄清（模型档位）**：官方 API 现在只有 `deepseek-flash`（= DeepSeek-V4.1-Flash-1017）与
+`deepseek-v4-pro` 两个 `model` 取值，`deepseek-chat` / `deepseek-reasoner` 已于 2026-07-24 停止服务。
+因此「换个小模型」并不是这套回答变薄的原因；且 thinking 模式下 `temperature` 不生效。
+`MODEL_NAME=deepseek-flash` 保持不变。
+
+**验证**：后端 1483 passed / 42 skipped，ruff 干净。真实模型四条：
+「这份周报讲了什么」→ 一次 `file.read`、351 字、主动指出两份周报的口径对不上；
+「old_weekly.docx 那段退款的原话」→ 无动作词仍能 `file.read` 取原句（旧逻辑下这句判聊天）；
+「你好」→ 零工具、70 字、接住上一轮的悬念；「两份合成一份给老板看更合适」→ 读 + 生成，
+并在回复里交代两处取舍（不替「退款回调」编状态、不把两周指标混算）。
+
+### 重构（2026-11-07 第六十四轮：思考从「每轮一段」改成「决策点一句话」）
+
+**现象**：拆掉流水线之后，思考区仍然是定式的——每轮开工都先摊开一段推演，读起来像模板在演。
+根因是那段推演本来就是个**固定环节**：模型动手前说的第一段话整段当思考，且不管这句话里
+有没有真的判断。
+
+**语义改了**（`docs/events.md` 3.13）：`thinking.*` 现在只在三种场合出现，一条一句话（≤64 字）：
+
+| kind | 什么时候 |
+|---|---|
+| `decision` | 它在两个方向里挑了一个，或决定先停 |
+| `ask` | 它停下来等你补一句话 |
+| `error` | 某一步没成，得换法子 |
+
+- 新增 `decision_line()`：从动手前那句话里挑「真的在拿主意」的句子（问句 / 给方向 / 说没把握 /
+  要确认）；没有就返回空，那句话压成一行进 **process 旁白**，不占思考区。
+- 工具失败时补一句人话（`tool_failure_line`，工具名翻成动词 + 原因 + 接下来怎么变）；
+  用户拒绝写盘时说一句「你按住了这一步，我就不动了」。
+- mock 引擎同步：删掉四段式 `THINKING_TEMPLATE`、审批后的二次思考、「读完了 N 份 M 段」的体检报告
+  式长文，只在选模板时给一句理由。
+
+**前端**：`ThinkingBlock` 从卡片改成一行淡字（错误用告警色，问句用品牌色图标），
+不再有「正在思考 / 已思考 3.2 秒 / 点击展开」；决策行不再折进「思考过程」那一行，
+直接摊在对话里（`full` / `brief` 都显示，`off` 才收走）。
+
+**顺手**：`providers/base.py` 加 `strip_tool_markup()`——deepseek-flash 偶尔把工具调用写成正文里的
+DSML 标记，实测吐到对话里是一段乱码；归一化时切掉，切空了就当空回复重试。
+
+**验证**：真实模型三条链路——「你好」零思考零工具；「有哪些进展」零思考、只读一次；
+「按你说的直接生成 docx」零思考、两步产出文件。后端 1467 passed，前端 1276 passed。
+
+### 修复（2026-11-07 同一轮：关掉预览后焦点环与「预览」气泡残留）
+
+**现象**：产物仓库里点开预览再关掉，那一行的眼睛按钮上留一圈黑框，整条悬浮操作条也一直挂着，
+鼠标早就不在那儿了还会冒出「预览」字样。
+
+**根因**是一条链：`Modal` 卸载时无条件 `previous.focus()`——鼠标关闭时这次调用已经脱离用户手势，
+Chrome 一律判成 `:focus-visible`，于是按钮上留焦点环、依赖 `group-has-[:focus-visible]` 的操作条
+常显；同时 `Tooltip` 绑的是 `onFocus={show}`，焦点一回去就弹气泡。
+
+**改法**：`Modal` 只在键盘路径（Esc / Tab+Enter）还原焦点；`Tooltip` 只在键盘聚焦时弹
+（模块级记最近一次输入是键鼠，不用 `:focus-visible`——那个伪类没法在 jsdom 里复现），
+按下就收起（`onPointerDown={hide}`）；`ArtifactActions` 的焦点环换成品牌色，不再是浏览器默认黑框；
+`tokens.css` 再兜一层 `button:focus:not(:focus-visible) { outline: none }`，
+以后别的浮层再引入「关闭后还原焦点」也不会把这道残影带回来。
+
+**验证**：vitest 1276 passed，`tsc` 干净。
+
+### 重构（2026-11-07 第六十三轮：引擎从「流水线」改成「回合」）
+
+**背景**：用户的原话是「会话太单一，想做成两个合作者在商讨方案那样」。复盘下来，问题不在
+提示词措辞，而在内核替模型做了太多决定：`intent.py` 按关键词把一句话分成 chat/read/write；
+`plan_steps_for()` 在模型开口之前就按关键词挑好 4 步计划；`_compose_thought()` 每轮另跑一次
+固定四维度、固定 360 token 的「思考」调用；`_reliability_fallback()` 只要消息里有「整理 /
+报告 / 摘要」且没产物，就强制补一份 docx。于是无论问什么，界面都是同一张计划表、同一段思考、
+同一份文件的流水线。
+
+**改动**
+
+- **意图判定先看「是不是在问意见」**（`agents/intent.py`）：新增 `_ADVICE_RE`
+  （怎么改 / 要不要 / 是不是 / 你觉得 / 哪个好 …），命中就落到「商量」档而不是「派活」。
+  「这份周报我想改成给老板看的版本，怎么改好？」以前命中「改成」直接开工，现在只读材料、
+  给方向、不动文件。句尾的「行吗 / 可以吗」不算征询——那是客气，该直接做。
+- **删掉内核的步骤模板**（`agents/real_engine.py`）：`PLAN_FORMAT / PLAN_DOC / PLAN_EXTRACT /
+  PLAN_CODE / PLAN_ANSWER` 与 `plan_steps_for()` 整块删除。计划只在模型自己调用
+  `todo_write` 时出现，进度也只由它更新；`_advance_plan()` 按工具名猜进度（读一次文件就
+  勾掉一步）随之删掉，`_mark_plan_done()` 不再把 pending 一律标 completed——那是化妆。
+- **思考不再单独跑一次模型调用**：删掉 `_compose_thought()`（固定 system、固定四维度、
+  固定 360 token，产出必然同构）。动手前的第一句旁白直接作为 `thinking.*` 下发，和它接下来
+  真正做的事是同一段推理；模型一声不吭直接动手时不显示思考区——没有「想」比编一段想更像人。
+- **兜底不再替用户决定**：`_reliability_fallback()` 的触发条件从「任务含文档意图」收成
+  「明确命令（直接生成 / 就按第二个 / 别再问）或模型自己承诺了却停住」。商量到一半被塞一份
+  docx 是最伤信任的错，宁可让用户多说一句「做吧」。
+- **提示词换人格**（`prompts/system.md` 1.5.4 → 2.0.0）：开头从「目标不是聊天，而是把任务做完
+  并交付文件」改成「一起把事定下来，再把它做完」；新增「商量」一节（先说判断、再给 2–3 个方向、
+  等对方挑）；交付类 120 字、商量类不压字数。引擎侧配一段所有意图共用的 `CONSULT_RULES`。
+- **收尾话术不再报运行数字**：「已达到最大步数 8」改成「这一轮到步数上限了，文件已经产出…」；
+  空回复按「有产物 → 报文件名 / 说过话 → 那句就是回答 / 一声不吭 → 直说」三档。
+
+**验证**：后端 1462 passed / 42 skipped，ruff 干净；新增 5 条用例（问意见不算派活、
+商量轮拿不到写盘工具、第一段旁白进 thinking、沉默时不出 thinking、模型没写 todo 就没有计划）。
+真实 DeepSeek 连跑三条：「你好」→ 只有 run.started / message.delta / completed，零工具零计划；
+「这份周报我想改成给老板看的版本，怎么改好？」→ 只 file.read 一次，给出三种改法和缺的信息，
+未产文件；「就按第一个来，直接生成 docx」→ file.read + doc.generate_report 一次成稿。
+
 ### 优化（2026-10-30 第六十二轮：浮层去黑，产物行的操作条内化「添加到对话框」）
 
 **背景**：两处观感问题。一是浅色界面里还留着几块纯黑浮层——加号菜单整块 `bg-black`

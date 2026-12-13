@@ -32,20 +32,13 @@ def test_event_persistence_and_replay(client: httpx.Client):
     thread_id = client.post("/api/v1/threads", json={"title": "回放"}).json()["thread_id"]
     with start_run(client, thread_id, "整理周报并发邮件") as response:
         lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
+        events = read_sse(lines, stop_at="run.completed")
         run_id = events[0][1]["run_id"]
 
         stored = client.get(f"/api/v1/runs/{run_id}/events").json()["events"]
         assert len(stored) == len(events)
         assert [item["seq"] for item in stored] == list(range(1, len(events) + 1))
-        assert stored[-1]["event"] == "approval.required"
-
-        approval_id = events[-1][1]["approval_id"]
-        client.post(
-            f"/api/v1/threads/{thread_id}/approvals/{approval_id}",
-            json={"decision": "approved"},
-        )
-        events += read_sse(lines)
+        assert stored[-1]["event"] == "run.completed"
     run_id = events[0][1]["run_id"]
     total = len(events)
 

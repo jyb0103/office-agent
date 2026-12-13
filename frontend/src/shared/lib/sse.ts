@@ -36,6 +36,11 @@ export interface RunStreamInput {
   projectFiles?: string[];
   /** 本轮审批策略：always_ask / risky / all_allow；缺省由后端按设置决定。 */
   approvalMode?: string;
+  /**
+   * 「文档格式」面板里点过的那几项（font / size / bold / line / indent_chars / align …）。
+   * 只传用户真正选过的键；空对象等于全交给后端按文档类型判断。
+   */
+  docStyle?: Record<string, unknown>;
   signal?: AbortSignal;
 }
 
@@ -269,6 +274,9 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
           message: input.message,
           ...(input.mode ? { mode: input.mode } : {}),
           ...(input.outputFormat ? { output_format: input.outputFormat } : {}),
+          ...(input.docStyle && Object.keys(input.docStyle).length > 0
+            ? { doc_style: input.docStyle }
+            : {}),
           ...(input.projectId ? { project_id: input.projectId } : {}),
           ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
           ...(input.projectFiles && input.projectFiles.length > 0

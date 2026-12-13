@@ -90,3 +90,24 @@ def test_md_to_docx_keeps_structure(tmp_path: Path) -> None:
     assert len(document.tables) == 1
     assert document.tables[0].cell(1, 0).text == "A"
     assert any(run.bold for p in document.paragraphs for run in p.runs)
+
+
+def test_md_to_docx_numbered_items_keep_a_single_space(tmp_path: Path) -> None:
+    """有序条目：序号写进行首，后面只跟一个空格。
+
+    以前挂 Word 的 List Number 样式，它自带 720 twips 左缩进 + 制表位，序号和正文
+    之间空出两三个字（用户 2026-11-09 反馈「间隔太远，很不合理」）。
+    """
+    document = docx.Document(
+        text_utils.md_to_docx("1. 打开电源\n2. 按下复位\n", tmp_path / "list.docx", title="步骤")[
+            "out"
+        ]
+    )
+    items = [p for p in document.paragraphs if p.text.startswith("1.")]
+    assert items and items[0].text == "1. 打开电源"
+    item = items[0]
+    assert item.style.name == "Normal"
+    # 不再有「左缩进 + 悬挂」那套：位置由正文的首行缩进（两字符）顶着
+    assert not item.paragraph_format.left_indent
+    assert "w:numPr" not in item._p.xml
+    assert "2. 按下复位" in [p.text for p in document.paragraphs]

@@ -42,8 +42,16 @@ def create_database_engine(url: str) -> Engine:
         def _sqlite_pragmas(dbapi_conn: Any, _record: Any) -> None:
             cursor = dbapi_conn.cursor()
             cursor.execute("PRAGMA journal_mode=WAL")
+            # WAL 下 NORMAL 是官方推荐的组合：提交不再每次 fsync，只在 checkpoint 刷盘。
+            # 掉电最多丢最后一个 checkpoint 之后的事务——本地单机应用可接受，
+            # 换来的是流式对话里每轮上百次 commit 不再各等一次磁盘。
+            cursor.execute("PRAGMA synchronous=NORMAL")
             cursor.execute("PRAGMA busy_timeout=5000")
             cursor.execute("PRAGMA foreign_keys=ON")
+            # 页缓存 8MB（默认 2MB）：threads/messages 的列表查询都是热数据。
+            cursor.execute("PRAGMA cache_size=-8000")
+            # 排序与临时表走内存，避免会话详情聚合时落临时文件。
+            cursor.execute("PRAGMA temp_store=MEMORY")
             cursor.close()
 
     return engine

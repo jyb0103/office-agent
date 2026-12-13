@@ -44,7 +44,8 @@ describe('PlanCard', () => {
     expect(screen.getByText('计划尚未生成')).toBeInTheDocument();
   });
 
-  it('全部完成时摘要改成「全部步骤已完成」', () => {
+  it('全部完成时收成一行淡字，点开才看步骤', async () => {
+    const user = userEvent.setup();
     render(
       <PlanCard
         plan={{
@@ -53,7 +54,14 @@ describe('PlanCard', () => {
         }}
       />,
     );
-    expect(screen.getByText('4/4 已完成')).toBeInTheDocument();
-    expect(screen.getByText('全部步骤已完成')).toBeInTheDocument();
+
+    // 结束后不再占一整块卡片，只剩一行摘要
+    // 步数不进界面：完成就该只说「完成」
+    expect(screen.getByText('执行计划已完成')).toBeInTheDocument();
+    expect(screen.queryByText('全部步骤已完成')).not.toBeInTheDocument();
+    expect(screen.queryByText('读取上传材料')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /执行计划已完成/ }));
+    expect(screen.getByText('读取上传材料')).toBeInTheDocument();
   });
 });

@@ -204,7 +204,9 @@ export function DesktopAppCard() {
             <span className="block text-caption font-medium text-ink">
               {installed ? '桌面端已就绪' : '安装桌面端'}
             </span>
-            <span className="block truncate text-[calc(11px*var(--font-scale))] text-faint">{subtitle}</span>
+            <span className="block truncate text-[calc(11px*var(--font-scale))] text-faint">
+              {subtitle}
+            </span>
           </span>
           <IconDownload size={13} className="shrink-0 text-faint group-hover:text-ink" />
         </button>
@@ -302,7 +304,10 @@ export function DesktopAppCard() {
           ) : null}
 
           {error ? (
-            <p className="mt-2 text-[calc(11px*var(--font-scale))] leading-relaxed text-danger" role="alert">
+            <p
+              className="mt-2 text-[calc(11px*var(--font-scale))] leading-relaxed text-danger"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}

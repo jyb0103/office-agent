@@ -35,10 +35,10 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   {
     key: 'artifacts',
-    label: '产物中心',
-    short: '产物',
+    label: '产物与回收',
+    short: '回收',
     path: '/artifacts',
-    description: '跨会话产物、筛选、预览与下载',
+    description: '跨会话产物、回收站与插件技能回收',
     real: true,
   },
   {
@@ -71,7 +71,7 @@ export const NAV_ITEMS: NavItem[] = [
     short: '知识库',
     path: '/knowledge',
     description: '沉淀常用模板与素材',
-    real: false,
+    real: true,
   },
 ];
 

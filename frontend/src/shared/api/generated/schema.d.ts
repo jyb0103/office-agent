@@ -53,6 +53,26 @@ export interface paths {
         patch: operations["update_thread_api_v1_threads__thread_id__patch"];
         trace?: never;
     };
+    "/api/v1/threads/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 重排会话顺序（左栏拖动排序）
+         * @description 按传入顺序重写 sort_index。整份列表一起传，重编号后顺序才是确定的。
+         */
+        post: operations["reorder_threads_api_v1_threads_reorder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/threads/bulk-delete": {
         parameters: {
             query?: never;
@@ -85,6 +105,26 @@ export interface paths {
         put?: never;
         /** 上传素材（单文件 file / 多文件 files） */
         post: operations["upload_files_api_v1_threads__thread_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/files/{file_id}/recognize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 重试识别（图片 OCR / 音视频转写）
+         * @description 识别失败后的重试入口：模型没下下来、机器临时忙不过来时，不必删了重传。
+         */
+        post: operations["recognize_file_api_v1_files__file_id__recognize_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -479,6 +519,24 @@ export interface paths {
         /** 保存供应商 Key（明文只落本地 .env，响应仅回显掩码） */
         put: operations["save_model_key_api_v1_models__model_id__key_put"];
         post?: never;
+        /** 断开供应商 Key（进程 env、Settings、本地 .env 三处同清，分享/部署前用） */
+        delete: operations["disconnect_model_key_api_v1_models__model_id__key_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/models/{model_id}/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查供应商账户余额（对账用：确认本地账单花的是这个账号） */
+        get: operations["model_balance_api_v1_models__model_id__balance_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -672,6 +730,40 @@ export interface paths {
         };
         /** 内置提示词包（按需求自动匹配注入本轮 system prompt） */
         get: operations["list_prompt_packs_api_v1_prompt_packs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 检索知识库语料片段 */
+        get: operations["search_api_v1_knowledge_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 知识库语料规模 */
+        get: operations["stats_api_v1_knowledge_stats_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1119,7 +1211,7 @@ export interface components {
             artifact_id: string;
             /**
              * Type
-             * @description docx | pdf | txt | xlsx | upload
+             * @description docx | pdf | xlsx | pptx | txt | upload
              */
             type: string;
             /** Filename */
@@ -1196,7 +1288,7 @@ export interface components {
             artifact_id: string;
             /**
              * Type
-             * @description docx | pdf | txt | xlsx | upload
+             * @description docx | pdf | xlsx | pptx | txt | upload
              */
             type: string;
             /** Filename */
@@ -1252,7 +1344,7 @@ export interface components {
             artifact_id: string;
             /**
              * Type
-             * @description docx | pdf | txt | xlsx | upload
+             * @description docx | pdf | xlsx | pptx | txt | upload
              */
             type: string;
             /** Filename */
@@ -1372,6 +1464,28 @@ export interface components {
              * @default false
              */
             degraded: boolean;
+            /**
+             * Request Ids
+             * @description 最近几次模型调用的供应商请求 id（用于与供应商控制台对账）
+             */
+            request_ids?: string[];
+            /**
+             * Calls
+             * @description 本轮外部模型调用次数
+             * @default 0
+             */
+            calls: number;
+            /**
+             * Verified Calls
+             * @description 带回执 id 的调用次数；小于 calls 说明有调用没拿到回执
+             * @default 0
+             */
+            verified_calls: number;
+            /**
+             * Provider Model
+             * @description 供应商回执里的实际模型名，可能与配置的 model 不同（官方侧会做重路由）
+             */
+            provider_model?: string | null;
             /** Approvals */
             approvals?: {
                 [key: string]: unknown;
@@ -1709,12 +1823,37 @@ export interface components {
             /** Parsed */
             parsed: boolean;
             /**
+             * Status
+             * @description processing / ready / failed
+             * @default ready
+             */
+            status: string;
+            /**
+             * Note
+             * @description 收下了但读不出文字时的说明
+             */
+            note?: string | null;
+            media?: components["schemas"]["MediaStatusOut"] | null;
+            /**
              * Text Preview
              * @default
              */
             text_preview: string;
             /** Created At */
             created_at: string;
+        };
+        /**
+         * FileRecognizeOut
+         * @description 重试识别的回执：立刻返回 processing，结果由文件列表轮询拿到。
+         */
+        FileRecognizeOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Artifact Id */
+            artifact_id: string;
+            /** Status */
+            status: string;
+            media?: components["schemas"]["MediaStatusOut"] | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1766,6 +1905,12 @@ export interface components {
              * @description 真实模型探测失败后是否已降级
              */
             degraded: boolean;
+            /**
+             * Degraded Reason
+             * @description 降级原因（人话，便于判断是 Key、网络还是模型名的问题）
+             * @default
+             */
+            degraded_reason: string;
             /** Mock */
             mock: boolean;
             /**
@@ -1803,10 +1948,222 @@ export interface components {
              * @default true
              */
             engine_supported: boolean;
+            /**
+             * Engine Reason
+             * @description 实际生效引擎与配置不一致时的人话原因（开关/缺 Key/探测失败）
+             * @default
+             */
+            engine_reason: string;
+            /**
+             * Model Ready
+             * @description 真实引擎下是否有可用模型（演示模式恒为 true）；false 时界面应拦住发送
+             * @default true
+             */
+            model_ready: boolean;
+            /**
+             * Model Hint
+             * @description model_ready=false 时的引导文案（怎么把模型配上）
+             * @default
+             */
+            model_hint: string;
             /** Engines */
             engines?: string[];
             /** Approval Tools */
             approval_tools?: string[];
+            /**
+             * Media
+             * @description 媒体识别能力：ocr / asr 是否可用、转写模型名、单次上限（分钟）
+             */
+            media?: {
+                [key: string]: unknown;
+            };
+        };
+        /** KnowledgeHitOut */
+        KnowledgeHitOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+            /** Snippet */
+            snippet: string;
+            /** Kind */
+            kind: string;
+            /** Tags */
+            tags?: string[];
+            /** Score */
+            score: number;
+            /**
+             * Updatedat
+             * @default
+             */
+            updatedAt: string;
+        };
+        /** KnowledgeSearchOut */
+        KnowledgeSearchOut: {
+            /** Hits */
+            hits?: components["schemas"]["KnowledgeHitOut"][];
+            /**
+             * Total
+             * @description 库内片段总量，不等于本次返回条数
+             */
+            total: number;
+            /**
+             * Level
+             * @description browsing | strong | weak | none
+             */
+            level: string;
+            /**
+             * Tookms
+             * @default 0
+             */
+            tookMs: number;
+            /**
+             * Passages
+             * @description 给 Agent 注入的带编号片段文本
+             * @default
+             */
+            passages: string;
+        };
+        /** KnowledgeStatsOut */
+        KnowledgeStatsOut: {
+            /** Blocks */
+            blocks: number;
+            /** Documents */
+            documents: number;
+            /** Kinds */
+            kinds?: string[];
+            /** Tags */
+            tags?: string[];
+        };
+        /** LedgerDayOut */
+        LedgerDayOut: {
+            /**
+             * Calls
+             * @description 发出去的请求数，含失败
+             */
+            calls: number;
+            /**
+             * Failed Calls
+             * @description 其中失败或被截断重试的请求
+             * @default 0
+             */
+            failed_calls: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Cost Cny
+             * @default 0
+             */
+            cost_cny: number;
+            /** Date */
+            date: string;
+        };
+        /** LedgerProviderOut */
+        LedgerProviderOut: {
+            /**
+             * Calls
+             * @description 发出去的请求数，含失败
+             */
+            calls: number;
+            /**
+             * Failed Calls
+             * @description 其中失败或被截断重试的请求
+             * @default 0
+             */
+            failed_calls: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Cost Cny
+             * @default 0
+             */
+            cost_cny: number;
+            /** Provider */
+            provider: string;
+        };
+        /** LedgerPurposeOut */
+        LedgerPurposeOut: {
+            /**
+             * Calls
+             * @description 发出去的请求数，含失败
+             */
+            calls: number;
+            /**
+             * Failed Calls
+             * @description 其中失败或被截断重试的请求
+             * @default 0
+             */
+            failed_calls: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Cost Cny
+             * @default 0
+             */
+            cost_cny: number;
+            /**
+             * Purpose
+             * @description engine 主循环 | reading 理解层 | probe 探测 | title 标题 | enhance 增强 | skill 技能
+             */
+            purpose: string;
+        };
+        /**
+         * MediaStatusOut
+         * @description 媒体素材的识别状态（图片 OCR / 音视频转写）。
+         */
+        MediaStatusOut: {
+            /**
+             * Kind
+             * @description image / transcript / audio / video
+             */
+            kind: string;
+            /**
+             * Label
+             * @description 中文类别：图片 / 会议记录 / 会议录音 / 会议视频
+             * @default
+             */
+            label: string;
+            /**
+             * Status
+             * @description processing 识别中 / ready 可用 / failed 失败
+             * @default ready
+             */
+            status: string;
+            /**
+             * Error
+             * @description 失败原因（给人看的）
+             * @default
+             */
+            error: string;
+            /**
+             * Retryable
+             * @description 失败是否值得重试（缺组件也可以装完再试）
+             * @default false
+             */
+            retryable: boolean;
+            /**
+             * Meta
+             * @description 时长、句数、引擎等
+             */
+            meta?: {
+                [key: string]: unknown;
+            };
         };
         /** MessageOut */
         MessageOut: {
@@ -1826,6 +2183,45 @@ export interface components {
             extra?: {
                 [key: string]: unknown;
             };
+        };
+        /** ModelBalanceOut */
+        ModelBalanceOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Supported
+             * @description 该供应商是否提供余额查询接口（DeepSeek 支持）
+             */
+            supported: boolean;
+            /** Provider */
+            provider: string;
+            /**
+             * Currency
+             * @default CNY
+             */
+            currency: string;
+            /**
+             * Total Balance
+             * @description 账户总余额
+             */
+            total_balance?: number | null;
+            /**
+             * Granted Balance
+             * @description 赠送余额
+             */
+            granted_balance?: number | null;
+            /**
+             * Topped Up Balance
+             * @description 充值余额
+             */
+            topped_up_balance?: number | null;
+            /** Checked At */
+            checked_at: string;
+            /**
+             * Reason
+             * @description 不支持/查询失败的原因（脱敏）
+             */
+            reason?: string | null;
         };
         /** ModelCreateIn */
         ModelCreateIn: {
@@ -1902,6 +2298,27 @@ export interface components {
             };
             /** Trace Id */
             trace_id: string;
+        };
+        /**
+         * ModelKeyDisconnectOut
+         * @description 断开 Key 的回执：configured 恒为 false，persisted=false 说明 .env 删行失败。
+         */
+        ModelKeyDisconnectOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Provider */
+            provider: string;
+            /** Api Key Ref */
+            api_key_ref: string;
+            /** Configured */
+            configured: boolean;
+            /** Disconnected */
+            disconnected: boolean;
+            /**
+             * Persisted
+             * @description 是否已从本地 .env 删掉该行（false 时用户需手动删除，Key 仍会随文件分发）
+             */
+            persisted: boolean;
         };
         /** ModelKeyIn */
         ModelKeyIn: {
@@ -2040,7 +2457,7 @@ export interface components {
             text: string;
             /**
              * Output Format
-             * @description 期望的产物格式（docx | pdf | xlsx | txt），只作为改写提示，不改变产物
+             * @description 期望的产物格式（docx | pdf | xlsx | pptx | txt），只作为改写提示，不改变产物
              */
             output_format?: string | null;
         };
@@ -2221,7 +2638,7 @@ export interface components {
             mode?: string | null;
             /**
              * Output Format
-             * @description 产物格式：docx | pdf | xlsx | txt；缺省时与首个上传素材同格式，无素材时 docx
+             * @description 产物格式：docx | pdf | xlsx | pptx | txt；缺省时与首个上传素材同格式，无素材时 docx
              */
             output_format?: string | null;
             /**
@@ -2244,6 +2661,18 @@ export interface components {
              * @description 审批策略：always_ask（高风险一律问）| risky（按设置的规则，默认）| all_allow（全权交给 Agent，不再打断）
              */
             approval_mode?: string | null;
+            /**
+             * Attachment Ids
+             * @description 本轮使用的附件 ID（会话内上传的素材）；缺省表示沿用该会话全部素材（兼容旧客户端）
+             */
+            attachment_ids?: string[] | null;
+            /**
+             * Doc Style
+             * @description 本轮文档格式（用户在输入区「文档格式」里点的那几项）：font（中文字体）/ font_en / size（字号，如 12 或「小四」）/ bold / italic / underline / line（行距，如 1.5 或「固定值28磅」）/ indent_chars（首行缩进字符数）/ align（justify/left/center/right）。缺省表示不干预，由 Agent 按版式预设决定
+             */
+            doc_style?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** SettingSecretOut */
         SettingSecretOut: {
@@ -2744,7 +3173,7 @@ export interface components {
              * Uploads
              * @description 本会话的素材文件
              */
-            uploads?: components["schemas"]["FileOut"][];
+            uploads?: components["schemas"]["UploadItemOut"][];
             /** Trace Id */
             trace_id: string;
         };
@@ -2796,6 +3225,25 @@ export interface components {
              * @default 0
              */
             artifact_count: number;
+        };
+        /** ThreadReorderIn */
+        ThreadReorderIn: {
+            /**
+             * Thread Ids
+             * @description 按新顺序排好的会话 ID（从前往后）；顺序写入 threads.sort_index
+             */
+            thread_ids: string[];
+        };
+        /** ThreadReorderOut */
+        ThreadReorderOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Reordered
+             * @description 真正写进库的会话条数
+             * @default 0
+             */
+            reordered: number;
         };
         /** ThreadUpdateIn */
         ThreadUpdateIn: {
@@ -2855,11 +3303,29 @@ export interface components {
             /** Parsed */
             parsed: boolean;
             /**
+             * Status
+             * @description processing 识别中 / ready 可用 / failed 失败
+             * @default ready
+             */
+            status: string;
+            /**
+             * Note
+             * @description 收下了但读不出文字时的说明（旧版 .doc、压缩包等），parsed 会是 false
+             */
+            note?: string | null;
+            /** @description 媒体素材类别与识别状态 */
+            media?: components["schemas"]["MediaStatusOut"] | null;
+            /**
              * Text Preview
              * @description 解析文本前 200 字预览
              * @default
              */
             text_preview: string;
+            /**
+             * Created At
+             * @description 上传时间（会话详情的素材列表会带）
+             */
+            created_at?: string | null;
         };
         /**
          * UploadResultOut
@@ -2889,11 +3355,29 @@ export interface components {
             /** Parsed */
             parsed: boolean;
             /**
+             * Status
+             * @description processing 识别中 / ready 可用 / failed 失败
+             * @default ready
+             */
+            status: string;
+            /**
+             * Note
+             * @description 收下了但读不出文字时的说明（旧版 .doc、压缩包等），parsed 会是 false
+             */
+            note?: string | null;
+            /** @description 媒体素材类别与识别状态 */
+            media?: components["schemas"]["MediaStatusOut"] | null;
+            /**
              * Text Preview
              * @description 解析文本前 200 字预览
              * @default
              */
             text_preview: string;
+            /**
+             * Created At
+             * @description 上传时间（会话详情的素材列表会带）
+             */
+            created_at?: string | null;
             /** Trace Id */
             trace_id: string;
             /**
@@ -2914,6 +3398,81 @@ export interface components {
             cost_cny: number;
             /** Elapsed Ms */
             elapsed_ms: number;
+            /**
+             * Calls
+             * @description 当天发生的大模型计费请求次数
+             * @default 0
+             */
+            calls: number;
+            /**
+             * Mock Runs
+             * @description 当天本地 mock 运行数（不计费）
+             * @default 0
+             */
+            mock_runs: number;
+        };
+        /**
+         * UsageLedgerOut
+         * @description 全量调用账本：**这一栏才接近供应商控制台的口径**。
+         *
+         *     差异来源是设计使然而非缺陷：`runs` 口径只统计运行内成功的调用；
+         *     账本还包括探测 / 标题 / 提示词增强 / 技能起草这些不属于任何 run 的请求，
+         *     以及失败与重试（失败的请求对面也收，只是没给 usage）。
+         */
+        UsageLedgerOut: {
+            /**
+             * Calls
+             * @description 账本里的请求总数（含失败）
+             */
+            calls: number;
+            /**
+             * Failed Calls
+             * @description 失败或重试的请求数
+             * @default 0
+             */
+            failed_calls: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Cache Hit Tokens
+             * @default 0
+             */
+            cache_hit_tokens: number;
+            /**
+             * Cache Miss Tokens
+             * @default 0
+             */
+            cache_miss_tokens: number;
+            /**
+             * Cost Cny
+             * @description 按现价重算的估算金额
+             * @default 0
+             */
+            cost_cny: number;
+            /**
+             * Since
+             * @description 账本最早一条记录的时间；此前的历史请求没有账可查，对不回来
+             */
+            since?: string | null;
+            /** By Purpose */
+            by_purpose?: components["schemas"]["LedgerPurposeOut"][];
+            /** By Provider */
+            by_provider?: components["schemas"]["LedgerProviderOut"][];
+            /** By Day */
+            by_day?: components["schemas"]["LedgerDayOut"][];
         };
         /** UsageModelOut */
         UsageModelOut: {
@@ -2942,10 +3501,54 @@ export interface components {
             since?: string | null;
             /** Runs */
             runs: number;
-            /** Tokens */
+            /**
+             * Real Runs
+             * @description 真实模型调用运行数（会产生费用）
+             * @default 0
+             */
+            real_runs: number;
+            /**
+             * Mock Runs
+             * @description 本地 mock 运行数（不计费）
+             * @default 0
+             */
+            mock_runs: number;
+            /**
+             * Calls
+             * @description 运行内已记账的真实请求数（一次运行可含多次调用）；不含运行外请求与失败重试
+             * @default 0
+             */
+            calls: number;
+            /**
+             * Tokens
+             * @description 只统计真实调用的 tokens
+             */
             tokens: number;
-            /** Cost Cny */
+            /**
+             * Cost Cny
+             * @description 只统计真实调用的成本；按当前价目表重算，mock 不计费
+             */
             cost_cny: number;
+            /**
+             * Cache Hit Tokens
+             * @description 输入里命中上下文缓存的 tokens
+             * @default 0
+             */
+            cache_hit_tokens: number;
+            /**
+             * Cache Miss Tokens
+             * @description 输入里未命中缓存的 tokens（按全价计）
+             * @default 0
+             */
+            cache_miss_tokens: number;
+            /** @description 全量调用账本（含 run 外调用与失败重试）；None = 账本不可用 */
+            ledger?: components["schemas"]["UsageLedgerOut"] | null;
+            /**
+             * Price Note
+             * @description 成本口径说明：单价、高峰/闲时
+             * @default
+             */
+            price_note: string;
             /** Elapsed Ms */
             elapsed_ms: number;
             /** Avg Elapsed Ms */
@@ -3188,6 +3791,39 @@ export interface operations {
             };
         };
     };
+    reorder_threads_api_v1_threads_reorder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThreadReorderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadReorderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bulk_delete_threads_api_v1_threads_bulk_delete_post: {
         parameters: {
             query?: never;
@@ -3305,6 +3941,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    recognize_file_api_v1_files__file_id__recognize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRecognizeOut"];
+                };
+            };
+            /** @description 该素材不需要识别，或已经在识别中 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -3644,7 +4318,7 @@ export interface operations {
             query?: {
                 thread_id?: string | null;
                 run_id?: string | null;
-                /** @description docx | pdf | txt | xlsx | upload */
+                /** @description docx | pdf | xlsx | pptx | txt | upload */
                 type?: string | null;
                 page?: number;
                 page_size?: number;
@@ -4156,6 +4830,68 @@ export interface operations {
             };
         };
     };
+    disconnect_model_key_api_v1_models__model_id__key_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelKeyDisconnectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    model_balance_api_v1_models__model_id__balance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelBalanceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     test_model_api_v1_models__model_id__test_post: {
         parameters: {
             query?: never;
@@ -4563,6 +5299,58 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    search_api_v1_knowledge_search_get: {
+        parameters: {
+            query?: {
+                q?: string;
+                top_k?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeSearchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stats_api_v1_knowledge_stats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeStatsOut"];
                 };
             };
         };

@@ -39,6 +39,15 @@ def test_source_mode_both_roots_are_repo_root():
     assert paths.data_root() == REPO_ROOT
 
 
+def test_is_frozen_is_the_single_live_check(monkeypatch: pytest.MonkeyPatch):
+    """形态要动态切换时以 is_frozen() 为准；IS_FROZEN 只是导入时快照，别拿它判路径。"""
+    assert paths.is_frozen() is False
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert paths.is_frozen() is True
+    assert paths.IS_FROZEN is False
+    assert paths.data_root() != REPO_ROOT
+
+
 def test_data_dir_env_overrides_in_source_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     target = tmp_path / "somewhere-else"
     monkeypatch.setenv(paths.DATA_DIR_ENV, str(target))

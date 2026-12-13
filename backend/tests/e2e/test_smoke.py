@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from tests.helpers import approved_flow, docx_parts
+from app import __version__
+from tests.helpers import approved_flow, docx_parts, has_heading
 
 pytestmark = pytest.mark.e2e
 
@@ -29,7 +30,7 @@ def test_legacy_api_full_flow(client: httpx.Client):
     meta = client.get(f"/api/artifacts/{artifact_id}").json()
     content = client.get(meta["download_url"]).content
     _, headings = docx_parts(content)
-    assert "摘要" in headings
+    assert has_heading(headings, "摘要")
 
     detail = client.get(f"/api/threads/{thread_id}")
     assert detail.status_code == 200
@@ -42,4 +43,5 @@ def test_docs_and_root(client: httpx.Client):
     assert client.get("/openapi.json").status_code == 200
     root = client.get("/")
     assert root.status_code == 200
-    assert root.json()["version"] == "0.2.0"
+    # 版本号只在 app/__init__.py 里写一次，测试跟着它走，升版本不用再回来改断言
+    assert root.json()["version"] == __version__

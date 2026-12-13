@@ -84,7 +84,8 @@ def test_model_output_is_cleaned_and_importable(tmp_path: Path) -> None:
     assert [item["name"] for item in skills] == ["meeting-minutes"]
     assert skills[0]["category"] == "会议协作"
     assert skills[0]["icon"] == "minutes"
-    assert skills[0]["enabled"] is True
+    # 导入不等于启用：新技能先停在未启用，用户点开才进提示词
+    assert skills[0]["enabled"] is False
 
 
 def test_duplicate_name_gets_suffix(tmp_path: Path) -> None:

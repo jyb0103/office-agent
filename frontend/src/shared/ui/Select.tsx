@@ -22,14 +22,16 @@ export interface SelectOption<T extends string> {
 const GAP = 6;
 const MARGIN = 8;
 
-type SelectVariant = 'control' | 'pill' | 'ghost';
+type SelectVariant = 'control' | 'pill' | 'ghost' | 'soft';
 
 const TRIGGER: Record<SelectVariant, string> = {
   // 表单里的标准控件：占满一行、左对齐、圆角 8px
   control:
-    'flex h-8 w-full items-center justify-between gap-2 rounded-control border border-line bg-surface px-2.5 text-mini text-ink transition-colors hover:border-line-strong hover:bg-surface-hover',
+    'hover-lift-pill pill-surface flex h-8 w-full items-center justify-between gap-2 rounded-control border border-line bg-surface px-2.5 text-mini text-ink hover:border-line-strong hover:bg-surface-hover',
+  // 设置页这类「整页融合」的界面：边框退到几乎看不见，靠浅底分出控件
+  soft: 'hover-lift-pill pill-surface flex h-8 w-full items-center justify-between gap-2 rounded-control border border-line/55 bg-surface-soft px-2.5 text-mini text-ink hover:border-line hover:bg-surface-hover',
   // 输入区工具栏里的胶囊按钮
-  pill: 'flex h-7 max-w-[200px] items-center gap-1 rounded-full border border-line bg-surface px-2 text-caption text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink',
+  pill: 'hover-lift-pill pill-surface flex h-7 max-w-[200px] items-center gap-1 rounded-full border border-line bg-surface px-2 text-caption text-ink-soft hover:border-line-strong hover:bg-surface-hover hover:text-ink',
   // 面板标题栏里的轻量切换
   ghost:
     'flex h-8 w-full items-center justify-between gap-2 rounded-control bg-surface-soft px-2.5 text-mini text-ink hover:bg-surface-hover',
@@ -46,6 +48,7 @@ export function Select<T extends string>({
   hint,
   className = '',
   minWidth = 180,
+  align = 'start',
 }: {
   value: T;
   options: SelectOption<T>[];
@@ -60,6 +63,12 @@ export function Select<T extends string>({
   className?: string;
   /** 弹层最小宽度，默认 180px */
   minWidth?: number;
+  /**
+   * 选项文字的对齐。默认左对齐（表单里的长选项要能一眼扫下去）；
+   * 两三个短词的档位切换用 'center'：文字落在正中，勾选贴右侧绝对定位，
+   * 不再出现「文字挤在左边、右边空一大片」的观感。
+   */
+  align?: 'start' | 'center';
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -158,7 +167,7 @@ export function Select<T extends string>({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openList())}
-        className={`${TRIGGER[variant]} transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
+        className={`${TRIGGER[variant]} ${variant === 'ghost' ? 'transition-colors' : ''} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60 ${className}`}
       >
         {leading ? <span className="shrink-0">{leading}</span> : null}
         <span className="min-w-0 flex-1 truncate text-left">{current.label}</span>
@@ -197,17 +206,32 @@ export function Select<T extends string>({
                       disabled={option.disabled}
                       onMouseEnter={() => setActive(index)}
                       onClick={() => choose(option.value)}
-                      className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-mini transition-colors ${
+                      className={`relative flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-mini transition-colors ${
+                        align === 'center' ? 'justify-center text-center' : 'text-left'
+                      } ${
                         highlighted ? 'bg-surface-sunken text-ink' : 'text-ink-soft'
                       } ${option.disabled ? 'cursor-not-allowed opacity-50' : ''}`}
                     >
-                      <span className="min-w-0 flex-1 truncate">
+                      <span
+                        className={
+                          align === 'center'
+                            ? 'min-w-0 truncate px-4' /* 两侧留出勾选的位置，文字才是真居中 */
+                            : 'min-w-0 flex-1 truncate'
+                        }
+                      >
                         {option.label}
                         {option.note ? (
                           <span className="ml-1 text-caption text-faint">{option.note}</span>
                         ) : null}
                       </span>
-                      {selected ? <IconCheck size={13} className="shrink-0 text-brand" /> : null}
+                      {selected ? (
+                        <IconCheck
+                          size={13}
+                          className={`shrink-0 text-brand ${
+                            align === 'center' ? 'absolute right-2.5' : ''
+                          }`}
+                        />
+                      ) : null}
                     </button>
                   );
                 })}

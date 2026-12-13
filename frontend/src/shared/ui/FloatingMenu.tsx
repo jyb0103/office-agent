@@ -73,7 +73,30 @@ export function FloatingMenu({
       return;
     }
     place();
-  }, [open, place, children]);
+  }, [open, place]);
+
+  /* 菜单自身尺寸变化（例如进入「改名」编辑态、文字换行）时才重新定位。
+     以前这里把 children 也列进依赖，等于父组件每渲染一次就重算一次位置：
+     改个名字、切个主题，浮层都会整体挪一下，看起来像页面刷了一次。
+     另外只对超过 16px 的尺寸变化作出反应——几像素的高度差原地长就行，
+     没必要让整块浮层重新找位置。 */
+  useEffect(() => {
+    if (!open) return;
+    const menu = menuRef.current;
+    if (!menu) return;
+    let lastHeight = menu.offsetHeight;
+    let lastWidth = menu.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      const nextHeight = menu.offsetHeight;
+      const nextWidth = menu.offsetWidth;
+      if (Math.abs(nextHeight - lastHeight) < 16 && Math.abs(nextWidth - lastWidth) < 16) return;
+      lastHeight = nextHeight;
+      lastWidth = nextWidth;
+      place();
+    });
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, [open, place]);
 
   useEffect(() => {
     if (!open) return;
@@ -119,7 +142,7 @@ export function FloatingMenu({
         width,
         visibility: pos ? 'visible' : 'hidden',
       }}
-      className={`fixed z-50 overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop ${className}`}
+      className={`rise-in fixed z-50 overflow-hidden rounded-control border border-line bg-surface py-1 shadow-pop ${className}`}
     >
       {children}
     </div>,

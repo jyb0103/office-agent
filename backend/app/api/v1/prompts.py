@@ -16,6 +16,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from ...core.errors import AppError, ErrorCode
+from ...core.logging import get_logger
 from ...services.prompt_enhancer import (
     MAX_INPUT_CHARS,
     enhance_prompt,
@@ -23,7 +24,32 @@ from ...services.prompt_enhancer import (
 from ..deps import ContainerDep
 from .schemas import PromptEnhanceIn, PromptEnhanceOut
 
+logger = get_logger("app.api.v1.prompts")
+
 router = APIRouter(tags=["prompts"])
+
+
+def _conversation_context(container: ContainerDep, thread_id: str | None) -> dict[str, Any]:
+    """取会话标题与已上传素材名，交给改写器当背景。
+
+    只读这两样，不碰消息正文：用户点一下「增强」，不该顺带把整轮对话发给模型。
+    任何一步取不到都当没有上下文——增强本身比上下文重要，不能因为读库失败就报错。
+    """
+    if not thread_id:
+        return {}
+    context: dict[str, Any] = {}
+    try:
+        thread = container.threads.get(thread_id)
+        title = str(getattr(thread, "title", "") or "").strip()
+        if title:
+            context["title"] = title
+        files = container.artifacts.list_files(thread_id)
+        names = [str(item.get("filename") or "").strip() for item in files]
+        context["files"] = [name for name in names if name]
+    except Exception as exc:  # noqa: BLE001 - 会话被删/库读取失败都退回「无上下文」
+        logger.info("增强提示词取会话上下文失败，按无上下文继续：%s", exc)
+        return {}
+    return context
 
 
 @router.post(
@@ -50,5 +76,6 @@ async def enhance(
         container.settings,
         text,
         output_format=body.output_format,
+        context=_conversation_context(container, body.thread_id),
     )
     return {"trace_id": request.state.trace_id, **result}

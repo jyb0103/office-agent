@@ -161,6 +161,7 @@ class _AppFactory:
                     mock_model_speed=0,
                     api_token=token,
                     approval_rules="file.delete",
+                    serve_frontend=False,
                     database_url=f"sqlite:///{self.root / f'app-{safe}.db'}",
                     upload_dir=str(self.root / f"uploads-{safe}"),
                     artifact_dir=str(self.root / f"artifacts-{safe}"),

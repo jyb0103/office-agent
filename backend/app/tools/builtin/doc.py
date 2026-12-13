@@ -1,19 +1,20 @@
-"""文档工具：doc.generate_report（唯一的"真实产出"工具，低风险）。
+"""文档工具：doc.generate_report（唯一的「真实产出」工具，**高风险**：必须已授权才执行）。
 
-默认生成 DOCX：标题 / 摘要 / 本周进展 / 关键数据 / 风险与问题 / 下周计划 / 来源引用，
+默认生成 DOCX：标题 / 摘要 / 本周进展 / 关键数据 / 风险与问题 / 下周计划，
 同时落一份同名 .preview.html；模板 weekly 完整，meeting / summary 简化可用。
 素材带小节标题时按标题切段，各节只取本节内容。
 
-format 参数支持多格式输出（docx / pdf / xlsx / md / txt）：
-前端「产物格式」选择器会把用户选的格式传进来（默认与上传素材同格式），
-模型也可在 tool call 里显式指定 format。
+**文末不挂「来源引用」**：那是给写稿人自己核对用的清单，读文档的人用不到
+（用户 2026-11-09 明确要求去掉，别再补回来）。素材来源仍记在产物 `extra.sources`
+里供右栏展示，只是不写进正文。
+
+format 参数支持多格式输出（清单见 `domain/formats.py` 的 `OUTPUT_FORMATS`，
+当前是 docx / pdf / xlsx / pptx / txt）：前端「产物格式」选择器会把用户选的格式传进来
+（默认与上传素材同格式），模型也可在 tool call 里显式指定 format。
 """
 
 from __future__ import annotations
 
-import base64
-import contextlib
-import html
 import io
 import json
 import re
@@ -29,37 +30,15 @@ from ...core.utils import (
     week_label,
 )
 from ...domain.entities import Artifact
-from ...domain.enums import ArtifactType
-from ..spec import ToolContext, tool
+from ...domain.formats import DEFAULT_OUTPUT_FORMAT, OUTPUT_FORMATS, describe_output_formats
+from ...domain.rag import unsupported_facts
+from ..spec import EFFECT_OUTPUT, ToolContext, tool
 
 TEMPLATES = ("weekly", "meeting", "summary")
 
-DEFAULT_OUTPUT_FORMAT = "docx"
-
-# 支持的产物格式：label 用于提示词/摘要，artifact_type/content_type 决定登记与下载头。
-# md 归入 TXT 产物类型（预览按纯文本读取）。
-OUTPUT_FORMATS: dict[str, dict[str, str]] = {
-    "docx": {
-        "label": "DOCX",
-        "artifact_type": ArtifactType.DOCX.value,
-        "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    },
-    "pdf": {
-        "label": "PDF",
-        "artifact_type": ArtifactType.PDF.value,
-        "content_type": "application/pdf",
-    },
-    "xlsx": {
-        "label": "XLSX",
-        "artifact_type": ArtifactType.XLSX.value,
-        "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    },
-    "txt": {
-        "label": "TXT",
-        "artifact_type": ArtifactType.TXT.value,
-        "content_type": "text/plain; charset=utf-8",
-    },
-}
+# 支持的产物格式统一由 `domain/formats.py` 定义——这里不再自己维护一份。
+# 以前这里写着 docx/pdf/xlsx/txt，工具描述却承诺「还支持 md」，
+# 而 `output_format not in OUTPUT_FORMATS` 会把 md 静默降级成 docx。
 
 _SOURCE_TO_HEADING = {
     "summary": "摘要",
@@ -104,6 +83,10 @@ _DEFAULTS: dict[str, list[str]] = {
 # 图注 / 文件名标签不是数据，别当成「关键数据」列进报告
 _FIGURE_LINE = re.compile(r"^(?:图|表)\s*\d+|^照片《|^【[^】]*】$")
 
+# 「下周计划完成压测」这种句子同时含「完成」——会被「进展」的语义词抓走。
+# 计划句有很稳的开头（下周 / 后续 / 待办 / 下一步），先认开头再让给它该去的那一节。
+_PLAN_LEAD = re.compile(r"^\s*(?:下周|下月|下季度|后续|待办|下一步|接下来|计划|拟)")
+
 # ---------- 小节识别 ----------
 _HEADING_PREFIX = re.compile(
     r"^\s*(?:"
@@ -114,37 +97,106 @@ _HEADING_PREFIX = re.compile(
     r")"
 )
 
+# 小节名词表。这里只做「这一节属于哪一类」的归类，不猜内容——
+# 归不进去的行会照原样进正文，不会因为词表没有它就丢内容。
+#
+# 为什么要铺这么宽：真实素材的写法比模板野得多。同一件事有人写「本周进展」，
+# 有人写「本周完成」「主要工作」「交付情况」，还有人直接写「一、做了什么」。
+# 词表窄一位，那一节就被当成正文塞进别的小节，用户看到的是「风险与问题」里
+# 混进了三条进展——比漏掉更难收拾。
 _HEADING_KEYS: tuple[tuple[str, str], ...] = (
+    # ---- 进展：本周做了什么 ----
     ("风险与问题", "risk"),
     ("风险与挑战", "risk"),
     ("风险与应对", "risk"),
-    ("关键数据", "data"),
-    ("关键指标", "data"),
-    ("数据", "data"),
-    ("指标", "data"),
+    ("风险与措施", "risk"),
+    ("风险与依赖", "risk"),
+    ("问题与风险", "risk"),
     ("本周进展", "progress"),
     ("工作进展", "progress"),
+    ("项目进展", "progress"),
+    ("研发进展", "progress"),
     ("本周工作", "progress"),
+    ("本周完成", "progress"),
+    ("本周重点", "progress"),
+    ("本周产出", "progress"),
+    ("工作内容", "progress"),
+    ("主要工作", "progress"),
+    ("主要进展", "progress"),
     ("完成情况", "progress"),
+    ("完成事项", "progress"),
+    ("交付情况", "progress"),
+    ("交付内容", "progress"),
+    ("阶段成果", "progress"),
+    ("里程碑", "progress"),
+    ("进展情况", "progress"),
+    ("工作回顾", "progress"),
     ("进展", "progress"),
+    # ---- 数据：能量化的东西 ----
+    ("关键数据", "data"),
+    ("关键指标", "data"),
+    ("核心数据", "data"),
+    ("量化数据", "data"),
+    ("数据看板", "data"),
+    ("效果数据", "data"),
+    ("数据", "data"),
+    ("指标", "data"),
+    ("数字", "data"),
+    # ---- 计划：接下来做什么 ----
     ("下周计划", "plan"),
-    ("后续计划", "plan"),
     ("下周工作", "plan"),
+    ("下周安排", "plan"),
+    ("下周重点", "plan"),
+    ("后续计划", "plan"),
+    ("后续安排", "plan"),
+    ("下步计划", "plan"),
+    ("工作计划", "plan"),
+    ("下周承诺", "plan"),
+    ("承诺事项", "plan"),
+    ("待办事项", "plan"),
+    ("待办清单", "plan"),
+    ("行动项", "plan"),
+    ("行动计划", "plan"),
     ("下一步", "plan"),
     ("待办", "plan"),
     ("计划", "plan"),
+    ("安排", "plan"),
+    # ---- 会议 ----
     ("议题与讨论", "topics"),
     ("会议议题", "topics"),
+    ("会议内容", "topics"),
+    ("讨论纪要", "topics"),
     ("讨论", "topics"),
     ("议题", "topics"),
     ("结论与待办", "conclusion"),
     ("讨论与结论", "conclusion"),
+    ("会议结论", "conclusion"),
     ("结论", "conclusion"),
     ("决议", "conclusion"),
+    ("共识", "conclusion"),
+    # ---- 摘要 / 来源 ----
+    # 「来源」这一族留着只为**认出来并丢掉**：素材自己带了一节「参考资料」时，
+    # 别把它当正文塞进摘要或要点；成稿里也不再输出这一节（见 _sections_from_material）。
     ("来源引用", "sources"),
+    ("参考来源", "sources"),
+    ("资料来源", "sources"),
+    # 「关键文件索引」这类节本质也是出处清单：列一串源码路径给写稿人核对用，
+    # 读者用不到。认成 sources 才不会照抄进成稿（用户 2026-11-10 又点了一次）。
+    ("关键文件索引", "sources"),
+    ("文件索引", "sources"),
+    ("代码索引", "sources"),
+    ("源码索引", "sources"),
     ("来源", "sources"),
+    ("出处", "sources"),
+    ("一句话结论", "summary"),
+    ("核心结论", "summary"),
+    ("总体结论", "summary"),
+    ("执行摘要", "summary"),
     ("摘要", "summary"),
     ("概述", "summary"),
+    ("概况", "summary"),
+    ("总览", "summary"),
+    ("背景", "summary"),
     ("总结", "summary"),
 )
 _HEADING_KEYS_SORTED = tuple(sorted(_HEADING_KEYS, key=lambda item: -len(item[0])))
@@ -153,6 +205,28 @@ _HEADER_LINE = re.compile(
     r"^\s*(?:时间|地点|参会(?:人员)?|与会(?:人员)?|主持人?|记录人?|日期|"
     r"会议主题|会议名称|列席(?:人员)?)\s*[:：]"
 )
+
+#: 词表里没有、但一看就是小节标题的行：中文序号打头（一、／（一））、短、不带句读。
+#:
+#: 词表铺到 90+ 条也总会有漏的（「六、杂项」「七、附：联系人」）。漏了就整段塞进
+#: 上一节，用户在自己的文档里看不到自己写的那一节。所以这里补一条兜底：
+#: 中文序号 + 短标题，就当小节。**只认中文序号**——「1. 完成联调」这种多半是
+#: 列表项，认成小节会把一份清单拆成十节。
+_LOOSE_HEADING = re.compile(
+    r"^\s*(?:[一二三四五六七八九十]{1,3}\s*[、.．]|[（(]\s*[一二三四五六七八九十]{1,3}\s*[)）])\s*\S"
+)
+
+
+def _loose_heading(line: str) -> str:
+    """词表外的小节标题 → 标题文本；不像标题就返回空串。"""
+    if not _LOOSE_HEADING.match(line):
+        return ""
+    clean = _strip_heading_prefix(line)
+    if not clean or len(clean) > 16:
+        return ""
+    if re.search(r"[。；，,;！？!?]", clean):
+        return ""
+    return clean
 
 
 def _strip_heading_prefix(line: str) -> str:
@@ -228,6 +302,64 @@ def doc_title_for(template: str, sources: list[dict[str, Any]] | None) -> str:
     return f"{label}（{week_label() if template == 'weekly' else now_iso()[:10]}）"
 
 
+def _material_title(text: str) -> str:
+    """素材首行如果是标题，就把它当标题用。
+
+    「退款率复盘」比「数据分析报告」更像人话——标题该从内容里长出来，不是从
+    模板里套出来。判断只认「短、不带句读、不是栏目行、不是图注」这四条：
+    首行是「时间：2026-10-20」这种栏目行、或者干脆是小节标题时，都当没有标题。
+    """
+    for raw in (text or "").splitlines()[:5]:
+        line = raw.strip().lstrip("#").strip()
+        if not line:
+            continue
+        if len(line) > 24:
+            continue
+        if _HEADER_LINE.match(line) or _FIGURE_LINE.match(line):
+            continue
+        if _HEADING_PREFIX.match(line):
+            return ""  # 首行就是「一、本周进展」：这份素材没有标题行
+        if re.search(r"[。；，,;！？!?]", line):
+            continue
+        return line
+    return ""
+
+
+#: 标题里出现这些词、且只有它们时，说明首行是「周报」这种通用名，不是真标题。
+_GENERIC_TITLE_WORDS = (
+    "周报",
+    "月报",
+    "日报",
+    "纪要",
+    "记录",
+    "摘要",
+    "报告",
+    "汇报",
+    "总结",
+    "方案",
+    "通知",
+)
+
+
+def title_from_material(
+    template: str,
+    sources: list[dict[str, Any]] | None,
+    text: str,
+) -> str:
+    """按素材内容起标题；素材没有标题行时退回「素材名 · 类型」。"""
+    fallback = doc_title_for(template, sources)
+    name = _material_title(text)
+    if not name or name == TYPE_LABEL.get(template):
+        return fallback
+    if name == sources_label(sources):
+        return fallback
+    # 「工作周报」这类通用词当标题没有信息量，还不如带素材名
+    if any(word in name for word in _GENERIC_TITLE_WORDS) and len(name) <= 6:
+        return fallback
+    when = f"（{week_label()}）" if template == "weekly" else ""
+    return f"{name} · {TYPE_LABEL.get(template, '报告')}{when}"
+
+
 def _canonical_section(title: str) -> str | None:
     clean = re.sub(r"^[\s\-—–·#【\[]+", "", title.strip())
     clean = re.sub(r"[（(][^）)]*[）)]\s*$", "", clean).strip()
@@ -241,26 +373,62 @@ def _canonical_section(title: str) -> str | None:
     return None
 
 
-def _split_sections(text: str) -> tuple[dict[str, str], str]:
-    sections: dict[str, list[str]] = {}
+def _display_heading(text: str, fallback: str) -> str:
+    """素材里的原标题 → 能直接当小节名的那一行。
+
+    去掉首尾标点、去掉「（补充）」这类尾巴，太长就截断。标题是读者找东西的锚，
+    素材写「退款率复盘」就还叫「退款率复盘」——换成「关键数据」，他反而找不到了。
+    """
+    clean = text.strip()
+    clean = re.sub(r"^[\s\-—–·#【\[]+", "", clean)
+    clean = re.sub(r"[\s：:、.．)）】\]]+$", "", clean)
+    clean = clean.strip()
+    if not clean:
+        return fallback
+    return clean[:24]
+
+
+def _split_named(text: str) -> tuple[list[tuple[str, str, list[str]]], str]:
+    """按素材自己的小节切，**保留原标题与顺序**：`[(归类键, 原标题, 行), …]`。
+
+    以前只返回 `{归类键: 内容}`：素材写「二、退款率复盘」，归一下类就变成
+    「关键数据」——标题被换成了模板词，用户在自己的文档里找不到自己写的那一节。
+    结构也不该是模板给的：素材按什么顺序讲，文档就按什么顺序排。
+    """
+    blocks: list[tuple[str, str, list[str]]] = []
     preamble: list[str] = []
-    current: str | None = None
+    current: int | None = None
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
             continue
-        canonical = _canonical_section(_strip_heading_prefix(line))
+        stripped = _strip_heading_prefix(line)
+        canonical = _canonical_section(stripped)
         if canonical:
-            current = canonical
-            sections.setdefault(current, [])
+            blocks.append((canonical, _display_heading(stripped, canonical), []))
+            current = len(blocks) - 1
+            continue
+        loose = _loose_heading(line)
+        if loose:
+            blocks.append(("other", _display_heading(loose, "小节"), []))
+            current = len(blocks) - 1
             continue
         if current is None:
             preamble.append(line)
         else:
-            sections[current].append(line)
-    if not sections:
+            blocks[current][2].append(line)
+    return blocks, "\n".join(preamble)
+
+
+def _split_sections(text: str) -> tuple[dict[str, str], str]:
+    """`{归类键: 内容}` + 前言。归类键会合并同名小节（老调用方按字典取内容）。"""
+    blocks, preamble = _split_named(text)
+    if not blocks:
         return {}, text
-    return {key: "\n".join(value) for key, value in sections.items()}, "\n".join(preamble)
+    merged: dict[str, list[str]] = {}
+    for canonical, _heading, lines in blocks:
+        merged.setdefault(canonical, []).extend(lines)
+    return {key: "\n".join(value) for key, value in merged.items()}, preamble
 
 
 def _sentences(text: str) -> list[str]:
@@ -368,40 +536,6 @@ def _key_points(text: str, limit: int = 6) -> list[str]:
     return points
 
 
-def _paragraph_refs(sources: list[dict[str, Any]], limit: int = 3) -> list[str]:
-    """来源引用：同一条引用只出现一次。
-
-    一份材料被重复上传（`x.docx` 与 `x(2).docx`）、或同一段在原稿里写了两遍时，
-    以前会把「第 4 段」原样列两遍——用户看到的就是四条引用里两条重复。
-    现在按「去标点后的正文」判重，并优先引用第一份素材。
-    """
-    refs: list[str] = []
-    seen: set[str] = set()
-    for source in sources:
-        filename = source.get("filename", "未知文件")
-        paragraphs = [p.strip() for p in re.split(r"\n+", source.get("text", "")) if p.strip()]
-        picked = 0
-        for index, paragraph in enumerate(paragraphs, start=1):
-            if _HEADER_LINE.match(paragraph) or _FIGURE_LINE.match(paragraph):
-                continue
-            if _canonical_section(_strip_heading_prefix(paragraph)):
-                continue
-            if len(paragraph) < 6:
-                continue
-            key = _norm_text(paragraph)
-            if key in seen:
-                continue
-            seen.add(key)
-            excerpt = paragraph[:80] + ("…" if len(paragraph) > 80 else "")
-            refs.append(f"{filename} · 第 {index} 段：{excerpt}")
-            picked += 1
-            if len(refs) >= limit:
-                return refs
-            if picked >= 2:
-                break
-    return refs
-
-
 # ---------------- 结构识别（摘要用） ----------------
 # 摘要不是「取前两句」，而是先看清文档结构：标题、图注、每组图下的正文，再按结构成文。
 # 这些判定都只用可验证的文本特征，不猜语义——猜出来的「总结」比不写更糟。
@@ -427,6 +561,78 @@ def _split_sentences(paragraph: str) -> list[str]:
 def _clip_phrase(sentence: str, limit: int = 60) -> str:
     text = re.sub(r"[。；;，,、\s]+$", "", (sentence or "").strip())
     return text[:limit] + ("…" if len(text) > limit else "")
+
+
+#: 文末「来源：素材.docx」「依据《x.md》整理」「代码位置沿用…」这类落款行。
+#: 都是写稿人自己核对用的出处说明，读者用不到（用户 2026-11-09 / 11-10 两次要求去掉）。
+_SOURCE_NOTE = re.compile(
+    r"^\s*(?:来源|资料来源|参考来源|参考资料|参考文献|出处|引用)\s*[:：]"
+    r"|^\s*(?:依据|根据|整理自|摘录自|改编自|基于)\s*《[^》]+》\s*"
+    r"(?:整理|编写|改写|摘录|汇总|而成)"
+    r"|^\s*代码位置沿用"
+)
+#: 「来源引用 / 关键文件索引」这一类小节标题。
+#: 可带 markdown 井号，也可带「六、」这种中文编号——素材和模型两种写法都得认出来。
+_SOURCE_HEADING = re.compile(
+    r"^\s*(?:#{0,6}\s*)?(?:[一二三四五六七八九十]{1,3}\s*[、.．]\s*)?"
+    r"(?:来源引用|引用来源|参考来源|资料来源|参考资料|参考文献|"
+    r"关键文件索引|文件索引|代码索引|源码索引)\s*#*\s*$"
+)
+#: 行内引用：`[S3]`、`[Kca98ea95ba35]`、`[W1]`，以及「（来源：…）」「【出处：…】」这类括注。
+#: 用户 2026-12-05 明确要求：引用只留在智能体的思考/检索里，交付文档正文不要出现。
+_INLINE_CITATION = re.compile(
+    r"(?<![A-Za-z0-9])\[\s*(?:S\d{1,3}|K[0-9A-Za-z]{8,}|W\d{1,2})\s*\](?![A-Za-z0-9])"
+    r"|【\s*(?:来源|出处|参考来源|资料来源)\s*[:：][^】]{0,160}】"
+    r"|（\s*(?:来源|出处)\s*[:：][^）]{0,100}）"
+    r"|\(\s*(?:来源|出处|source)\s*[:：][^)]{0,100}\)",
+    re.IGNORECASE,
+)
+#: 下一节的标题：只有真的是标题才结束「整节丢弃」，免得把正文里一句短句当成新节
+_NEXT_HEADING = re.compile(
+    r"^\s*#{1,6}\s+\S"
+    r"|^\s*(?:[一二三四五六七八九十]{1,3}\s*[、.．]|[（(]\s*[一二三四五六七八九十]{1,3}\s*[)）])\s*\S"
+)
+
+
+def _strip_inline_citations(text: str) -> str:
+    """删掉正文句末的引用编号与行内出处括注（只动引用，不动正文事实）。
+
+    模型在 RAG 轮次里会把 `[S3]` 当成「有依据」写进正文；用户要的是干净的稿子，
+    引用只留在思考/检索过程。`《文件名》§章节` 这种整行落款由 `_SOURCE_NOTE` 处理，
+    这里只兜行内标记，避免把正文里正常提到的书名一起删掉。
+    """
+    cleaned = _INLINE_CITATION.sub("", text or "")
+    # `事实 [S3] 。` 被删后会在标点前留一个空格；中文正文里这个空格很显眼
+    cleaned = re.sub(r"[ \t]+(?=[，。；、！？：,.;!?])", "", cleaned)
+    return re.sub(r"(?m)^[ \t]+", "", cleaned)
+
+
+def _strip_source_notes(text: str) -> str:
+    """删掉「来源引用 / 关键文件索引」整节与「来源：…」「依据《…》整理」落款行。
+
+    这些出处清单是写稿人自己核对用的（哪份素材的第几段、代码在哪个文件），
+    读文档的人不会看，也不该占正文一节——用户 2026-11-09 明确要求去掉，
+    11-10 又指出带编号的「六、关键文件索引」和「依据《x.md》整理」没被拦住。
+    骨架里那节已经不再生成，但正文是模型写的，不同模型时有时无地补一节出处，
+    所以按行兜一层。只删「整节标题 + 该节内容」和「整行就是落款」，
+    正文里顺带提到「来源」的句子不动；行内 `[S3]` 由 `_strip_inline_citations` 处理。
+    """
+    kept: list[str] = []
+    skipping = False
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if _SOURCE_HEADING.match(line):
+            skipping = True
+            continue
+        if skipping:
+            if _NEXT_HEADING.match(line):
+                skipping = False
+            else:
+                continue
+        if _SOURCE_NOTE.match(line):
+            continue
+        kept.append(raw)
+    return _strip_inline_citations("\n".join(kept)).strip()
 
 
 def _is_heading_line(line: str) -> bool:
@@ -460,7 +666,7 @@ def _doc_blocks(text: str) -> list[tuple[str, str]]:
     """把素材正文切成 (标题 / 图注 / 正文) 三类块，并去掉重复段。
 
     解析器给的是纯文本，没有样式信息，只能按可判定的特征分类。
-    判重按「去标点后相同」：同一份材料重复上传时，摘要与来源引用会整段重复。
+    判重按「去标点后相同」：同一份材料重复上传时，摘要与要点会整段重复。
     """
     blocks: list[tuple[str, str]] = []
     seen: set[str] = set()
@@ -638,6 +844,59 @@ def _apply_outline(sections: list[DocSection], outline: dict[str, Any] | None) -
     return sections
 
 
+# 只留骨架、不留占位句：没素材时每节写一句「素材里没有…」，用户拿到的是一份
+# 处处在提醒他「你什么都没给我」的稿子，既不能交付也没法改。留一个干净的空架子，
+# 他能直接往里填，我们也不会把「没读到」写成「没有」。
+TEMPLATE_HEADINGS: dict[str, tuple[str, ...]] = {
+    "weekly": ("摘要", "本周进展", "关键数据", "风险与问题", "下周计划"),
+    "meeting": ("摘要", "议题与讨论", "结论与待办"),
+    "summary": ("摘要", "要点"),
+}
+
+
+def _join_named(named: list[tuple[str, str, list[str]]]) -> dict[str, str]:
+    """`[(归类键, 原标题, 行)]` → `{归类键: 内容}`（同名小节合并）。"""
+    merged: dict[str, list[str]] = {}
+    for canonical, _heading, lines in named:
+        merged.setdefault(canonical, []).extend(lines)
+    return {key: "\n".join(value) for key, value in merged.items()}
+
+
+def _sections_from_material(
+    named: list[tuple[str, str, list[str]]],
+    summary: str,
+    stats: list[str],
+) -> list[DocSection]:
+    """按素材自己的小节成文：顺序照抄、标题照抄、没写的节不编。
+
+    这是「结构由素材决定」那一条的实现。素材写「一、退款率复盘」，文档里就是
+    「一、退款率复盘」；素材没写风险，就不出现「风险与问题」——不编内容，
+    也不留一句「素材里没有」占位。
+
+    文末不再挂「来源引用」：那份出处清单是给写稿人自己核对用的，读者不会去看，
+    也不该占正文的一节（用户 2026-11-09 明确要求去掉）。
+    """
+    lead = next((item for item in named if item[0] == "summary"), None)
+    lead_text = _sentences("\n".join(lead[2]))[:2] if lead else []
+    sections: list[DocSection] = [
+        {"heading": lead[1] if lead else "摘要", "paragraphs": lead_text or [summary]}
+    ]
+    for canonical, heading, lines in named:
+        if canonical in ("summary", "sources"):
+            continue
+        text = "\n".join(lines)
+        if canonical == "data":
+            # 脚本体检出来的真实结构排在前面：份数、段数、字数、图片、表格、图注
+            paragraphs = stats + _data_points(text)
+        elif canonical in ("progress", "risk", "topics", "other"):
+            paragraphs = _sentences(text)[:4]
+        else:  # plan / conclusion
+            paragraphs = _sentences(text)[:3]
+        if paragraphs:
+            sections.append({"heading": heading, "paragraphs": paragraphs})
+    return sections
+
+
 def _build_sections(
     template: str,
     text: str,
@@ -646,8 +905,14 @@ def _build_sections(
     facts: dict[str, Any] | None = None,
     figures: list[dict[str, Any]] | None = None,
 ) -> list[DocSection]:
-    parts, preamble = _split_sections(text)
-    has_parts = bool(parts)
+    if not (text or "").strip() and not sources:
+        return [
+            {"heading": heading, "paragraphs": []}
+            for heading in TEMPLATE_HEADINGS.get(template, TEMPLATE_HEADINGS["weekly"])
+        ]
+    named, preamble = _split_named(text)
+    has_parts = bool(named)
+    parts = _join_named(named)
     all_sents = _sentences(text)
     stats = _stats_lines(facts)
 
@@ -663,13 +928,19 @@ def _build_sections(
             or _key_points(text, 4)
             or _DEFAULTS["progress"]
         )
+        # 「下周计划完成压测」也含「完成」，会被上面的语义词抓进「本周进展」。
+        # 计划句开头很稳（下周 / 后续 / 待办 / 下一步），按开头让给「下周计划」。
+        progress = [line for line in progress if not _PLAN_LEAD.match(line)] or progress
 
     if llm_text:
         summary = llm_text.strip()[:600]
     elif progress_sents:
         summary = f"本报告基于 {len(sources)} 份素材整理：{_join_sents(progress_sents, 2)[:180]}"
     elif has_parts:
-        lead_sents = _sentences(preamble or text)
+        # 摘要优先用「第一行 / 前言」，没有就退到第一小节的正文——
+        # 素材里第一行往往就是标题（「退款率复盘」），短到一句摘要都拼不出来。
+        first_body = "\n".join(named[0][2]) if named else ""
+        lead_sents = _sentences(preamble) or _sentences(first_body) or _sentences(text)
         if lead_sents:
             summary = f"本报告基于 {len(sources)} 份素材整理：{_join_sents(lead_sents, 2)[:180]}"
         else:
@@ -707,6 +978,9 @@ def _build_sections(
         )
 
     if template == "meeting":
+        # 素材里有自己的小节：按它的顺序与标题成文（「一、议题」就叫「议题」）
+        if has_parts:
+            return _sections_from_material(named, summary, stats)
         topics_sec = _section(parts, "topics")
         if has_parts:
             topics = _sentences(topics_sec)[:4] if topics_sec else progress_sents[:4]
@@ -722,7 +996,6 @@ def _build_sections(
             {"heading": "摘要", "paragraphs": [summary]},
             {"heading": "议题与讨论", "paragraphs": topics},
             {"heading": "结论与待办", "paragraphs": conclusion},
-            {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]},
         ]
     if template == "summary":
         # 摘要模板不套周报骨架：先认清「这是什么文档、由哪几组图文构成」，再按结构成文。
@@ -745,18 +1018,38 @@ def _build_sections(
         if figures:
             # 图文对照：把源文档里的照片按原顺序搬过来，图注照抄，预览才与原件一致
             sections.append({"heading": "图文对照", "paragraphs": [], "images": figures})
-        sections.append(
-            {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]}
-        )
         return sections
-    return [
-        {"heading": "摘要", "paragraphs": [summary]},
-        {"heading": "本周进展", "paragraphs": progress},
-        {"heading": "关键数据", "paragraphs": data},
-        {"heading": "风险与问题", "paragraphs": risk},
-        {"heading": "下周计划", "paragraphs": plan},
-        {"heading": "来源引用", "paragraphs": _paragraph_refs(sources) or ["（未上传素材）"]},
-    ]
+    # 素材自己分了小节：结构、顺序、标题都照它的来。
+    # 这一条是「文档骨架不能定死」的地方——模板只在素材没有结构时兜底。
+    if has_parts:
+        return _sections_from_material(named, summary, stats)
+    # 素材没分小节（只有大段文字）：按周报语义词归一次类，归不进去的节不输出。
+    # 以前这里会写「素材里没有提到风险与问题」，一份稿子五句「没有」——
+    # 用户既不能交付也改不动。现在没有这块内容就不出现这一节。
+    # 没有小节标题时，同一句原文可能同时被两类规则挑中（带数字的进展句同时命中
+    # 「关键数据」）。所以先按语义分段（进展 → 风险 → 计划），最后才分「关键数据」：
+    # 反过来的话，数据会把风险句抢走，结果「风险与问题」整节消失。
+    pools: dict[str, tuple[str, list[str]]] = {
+        "progress": ("本周进展", progress),
+        "risk": ("风险与问题", risk),
+        "plan": ("下周计划", plan),
+        "data": ("关键数据", data),
+    }
+    used: set[str] = set()
+    kept: dict[str, list[str]] = {}
+    for key in ("progress", "risk", "plan", "data"):
+        paragraphs = pools[key][1]
+        if paragraphs == _DEFAULTS[key]:
+            continue
+        fresh = [line for line in paragraphs if line not in used]
+        if fresh:
+            used.update(fresh)
+            kept[key] = fresh
+    sections = [{"heading": "摘要", "paragraphs": [summary]}]
+    for key in ("progress", "data", "risk", "plan"):
+        if key in kept:
+            sections.append({"heading": pools[key][0], "paragraphs": kept[key]})
+    return sections
 
 
 # ---------------- 配图搬运 ----------------
@@ -852,71 +1145,72 @@ def _figures_from_sources(sources: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 # ---------- 渲染 ----------
-def _set_cn_font(style: object, font_name: str = "Microsoft YaHei") -> None:
-    from docx.oxml.ns import qn
+def _body_blocks(body: str) -> list[Any]:
+    """模型写的整篇正文 → blocks。
 
-    style.font.name = font_name  # type: ignore[attr-defined]
-    style.element.rPr.rFonts.set(qn("w:eastAsia"), font_name)  # type: ignore[attr-defined]
-
-
-def _add_figure(document: Any, figure: dict[str, Any], width_cm: float = 14.5) -> None:
-    """一张图 + 图注：图居中按正文宽度铺开，图注用灰色小字跟在下面。
-
-    版式对齐「正式 Word 文档」的读法：图在上、注在下、正文段落跟在后面，
-    不留一段空行把图和说明隔开。
+    首块如果是 `# 标题` 就丢掉：标题由 `title` 参数决定（也进文件名），
+    正文里再出现一遍会变成「一、工作周报 2026-W45」这种把自己当小节的开头。
     """
-    from docx.enum.text import WD_ALIGN_PARAGRAPH
-    from docx.shared import Cm, Pt, RGBColor
+    from ...services.doc_render import parse_markdown
 
-    data = figure.get("data") or b""
-    if not data:
-        return
-    try:
-        document.add_picture(io.BytesIO(data), width=Cm(width_cm))
-    except Exception:  # 图坏了不该让文档生成失败
-        return
-    document.paragraphs[-1].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    caption = str(figure.get("caption") or "").strip()
-    if not caption:
-        return
-    paragraph = None
-    with contextlib.suppress(Exception):
-        # Caption 是 Word 的内置样式名：写进去之后 mammoth 能按样式名认出「这是图注」
-        paragraph = document.add_paragraph(caption, style="Caption")
-    if paragraph is None:
-        paragraph = document.add_paragraph(caption)
-    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    if paragraph.runs:
-        paragraph.runs[0].font.size = Pt(9)
-        paragraph.runs[0].font.color.rgb = RGBColor(0x6B, 0x72, 0x80)
+    blocks = parse_markdown(body)
+    if blocks and blocks[0].kind == "heading" and blocks[0].level == 1:
+        blocks = blocks[1:]
+    return blocks
 
 
-def render_docx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
-    from docx import Document
-    from docx.shared import Pt
+def _body_headings(body: str) -> list[str]:
+    """正文里的小节名，进 `extra.sections`（产物详情/审计按它显示这一篇分了哪几节）。"""
+    if not (body or "").strip():
+        return []
+    from ...services.doc_render import parse_markdown
 
-    document = Document()
-    with contextlib.suppress(Exception):  # 样式差异不应导致生成失败
-        _set_cn_font(document.styles["Normal"])
-    document.add_heading(title, level=0)
-    meta_line = "生成时间：{time} ｜ 模式：{mode} ｜ 来源：{sources}".format(
-        time=meta.get("generated_at", now_iso()),
-        mode=meta.get("mode", "mock"),
-        sources=meta.get("source_names") or "无上传素材",
+    return [
+        block.text for block in parse_markdown(body) if block.kind == "heading" and block.level > 1
+    ]
+
+
+def render_docx(
+    title: str,
+    sections: list[DocSection],
+    path: Path,
+    meta: dict[str, Any],
+    *,
+    body: str = "",
+    subtitle: str = "",
+    preset: str = "report",
+    line: str = "",
+    numbering: str = "",
+    style: dict[str, Any] | None = None,
+) -> None:
+    """写 docx。
+
+    `body` 是模型自己写的整篇 Markdown：给了就按它的标题层级/列表/表格还原，
+    没给才用周报最常见的那几节兜底。两条路都经过 `services/doc_render` 那套版式——以前
+    这里直接用默认模板的 `add_heading`，出来是宋体 + 蓝色标题，和界面预览对不上。
+
+    `numbering` 是标题编号方案（cn / decimal / article / none）：周报用「一、」，
+    论文与方案用「1.1.1」，合同用「第一条」，纪要与手册不编号。空着按 cn。
+
+    `style` 是用户这一轮在「文档格式」里点的那几项（字体/字号/字型/行距/缩进/对齐）：
+    他亲手点过的优先，没点的继续跟版式预设走。
+
+    `meta` 仍然收着，但只用于文件属性：以前它会往正文第一段塞一行
+    「生成时间 ｜ 模式 ｜ 来源」，那是给我们自己看的，用户拿到手是一句噪声。
+    """
+    from ...services.doc_render import blocks_from_sections, render_docx_blocks
+
+    blocks = _body_blocks(body) if (body or "").strip() else blocks_from_sections(sections)
+    render_docx_blocks(
+        path,
+        title=title,
+        blocks=blocks,
+        subtitle=subtitle,
+        preset=preset,
+        line=line or None,
+        numbering=numbering,
+        style=style,
     )
-    paragraph = document.add_paragraph(meta_line)
-    paragraph.runs[0].font.size = Pt(9)
-    for section in sections:
-        document.add_heading(section["heading"], level=1)
-        # 空段落列表不能补一个空段：图文对照这类章节只有图，补空段会在图前多一行空白
-        for text in section.get("paragraphs") or []:
-            style = "List Bullet" if section["heading"] == "来源引用" else None
-            document.add_paragraph(text, style=style)
-        for figure in section.get("images") or []:
-            _add_figure(document, figure)
-    document.save(str(path))
-    if not path.exists() or path.stat().st_size == 0:
-        raise RuntimeError("DOCX 保存失败")
 
 
 def _figure_note(figure: dict[str, Any]) -> str:
@@ -925,59 +1219,47 @@ def _figure_note(figure: dict[str, Any]) -> str:
     return f"（图：{caption}）" if caption else "（图：原素材内嵌图片）"
 
 
-def render_preview_html(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
-    parts = [
-        '<div class="doc-preview">',
-        f"<h1>{html.escape(title)}</h1>",
-        '<p class="meta">生成时间：{time} ｜ 模式：{mode} ｜ 来源：{sources}</p>'.format(
-            time=html.escape(str(meta.get("generated_at", ""))),
-            mode=html.escape(str(meta.get("mode", "mock"))),
-            sources=html.escape(str(meta.get("source_names") or "无上传素材")),
-        ),
-    ]
-    for section in sections:
-        parts.append(f"<h2>{html.escape(section['heading'])}</h2>")
-        if section["heading"] == "来源引用":
-            parts.append("<ul>")
-            parts.extend(
-                f"<li>{html.escape(text)}</li>" for text in section.get("paragraphs") or []
-            )
-            parts.append("</ul>")
-        else:
-            parts.extend(
-                f"<p>{html.escape(text)}</p>" for text in section.get("paragraphs") or [""]
-            )
-        for figure in section.get("images") or []:
-            data = figure.get("data") or b""
-            if not data:
-                continue
-            encoded = base64.b64encode(data).decode("ascii")
-            caption = html.escape(str(figure.get("caption") or ""))
-            parts.append(
-                f'<figure><img src="data:image/jpeg;base64,{encoded}" alt="{caption}"/>'
-                + (f"<figcaption>{caption}</figcaption>" if caption else "")
-                + "</figure>"
-            )
-    parts.append("</div>")
-    return "\n".join(parts)
+def render_preview_html(
+    title: str,
+    sections: list[DocSection],
+    meta: dict[str, Any],
+    *,
+    body: str = "",
+    subtitle: str = "",
+    preset: str = "report",
+    numbering: str = "",
+    style: dict[str, Any] | None = None,
+) -> str:
+    """预览 HTML：和 docx 走同一份 blocks，预览里能看到的表格，下载的文件里也有。
+
+    preset 一起传进来：首行缩进这类只在某一档版式里出现的细节，预览也要跟着变，
+    否则「预览里顶格、下载下来空两格」，用户会以为是排版出错。
+
+    numbering 同理：预览是「一、摘要」、下载是「1. 摘要」，等于两份文件对不上。
+    style（用户点的字体/字号/行距/缩进/对齐）同样要带进来，两条路只认一份设置。
+    """
+    from ...services.doc_render import blocks_from_sections, blocks_to_html
+
+    blocks = _body_blocks(body) if (body or "").strip() else blocks_from_sections(sections)
+    html = blocks_to_html(title, blocks, subtitle, preset=preset, numbering=numbering, style=style)
+    return f'<div class="doc-preview">\n{html}\n</div>'
 
 
 # ---------- 多格式渲染 ----------
-def _meta_line(meta: dict[str, Any]) -> str:
-    return "生成时间：{time} ｜ 模式：{mode} ｜ 来源：{sources}".format(
-        time=meta.get("generated_at", now_iso()),
-        mode=meta.get("mode", "mock"),
-        sources=meta.get("source_names") or "无上传素材",
-    )
-
-
 def render_markdown(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
-    lines = [f"# {title}", "", _meta_line(meta), ""]
+    """Markdown 正文。
+
+    仍然保留，但 `doc.generate_report` 已不产出 md：md 不是产物格式
+    （见 `domain/formats.py` 里 can_output=False 的说明）。留着是因为
+    「把结构化内容拼成 markdown」这件事在别处还有用（skill 模板、调试输出），
+    删掉就得再写一遍。
+    """
+    lines = [f"# {title}", ""]
     for section in sections:
         lines.append(f"## {section['heading']}")
         lines.append("")
         for text in section.get("paragraphs") or [""]:
-            lines.append(f"- {text}" if section["heading"] == "来源引用" else text)
+            lines.append(text)
         for figure in section.get("images") or []:
             lines.append(_figure_note(figure))
         lines.append("")
@@ -985,22 +1267,38 @@ def render_markdown(title: str, sections: list[DocSection], meta: dict[str, Any]
 
 
 def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
-    lines = [title, _meta_line(meta), ""]
+    """纯文本产物：靠标记与缩进分层（没有字号可用）。
+
+    章节标记从 `text_lexicon` 取：txt / md / 日志三处用同一套【】，用户拿同一份稿子
+    导出两次不会觉得工具不稳。
+
+    **正文默认左对齐**：.txt 本身没有对齐属性，纯文本在任何编辑器里都从左边起行，
+    这是它唯一说得通的形态。所以这里不收 `doc_style` 里的对齐/字号——用户在「文档格式」
+    里点了居中，只对 docx 生效；把 txt 也当排版稿处理，只会在文件里塞进看不见的空格。
+    """
+    from ...services.text_lexicon import section_mark
+
+    left, right = section_mark("bold")
+    lines = [title, ""]
     for section in sections:
-        lines.append(f"【{section['heading']}】")
+        lines.append(f"{left}{section['heading']}{right}")
         for text in section.get("paragraphs") or [""]:
-            lines.append(f"  - {text}" if section["heading"] == "来源引用" else text)
+            # 纯文本没有「首行缩进」可用，正文就是一行一段；前面挂「- 」会被预览
+            # 当成项目符号（用户明确说过默认不要小圆点）。
+            lines.append(text)
         for figure in section.get("images") or []:
             lines.append(_figure_note(figure))
         lines.append("")
-    return "\n".join(lines).rstrip() + "\n"
+    # 纯文本也是「交到用户手上的稿子」：素材里自带的出处节、模型顺手补的落款行
+    # 一并兜掉，别让用户以为索引清单是正文的一部分。
+    return _strip_source_notes("\n".join(lines).rstrip()) + "\n"
 
 
 def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
     """xlsx 产物：一张「内容」表，章节名单独成行并加粗，方便再加工。"""
     from ...services import xlsx_utils
 
-    rows: list[list[Any]] = [[_meta_line(meta)]]
+    rows: list[list[Any]] = []
     for section in sections:
         rows.append([section["heading"]])
         for text in section.get("paragraphs") or [""]:
@@ -1012,11 +1310,43 @@ def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[s
         raise RuntimeError("XLSX 保存失败")
 
 
-def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
+def render_pptx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
+    """pptx 产物：封面 + 每节一页。一节超过六条要点时拆成续页。
+
+    一页塞 12 条要点是做给自己看的——投影出来没人读得完。宁可多一页。
+    每页条数从 `slide_lexicon.MAX_BULLETS_PER_SLIDE` 取：这条规矩在版式技能里也写着，
+    两处写死两个数字，迟早一边改了另一边没改。
+    """
+    from ...services import pptx_utils
+    from ...services.slide_lexicon import MAX_BULLETS_PER_SLIDE
+
+    pages: list[dict[str, Any]] = [{"title": title, "subtitle": meta.get("source_names") or ""}]
+    for section in sections:
+        lines = [text for text in (section.get("paragraphs") or []) if text]
+        lines.extend(_figure_note(figure) for figure in section.get("images") or [])
+        if not lines:
+            pages.append({"title": section["heading"], "bullets": []})
+            continue
+        chunk = MAX_BULLETS_PER_SLIDE
+        for start in range(0, len(lines), chunk):
+            heading = section["heading"] if start == 0 else f"{section['heading']}（续）"
+            pages.append({"title": heading, "bullets": lines[start : start + chunk]})
+    pptx_utils.write_deck(path, pages, title=title)
+    if not path.exists() or path.stat().st_size == 0:
+        raise RuntimeError("PPTX 保存失败")
+
+
+def render_pdf(
+    title: str,
+    sections: list[DocSection],
+    path: Path,
+    meta: dict[str, Any],
+    subtitle: str = "",
+) -> None:
     """pdf 产物：走 pdf_utils 的统一版式（中文字体、页码、转义都在那一层处理）。"""
     from ...services import pdf_utils
 
-    blocks: list[dict[str, Any]] = [{"type": "p", "text": _meta_line(meta)}]
+    blocks: list[dict[str, Any]] = []
     for section in sections:
         blocks.append({"type": "h1", "text": section["heading"]})
         for text in section.get("paragraphs") or [""]:
@@ -1024,7 +1354,10 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
         for figure in section.get("images") or []:
             # PDF 版式不走图片解码，给一行图注占位，图文对照章节至少不是空的
             blocks.append({"type": "bullet", "text": _figure_note(figure)})
-    pdf_utils.make_pdf(path, title=title, blocks=blocks, footer_text="Office Agent 生成")
+    # 副标题显式传进去：docx 那边也是分开传的，两边要显示同一行字
+    pdf_utils.make_pdf(
+        path, title=title, blocks=blocks, subtitle=subtitle, footer_text="Office Agent 生成"
+    )
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PDF 保存失败")
 
@@ -1032,7 +1365,33 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
 @tool(
     "doc.generate_report",
     "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
-    "format 支持 docx/pdf/xlsx/md/txt，缺省 docx；用户指定过格式时按用户格式输出。"
+    f"format 支持 {describe_output_formats()}，缺省 {DEFAULT_OUTPUT_FORMAT}；"
+    "用户指定过格式时按用户格式输出，没指定就别自己换。"
+    "**正文用 body 传**：把你写好的整篇内容按 Markdown 交进来——`## 一节` 是小节（自动编号一、二、三），"
+    "`### 一小节` 是下级，`| 表头 |` 加一行 `|---|---|` 就是表格，`> ` 是引用，`**加粗**` 会保留。"
+    "`- ` 开头的行会排成正文段落（中文稿不带项目符号，靠空两格分句）；"
+    "`1. ` 开头的行把序号写进行首。给了 body 就照它的结构排版（标题层级、表格都如实还原）。"
+    "标题里已经写了「2.1」这类序号也没关系：会按 numbering 那套重排，全篇只用一套。"
+    "不给 body 时按素材自己的小节成文：素材写「一、退款率复盘」就是「一、退款率复盘」，"
+    "素材没写的节不出现；连小节标题都没有才用最常见的周报分节（摘要/进展/数据/风险/下周计划）。"
+    "结构由这一次的素材决定，不要每篇都套同一套。"
+    "title 从内容里起（「退款率复盘」而不是「数据分析报告」），空着会取素材首行标题或素材名。"
+    "subtitle 是标题下面那行小字（如「登录模块联调 · 结论先行」），空着就不显示。"
+    "layout 选版式：report（默认，就是大标题居中、小节标题左起分档、正文空两格那种）/ "
+    "gongwen（公文）/ compact（紧凑：排版规则和默认一样，只是字更小、行更紧、页边距更窄，"
+    "一页能装更多，资料和说明书才用）。"
+    "用户没提「紧凑 / 扁平 / 密排」就用默认的，别主动换。"
+    "doc_type 是文档类型（周报 / 会议纪要 / 技术方案 / 论文 / 公文 / 合同…），只用来挑标题编号："
+    "周报是「一、（一）1.」，论文与技术方案是「1. / 1.1 / 1.1.1」，合同是「第一条」，"
+    "纪要和手册不编号。空着就从标题里认（标题写着「周报」就按周报排）。"
+    "**用户对编号有具体要求时传 numbering，它盖掉 doc_type 的默认**："
+    "cn（一、（一）1.）/ decimal（1. / 1.1 / 1.1.1）/ gb（公文体）/ article（第一条）/ none（不编号）。"
+    "例：用户说「周报，但小节用 1. 2. 3. 编号」→ doc_type=周报、numbering=decimal；"
+    "说「纪要，还是要编号」→ doc_type=会议纪要、numbering=cn。"
+    "用户没提编号就别传，让 doc_type 自己定。"
+    "line_spacing 单独改正文行距：单倍 / 1.15 / 1.5（默认）/ 双倍 / 固定值28磅，空着跟版式走。"
+    "用户在输入区「文档格式」里点过字体/字号/字型/行距/首行缩进/对齐的，那几项已经自动生效，"
+    "不用再靠 layout 或 line_spacing 去猜——他点的优先。"
     "facts 填 doc.analyze_material 返回的结构数据：份数/段数/字数/图片/表格/图注会写进「关键数据」，"
     "缺了就只能按正文猜。"
     "summary 模板可直接用 outline 传入自己写的摘要与要点（读过全文才写得准）："
@@ -1040,6 +1399,8 @@ def render_pdf(title: str, sections: list[DocSection], path: Path, meta: dict[st
     '"要点": ["每条一句话，抓落点而不是抄原句", "按小节/图片分组列，3-5 条"]}；'
     "不给则按素材结构自动抽取。源文档里的照片会随「图文对照」章节一起搬进产品文档",
     risk="high",
+    # 只往产物目录写一份新文件，不会动已有文件——和「删 / 覆盖」不是一个门槛。
+    effect=lambda _args: EFFECT_OUTPUT,
 )
 def generate_report(
     ctx: ToolContext,
@@ -1049,6 +1410,12 @@ def generate_report(
     format: str = "",
     facts: dict[str, Any] | None = None,
     outline: dict[str, Any] | None = None,
+    body: str = "",
+    subtitle: str = "",
+    layout: str = "",
+    line_spacing: str = "",
+    doc_type: str = "",
+    numbering: str = "",
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
@@ -1058,8 +1425,11 @@ def generate_report(
         template = "weekly"
     today = now_iso()
     sources = ctx.material_sources
-    # 标题默认带素材名：产物列表里「素材摘要（2026-10-26）」这种名字一天能撞出好几份
-    doc_title = (title or doc_title_for(template, sources)).strip()
+    # 标题默认带素材名：产物列表里「素材摘要（2026-10-26）」这种名字一天能撞出好几份。
+    # 素材首行本身就是标题时优先用它——「退款率复盘」比「数据分析报告」更像人话。
+    doc_title = (title or "").strip() or title_from_material(
+        template, sources, ctx.material_text or ""
+    )
 
     if not ctx.material_text:
         from .file import read_files
@@ -1069,9 +1439,39 @@ def generate_report(
     # 只搬 docx 素材里的图：其它格式没有稳定的图片读取路径，宁可不放也不放错
     figures = _figures_from_sources(sources) if template == "summary" else []
 
+    body = _strip_source_notes((body or "").strip())
+    # 模型写的摘要里也可能粘一句「来源：…」：成稿不要再出现出处
+    llm_text = _strip_source_notes(ctx.llm_text or "")
+    subtitle = (subtitle or "").strip()
+    # 没素材、模型也没自己写正文：给一个干净的空架子，并在标题下留一行说明。
+    # 以前这里每节都写「素材里没有…」，一份周报五句「没有」，用户既不能交付也改不动。
+    if not body and not (ctx.material_text or "").strip() and not sources:
+        subtitle = subtitle or f"{TYPE_LABEL.get(template, '报告')}框架 · 待补素材"
+    preset = layout.strip().lower() if layout else "report"
+    line = (line_spacing or "").strip()
+    # 编号方案：三级取值，谁更具体听谁的。
+    #
+    #   1. `numbering`——这一篇想怎么编，用户说了「用 1. 2. 3.」就是它；
+    #   2. `doc_type`——这是什么文，周报默认「一、」、论文默认「1.1.1」；
+    #   3. 标题里认出来的类型——什么都没给时的兜底（「W46 周报」→ 周报）。
+    #
+    # 为什么 numbering 要排在 doc_type 前面：类型只说明「这是什么文」，编号是
+    # 「这一篇排版上要什么」。同一份周报，有人要「一、（一）」有人要「1. / 1.1」，
+    # 用户既然开口说了编号，就不该被类型盖掉。以前只有 doc_type 一条路，
+    # 想换编号只能去改类型名，把版式一起带着歪。
+    #
+    # 只取「编号」这一项，不动字号与行距——类型判错一档，代价应该只是编号款式不对。
+    from ...services.doc_lexicon import guess_doc_type, resolve_numbering
+
+    scheme = resolve_numbering(
+        (numbering or "").strip()
+        or (doc_type or "").strip()
+        or guess_doc_type(doc_title)
+    )
+
     sections: list[DocSection]
     if custom is not None:
-        base = _build_sections("weekly", ctx.material_text, sources, ctx.llm_text, facts)
+        base = _build_sections("weekly", ctx.material_text, sources, llm_text, facts)
         base_map = {section["heading"]: section["paragraphs"] for section in base}
         sections = [
             DocSection(
@@ -1083,11 +1483,8 @@ def generate_report(
             for section in (custom.get("sections") or [])
             if isinstance(section, dict)
         ]
-        sections.append(DocSection(heading="来源引用", paragraphs=base_map["来源引用"]))
     else:
-        sections = _build_sections(
-            template, ctx.material_text, sources, ctx.llm_text, facts, figures
-        )
+        sections = _build_sections(template, ctx.material_text, sources, llm_text, facts, figures)
         sections = _apply_outline(sections, outline)
 
     output_format = (format or "").strip().lower()
@@ -1109,40 +1506,75 @@ def generate_report(
     }
 
     if output_format == "docx":
-        render_docx(doc_title, sections, path, meta)
+        render_docx(
+            doc_title,
+            sections,
+            path,
+            meta,
+            body=body,
+            subtitle=subtitle,
+            preset=preset,
+            line=line,
+            numbering=scheme,
+            style=ctx.doc_style,
+        )
     elif output_format == "pdf":
-        render_pdf(doc_title, sections, path, meta)
+        render_pdf(doc_title, sections, path, meta, subtitle=subtitle)
     elif output_format == "xlsx":
         render_xlsx(doc_title, sections, path, meta)
+    elif output_format == "pptx":
+        render_pptx(doc_title, sections, path, meta)
     else:
-        text_renderers = {
-            "md": render_markdown,
-            "txt": render_text,
-        }
-        ctx.storage.write_text(path, text_renderers[output_format](doc_title, sections, meta))
+        # 只剩纯文本一种：md 已经从产物格式里摘掉了（不再承诺做不到的事）
+        ctx.storage.write_text(path, render_text(doc_title, sections, meta))
 
     extra: dict[str, Any] = {
         "template": template,
         "title": doc_title,
         "chars": count_chars(ctx.material_text),
-        "sections": [section["heading"] for section in sections],
+        "sections": _body_headings(body) or [section["heading"] for section in sections],
         "sources": [source["filename"] for source in sources],
         "format": output_format,
         # 有脚本体检数据时，产物里的数字才可信；没有就只是按正文猜的骨架
         "analyzed": bool(facts),
     }
-    # 预览策略：docx 落 HTML 预览；xlsx/pdf 落纯文本预览；其余文本格式直接读原文件
+    # 预览策略：docx 落 HTML 预览；xlsx/pdf/pptx 落纯文本预览；其余文本格式直接读原文件
     if output_format == "docx":
         preview_path = ctx.storage.preview_path(path)
-        ctx.storage.write_text(preview_path, render_preview_html(doc_title, sections, meta))
+        ctx.storage.write_text(
+            preview_path,
+            render_preview_html(
+                doc_title,
+                sections,
+                meta,
+                body=body,
+                subtitle=subtitle,
+                preset=preset,
+                numbering=scheme,
+                style=ctx.doc_style,
+            ),
+        )
         extra["preview_path"] = str(preview_path)
-    elif output_format in ("xlsx", "pdf"):
+    elif output_format in ("xlsx", "pdf", "pptx"):
         text_preview = path.with_suffix(".preview.txt")
         ctx.storage.write_text(text_preview, render_text(doc_title, sections, meta))
         extra["text_path"] = str(text_preview)
 
     sha = sha256_file(path)
     size = path.stat().st_size
+
+    # 落地自检：产物正文里的数字，素材里到底有没有出处。
+    # 模板抽取出来的数字当然都来自素材，正常情况下这里是空的；一旦非空，说明
+    # 有内容是模型顺手写进 llm_text 的、或者模板自带了示例值——这两类都是会
+    # 被用户当成真数据的编造。只报告不阻断：把「12000」写成「1.2 万」这种等价
+    # 表述也会被抓出来，硬拦就会把正常交付打回。
+    body_text = body or "\n".join(
+        f"{section['heading']}\n" + "\n".join(section["paragraphs"]) for section in sections
+    )
+    unverified = unsupported_facts(body_text, sources)
+    if unverified:
+        extra["unverified_numbers"] = unverified
+
     artifact = Artifact(
         id=new_id("art"),
         thread_id=ctx.thread_id,
@@ -1159,6 +1591,15 @@ def generate_report(
     ctx.artifacts.add(artifact)
     ctx.register_artifact(artifact)
 
+    summary = (
+        f"已生成 {format_spec['label']}《{artifact.filename}》，"
+        f"{len(sections)} 个章节，{size:,} 字节"
+    )
+    if unverified:
+        places = "、".join(item["value"] for item in unverified[:5])
+        summary += (
+            f"；有 {len(unverified)} 处数字在素材里找不到出处（{places}），交付前要核实或删掉"
+        )
     return {
         "artifact_id": artifact.id,
         "filename": artifact.filename,
@@ -1167,10 +1608,8 @@ def generate_report(
         "sha256": sha,
         "template": template,
         "format": output_format,
-        "sections": [section["heading"] for section in sections],
+        "sections": _body_headings(body) or [section["heading"] for section in sections],
         "source_count": len(sources),
-        "_summary": (
-            f"已生成 {format_spec['label']}《{artifact.filename}》，"
-            f"{len(sections)} 个章节，{size:,} 字节"
-        ),
+        "unverified_numbers": unverified,
+        "_summary": summary,
     }

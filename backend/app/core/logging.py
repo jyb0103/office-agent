@@ -25,6 +25,10 @@ _EXTRA_KEYS = (
     "tool",
     "approval_id",
     "artifact_id",
+    # 判据命中情况。排障时第一个要回答的是「哪句话被当成了指令」，
+    # 混在 message 里只能全文检索，作为字段才能直接筛 `marker=直接生成`。
+    "marker",
+    "skip",
 )
 
 

@@ -53,16 +53,31 @@ function swVersionPlugin(buildId: string) {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   // 默认代理到本地 8000；联调时可用 VITE_API_TARGET 指向别的后端端口。
   const env = loadEnv(mode, '.', '');
   const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:8000';
   const buildId = `${gitShortSha()}-${stamp()}`;
 
+  if (command === 'serve') {
+    // 启动时把真实代理目标打出来。换了后端端口却忘记同步 VITE_API_TARGET 时，
+    // 页面照样渲染成功、只是数据全空——看着像「页面没出来」，而终端这行能一眼抓到。
+    console.log(`\n  [oa] API 代理 → ${apiTarget}`);
+    if (!env.VITE_API_TARGET) {
+      console.log('  [oa] 未设 VITE_API_TARGET，用的是默认 8000\n');
+    }
+  }
+
   return {
     plugins: [react(), tailwindcss(), swVersionPlugin(buildId)],
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
+    },
+    build: {
+      // 保留旧构建的 /assets/*：入口带内容哈希，每次构建换名。清空目录时，
+      // 还停在旧外壳上的窗口（已安装的桌面端、或构建那几秒里打开的标签页）
+      // 去要旧脚本就会 404，页面上只剩一片白。留着旧文件，最多是磁盘多几 MB。
+      emptyOutDir: false,
     },
     server: {
       host: '127.0.0.1',

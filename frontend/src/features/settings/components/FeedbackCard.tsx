@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { detectPlatform, isStandalone, PLATFORM_LABEL } from '../../../shared/lib/desktop';
 import { useTheme } from '../../../shared/lib/theme';
+import { Checkbox } from '../../../shared/ui/Checkbox';
 import { IconCheck, IconCopy, IconMail } from '../../../shared/ui/Icons';
 import { Button } from '../../../shared/ui/primitives';
 import { settingsApi } from '../api';
@@ -146,12 +147,17 @@ export function FeedbackCard() {
           className="h-8 w-full rounded-control border border-line bg-surface px-2.5 text-mini text-ink placeholder:text-faint focus:border-brand focus:outline-none"
         />
 
-        <label className="flex items-start gap-2 text-caption leading-relaxed text-muted">
-          <input
-            type="checkbox"
+        <label
+          htmlFor="feedback-diagnostics"
+          className="flex items-start gap-2 text-caption leading-relaxed text-muted"
+        >
+          <Checkbox
+            id="feedback-diagnostics"
             checked={includeDiagnostics}
-            onChange={(event) => setIncludeDiagnostics(event.target.checked)}
-            className="mt-0.5 accent-brand"
+            onChange={setIncludeDiagnostics}
+            label="附带环境信息"
+            size="sm"
+            className="mt-0.5"
           />
           <span>
             附带版本、运行模式、窗口形态这些环境信息（只用于定位问题，不包含你的文档内容）

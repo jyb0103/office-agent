@@ -14,13 +14,20 @@ import {
 } from './feature-flags';
 import {
   DEFAULT_OUTPUT_FORMAT,
+  MEDIA_KIND_LABELS,
+  MEDIA_UPLOAD_EXTENSIONS,
   OUTPUT_FORMATS,
   OUTPUT_FORMAT_COMPACT,
   OUTPUT_FORMAT_LABELS,
   OUTPUT_FORMAT_SHORT,
+  UPLOADABLE_EXTENSIONS,
+  UPLOAD_ACCEPT,
+  UPLOAD_FORMATS,
   defaultFormatForUploads,
   extOfFilename,
   isOutputFormat,
+  maxUploadMbForFile,
+  mediaKindOf,
   orderedFormats,
 } from './output-formats';
 import {
@@ -61,8 +68,8 @@ describe('FEATURE_FLAGS / NAV_ITEMS', () => {
     expect(PLACEHOLDER_ROUTES).toEqual(PLACEHOLDER_NAV.map((item) => item.key));
   });
 
-  it('当前占位页只剩知识库（回归哨兵：实现后需同步改这里）', () => {
-    expect(PLACEHOLDER_ROUTES).toEqual(['knowledge']);
+  it('当前没有占位页（知识库已实现；新增占位时需同步改这里）', () => {
+    expect(PLACEHOLDER_ROUTES).toEqual([]);
   });
 });
 
@@ -133,8 +140,41 @@ describe('output-formats', () => {
     expect(isOutputFormat('md')).toBe(false);
     expect(isOutputFormat('html')).toBe(false);
     expect(isOutputFormat('DOCX')).toBe(false);
-    expect(isOutputFormat('pptx')).toBe(false);
+    expect(isOutputFormat('pptx')).toBe(true);
     expect(isOutputFormat('')).toBe(false);
+  });
+
+  it('上传 accept 覆盖文档与媒体，且没有重复项', () => {
+    for (const format of UPLOAD_FORMATS) {
+      expect(UPLOAD_ACCEPT).toContain(`.${format}`);
+    }
+    // csv 能当素材传，但不能当产物
+    expect(UPLOAD_ACCEPT).toContain('.csv');
+    expect(isOutputFormat('csv')).toBe(false);
+    // 图片 / 录音 / 视频也在 whitelist 里（文件选择与拖拽共用这一份）
+    for (const exts of Object.values(MEDIA_UPLOAD_EXTENSIONS)) {
+      for (const ext of exts) expect(UPLOAD_ACCEPT).toContain(ext);
+    }
+    // 分隔符必须干净，且去重后长度不变（重复项会让 accept 串变长、判断逻辑出错）
+    const parts = UPLOAD_ACCEPT.split(',');
+    expect(parts.every((part) => part.startsWith('.') && part.length > 1)).toBe(true);
+    expect(new Set(parts).size).toBe(parts.length);
+    expect(UPLOADABLE_EXTENSIONS).toEqual(parts);
+  });
+
+  it('媒体类别与单文件上限：图片/音视频 200MB，转写稿与文档 20MB', () => {
+    expect(mediaKindOf('周会截图.PNG')).toBe('image');
+    expect(mediaKindOf('会议录音.m4a')).toBe('audio');
+    expect(mediaKindOf('例会.mp4')).toBe('video');
+    expect(mediaKindOf('转写稿.srt')).toBe('transcript');
+    expect(mediaKindOf('周报.docx')).toBeNull();
+    expect(maxUploadMbForFile('会议录音.wav')).toBe(200);
+    expect(maxUploadMbForFile('转写稿.vtt')).toBe(20);
+    expect(maxUploadMbForFile('周报.docx')).toBe(20);
+    // 界面上按 kind 取徽标文案，缺一项就会显示成空白
+    for (const kind of ['image', 'transcript', 'audio', 'video'] as const) {
+      expect(MEDIA_KIND_LABELS[kind]).toBeTruthy();
+    }
   });
 
   it('extOfFilename 取小写后缀，无后缀或多点文件也正确', () => {
@@ -149,7 +189,8 @@ describe('output-formats', () => {
   it('defaultFormatForUploads 跟随首个可识别素材，否则回退 docx', () => {
     expect(defaultFormatForUploads([{ filename: 'x.pdf' }])).toBe('pdf');
     // md / csv 已下线：素材格式不在可选范围时统一回退 docx
-    expect(defaultFormatForUploads([{ filename: 'a.pptx' }, { filename: 'b.md' }])).toBe('docx');
+    expect(defaultFormatForUploads([{ filename: 'a.pptx' }, { filename: 'b.md' }])).toBe('pptx');
+    expect(defaultFormatForUploads([{ filename: 'a.csv' }, { filename: 'b.docx' }])).toBe('docx');
     expect(defaultFormatForUploads([{ filename: 'notes' }])).toBe('docx');
     expect(defaultFormatForUploads([])).toBe(DEFAULT_OUTPUT_FORMAT);
   });

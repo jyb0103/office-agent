@@ -53,7 +53,7 @@ export function KeyRefModal({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" data-modal-close onClick={onClose}>
             取消
           </Button>
           <Button

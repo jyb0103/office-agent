@@ -1,20 +1,17 @@
 /**
  * 右栏与输入区的辅助面板：运行摘要卡、快捷入口。
- * 快捷入口会打 /usage/summary 与 /models，用假 api 覆盖 loading / ready / error / 重试 四条路径。
+ * 快捷入口会打 /models，用假 api 覆盖 loading / ready / error / 重试四条路径。
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { formatCost } from '../../../shared/lib/format';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
 import { RunSummaryCard } from './RunSummaryCard';
 import type { UsageSummary } from '../state/workbench';
 
-const usageMock = vi.hoisted(() => ({ getUsageSummary: vi.fn() }));
-const modelMock = vi.hoisted(() => ({ listModels: vi.fn(), updateSettings: vi.fn() }));
-
-vi.mock('../../audit', () => ({
-  auditApi: { getUsageSummary: usageMock.getUsageSummary },
+const modelMock = vi.hoisted(() => ({
+  listModels: vi.fn(),
+  updateSettings: vi.fn(),
 }));
 
 vi.mock('../../settings', async (importOriginal) => {
@@ -28,25 +25,6 @@ vi.mock('../../settings', async (importOriginal) => {
     },
   };
 });
-
-function usageOut(range: string, patch: Record<string, unknown> = {}) {
-  return {
-    data: {
-      trace_id: 'tr',
-      range,
-      runs: 12,
-      tokens: 34_567,
-      cost_cny: 1.23,
-      elapsed_ms: 90_000,
-      avg_elapsed_ms: 7_500,
-      by_status: { completed: 12 },
-      by_provider: [{ provider: 'deepseek', runs: 12, tokens: 34_567, cost_cny: 1.23 }],
-      by_day: [],
-      ...patch,
-    },
-    traceId: 'tr',
-  };
-}
 
 function summary(patch: Partial<UsageSummary> = {}): UsageSummary {
   return {
@@ -67,61 +45,25 @@ function summary(patch: Partial<UsageSummary> = {}): UsageSummary {
 /* ------------------------------------------------------------------ */
 
 describe('RunSummaryCard', () => {
-  it('完成的运行：一行给出产物数与消耗', () => {
-    render(
-      <RunSummaryCard usage={summary()} artifactCount={2} auditEnabled onOpenAudit={vi.fn()} />,
-    );
+  it('完成的运行：一行只说成了没、出了几个文件', () => {
+    render(<RunSummaryCard usage={summary()} artifactCount={2} />);
 
     expect(screen.getByText('运行完成')).toBeInTheDocument();
     expect(screen.getByText('产物 2 个')).toBeInTheDocument();
-    expect(screen.getByText('共消耗 8,123 tokens')).toBeInTheDocument();
-    expect(screen.getByText('¥0.06')).toBeInTheDocument();
-    // 三栏仪表盘（耗时单列）已删除，不再出现这些字样
-    expect(screen.queryByText('耗时')).toBeNull();
+    // tokens / 成本 / 模型名 / 审计入口都不再占对话的位置
+    expect(screen.queryByText('共消耗 8,123 tokens')).toBeNull();
+    expect(screen.queryByText('¥0.06')).toBeNull();
+    expect(screen.queryByText('查看审计记录')).toBeNull();
   });
 
   it('审批被拒绝：标题变警示文案', () => {
-    render(
-      <RunSummaryCard
-        usage={summary({ status: 'rejected' })}
-        artifactCount={0}
-        auditEnabled
-        onOpenAudit={vi.fn()}
-      />,
-    );
+    render(<RunSummaryCard usage={summary({ status: 'rejected' })} artifactCount={0} />);
     expect(screen.getByText('运行结束（审批被拒绝，产物已保留）')).toBeInTheDocument();
   });
 
   it('产物数回落 usage.artifact_ids', () => {
-    render(
-      <RunSummaryCard
-        usage={summary()}
-        artifactCount={0}
-        auditEnabled={false}
-        onOpenAudit={vi.fn()}
-      />,
-    );
+    render(<RunSummaryCard usage={summary()} artifactCount={0} />);
     expect(screen.getByText('产物 1 个')).toBeInTheDocument();
-  });
-
-  it('审计入口受开关控制', () => {
-    const onOpenAudit = vi.fn();
-    const { unmount } = render(
-      <RunSummaryCard
-        usage={summary()}
-        artifactCount={1}
-        auditEnabled={false}
-        onOpenAudit={onOpenAudit}
-      />,
-    );
-    expect(screen.queryByRole('button', { name: /查看审计记录/ })).toBeNull();
-    unmount();
-
-    render(
-      <RunSummaryCard usage={summary()} artifactCount={1} auditEnabled onOpenAudit={onOpenAudit} />,
-    );
-    fireEvent.click(screen.getByRole('button', { name: /查看审计记录/ }));
-    expect(onOpenAudit).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -160,9 +102,7 @@ const MODEL_ROWS = [
 
 describe('ComposerQuickAccess', () => {
   beforeEach(() => {
-    usageMock.getUsageSummary.mockImplementation((options: { range?: string }) =>
-      Promise.resolve(usageOut(options.range ?? '7d')),
-    );
+    window.localStorage.removeItem('oa:reasoning-effort');
     modelMock.listModels.mockResolvedValue({
       data: { trace_id: 'tr', models: MODEL_ROWS },
       traceId: 'tr',
@@ -196,7 +136,7 @@ describe('ComposerQuickAccess', () => {
     expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
   });
 
-  it('展开后模型列表与近 7 天用量在同一处', async () => {
+  it('展开后是模型列表与推理强度，旧的近 7 天用量已撤掉', async () => {
     renderAccess({ model: 'deepseek-chat', isMock: true });
     fireEvent.click(trigger());
 
@@ -206,10 +146,64 @@ describe('ComposerQuickAccess', () => {
     expect(panel).toHaveTextContent('本地 mock');
     expect(panel).toHaveTextContent('qwen-plus');
     expect(panel).toHaveTextContent('未配置');
-    expect(panel).toHaveTextContent('近 7 天用量');
-    await waitFor(() => expect(panel).toHaveTextContent(formatCost(1.23)));
-    expect(panel).toHaveTextContent('34,567');
+    expect(panel).not.toHaveTextContent('近 7 天用量');
+    expect(panel).not.toHaveTextContent('成本估算');
+    expect(panel).toHaveTextContent('推理强度');
+    expect(within(panel).getByRole('radio', { name: '低' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
     expect(screen.getByRole('link', { name: /前往设置管理/ })).toHaveAttribute('href', '/settings');
+  });
+
+  it('推理强度四档可选，默认低，选了写进本机', async () => {
+    renderAccess({ model: 'deepseek-chat' });
+    fireEvent.click(trigger());
+
+    const panel = screen.getByRole('dialog', { name: '模型与用量' });
+    await screen.findByText('deepseek-chat');
+    const radios = within(panel).getAllByRole('radio');
+    expect(radios.map((node) => node.textContent)).toEqual(['低', '中', '高', '极高']);
+    expect(within(panel).getByRole('radio', { name: '低' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+
+    fireEvent.click(within(panel).getByRole('radio', { name: '高' }));
+    expect(within(panel).getByRole('radio', { name: '高' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(panel).getByRole('radio', { name: '低' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
+    expect(window.localStorage.getItem('oa:reasoning-effort')).toBe('high');
+  });
+
+  it('当前用的是哪个一眼能看出来：深底色 + 描边，已配置的写绿', async () => {
+    renderAccess({ model: 'deepseek-chat' });
+    fireEvent.click(trigger());
+
+    // 收起态按钮上也写着模型名，这里只在浮层里找那一行
+    const panel = screen.getByRole('dialog', { name: '模型与用量' });
+    const currentRow = (await within(panel).findByText('deepseek-chat')).closest('button');
+    expect(currentRow).toHaveAttribute('aria-pressed', 'true');
+    // 底色比普通行深一档，还多一圈品牌色描边
+    expect(currentRow?.className).toContain('bg-brand-soft-strong');
+    expect(currentRow?.className).toContain('ring-brand-line');
+
+    expect(within(panel).getByText('未配置').className).toContain('text-faint');
+  });
+
+  it('已配置但没在用的写绿色「可用」，跟灰色未配置分开', async () => {
+    // 当前模型不在列表里（比如刚改过设置还没刷新），deepseek-chat 就退成「可用」
+    renderAccess({ model: 'not-in-list' });
+    fireEvent.click(trigger());
+
+    const panel = screen.getByRole('dialog', { name: '模型与用量' });
+    expect((await within(panel).findByText('可用')).className).toContain('text-ok');
+    expect(within(panel).getByText('未配置').className).toContain('text-faint');
   });
 
   it('点已配置的模型会写回设置并刷新外层', async () => {
@@ -257,12 +251,5 @@ describe('ComposerQuickAccess', () => {
     fireEvent.click(trigger());
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('link', { name: /前往设置管理/ })).toBeNull();
-  });
-
-  it('用量接口失败时面板显示错误态', async () => {
-    usageMock.getUsageSummary.mockRejectedValue(new Error('挂了'));
-    renderAccess();
-    fireEvent.click(trigger());
-    await waitFor(() => expect(screen.getByText(/加载失败/)).toBeInTheDocument());
   });
 });

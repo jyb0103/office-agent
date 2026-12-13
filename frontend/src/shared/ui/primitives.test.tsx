@@ -7,7 +7,7 @@
  *   - 视口上方空间不足时自动翻到下方；
  *   - 滚动 / 缩放时收起，避免与目标错位。
  */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -199,6 +199,18 @@ describe('Tooltip', () => {
     expect(screen.getByText('⌘N')).toBeTruthy();
   });
 
+  it('单行提示是胶囊形（两端全圆），不是 10px 的方角小卡', () => {
+    render(
+      <Tooltip label="打开产物中心，并定位到本会话的产物">
+        <button type="button">仓库</button>
+      </Tooltip>,
+    );
+    fireEvent.mouseEnter(screen.getByText('仓库').parentElement as HTMLElement);
+    // label 分支永远单行（内层 truncate 钉死了），所以可以给满圆角；
+    // 富提示那支是多行卡片，仍用 rounded-control，别跟着一起改
+    expect(tip()?.className).toContain('rounded-full');
+  });
+
   it('content 走富提示：多行、圆角卡片、左对齐（原生 title 做不到）', () => {
     render(
       <Tooltip
@@ -276,6 +288,97 @@ describe('Tooltip', () => {
     expect(bubble.style.left).toMatch(/px$/);
     expect(bubble.className).toContain('z-[80]');
   });
+
+  it('radius=panel 时富提示换成更圆润的圆角（卡片级长提示用）', () => {
+    render(
+      <Tooltip content="触发词、工具清单" radius="panel">
+        <button type="button">卡片</button>
+      </Tooltip>,
+    );
+    fireEvent.mouseEnter(screen.getByText('卡片').parentElement as HTMLElement);
+    expect(tip()?.className).toContain('rounded-panel');
+  });
+
+  it('followPointer：气泡落在光标右下方，不再压在目标上方', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <Tooltip content="PPT、幻灯片、演示文稿" radius="panel" delayMs={300} followPointer>
+          <article>技能卡</article>
+        </Tooltip>,
+      );
+      const anchor = screen.getByText('技能卡').parentElement as HTMLElement;
+      // 先压进来（开始计时），指针随后移动到卡片中部：气泡该出现在这一点的右下方
+      fireEvent.mouseEnter(anchor);
+      fireEvent.mouseMove(anchor, { clientX: 240, clientY: 320 });
+      act(() => vi.advanceTimersByTime(400));
+
+      const bubble = tip() as HTMLElement;
+      expect(Number.parseFloat(bubble.style.top)).toBeGreaterThan(320);
+      expect(Number.parseFloat(bubble.style.left)).toBeGreaterThan(240);
+      // 跟随模式下按左边缘对齐，不能再往左拉半个气泡宽
+      expect(bubble.className).not.toContain('-translate-x-1/2');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('suppressOn：指针压到卡内按钮上时外层气泡让位，移回卡片本体再弹回来', () => {
+    render(
+      <Tooltip content="外层提示" suppressOn="button, [data-tip]" className="block">
+        <div>
+          <span>卡片本体</span>
+          <Tooltip label="内层提示">
+            <button type="button">卡内按钮</button>
+          </Tooltip>
+        </div>
+      </Tooltip>,
+    );
+    const outer = screen.getByText('卡片本体').parentElement as HTMLElement;
+    const inner = screen.getByText('卡内按钮').parentElement as HTMLElement;
+    const texts = () => [...document.querySelectorAll('[role="tooltip"]')].map((n) => n.textContent);
+
+    fireEvent.mouseEnter(outer);
+    expect(texts()).toContain('外层提示');
+
+    // 压到按钮上：外层收起，只留按钮自己那颗
+    fireEvent.mouseOver(screen.getByText('卡内按钮'));
+    expect(texts()).not.toContain('外层提示');
+
+    // 移回卡片本体：重新弹出来
+    fireEvent.mouseOver(screen.getByText('卡片本体'));
+    expect(texts()).toContain('外层提示');
+    expect(inner).toBeTruthy();
+  });
+
+  it('suppressOn：直接压进卡内按钮并停住，延迟到点也不弹外层气泡', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <Tooltip
+          content="外层提示"
+          delayMs={300}
+          suppressOn="button, [data-tip]"
+          className="block"
+        >
+          <div>
+            <span>卡片本体</span>
+            <Tooltip label="内层提示">
+              <button type="button">卡内按钮</button>
+            </Tooltip>
+          </div>
+        </Tooltip>,
+      );
+      // 从卡片外直接压到按钮上：mouseover 先派发（外层据此收起），mouseenter 紧随其后
+      // 又会重新计时——所以到点时必须再判一次，否则标题上会同时冒出两层气泡。
+      fireEvent.mouseOver(screen.getByText('卡内按钮'));
+      act(() => vi.advanceTimersByTime(500));
+      const texts = [...document.querySelectorAll('[role="tooltip"]')].map((n) => n.textContent);
+      expect(texts).not.toContain('外层提示');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ */
@@ -293,7 +396,7 @@ describe('Modal', () => {
     expect(screen.getByText('内容')).toBeTruthy();
   });
 
-  it('Esc 关闭', () => {
+  it('Esc 关闭', async () => {
     const onClose = vi.fn();
     render(
       <Modal title="测试" onClose={onClose}>
@@ -301,7 +404,8 @@ describe('Modal', () => {
       </Modal>,
     );
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    // 先播 140ms 退场动画，再通知父组件卸载
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
   it('其它按键不关闭', () => {
@@ -315,7 +419,7 @@ describe('Modal', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('点击遮罩关闭', () => {
+  it('点击遮罩关闭', async () => {
     const onClose = vi.fn();
     render(
       <Modal title="测试" onClose={onClose}>
@@ -323,10 +427,10 @@ describe('Modal', () => {
       </Modal>,
     );
     fireEvent.click(screen.getByLabelText('关闭弹窗'));
-    expect(onClose).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it('打开即把焦点搬进弹窗，关闭后还给原来的触发按钮', () => {
+  it('打开即把焦点搬进弹窗；键盘打开的，关闭后还给触发按钮', async () => {
     // 弹窗以前不接管焦点：键盘用户按开之后还在背后页面上，Tab 半天进不来
     function Host() {
       const [open, setOpen] = useState(false);
@@ -347,13 +451,44 @@ describe('Modal', () => {
     render(<Host />);
     const trigger = screen.getByRole('button', { name: '打开' });
     trigger.focus();
+    fireEvent.keyDown(window, { key: 'Enter' }); // 键盘打开
     fireEvent.click(trigger);
 
     // 焦点落在弹窗容器上（读屏会念标题），而不是遮罩、也不是头部的「关闭」
     expect(document.activeElement).toBe(screen.getByRole('dialog'));
 
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(document.activeElement).toBe(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('鼠标打开的弹窗，关掉后不回填焦点（否则按钮上留一圈焦点环）', () => {
+    // 鼠标点开预览 → Esc 关掉是很常见的路径。若这时把焦点还给触发按钮，
+    // 浏览器会判成 :focus-visible：按钮上一圈框、依赖它的悬浮条也一直挂着，
+    // 用户看到的就是「窗口关了，框和按钮还在」。
+    function Host() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            打开
+          </button>
+          {open ? (
+            <Modal title="测试" onClose={() => setOpen(false)}>
+              <button type="button">弹窗里的按钮</button>
+            </Modal>
+          ) : null}
+        </>
+      );
+    }
+
+    render(<Host />);
+    const trigger = screen.getByRole('button', { name: '打开' });
+    trigger.focus();
+    fireEvent.pointerDown(trigger); // 记成「指针操作」
+    fireEvent.click(trigger);
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(trigger);
   });
 
   it('Tab 走到最后一个元素时绕回弹窗内第一个（焦点不外泄）', () => {
@@ -393,6 +528,32 @@ describe('Modal', () => {
     );
     unmount();
     fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('全窗口：去掉圆角与最大宽度，标注 data-fullscreen 供样式定位', () => {
+    render(
+      <Modal title="测试" onClose={() => undefined} size="lg" fullscreen>
+        <p>内容</p>
+      </Modal>,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveAttribute('data-fullscreen', 'true');
+    expect(dialog.className).toContain('max-w-none');
+    expect(dialog.className).toContain('h-full');
+    expect(dialog.className).not.toContain('max-w-[900px]');
+  });
+
+  it('onEscape 传了就先交给它（不再直接关），由它决定要不要关', () => {
+    const onClose = vi.fn();
+    const onEscape = vi.fn();
+    render(
+      <Modal title="测试" onClose={onClose} onEscape={onEscape}>
+        <p>内容</p>
+      </Modal>,
+    );
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onEscape).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });
 });

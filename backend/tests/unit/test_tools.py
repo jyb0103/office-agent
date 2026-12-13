@@ -8,11 +8,13 @@ from app.agents.runtime import load_skills
 from app.core.config import Settings
 from app.domain.entities import Artifact
 from app.infra.storage import LocalFileStorage
+from app.services.docx_utils import strip_inline_citations_from_docx
 from app.subagents.registry import REGISTRY as SUBAGENTS
 from app.tools.builtin.doc import (
     _build_sections,
     _data_points,
     _split_sections,
+    _strip_source_notes,
     doc_title_for,
     generate_report,
 )
@@ -23,6 +25,7 @@ from docx import Document
 BASE_TOOLS = {
     "file.list",
     "file.read",
+    "file.search",
     "file.delete",
     "doc.analyze_material",
     "doc.generate_report",
@@ -108,7 +111,11 @@ def test_skills_loaded_with_frontmatter():
     skill = skills["weekly-report"]
     assert skill.enabled is True
     assert "周报" in skill.triggers
-    assert "来源引用" in skill.content
+    # 周报技能已换成 genoffice 的开源版本；来源和星标要能追溯，不能只剩一个内部标题
+    assert "weekly-report specialist" in skill.content
+    assert skill.source == "genspark-ai/genoffice"
+    assert skill.stars == 13467
+    assert skill.badge == "开源"
 
 
 # ---------- 文档小节抽取 ----------
@@ -187,6 +194,55 @@ def test_no_headings_keeps_global_fallback():
     assert any("登录联调" in line for line in parsed["本周进展"])
     assert any("支付延期" in line for line in parsed["风险与问题"])
     assert any("压测" in line for line in parsed["下周计划"])
+
+
+def test_sections_follow_the_material_not_the_template():
+    """素材自己分了小节，就照它的标题与顺序排——不换成模板词。
+
+    以前「二、退款率复盘」会被归成「关键数据」，用户在自己的文档里找不到自己写的那节。
+    """
+    text = (
+        "退款率复盘\n"
+        "一、这周做了什么\n把退款率口径从支付时间改成下单时间，覆盖 3 个渠道。\n"
+        "二、退款率复盘\n口径切换后一周 1.2%，比原来的 1.5% 低。\n"
+        "三、附：联系人\n财务张三负责对账，产品李四负责口径。\n"
+    )
+    parsed = sections(text)
+
+    assert "这周做了什么" in parsed
+    assert "退款率复盘" in parsed
+    assert "附：联系人" in parsed  # 词表里没有的中文序号小节也认
+    # 模板词不该出现：这些话素材里没有
+    assert "本周进展" not in parsed
+    assert "关键数据" not in parsed
+
+
+def test_missing_section_is_not_fabricated():
+    """素材没写风险就不出现「风险与问题」，也不写一句「素材里没有」。"""
+    text = "一、本周进展\n完成登录联调，覆盖 12 个接口。"
+    parsed = sections(text)
+
+    assert "风险与问题" not in parsed
+    assert "下周计划" not in parsed
+    assert not any("素材里没有" in line for lines in parsed.values() for line in lines)
+
+
+def test_title_comes_from_the_material_first_line():
+    """素材首行是标题就用它；首行是栏目行或通用词时退回「素材名 · 类型」。"""
+    from app.tools.builtin.doc import title_from_material
+
+    sources = [{"filename": "素材.docx"}]
+    assert title_from_material(
+        "summary", sources, "退款率复盘\n一、口径\n改成下单时间。"
+    ).startswith("退款率复盘 · ")
+    # 首行是栏目行 → 不是标题
+    assert title_from_material(
+        "meeting", sources, "时间：2026-11-07\n一、议题\n讨论模板。"
+    ).startswith("素材 · ")
+    # 首行是通用词「工作周报」→ 没有信息量，退回素材名
+    assert title_from_material("weekly", sources, "工作周报\n一、进展\n联调完成。").startswith(
+        "素材 · "
+    )
 
 
 def test_data_points_skip_headers():
@@ -278,6 +334,92 @@ def _doc_context(tmp_path: Path, text: str, sources: list[str]) -> ToolContext:
 
 
 ESSAY = "走观秋\n秋日午后，路旁的水杉不知什么时候就黄了。\n图1 杉道晴光"
+
+
+def test_report_numbering_follows_the_document_type(tmp_path: Path) -> None:
+    """标题写着「周报」就按周报排（一、），写着「技术方案」就按方案排（1.1.1）。
+
+    编号是唯一一个「按文档类型换」的维度：判错一档，代价只是编号款式不对，
+    字号行距不受影响——所以它敢从标题里猜，猜错了也不至于毁掉整份稿子。
+    """
+    body = "## 本周概况\n\n正文。\n\n### 采集节点\n\n正文。\n"
+    cases = (
+        ("W46 周报", ["一、本周概况", "（一）采集节点"]),
+        ("支付技术方案", ["1. 本周概况", "1.1 采集节点"]),
+        ("会议纪要", ["本周概况", "采集节点"]),
+    )
+    for index, (title, expected) in enumerate(cases):
+        root = tmp_path / f"num{index}"
+        root.mkdir(parents=True, exist_ok=True)
+        ctx = _doc_context(root, "素材正文", ["素材.docx"])
+        result = generate_report(ctx, title=title, body=body, format="docx")
+        headings = [
+            p.text
+            for p in Document(result["path"]).paragraphs
+            if p.style.name.startswith("Heading") and p.text.strip()
+        ]
+        assert headings == expected, title
+
+
+def test_other_formats_keep_the_material_structure(tmp_path: Path):
+    """txt / pptx / xlsx 走的是同一份 sections：素材小节名换了，三种产物一起换。"""
+    ctx = _doc_context(tmp_path, REFUND, ["退款率复盘.docx"])
+    generate_report(ctx, template="weekly", format="txt")
+
+    path = Path(ctx.artifacts.items[0].path)  # type: ignore[attr-defined]
+    text = path.read_text(encoding="utf-8")
+    # 纯文本用【】分层，标记来自 text_lexicon
+    assert "【这周做了什么】" in text
+    assert "【退款率复盘】" in text
+    assert "【本周进展】" not in text
+
+    from app.services import pptx_utils
+
+    ctx2 = _doc_context(tmp_path, REFUND, ["退款率复盘.docx"])
+    generate_report(ctx2, template="weekly", format="pptx")
+    pages = pptx_utils.extract_slides(Path(ctx2.artifacts.items[0].path))  # type: ignore[attr-defined]
+    titles = [page["title"] for page in pages]
+    assert "这周做了什么" in titles
+    assert "本周进展" not in titles
+
+
+REFUND = (
+    "退款率复盘\n"
+    "一、这周做了什么\n把退款率口径从支付时间改成下单时间，覆盖 3 个渠道。\n"
+    "二、退款率复盘\n口径切换后一周 1.2%，比原来的 1.5% 低。\n"
+)
+
+
+def test_no_material_leaves_a_clean_skeleton(tmp_path: Path):
+    """没素材时给干净的空架子，不是每节各写一句「素材里没有…」。"""
+    ctx = _doc_context(tmp_path, "", [])
+    generate_report(ctx)
+
+    document = Document(ctx.artifacts.items[0].path)  # type: ignore[attr-defined]
+    texts = [paragraph.text for paragraph in document.paragraphs]
+    assert not any("素材里没有" in text for text in texts)
+    # 标题下面一行说明「这是框架、等素材」，比正文里五句「没有」有用
+    assert any("待补素材" in text for text in texts)
+    assert any("摘要" in text for text in texts)
+
+
+def test_body_markdown_decides_the_structure(tmp_path: Path):
+    """给了 body 就按它排版：标题层级、表格、列表都如实还原，不再套六节骨架。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["随笔.docx"])
+    body = (
+        "## 一句话结论\n这周的活干完了。\n\n"
+        "## 进度\n\n| 事项 | 结果 |\n|---|---|\n| 联调 | 完成 |\n\n"
+        "## 风险与问题\n1. 接口总数未提供。\n"
+    )
+    generate_report(ctx, body=body)
+
+    document = Document(ctx.artifacts.items[0].path)  # type: ignore[attr-defined]
+    texts = [paragraph.text for paragraph in document.paragraphs]
+    assert "一、一句话结论" in texts
+    assert "二、进度" in texts
+    assert len(document.tables) == 1
+    # 骨架里的「本周进展」「关键数据」不该再出现
+    assert not any("关键数据" in text for text in texts)
 
 
 def test_artifact_filename_carries_source_name(tmp_path: Path):
@@ -379,12 +521,15 @@ def test_summary_points_follow_groups_and_do_not_repeat_the_overview():
         assert body not in overview
 
 
-def test_summary_refs_do_not_repeat_when_material_uploaded_twice():
-    """同一份稿子传了两次，来源引用不能出现「第 4 段」两遍。"""
+def test_summary_has_no_source_citation_section():
+    """成稿不再挂「来源引用」：那份出处清单是给写稿人核对的，读者用不到。
+
+    用户 2026-11-09 明确要求去掉；同一份稿子传两次也不再需要「去重引用」的逻辑。
+    """
     parsed = _summary_sections(ESSAY_FULL, ["走观秋.docx", "走观秋(2).docx"])
-    refs = parsed["来源引用"]
-    assert len(refs) == 2
-    assert len(set(refs)) == 2
+    assert "来源引用" not in parsed
+    flat = "".join(text for paragraphs in parsed.values() for text in paragraphs)
+    assert "第 1 段" not in flat and "走观秋.docx · " not in flat
 
 
 def test_summary_structure_counts_deduped_paragraphs():
@@ -409,7 +554,106 @@ def test_outline_from_model_overrides_extracted_summary(tmp_path: Path):
     texts = [paragraph.text for paragraph in document.paragraphs]
     assert "这是一份校园秋景摄影随笔。" in texts
     assert "图1：午后水杉" in texts
-    assert "来源引用" in texts
+    # 成稿里不再有「来源引用」小节（一级标题会被自动编号，所以按包含判断）
+    assert not any("来源引用" in text for text in texts)
+
+
+def test_strip_source_notes_drops_citation_section_and_credit_line():
+    """模型写的正文里带「来源引用」小节或「来源：…」落款时，成稿要摘干净。"""
+    body = (
+        "## 摘要\n\n这是一份校园秋景摄影随笔。\n\n"
+        "## 来源引用\n\n走观秋.docx · 第 1 段：秋日午后……\n"
+        "走观秋.docx · 第 2 段：下课铃一响……\n\n"
+        "## 风险与问题\n\n- 时间戳对不上。\n\n"
+        "来源：走观秋.docx（本周）\n"
+    )
+    cleaned = _strip_source_notes(body)
+    assert "来源引用" not in cleaned
+    assert "第 1 段" not in cleaned
+    assert not cleaned.strip().endswith("）")
+    # 正文与后面的小节都还在
+    assert "这是一份校园秋景摄影随笔。" in cleaned
+    assert "## 风险与问题" in cleaned and "时间戳对不上。" in cleaned
+
+
+def test_strip_source_notes_drops_numbered_index_section_and_credit():
+    """带编号的「关键文件索引」和「依据《x》整理」也要拦（用户 2026-11-10 点名）。"""
+    body = (
+        "## 一、总览\n\n一次请求走完的链路。\n\n"
+        "## 六、关键文件索引\n\n"
+        "- services/artifact_service.py：产物预览\n"
+        "- infra/parsing.py：文本解析\n\n"
+        "## 七、收尾\n\n结论写在这里。\n\n"
+        "依据《后端三块核心源码提取.md》整理，代码位置沿用该文件的标注\n"
+    )
+    cleaned = _strip_source_notes(body)
+    assert "关键文件索引" not in cleaned
+    assert "artifact_service.py" not in cleaned
+    assert "依据《" not in cleaned
+    assert "一次请求走完的链路。" in cleaned
+    assert "结论写在这里。" in cleaned
+
+
+def test_strip_source_notes_keeps_sentences_that_mention_sources():
+    """正文里顺带提到「来源」的句子不动——只删整节出处与落款行。"""
+    body = "这一段的数据来源是车间台账，口径按月初统一。\n来源：车间台账.xlsx（本周）\n"
+    cleaned = _strip_source_notes(body)
+    assert "数据来源是车间台账" in cleaned
+    assert not any(line.startswith("来源：") for line in cleaned.splitlines())
+
+
+def test_strip_source_notes_drops_inline_citation_markers():
+    """句末 [S3] / [K...] 只留在思考里，不进用户文档（用户 2026-12-05 明确要求）。
+
+    同时不能误删正文里正常写到的书名《…》，也不能把「数据来源」这句话删掉。
+    """
+    body = (
+        "## 摘要\n\n退款率降到 1.2%[S3]，本周完成联调[Kca98ea95ba35]，"
+        "官方口径见 [W1]。\n\n"
+        "## 依据\n\n数据来源是车间台账（来源：台账.xlsx）。\n\n"
+        "《车间台账》里记着这条口径。\n"
+    )
+    cleaned = _strip_source_notes(body)
+    assert "[S3]" not in cleaned
+    assert "[Kca98ea95ba35]" not in cleaned
+    assert "[W1]" not in cleaned
+    assert "退款率降到 1.2%" in cleaned
+    assert "本周完成联调" in cleaned
+    assert "数据来源是车间台账" in cleaned
+    assert "《车间台账》里记着这条口径。" in cleaned
+
+
+def test_generated_document_drops_inline_citations(tmp_path: Path):
+    """成稿链路也走同一层清洗：不能只清洗工具函数，生成的 docx 里仍带 [S3]。"""
+    ctx = _doc_context(tmp_path, ESSAY_FULL, ["走观秋.docx"])
+    generate_report(
+        ctx,
+        template="summary",
+        title="秋景速查",
+        body="## 摘要\n\n校园秋景的观察记录[S3]，重点在水杉与窗景[Kca98ea95ba35]。\n",
+    )
+    document = Document(ctx.artifacts.items[0].path)  # type: ignore[attr-defined]
+    text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+    assert "[S3]" not in text
+    assert "[Kca98ea95ba35]" not in text
+    assert "校园秋景的观察记录" in text
+
+
+def test_docx_inline_citations_are_removed_in_place(tmp_path: Path):
+    """代码直接改 docx 时也要清掉行内引用，且不动正文与既有格式。"""
+    target = tmp_path / "改稿.docx"
+    document = Document()
+    paragraph = document.add_paragraph()
+    run = paragraph.add_run("校园秋景的观察记录[S3]，水杉与窗景[Kca98ea95ba35]")
+    run.bold = True
+    document.save(target)
+
+    changed = strip_inline_citations_from_docx(target)
+    assert changed == 1  # 同一段 run 里两个标记一次替换
+    reopened = Document(target)
+    text = reopened.paragraphs[0].text
+    assert text == "校园秋景的观察记录，水杉与窗景"
+    assert reopened.paragraphs[0].runs[0].bold is True
 
 
 def test_summary_carries_source_photos_into_the_product(tmp_path: Path):

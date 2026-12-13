@@ -35,7 +35,11 @@ class ArtifactType(StrEnum):
     PDF = "pdf"
     TXT = "txt"
     XLSX = "xlsx"
+    PPTX = "pptx"
     UPLOAD = "upload"
+    # 图片 / 视频产物：不是「文档」，但同样要能在产物卡里预览与下载。
+    IMAGE = "image"
+    VIDEO = "video"
 
 
 class EngineKind(StrEnum):

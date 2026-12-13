@@ -103,14 +103,14 @@ describe('settingsApi（mock 模式）', () => {
     const api = await freshSettingsApi();
     const result = await api.listModels();
     const models = result.data.models;
-    expect(models).toHaveLength(5);
+    expect(models).toHaveLength(4);
     expect(models[0]).toMatchObject({ id: 'mock', builtin: true, configured: true });
     // 未配置 Key 的供应商也要返回，界面才能标注出差异
     const others = models.slice(1);
-    expect(others.map((model) => model.provider)).toEqual(['deepseek', 'qwen', 'glm', 'workbuddy']);
+    expect(others.map((model) => model.provider)).toEqual(['deepseek', 'qwen', 'glm']);
     expect(others.every((model) => model.configured === false)).toBe(true);
-    // WorkBuddy 没有默认端点：列表里要能看出「缺的是地址」而不是「缺 Key」
-    expect(others[3]).toMatchObject({ base_url: '', api_key_ref: 'env:WORKBUDDY_API_KEY' });
+    // 设置页不再展示 WorkBuddy：列表里不该有这一行
+    expect(models.some((model) => model.provider === 'workbuddy')).toBe(false);
   });
 
   it('upsertModel：已存在供应商就地更新，新供应商才追加', async () => {
@@ -126,7 +126,7 @@ describe('settingsApi（mock 模式）', () => {
       provider: 'deepseek',
       api_key_ref: 'env:DEEPSEEK_API_KEY',
     });
-    expect((await api.listModels()).data.models).toHaveLength(5);
+    expect((await api.listModels()).data.models).toHaveLength(4);
 
     // 未知供应商才追加
     const created = await api.upsertModel({
@@ -140,7 +140,7 @@ describe('settingsApi（mock 模式）', () => {
       configured: false,
       builtin: false,
     });
-    expect((await api.listModels()).data.models).toHaveLength(6);
+    expect((await api.listModels()).data.models).toHaveLength(5);
   });
 
   it('saveModelKey：置为已配置，返回掩码且 persisted=false（不落盘明文）', async () => {
@@ -258,6 +258,24 @@ describe('settingsApi（真实请求）', () => {
     expect(lastCall()[0]).toBe('/api/v1/subagents');
     await api.listSkills();
     expect(lastCall()[0]).toBe('/api/v1/skills');
+  });
+
+  it('listModels 过滤掉后端历史清单里还留着的 WorkBuddy', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          trace_id: 't',
+          models: [
+            { id: 'env:deepseek', provider: 'deepseek', model: 'deepseek-chat' },
+            { id: 'env:workbuddy', provider: 'workbuddy', model: 'workbuddy-chat' },
+          ],
+        }),
+      ),
+    );
+    const api = await freshSettingsApi();
+    const result = await api.listModels();
+    expect(result.data.models.map((model) => model.provider)).toEqual(['deepseek']);
   });
 
   it('testModel 成功时拼上后端返回的模型名', async () => {

@@ -1,66 +1,50 @@
-import { useState } from 'react';
-import { IconChevronDown, IconSparkle } from '../../../shared/ui/Icons';
+import { IconAlertTriangle, IconInfo, IconSparkle } from '../../../shared/ui/Icons';
 import type { ThinkingItem } from '../state/workbench';
 
 /**
- * 思考过程区块（v1.2）：流式时展示打字机思考内容；
- * 完成后自动折叠为一行摘要，点击可展开全文（与大模型对话产品一致）。
+ * 决策行（v1.5，沿用 thinking.* 事件）：一行淡字，不再是「思考过程」面板。
+ *
+ * 为什么改：以前每轮开工都先摊开一大段推演（固定的四个维度、固定的篇幅），
+ * 读起来像模板在演，还把正文顶下去。现在后端只在真的需要判断时给一句话——
+ * 它挑了哪个方向、停下来问你、还是某一步没成——所以这里也不该再给卡片、
+ * 边框和「已思考 3.2 秒」。安静地干活，比先把方法论念一遍更像人。
  */
 export function ThinkingBlock({ thinking }: { thinking: ThinkingItem }) {
-  const [expanded, setExpanded] = useState(false);
-  const open = thinking.streaming || expanded || !thinking.collapsed;
+  const kind = thinking.kind ?? 'decision';
 
-  if (thinking.streaming) {
+  // 推理流：不润色、不删减，整段放进折叠区的窄框里。中英混杂、碎句、
+  // 自我推翻都保留；序号与「思路」那一路共用，方便一条对一条地看。
+  // 内容多为按步摘要（摘要超时时才回落原文），所以标「推理摘录」，不写「原文」。
+  if (kind === 'reasoning') {
     return (
-      <div className="rise-in rounded-card border border-brand-line bg-brand-soft/60 px-3.5 py-2.5">
-        <div className="flex items-center gap-1.5 text-caption font-medium text-brand-strong">
-          <IconSparkle size={12} />
-          正在思考
-          <span className="flex items-center gap-0.5">
-            <span className="h-1 w-1 animate-bounce rounded-full bg-brand [animation-delay:-0.2s]" />
-            <span className="h-1 w-1 animate-bounce rounded-full bg-brand [animation-delay:-0.1s]" />
-            <span className="h-1 w-1 animate-bounce rounded-full bg-brand" />
-          </span>
+      <div className="px-2.5 py-0.5" data-thinking-kind="reasoning">
+        <div className="mb-1 text-caption tabular-nums text-faint">
+          推理摘录{thinking.step_index ? ` · ${thinking.step_index}` : ''}
         </div>
-        <p className="mt-1 whitespace-pre-wrap text-mini leading-relaxed text-ink-soft">
+        <pre className="whitespace-pre-wrap break-words rounded-control bg-surface-sunken px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-soft">
           {thinking.content}
-          <span className="caret" />
-        </p>
+        </pre>
       </div>
     );
   }
 
+  const failed = kind === 'error';
+  const Icon = failed ? IconAlertTriangle : kind === 'ask' ? IconInfo : IconSparkle;
+  const iconTone = failed ? 'text-warn' : kind === 'ask' ? 'text-brand' : 'text-faint';
+  const textTone = failed ? 'text-warn' : 'text-ink-soft';
+
   return (
-    <div className="rounded-card border border-line bg-surface-soft">
-      <button
-        type="button"
-        onClick={() => setExpanded((value) => !value)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-1.5 px-3.5 py-2 text-left"
+    <div className="flex items-start gap-1.5 px-2.5" data-thinking-kind={kind}>
+      <Icon
+        size={12}
+        className={`mt-[0.3rem] shrink-0 ${iconTone} ${thinking.streaming ? 'animate-pulse' : ''}`}
+      />
+      <p
+        className={`min-w-0 whitespace-pre-wrap break-words text-mini leading-relaxed ${textTone}`}
       >
-        <IconSparkle size={12} className="shrink-0 text-muted" />
-        <span className="shrink-0 text-caption text-muted">
-          已思考
-          {typeof thinking.elapsed_ms === 'number' && thinking.elapsed_ms > 0
-            ? ` ${(thinking.elapsed_ms / 1000).toFixed(1)} 秒`
-            : ''}
-        </span>
-        <span className="truncate text-caption text-faint">
-          {thinking.content.slice(0, 40)}
-          {thinking.content.length > 40 ? '…' : ''}
-        </span>
-        <IconChevronDown
-          size={13}
-          className={`ml-auto shrink-0 text-faint transition-transform ${open ? 'rotate-180' : ''}`}
-        />
-      </button>
-      {open ? (
-        <div className="border-t border-line px-3.5 py-2.5">
-          <p className="whitespace-pre-wrap text-mini leading-relaxed text-ink-soft">
-            {thinking.content}
-          </p>
-        </div>
-      ) : null}
+        {thinking.content}
+        {thinking.streaming ? <span className="caret" aria-hidden /> : null}
+      </p>
     </div>
   );
 }

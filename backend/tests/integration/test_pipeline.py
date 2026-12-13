@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import httpx
-from tests.helpers import approved_flow, docx_parts, make_docx, read_sse, start_run
+from tests.helpers import approved_flow, docx_parts, has_heading, make_docx
 
 SAMPLE = [
     "一、本周进展",
@@ -47,7 +47,7 @@ def tool_events(events: list[tuple[str, dict]]) -> list[dict]:
     return [data for name, data in events if name == "tool.finished"]
 
 
-def test_full_run_approved(client: httpx.Client):
+def test_full_run_completes_in_one_go(client: httpx.Client):
     thread = prepared_thread(client)
     thread_id = thread["thread_id"]
 
@@ -60,7 +60,6 @@ def test_full_run_approved(client: httpx.Client):
         "message.completed",
         "plan.updated",
         "tool.finished",
-        "approval.required",
         "artifact.ready",
         "run.completed",
     ):
@@ -75,7 +74,6 @@ def test_full_run_approved(client: httpx.Client):
         first_index(events, "plan.updated"),
         first_index(events, "tool.finished", "file.list"),
         first_index(events, "tool.finished", "file.read"),
-        first_index(events, "approval.required"),
         first_index(events, "tool.finished", "doc.generate_report"),
         first_index(events, "artifact.ready"),
         first_index(events, "run.completed"),
@@ -102,17 +100,19 @@ def test_full_run_approved(client: httpx.Client):
     assert final["status"] == "completed"
     assert final["tokens"] > 0 and final["cost_cny"] >= 0 and final["elapsed_ms"] >= 0
     assert len(final["artifact_ids"]) == 1
-    assert final["approvals"][0]["decision"] == "approved"
+    assert final["approvals"] == [], "引擎不再发起审批，这里永远是空的"
     artifact_id = final["artifact_ids"][0]
 
     meta = client.get(f"/api/v1/artifacts/{artifact_id}").json()
     assert meta["type"] == "docx" and meta["size"] > 10000
     content = client.get(meta["download_url"]).content
     paragraphs, headings = docx_parts(content)
-    for section in ["摘要", "本周进展", "关键数据", "风险与问题", "下周计划", "来源引用"]:
-        assert section in headings, headings
+    for section in ["摘要", "本周进展", "关键数据", "风险与问题", "下周计划"]:
+        assert has_heading(headings, section), headings
     text = "\n".join(paragraphs)
-    assert "会议记录.docx" in text and "第 " in text
+    # 成稿不带出处清单（2026-11-09 用户要求去掉）：正文里不出现「来源引用」与「第 N 段」
+    assert "来源引用" not in text
+    assert "第 1 段" not in text
     preview = client.get(meta["preview_url"])
     assert preview.status_code == 200 and "text/html" in preview.headers["content-type"]
 
@@ -123,7 +123,7 @@ def test_full_run_approved(client: httpx.Client):
     audit_run = next(item for item in audit["runs"] if item["run_id"] == run_id)
     assert audit_run["status"] == "completed"
     assert audit_run["tokens"] == final["tokens"]
-    assert audit_run["approvals"][0]["decision"] == "approved"
+    assert audit_run["approvals"] == []  # 审批卡已删，审计里不该再有批准记录
     assert audit_run["artifacts"][0]["artifact_id"] == artifact_id
 
     # 产物名带素材名、事件和快照都带来源：同一天多份产物，右栏才分得清哪份对哪份
@@ -137,85 +137,6 @@ def test_full_run_approved(client: httpx.Client):
 
     replay = client.get(f"/api/v1/runs/{run_id}/events", params={"after": 0}).json()
     assert len(replay["events"]) == len(events)
-
-
-def test_full_run_rejected(client: httpx.Client):
-    thread = prepared_thread(client)
-    thread_id = thread["thread_id"]
-
-    with start_run(client, thread_id, "整理周报") as response:
-        assert response.status_code == 200
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
-        approval_id = events[-1][1]["approval_id"]
-        decision = client.post(
-            f"/api/v1/threads/{thread_id}/approvals/{approval_id}",
-            json={"decision": "rejected", "comment": "先不发"},
-        )
-        assert decision.status_code == 200
-        events += read_sse(lines)
-
-    final_event, final = events[-1]
-    assert final_event == "run.completed"
-    assert final["status"] == "rejected"
-    doc_data = next(data for data in tool_events(events) if data["tool"] == "doc.generate_report")
-    assert doc_data["ok"] is False
-    assert doc_data["output"]["skipped"] is True
-    assert doc_data["error"]["code"] == "TOOL_ERROR"
-
-    plan = [data for name, data in events if name == "plan.updated"][-1]
-    assert {item["id"]: item["status"] for item in plan["todos"]}["t3"] == "cancelled"
-    # 拒绝写盘后不应产生任何产物
-    assert final["artifact_ids"] == []
-
-    audit = client.get(f"/api/v1/threads/{thread_id}/audit").json()
-    audit_run = next(item for item in audit["runs"] if item["run_id"] == final["run_id"])
-    assert audit_run["status"] == "rejected"
-
-
-def test_approval_timeout(client: httpx.Client):
-    thread = prepared_thread(client)
-    thread_id = thread["thread_id"]
-    with start_run(client, thread_id, "整理周报") as response:
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
-        assert events[-1][0] == "approval.required"
-        events += read_sse(lines, stop_at="run.failed")
-    final_event, final = events[-1]
-    assert final_event == "run.failed"
-    assert final["error"]["code"] == "APPROVAL_TIMEOUT"
-    assert final["error"]["retryable"] is True
-
-    run = client.get(f"/api/v1/runs/{final['run_id']}").json()
-    assert run["status"] == "failed"
-    assert run["error_code"] == "APPROVAL_TIMEOUT"
-
-
-def test_approval_duplicate_and_unknown(client: httpx.Client):
-    thread = prepared_thread(client)
-    thread_id = thread["thread_id"]
-    with start_run(client, thread_id, "整理周报") as response:
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
-        approval_id = events[-1][1]["approval_id"]
-        first = client.post(
-            f"/api/v1/threads/{thread_id}/approvals/{approval_id}",
-            json={"decision": "approved"},
-        )
-        assert first.status_code == 200 and first.json()["resumed"] is True
-        duplicate = client.post(
-            f"/api/v1/threads/{thread_id}/approvals/{approval_id}",
-            json={"decision": "approved"},
-        )
-        assert duplicate.status_code == 409
-        assert duplicate.json()["error"]["code"] == "APPROVAL_ALREADY_DECIDED"
-        read_sse(lines)
-
-    missing = client.post(
-        f"/api/v1/threads/{thread_id}/approvals/a_missing",
-        json={"decision": "approved"},
-    )
-    assert missing.status_code == 404
 
 
 def test_thread_detail_exposes_uploads_for_right_panel(client: httpx.Client):
@@ -239,7 +160,8 @@ def test_run_without_upload_still_generates_docx(client: httpx.Client):
     artifact_id = final["artifact_ids"][0]
     content = client.get(f"/api/v1/artifacts/{artifact_id}/download").content
     _, headings = docx_parts(content)
-    assert "摘要" in headings
+    # 没有素材时只给干净骨架，不再每节写一句「素材里没有…」
+    assert has_heading(headings, "摘要")
 
 
 ESSAY = [
@@ -287,13 +209,13 @@ def test_essay_material_uses_script_and_switches_template(client: httpx.Client):
     paragraphs, headings = docx_parts(content)
     text = "\n".join(paragraphs)
     # 素材没有进展/数据/计划，不该硬套周报骨架
-    assert "本周进展" not in headings
-    assert "素材构成" in headings
+    assert not has_heading(headings, "本周进展")
+    assert has_heading(headings, "素材构成")
     # 内容来自原文，而不是「完成了本周既定任务的梳理与交付」这类模板话
     assert "水杉" in text
     assert "完成了本周既定任务的梳理与交付" not in text
     # 图注不能被当成「关键数据」列出来
-    assert "关键数据" not in headings
+    assert not has_heading(headings, "关键数据")
 
 
 def test_run_requires_message_and_unknown_thread(client: httpx.Client, thread: dict):

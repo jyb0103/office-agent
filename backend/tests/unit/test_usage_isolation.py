@@ -102,3 +102,32 @@ def test_meter_never_leaks_between_router_instances() -> None:
     second.current_usage().add(_call(7))
     assert second.usage_snapshot()["total_tokens"] == 7
     assert first.usage_snapshot()["total_tokens"] == 5
+
+
+def test_receipts_are_recorded_per_call() -> None:
+    """每次外部调用都留一条回执：请求 id 是「真的打到官方接口」的凭据。"""
+    router = _router()
+    meter = router.begin_run()
+    meter.add(
+        ChatResult(
+            text="ok",
+            provider="deepseek",
+            model="deepseek-flash",
+            prompt_tokens=9,
+            completion_tokens=1,
+            cost_cny=0.00001,
+            request_id="2137b38e-4d07-4e32-906b-a9fad3615ac8",
+            latency_ms=467,
+        )
+    )
+    # 自建网关经常吞掉回执：这一笔要标成「未经验证」，不能混进已验证
+    meter.add(_call(5))
+
+    snapshot = router.usage_snapshot()
+    detail = snapshot["calls_detail"]
+    assert len(detail) == 2
+    assert detail[0]["request_id"] == "2137b38e-4d07-4e32-906b-a9fad3615ac8"
+    assert detail[0]["verified"] is True
+    assert detail[0]["latency_ms"] == 467
+    assert detail[1]["verified"] is False
+    assert snapshot["verified_calls"] == 1

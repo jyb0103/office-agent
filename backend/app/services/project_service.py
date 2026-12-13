@@ -21,6 +21,7 @@ from ..core.config import DATA_ROOT
 from ..core.errors import AppError, ErrorCode
 from ..core.utils import new_id, now_iso
 from ..domain.entities import SettingItem
+from ..domain.formats import UPLOAD_EXTS
 from ..domain.ports import SettingsRepository
 
 _SETTINGS_KEY = "projects.list"
@@ -35,19 +36,10 @@ MAX_STAGE_FILES = 10
 
 MAX_STAGE_BYTES = 30 * 1024 * 1024
 
-DOC_EXTS = frozenset(
-    {
-        ".docx",
-        ".doc",
-        ".pdf",
-        ".xlsx",
-        ".xls",
-        ".txt",
-        ".md",
-        ".pptx",
-        ".ppt",
-    }
-)
+# 项目里哪些文件算「文档」：直接取上传白名单，扫到的文件才可能被解析成素材。
+# 以前这里另外列了 .doc/.xls/.ppt 三种老二进制格式——解析器根本不认，
+# 扫进来只会在「读素材」那步报错，不如不收。
+DOC_EXTS = frozenset(UPLOAD_EXTS)
 
 # 不允许登记成项目的目录：写死代码仓与产物目录，避免用户误选后 Agent 把源码当素材
 _BLOCKED_NAMES = frozenset({"node_modules", ".git", ".venv", "dist", "build"})

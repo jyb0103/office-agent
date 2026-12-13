@@ -11,6 +11,11 @@ PIP_INDEX ?= https://mirrors.aliyun.com/pypi/simple
 NO_PROXY ?= localhost,127.0.0.1
 no_proxy ?= $(NO_PROXY)
 export NO_PROXY no_proxy
+# 有人把 PYTHONHOME 设成驱动盘根（如 E:\）——它会让 .venv 的 python 去别处找
+# 标准库，版本一对不上就在 import re 时抛 "AssertionError: SRE module mismatch"。
+# PYTHONPATH 同理：残留的 shim 目录会盖掉真实包。两条都在这里摘掉。
+unexport PYTHONHOME
+unexport PYTHONPATH
 
 BACKEND_PYPROJECT := backend/pyproject.toml
 FRONTEND_PKG := frontend/package.json
@@ -19,7 +24,8 @@ MOCK_PID := data/.mock-api.pid
 MOCK_LOG := data/b5_mock.log
 
 .PHONY: help setup venv install start dev api web mock-api mock-stop test coverage lint typecheck \
-	contract contract-check smoke e2e build exe security verify docker docker-check sample export clean
+	contract contract-check smoke e2e build exe security verify docker docker-check sample export clean \
+	knowledge-review knowledge-links media-setup media-skills open-skills media-skill-check prune-pytest-cache
 
 help:
 	@echo "== 环境 =="
@@ -32,6 +38,7 @@ help:
 	@echo "make web          启动前端 vite 5173"
 	@echo "== 测试 =="
 	@echo "make test         后端 pytest（单元+集成+契约）+ 前端 vitest"
+	@echo "make prune-pytest-cache  清理 pytest lastfailed 缓存里失效的条目（改名/挪目录留下的）"
 	@echo "make coverage     后端覆盖率（--cov=app，门槛 70%）+ 前端覆盖率"
 	@echo "make smoke        自动起 mock 服务(8004) → 跑 tests/ 30 条 smoke → 停服务"
 	@echo "make e2e          Playwright 6 条（需 5173 + 8000 已启动）"
@@ -44,6 +51,13 @@ help:
 	@echo "make exe          打包成 dist/Office Agent.exe（单文件，双击即用，不需要 Python/Node）"
 	@echo "make security     secret/PII 扫描（CI 另含 pip-audit/npm audit/bandit）"
 	@echo "make verify       本地等价六门禁：lint + test + contract + smoke + build + security"
+	@echo "== 知识库 =="
+	@echo "make knowledge-review 知识包内容门禁（离线；不合规不许入库，CI 也跑）"
+	@echo "make knowledge-links  来源链接体检（联网；逐条打开看还通不通）"
+	@echo "make media-setup    装视频渲染运行时（Node 依赖 + 渲染浏览器）"
+	@echo "make media-skills    同步 GitHub 上的 Remotion 开源技能到技能库"
+	@echo "make open-skills     同步 GitHub 上的办公文档开源技能到技能库"
+	@echo "make media-skill-check 技能文件体检（围栏配对 + 命令残留 + 死链）"
 	@echo "== 运维 =="
 	@echo "make docker       docker compose up --build -d（web:8080，api:8000）"
 	@echo "make docker-check docker compose config"
@@ -107,7 +121,13 @@ mock-stop:
 	else echo "无运行中的 mock 服务"; fi
 
 # ---------------------------------------------------------------- 测试
+# 先清 pytest 的 lastfailed 缓存：目录结构变过或用例改过名之后，
+# 旧条目永远清不掉，`pytest --lf` 会照着它们跑，看着像有一堆测试坏了。
+prune-pytest-cache:
+	@$(PY) backend/scripts/prune_pytest_cache.py
+
 test:
+	@$(PY) backend/scripts/prune_pytest_cache.py >/dev/null 2>&1 || true
 	@if [ -f $(BACKEND_PYPROJECT) ]; then cd backend && ../$(PY) -m pytest -q; else echo "backend pyproject 缺失"; exit 1; fi
 	@if [ -f $(FRONTEND_PKG) ] && node -e "const p=require('./frontend/package.json'); process.exit(p.scripts&&p.scripts.test?0:1)"; then \
 		$(NPM) --prefix frontend run test; else echo "前端 vitest 未就绪"; exit 1; fi
@@ -145,6 +165,34 @@ lock:
 # 校验三份依赖清单一致（CI 同款）
 lock-check:
 	$(PY) scripts/check_requirements_sync.py
+
+# ---------------------------------------------------------------- 知识库门禁
+# 内容门禁：离线可跑，CI 里由 backend/tests/test_knowledge_pack_gate.py 断言同一件事。
+# 不合规的知识包不许留在库里——判定发生在入库之前，不是入库之后再修。
+knowledge-review:
+	$(PY) backend/scripts/review_knowledge_packs.py
+
+# 来源链接体检：要联网。逐条打开来源链接，把状态码与落地页标题摆出来，
+# 抓「点开加载失败」和「能打开但讲的不是这条来源」这两类问题。
+knowledge-links:
+	$(PY) backend/scripts/check_knowledge_links.py
+
+# 视频渲染运行时：装依赖 + 预装渲染浏览器（约 130MB，一次装好以后不用再下）
+media-setup:
+	cd backend/media_runtime && npm install --no-audit --no-fund
+	cd backend/media_runtime && node scripts/ensure-browser.mjs
+
+# 同步 GitHub 上的 Remotion 开源技能到技能库（会改写成本项目的工具调用）
+media-skills:
+	$(PY) backend/scripts/sync_remotion_skills.py
+
+# 同步 GitHub 上的办公文档开源技能到技能库（anthropics/skills，同样改写 + 裁剪）
+open-skills:
+	$(PY) backend/scripts/sync_open_skills.py
+
+# 技能文件体检：围栏配不配对、有没有跑不通的命令残留、有没有死链（离线，CI 也跑）
+media-skill-check:
+	$(PY) backend/scripts/check_skill_files.py
 
 smoke: mock-api
 	@set -e; \

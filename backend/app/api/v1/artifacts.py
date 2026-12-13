@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from ...core.events import sse_comment, sse_frame
+from ...domain.formats import ARTIFACT_TYPE_HINT
 from ..deps import ContainerDep
 from .schemas import (
     ArtifactBatchDeleteIn,
@@ -28,7 +29,7 @@ async def list_artifacts(
     container: ContainerDep,
     thread_id: str | None = Query(default=None),
     run_id: str | None = Query(default=None),
-    type: str | None = Query(default=None, description="docx | pdf | txt | xlsx | upload"),
+    type: str | None = Query(default=None, description=ARTIFACT_TYPE_HINT),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
     include_uploads: bool = Query(

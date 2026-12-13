@@ -55,4 +55,43 @@ describe('BarChart', () => {
     expect(tips[1]).toContain('10-02');
     expect(container.querySelector('[title]')).toBeNull();
   });
+
+  it('柱子本身可聚焦，键盘用户不用悬停也能读到日期和金额', () => {
+    render(<BarChart data={data} formatValue={(value) => `¥${value}`} />);
+    const bars = screen.getAllByRole('img');
+    expect(bars).toHaveLength(4);
+    expect(bars[1]).toHaveAttribute('tabindex', '0');
+    expect(bars[1]).toHaveAccessibleName('10-02 · ¥5');
+  });
+
+  it('默认柱子占满整格，传入 barClassName 时可以限制最大宽度', () => {
+    const { container, rerender } = render(
+      <BarChart data={data} formatValue={(value) => `¥${value}`} />,
+    );
+    expect(container.querySelector('[data-bar]')).not.toHaveClass('max-w-[60px]');
+
+    rerender(
+      <BarChart
+        data={data}
+        formatValue={(value) => `¥${value}`}
+        barClassName="mx-auto w-full max-w-[60px]"
+      />,
+    );
+    const bars = container.querySelectorAll('[data-bar]');
+    expect(bars[0]).toHaveClass('max-w-[60px]');
+    expect(bars[0]).toHaveClass('mx-auto');
+  });
+
+  it('折线模式画路径，数据点仍可聚焦并读出日期和金额', () => {
+    const { container } = render(
+      <BarChart data={data} formatValue={(value) => `¥${value}`} mode="line" />,
+    );
+    expect(container.querySelector('[data-line]')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-bar]')).toHaveLength(0);
+    const points = screen.getAllByRole('img');
+    expect(points).toHaveLength(4);
+    expect(points[1]).toHaveAccessibleName('10-02 · ¥5');
+    expect(points[1]).toHaveAttribute('tabindex', '0');
+    expect(container.querySelector('[title]')).toBeNull();
+  });
 });

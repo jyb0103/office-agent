@@ -7,7 +7,7 @@
  * 3. 「本次运行」的耗时/用量/花费、审批区都不在右栏（那是审计页和对话流的活儿）；
  * 4. 「审计用量」只给一个入口，无运行记录时禁用。
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { RightPanel } from './RightPanel';
 import type { ArtifactItem } from '../state/workbench';
@@ -16,6 +16,18 @@ vi.mock('../../artifacts', () => ({
   ArtifactCard: ({ artifact }: { artifact: ArtifactItem }) => (
     <div data-testid="artifact-card">{artifact.filename}</div>
   ),
+  // 预览弹窗单独测过；这里只验证「点缩略图有没有把它叫起来」
+  ArtifactPreviewModal: ({ artifact }: { artifact: ArtifactItem }) => (
+    <div data-testid="preview-modal">{artifact.filename}</div>
+  ),
+  artifactsApi: {
+    artifactDownloadUrl: (id: string) => `/api/v1/artifacts/${id}/download`,
+    artifactInlineUrl: (id: string) => `/api/v1/artifacts/${id}/inline`,
+  },
+}));
+
+vi.mock('../../../shared/lib/download', () => ({
+  saveRemoteFile: vi.fn(async () => undefined),
 }));
 
 function makeArtifact(overrides: Partial<ArtifactItem> = {}): ArtifactItem {
@@ -69,14 +81,123 @@ describe('RightPanel', () => {
     expect(screen.queryByRole('button', { name: /整理成 600 字周报/ })).toBeNull();
   });
 
-  it('有产物时渲染卡片与计数徽标，并给「查看全部产物」入口', () => {
+  it('有产物时按类型分组，卡片落在对应组里，并给「查看本会话全部产物」入口', () => {
     const onOpenAllArtifacts = vi.fn();
-    renderPanel({ artifacts: [makeArtifact()], onOpenAllArtifacts });
+    renderPanel({
+      artifacts: [
+        makeArtifact(),
+        makeArtifact({ artifact_id: 'ar_2', type: 'xlsx', filename: '预算表.xlsx' }),
+      ],
+      onOpenAllArtifacts,
+    });
 
-    expect(screen.getByTestId('artifact-card')).toBeTruthy();
-    expect(screen.getByText('1')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /查看全部产物/ }));
+    expect(screen.getAllByTestId('artifact-card')).toHaveLength(2);
+    // 有内容的组才出现：文档与表格各一条，演示与图片组是空的，不占位
+    expect(screen.getByText('文档')).toBeTruthy();
+    expect(screen.getByText('表格')).toBeTruthy();
+    expect(screen.queryByText('演示')).toBeNull();
+    expect(screen.queryByText('图片与视频')).toBeNull();
+    expect(screen.queryByText('暂无')).toBeNull();
+    // 每组只有一条：没有余量就不挂「查看更多」，点开是空的等于骗一次点击
+    expect(screen.queryByRole('button', { name: '查看更多' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /查看本会话全部产物/ }));
     expect(onOpenAllArtifacts).toHaveBeenCalledTimes(1);
+  });
+
+  it('一组超过 5 条才出「查看更多」，点开就在本栏里往下排', () => {
+    const artifacts = Array.from({ length: 8 }, (_, index) =>
+      makeArtifact({ artifact_id: `ar_${index}`, filename: `文档${index}.docx` }),
+    );
+    renderPanel({ artifacts });
+
+    // 默认只摊开 5 条：右栏是一列目录，不该一开就铺满十一行
+    expect(screen.getAllByTestId('artifact-card')).toHaveLength(5);
+    const more = screen.getByRole('button', { name: '查看更多' });
+    fireEvent.click(more);
+    expect(screen.getAllByTestId('artifact-card')).toHaveLength(8);
+    // 展开后同一个位置变成「收起」，不再新增第二个按钮
+    expect(screen.getByRole('button', { name: '收起' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '收起' }));
+    expect(screen.getAllByTestId('artifact-card')).toHaveLength(5);
+  });
+
+  it('演示文稿并进「文档」组，不再单独成组', () => {    renderPanel({
+      artifacts: [
+        makeArtifact({ artifact_id: 'ar_ppt', type: 'pptx', filename: '改版汇报.pptx' }),
+      ],
+    });
+
+    expect(screen.getByText('文档')).toBeTruthy();
+    expect(screen.queryByText('演示')).toBeNull();
+    expect(screen.getAllByTestId('artifact-card')).toHaveLength(1);
+  });
+
+  it('空仓库只留一行灰字，不再铺四段「暂无」占位', () => {
+    renderPanel();
+    expect(screen.queryByText('文档')).toBeNull();
+    expect(screen.queryByText('表格')).toBeNull();
+    expect(screen.queryByText('暂无')).toBeNull();
+    expect(screen.queryByRole('button', { name: '查看更多' })).toBeNull();
+  });
+
+  it('「查看本会话全部产物」的悬停提示走统一气泡（圆角），不用系统 title 方框', async () => {
+    renderPanel({ artifacts: [makeArtifact()] });
+    const button = screen.getByRole('button', { name: /查看本会话全部产物/ });
+    // 原生 title 会蹦出方角白框，跟这一栏的圆角卡片不是一个体系
+    expect(button.getAttribute('title')).toBeNull();
+
+    fireEvent.mouseEnter(button.parentElement as HTMLElement);
+    // 整行按钮的提示有 200ms 迟疑（鼠标划过时不至于一路弹气泡）
+    const tip = await screen.findByRole('tooltip');
+    expect(tip.className).toContain('rounded-full');
+    expect(tip.textContent).toContain('定位到本会话');
+  });
+
+  it('图片格拿 inline 地址当缩略图，视频格留类型图标并挂「视频」角标', () => {
+    const { container } = renderPanel({
+      artifacts: [
+        makeArtifact({
+          artifact_id: 'ar_img',
+          type: 'image',
+          filename: '海报.png',
+          download_url: '/api/v1/artifacts/ar_img/download?token=x',
+        }),
+        makeArtifact({ artifact_id: 'ar_vid', type: 'video', filename: '演示.mp4' }),
+      ],
+    });
+
+    expect(screen.getByText('图片与视频')).toBeTruthy();
+    const imgs = [...container.querySelectorAll('img')];
+    // 视频不做缩略图（抽帧要额外解码），只有图片那一格挂 <img>
+    expect(imgs).toHaveLength(1);
+    // attachment 会让浏览器当附件处理，必须追加 inline=1 才按图片渲染；已有查询串用 & 续接
+    expect(imgs[0]?.getAttribute('src')).toBe('/api/v1/artifacts/ar_img/download?token=x&inline=1');
+    expect(screen.getByText('视频')).toBeTruthy();
+  });
+
+  it('点缩略图直接调起预览，不再跳去产物中心', () => {
+    renderPanel({
+      artifacts: [makeArtifact({ artifact_id: 'ar_vid', type: 'video', filename: '演示.mp4' })],
+    });
+    // 缩略图最自然的点击就是「看大的」：以前点它跳产物中心，等于多点一次
+    fireEvent.click(screen.getByRole('button', { name: '预览 演示.mp4' }));
+    expect(screen.getByTestId('preview-modal').textContent).toBe('演示.mp4');
+  });
+
+  it('缩略图上的下载把文件名原样交给存盘', async () => {
+    const { saveRemoteFile } = await import('../../../shared/lib/download');
+    vi.mocked(saveRemoteFile).mockClear();
+    renderPanel({
+      artifacts: [makeArtifact({ artifact_id: 'ar_vid', type: 'video', filename: '演示.mp4' })],
+    });
+    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    await waitFor(() =>
+      expect(saveRemoteFile).toHaveBeenCalledWith(
+        '/api/v1/artifacts/ar_vid/download',
+        '演示.mp4',
+      ),
+    );
   });
 
   it('可审计时点「审计用量」触发回调，无运行记录时禁用', () => {

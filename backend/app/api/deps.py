@@ -9,6 +9,7 @@ from fastapi import Depends, Request
 
 from ..agents.runtime import AgentRuntime
 from ..core.config import Settings
+from ..services.account_service import AccountService
 from ..services.approval_service import ApprovalService
 from ..services.artifact_service import ArtifactService
 from ..services.feedback_service import FeedbackService
@@ -20,6 +21,8 @@ from ..services.settings_service import SettingsService
 from ..services.skill_service import SkillService
 from ..services.template_service import TemplateService
 from ..services.thread_service import ThreadService
+from ..services.tool_service import ToolService
+from ..services.update_service import UpdateService
 from ..services.usage_service import UsageService
 
 
@@ -36,9 +39,12 @@ class AppContainer:
     models: ModelService
     templates: TemplateService
     skills: SkillService
+    tools: ToolService
     projects: ProjectService
     prompt_packs: PromptPackService
     feedback: FeedbackService
+    account: AccountService
+    updates: UpdateService
     database: Any
 
 

@@ -59,12 +59,25 @@ export interface MessageCompletedEvent {
 /* 2.5. thinking.delta / thinking.completed（v1.2 思考过程）              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * v1.6 起思考分成两条互不嵌套的通道：
+ * - reasoning：底层推理原文、工具入参/出参、后端日志，只进折叠区「深度思考」；
+ * - micro：从底层推理提炼出来、给用户读的一句「思路」，留在主对话里。
+ * - decision/ask/error：老语义，走到哪一步时的一句话决策。
+ */
+export type ThinkingKind = 'decision' | 'ask' | 'error' | 'reasoning' | 'micro';
+
 export interface ThinkingDeltaEvent {
   version: EventVersion;
   run_id: string;
   message_id: string;
   delta: string;
   index: number;
+  kind?: ThinkingKind;
+  /** 底层第几块推理；reasoning 与 micro 用同一个序号，形成一一映射 */
+  step_index?: number;
+  started_at?: string;
+  ended_at?: string;
 }
 
 export interface ThinkingCompletedEvent {
@@ -72,8 +85,14 @@ export interface ThinkingCompletedEvent {
   run_id: string;
   message_id: string;
   content: string;
-  /** 这次思考实际花的时间（毫秒），用于在折叠行上显示「思考 3.2 秒」 */
+  /** 这次思考实际花的时间（毫秒）。一行字很快，不再往界面上写秒数 */
   elapsed_ms?: number;
+  kind?: ThinkingKind;
+  /** 底层第几块推理；reasoning 与 micro 用同一个序号，形成一一映射 */
+  step_index?: number;
+  /** 本轮起止：两路共用，避免折叠区和主对话各显示一个时间 */
+  started_at?: string;
+  ended_at?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -92,6 +111,13 @@ export interface PlanUpdatedEvent {
   version: EventVersion;
   run_id: string;
   todos: PlanTodo[];
+  /** 这一轮任务的人话短标题；只用于主对话进度卡抬头，老后端没有时前端回退会话标题 */
+  task_title?: string;
+  /**
+   * 当前阶段短句（如「正在核对结构」）。后端只在知道真实动作时给；
+   * 缺省时前端退回最近一次工具动作，不自己编阶段。
+   */
+  stage?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -160,7 +186,15 @@ export interface ApprovalRequiredEvent {
 /* 7. artifact.ready                                                   */
 /* ------------------------------------------------------------------ */
 
-export type ArtifactType = 'docx' | 'pdf' | 'txt' | 'upload';
+export type ArtifactType =
+  | 'docx'
+  | 'pdf'
+  | 'txt'
+  | 'xlsx'
+  | 'pptx'
+  | 'image'
+  | 'video'
+  | 'upload';
 
 export interface ArtifactReadyEvent {
   version: EventVersion;
@@ -204,6 +238,12 @@ export interface RunCompletedEvent {
 export type RunErrorCode =
   | 'MODEL_TIMEOUT'
   | 'MODEL_RATE_LIMIT'
+  | 'BILLING'
+  | 'AUTH'
+  | 'SERVER'
+  | 'NETWORK'
+  | 'PROVIDER'
+  | 'UNCONFIGURED'
   | 'TOOL_ERROR'
   | 'FILE_PARSE_ERROR'
   | 'APPROVAL_TIMEOUT'

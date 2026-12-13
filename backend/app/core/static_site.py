@@ -78,7 +78,14 @@ def mount_spa(app: FastAPI, dist: Path) -> None:
             target = (root / relative).resolve()
             # 防目录穿越：解析后必须仍在 dist 里（`/../.env` 这类请求只会拿到首页）
             if root in target.parents and target.is_file():
-                return FileResponse(target, headers={"Cache-Control": _cache_control(target)})
+                headers = {"Cache-Control": _cache_control(target)}
+                # /media/* 是给 Remotion 当音频源用的：它跑在 localhost 的另一个端口，
+                # 取这个 wav 属于跨域，而 Remotion 混音走 WebAudio（要 CORS 头）。
+                # 少了这个头，渲染出来的 mp4 只有画面没有声音——`<Audio>` 看着写了，
+                # ffprobe 里一条 audio stream 都没有。
+                if relative.startswith("media/"):
+                    headers["Access-Control-Allow-Origin"] = "*"
+                return FileResponse(target, headers=headers)
         return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 

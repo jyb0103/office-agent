@@ -95,6 +95,23 @@ export interface CreateThreadRequest {
 /* 上传                                                                */
 /* ------------------------------------------------------------------ */
 
+/** 媒体素材的识别状态（与后端 MediaStatusOut 一致）。 */
+export interface MediaStatus {
+  kind: 'image' | 'transcript' | 'audio' | 'video' | string;
+  label?: string;
+  status: 'processing' | 'ready' | 'failed' | string;
+  error?: string;
+  retryable?: boolean;
+  meta?: {
+    duration?: number;
+    segments?: number;
+    model?: string;
+    language?: string;
+    lines?: number;
+    [key: string]: unknown;
+  };
+}
+
 export interface UploadResponse extends Traced {
   file_id: string;
   artifact_id?: string;
@@ -103,7 +120,14 @@ export interface UploadResponse extends Traced {
   type?: string;
   chars?: number;
   parsed?: boolean;
+  /** processing = 识别中（图片 OCR / 录音转写），ready = 可用，failed = 识别失败 */
+  status?: 'processing' | 'ready' | 'failed' | string;
+  /** 收下了但读不出文字时的说明（旧版 .doc、压缩包…），此时 parsed 为 false */
+  note?: string | null;
+  media?: MediaStatus | null;
   ext?: string;
+  /** 解析文本的前 200 字预览（素材卡片在会话恢复后靠它显示正文开头） */
+  text_preview?: string;
 }
 
 export interface ThreadFile extends UploadResponse {

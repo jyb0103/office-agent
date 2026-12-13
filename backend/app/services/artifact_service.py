@@ -8,6 +8,9 @@ import os
 import platform
 import re
 import subprocess
+import threading
+import time
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -24,8 +27,18 @@ from ..core.security import (
 from ..core.utils import count_chars, new_id, now_iso, sha256_bytes
 from ..domain.entities import Artifact
 from ..domain.enums import ArtifactType
+from ..domain.media import (
+    KIND_IMAGE,
+    KIND_TRANSCRIPT,
+    KIND_VIDEO,
+    media_kind,
+    media_label,
+    needs_recognition,
+)
 from ..domain.ports import ArtifactRepository, FileParser, FileStorage, ThreadRepository
 from ..infra.parsing import ParseFailure
+from . import asr_lexicon, asr_proofread
+from .media_service import MediaError, MediaRecognizer, RecognitionResult
 
 # 预览页排版：以前只有一行 <h1> + 一整块 <pre>，字号巨大又没行距，看着很难读。
 _PREVIEW_STYLE = (
@@ -95,6 +108,30 @@ class UploadInput:
     data: bytes
 
 
+#: 识别线程池：单 worker 就够（一个用户不会同时传十段录音），也让 OCR / ASR 排着跑，
+#: 不会十段录音一起抢 CPU 把整机拖死。进程内共用，所以放在模块级。
+_RECOGNIZE_POOL: ThreadPoolExecutor | None = None
+_RECOGNIZE_POOL_LOCK = threading.Lock()
+
+
+def _recognize_pool() -> ThreadPoolExecutor:
+    global _RECOGNIZE_POOL
+    with _RECOGNIZE_POOL_LOCK:
+        if _RECOGNIZE_POOL is None:
+            _RECOGNIZE_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="media-recog")
+        return _RECOGNIZE_POOL
+
+
+#: 学热词时最多读几份素材、多少字。扫全库没必要：最近这些足够代表用户当前
+#: 在做什么，读太多只是白花 IO。
+_HOTWORD_SOURCES = 60
+_HOTWORD_CORPUS_CHARS = 200_000
+
+#: 热词快照的存活时间。每传一段录音就重扫一遍素材库，代价是几 MB 的 IO；
+#: 五分钟内的转写用同一份就够 —— 期间新加入的词最多晚一次生效。
+_HOTWORD_TTL_SECONDS = 300
+
+
 class ArtifactService:
     def __init__(
         self,
@@ -103,12 +140,19 @@ class ArtifactService:
         storage: FileStorage,
         parser: FileParser,
         settings: Settings,
+        media: MediaRecognizer | None = None,
     ):
         self.artifacts = artifacts
         self.threads = threads
         self.storage = storage
         self.parser = parser
         self.settings = settings
+        self.media = media or MediaRecognizer(settings)
+        #: 排着队等识别的任务，测试与优雅退出时可以等它们跑完
+        self._pending: set[Future[Any]] = set()
+        self._pending_lock = threading.Lock()
+        #: 热词快照：(取到的时间, 词表)
+        self._hotwords_cache: tuple[float, list[str]] = (0.0, [])
 
     # ---------- 上传 ----------
     def upload(self, thread_id: str, filename: str, data: bytes) -> dict[str, Any]:
@@ -135,12 +179,17 @@ class ArtifactService:
 
     def _upload_one(self, thread_id: str, item: UploadInput) -> dict[str, Any]:
         safe_name = safe_filename(item.filename or "upload.bin")
-        max_bytes = self.settings.max_upload_mb * 1024 * 1024
+        ext = Path(safe_name).suffix.lower()
+        kind = media_kind(ext)
+        # 录音 / 视频按另一档上限：文档 20MB 够了，一段两小时的全员会不止这个数
+        is_media_file = kind is not None and kind != KIND_TRANSCRIPT
+        limit_mb = self.settings.max_media_mb if is_media_file else self.settings.max_upload_mb
+        max_bytes = limit_mb * 1024 * 1024
         if len(item.data) > max_bytes:
             raise AppError(
                 ErrorCode.PAYLOAD_TOO_LARGE,
-                f"文件 {safe_name} 超过 {self.settings.max_upload_mb}MB 限制",
-                details={"filename": safe_name},
+                f"文件 {safe_name} 超过 {limit_mb}MB 限制",
+                details={"filename": safe_name, "max_mb": limit_mb},
             )
         try:
             validate_upload(safe_name, item.content_type, item.data, limits=self._upload_limits())
@@ -152,22 +201,42 @@ class ArtifactService:
             )
             raise AppError(
                 code,
-                f"{safe_name}：{exc.message}；支持类型：{', '.join(sorted(SUPPORTED_UPLOAD_EXTS))}",
+                f"{safe_name}：{exc.message}",
                 details={"filename": safe_name, "reason": exc.reason},
             ) from exc
-        ext = Path(safe_name).suffix.lower()
-        try:
-            text = self.parser.parse(item.data, ext)
-        except ParseFailure as exc:
-            raise AppError(
-                ErrorCode.FILE_PARSE_ERROR,
-                f"{safe_name}：{exc.message}；支持类型：{', '.join(sorted(SUPPORTED_UPLOAD_EXTS))}",
-                details={"filename": safe_name},
-            ) from exc
+
+        # 图片 / 录音 / 视频要跑识别，先把文件收下、立刻返回「识别中」：
+        # 转写一段半小时的录音要几分钟，同步等会把上传请求挂死。
+        pending_recognition = needs_recognition(kind)
+        note: str | None = None
+        if not pending_recognition:
+            try:
+                text = self.parser.parse(item.data, ext)
+            except ParseFailure as exc:
+                if ext in SUPPORTED_UPLOAD_EXTS:
+                    # 认得的格式解析失败 = 文件坏了，这时候不该装作收下了
+                    raise AppError(
+                        ErrorCode.FILE_PARSE_ERROR,
+                        f"{safe_name}：{exc.message}；支持类型：{', '.join(sorted(SUPPORTED_UPLOAD_EXTS))}",
+                        details={"filename": safe_name},
+                    ) from exc
+                # 白名单外的文件：收下，但如实说清楚「文字读不出来」。
+                # 拒收会让人卡在「到底能传什么」上；收下 + 一句照做的话才有下一步。
+                text = ""
+                note = exc.message
+        else:
+            text = ""
 
         stored_path, stored_ext = self.storage.save_upload(thread_id, safe_name, item.data)
         text_path = self.storage.save_text(stored_path, text)
         preview = text[:200]
+        media_info: dict[str, Any] | None = None
+        if kind is not None:
+            media_info = {
+                "kind": kind,
+                "label": media_label(kind),
+                "status": "processing" if pending_recognition else "ready",
+            }
         artifact = Artifact(
             id=new_id("art"),
             thread_id=thread_id,
@@ -180,13 +249,17 @@ class ArtifactService:
             created_at=now_iso(),
             extra={
                 "chars": count_chars(text),
-                "parsed": True,
+                "parsed": not pending_recognition and note is None,
                 "ext": stored_ext.lstrip("."),
                 "text_path": str(text_path),
                 "text_preview": preview,
+                **({"note": note} if note else {}),
+                **({"media": media_info} if media_info else {}),
             },
         )
         self.artifacts.add(artifact)
+        if pending_recognition:
+            self._enqueue_recognition(artifact, stored_path, ext, str(kind))
         return {
             "file_id": artifact.id,
             "artifact_id": artifact.id,
@@ -195,9 +268,238 @@ class ArtifactService:
             "type": stored_ext.lstrip("."),
             "ext": stored_ext.lstrip("."),
             "chars": artifact.extra["chars"],
-            "parsed": True,
+            "parsed": not pending_recognition and note is None,
+            "status": "processing" if pending_recognition else "ready",
+            "note": note,
+            "media": media_info,
             "text_preview": preview,
         }
+
+    # ---------- 识别（图片 OCR / 音视频转写）----------
+    def _enqueue_recognition(
+        self, artifact: Artifact, stored_path: Path, ext: str, kind: str
+    ) -> None:
+        future = _recognize_pool().submit(self._recognize, artifact.id, stored_path, ext, kind)
+        with self._pending_lock:
+            self._pending.add(future)
+        future.add_done_callback(self._forget_pending)
+
+    def _forget_pending(self, future: Future[Any]) -> None:
+        with self._pending_lock:
+            self._pending.discard(future)
+
+    def wait_for_recognition(self, timeout: float | None = None) -> None:
+        """等排队/在跑的识别结束。给测试与优雅退出用（正常请求不等）。"""
+        with self._pending_lock:
+            pending = list(self._pending)
+        for future in pending:
+            future.result(timeout=timeout)
+
+    def _hotwords(self) -> list[str]:
+        """这次转写带哪些热词。
+
+        四段，顺序就是优先级：
+
+        1. 设置里**手填的**（`ASR_HOTWORDS`）—— 兜底用：少见姓的人、没写进纪要
+           的客户代号。程序抽不到的，这里补。
+        2. **从素材里认出来的人名** —— 「参会：张伟、李娜」和「[00:12] 张伟：」。
+           模型不认识这位同事，prompt 里出现过一次，后面每一句都会往对的方向偏。
+        3. **产品名 / 型号 / 内部编号** —— 这一类不该手填：型号和编号一直在变，
+           记漏一个就等于没做。出现两次以上的英数串才算数。
+        4. **按素材词频排过的通用词**（`rank`）—— 冷启动兜底。
+
+        学到的部分按 TTL 缓存：每段录音都扫一遍库，几 MB 的 IO 花得不值。
+        """
+        now = time.monotonic()
+        stamp, cached = self._hotwords_cache
+        if cached and now - stamp < _HOTWORD_TTL_SECONDS:
+            return cached
+
+        custom = asr_lexicon.custom_words(str(getattr(self.settings, "asr_hotwords", "") or ""))
+        limit = max(0, int(getattr(self.settings, "asr_hotword_limit", 12) or 0))
+        corpus = self._hotword_corpus()
+        # 手填的先占位，剩下的名额依次分给人名、专名、通用词
+        room = max(0, limit - len(custom))
+        people = asr_lexicon.people(
+            corpus, limit=min(max(0, int(getattr(self.settings, "asr_people", 4) or 0)), room)
+        )
+        room -= len(people)
+        nouns = asr_lexicon.proper_nouns(
+            corpus, limit=min(max(0, int(getattr(self.settings, "asr_proper_nouns", 6) or 0)), room)
+        )
+        learned = asr_lexicon.rank(corpus, limit=max(0, room - len(nouns)))
+        words = asr_lexicon.merge_words(custom, [*people, *nouns, *learned], limit=limit)
+        self._hotwords_cache = (now, words)
+        return words
+
+    def _proofread(self, result: RecognitionResult, hotwords: list[str]) -> RecognitionResult:
+        """转写完再让大模型挑一遍同音字。
+
+        只对中文、且只在设置打开时做；模型只能交回「错写法 → 正确写法」的配对，
+        代码侧再过等长 / 原件存在 / 次数上限三道闸（见 `asr_proofread`）。
+        任何意外都原样返回 —— 校对失败是「少改几个字」，不该变成「这段录音识别失败」。
+        """
+        try:
+            if not getattr(self.settings, "asr_proofread", True):
+                return result
+            if not re.search(r"[\u4e00-\u9fff]", result.text):
+                return result
+            fixed, pairs = asr_proofread.proofread(result.text, hotwords, settings=self.settings)
+            if not pairs:
+                return result
+            meta = dict(result.meta or {})
+            meta["corrections"] = len(pairs)
+            # 留前几条给用户看：改了什么要能查，不能只报个数字
+            meta["corrected"] = [f"{wrong}→{right}" for wrong, right in pairs[:5]]
+            return RecognitionResult(text=fixed, meta=meta)
+        except Exception:  # pragma: no cover - 校对永远不该影响识别结果
+            return result
+
+    def _hotword_corpus(self) -> str:
+        """把用户已有素材的文字拼起来（限量），作为「他平时怎么说」的样本。
+
+        任何一步失败都返回空串：热词只是锦上添花，不能因为它读不到文件就让
+        整段录音识别失败。
+        """
+        try:
+            items = self.artifacts.list(limit=_HOTWORD_SOURCES)
+        except Exception:  # pragma: no cover - 仓储异常不该阻断识别
+            return ""
+        parts: list[str] = []
+        total = 0
+        for artifact in items:
+            path = str((artifact.extra or {}).get("text_path") or "")
+            if not path:
+                continue
+            try:
+                text = self.storage.read_text(path)
+            except (OSError, ValueError):
+                continue
+            parts.append(text)
+            total += len(text)
+            if total >= _HOTWORD_CORPUS_CHARS:
+                break
+        return "\n".join(parts)
+
+    def _recognize(self, artifact_id: str, stored_path: Path, ext: str, kind: str) -> None:
+        """后台线程：识别 → 写 parsed.txt → 更新状态。失败也落状态，不吞异常。"""
+        try:
+            data = stored_path.read_bytes()
+            # 图片只认字（OCR），音频/视频只认说话（转写）：会议视频不抽画面，
+            # 否则 PPT 上的字会混进会议纪要
+            if kind == KIND_IMAGE:
+                result = self.media.ocr(data)
+            else:
+                # 热词交给解码器：它听得清「yen shou」，但「验收 / 厌收」选哪个
+                # 得靠语言模型，先告诉它这人平时说哪些词
+                hotwords = self._hotwords()
+                result = self._proofread(self.media.transcribe(data, hotwords=hotwords), hotwords)
+        except MediaError as exc:
+            # 无音轨不是「识别失败」：录屏本来就可能没开麦，画面仍可看、可剪。
+            # 标记 ready + 说明，别让界面报红、也别让用户以为文件坏了。
+            if kind == KIND_VIDEO and "没有音轨" in exc.message:
+                self._mark_media(
+                    artifact_id,
+                    status="ready",
+                    text="",
+                    meta={"has_audio": False, "visual_only": True, "note": exc.message},
+                )
+                return
+            self._mark_media(
+                artifact_id, status="failed", error=exc.message, retryable=exc.retryable
+            )
+            return
+        except Exception as exc:  # 识别组件抛的意外异常：记下来，下次可重试
+            self._mark_media(
+                artifact_id,
+                status="failed",
+                error=f"识别失败：{type(exc).__name__}: {exc}",
+                retryable=True,
+            )
+            return
+
+        text = (result.text or "").strip()
+        if not text:
+            # 图片没有字、视频没有音轨，都不等于「识别失败」：视觉链路已经能看画面。
+            # 只有文档类才把「没识别到文字」当成失败。
+            if kind in (KIND_IMAGE, KIND_VIDEO):
+                self._mark_media(
+                    artifact_id,
+                    status="ready",
+                    text="",
+                    meta={**(result.meta or {}), "visual_only": True, "note": "没有文字，画面可直接看"},
+                )
+                return
+            self._mark_media(artifact_id, status="failed", error="没有识别到文字")
+            return
+        try:
+            text_path = self.storage.save_text(stored_path, text)
+        except OSError as exc:
+            self._mark_media(artifact_id, status="failed", error=f"识别结果写入失败：{exc}")
+            return
+        self._mark_media(
+            artifact_id,
+            status="ready",
+            text=text,
+            text_path=str(text_path),
+            meta=result.meta,
+        )
+
+    def _mark_media(
+        self,
+        artifact_id: str,
+        *,
+        status: str,
+        text: str = "",
+        text_path: str = "",
+        meta: dict[str, Any] | None = None,
+        error: str = "",
+        retryable: bool = True,
+    ) -> None:
+        """把识别结果写回产物记录（后台线程里只改 extra，不动别的字段）。"""
+        artifact = self.artifacts.get(artifact_id)
+        if artifact is None:  # 用户在识别期间把素材删了
+            return
+        extra = dict(artifact.extra or {})
+        media = dict(extra.get("media") or {})
+        media["status"] = status
+        if error:
+            media["error"] = error
+            media["retryable"] = retryable
+        else:
+            media.pop("error", None)
+            media.pop("retryable", None)
+        if meta:
+            media["meta"] = meta
+        extra["media"] = media
+        if status == "ready":
+            extra["chars"] = count_chars(text)
+            extra["parsed"] = True
+            extra["text_preview"] = text[:200]
+            extra["text_path"] = text_path
+        self.artifacts.update_extra(artifact_id, extra)
+
+    def retry_recognition(self, artifact_id: str) -> dict[str, Any]:
+        """重试识别：模型没下载下来、或识别被中断时，用户不必删了重传。"""
+        artifact = self.get(artifact_id)
+        extra = dict(artifact.extra or {})
+        media = dict(extra.get("media") or {})
+        kind = str(media.get("kind") or "")
+        if not needs_recognition(kind):
+            raise AppError(ErrorCode.BAD_REQUEST, "这个素材不需要识别")
+        if media.get("status") == "processing":
+            raise AppError(ErrorCode.BAD_REQUEST, "正在识别中，稍等一下")
+        media["status"] = "processing"
+        media.pop("error", None)
+        # 已经重新排队了，「可重试」这个标记要收掉，否则界面在识别中又摆一个重试
+        media.pop("retryable", None)
+        extra["media"] = media
+        extra["parsed"] = False
+        self.artifacts.update_extra(artifact_id, extra)
+        self._enqueue_recognition(
+            artifact, Path(artifact.path), Path(artifact.filename).suffix.lower(), kind
+        )
+        return {"artifact_id": artifact_id, "status": "processing", "media": media}
 
     # ---------- 查询 ----------
     def list_files(self, thread_id: str) -> list[dict[str, Any]]:
@@ -206,6 +508,11 @@ class ArtifactService:
         files: list[dict[str, Any]] = []
         for artifact in self.artifacts.list(thread_id=thread_id, type=ArtifactType.UPLOAD.value):
             extra = artifact.extra or {}
+            media = dict(extra.get("media") or {})
+            parsed = bool(extra.get("parsed", False))
+            # 「收下了但读不出文字」不是失败：文件确实在素材里，只是没有正文。
+            # 把它报成 failed 会让卡片在刷新后突然变红，用户以为传丢了。
+            note = extra.get("note")
             files.append(
                 {
                     "file_id": artifact.id,
@@ -215,7 +522,11 @@ class ArtifactService:
                     "type": extra.get("ext", ""),
                     "ext": extra.get("ext", ""),
                     "chars": int(extra.get("chars", 0)),
-                    "parsed": bool(extra.get("parsed", False)),
+                    "parsed": parsed,
+                    # 状态是给界面的真话：识别中 / 可用 / 失败（失败带原因与能否重试）
+                    "status": media.get("status") or ("ready" if parsed or note else "failed"),
+                    "note": note,
+                    "media": media or None,
                     "text_preview": extra.get("text_preview", ""),
                     "created_at": artifact.created_at,
                 }
@@ -434,6 +745,7 @@ class ArtifactService:
             raise AppError(ErrorCode.NOT_FOUND, "产物预览不可用（文件缺失）")
         try:
             from docx import Document
+            from docx.enum.text import WD_ALIGN_PARAGRAPH
 
             document = Document(str(path))
         except Exception as exc:
@@ -445,13 +757,46 @@ class ArtifactService:
                 continue
             style_name = paragraph.style.name if paragraph.style is not None else ""
             style = (style_name or "").lower()
+            # Title 才是「文档大标题」；Heading N 是正文里的小节标题。小节标题左起，
+            # 只有文首标题块（大标题 / 副标题 / 信息行）居中。
             if style.startswith("title") or style == "heading 0":
-                tag = "h1"
-            elif style.startswith("heading"):
-                tag = "h2"
+                parts.append(f'<h1 class="doc-title">{html.escape(text)}</h1>')
+                continue
+            if style.startswith("heading"):
+                depth = 1
+                digits = re.sub(r"\D", "", style)
+                if digits:
+                    depth = max(1, min(int(digits), 4))
+                level = min(depth + 1, 5)
+                # 这条兜底路径不加载 tokens.css，只能用 inline style。
+                # 文件里明确写了「左对齐」的是公文那套顶格排法，照它；其余按默认居中。
+                # 居中时不能再给 margin-left：先缩 1em 再居中，整行会往右偏。
+                left_aligned = paragraph.alignment == WD_ALIGN_PARAGRAPH.LEFT
+                align = "left" if left_aligned else "center"
+                indent = f"margin-left:{depth - 1}em;" if left_aligned and depth > 1 else ""
+                parts.append(
+                    f'<h{level} class="doc-h{depth}" style="text-align:{align};{indent}">'
+                    f"{html.escape(text)}</h{level}>"
+                )
+                continue
+            # 正文空两格、两端对齐；副标题、图注、列表项不空、顶格——和界面预览
+            # （.prose-docx）同一套规则，也和 doc_render 的 Preset.body_align 一致。
+            # 权威是文件里自己存的值：生成时就把「正文两端对齐、标题块居中」写进去了，
+            # 这里照抄，别再自己猜一遍——猜两遍就会出现「预览一套、Word 一套」。
+            flat = style.startswith(("subtitle", "caption", "list"))
+            value = paragraph.alignment
+            if value == WD_ALIGN_PARAGRAPH.CENTER:
+                align, indent = "center", "0"
+            elif value == WD_ALIGN_PARAGRAPH.RIGHT:
+                align, indent = "right", "0"
+            elif value == WD_ALIGN_PARAGRAPH.LEFT:
+                align, indent = "left", "0" if flat else "2em"
             else:
-                tag = "p"
-            parts.append(f"<{tag}>{html.escape(text)}</{tag}>")
+                align, indent = ("left", "0") if flat else ("justify", "2em")
+            parts.append(
+                f'<p style="margin:0 0 10px;text-align:{align};text-indent:{indent};">'
+                f"{html.escape(text)}</p>"
+            )
         parts.append("</article>")
         return "\n".join(parts)
 

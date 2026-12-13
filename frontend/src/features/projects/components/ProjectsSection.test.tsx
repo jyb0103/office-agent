@@ -43,6 +43,14 @@ function renderSection(overrides: Partial<ProjectSummary>[] = []) {
 }
 
 describe('ProjectsSection', () => {
+  beforeEach(() => {
+    window.localStorage.setItem('oa:rail-projects-open', '1');
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
   it('显示项目名与文档数，点击后选中', () => {
     const { onSelect } = renderSection();
     expect(screen.getByText('合同库')).toBeInTheDocument();
@@ -97,23 +105,45 @@ describe('ProjectsSection 折叠', () => {
     setHeight(800);
   });
 
-  it('窗口够高时默认展开，列表自己撑上限、内部滚动（项目再多也不裁）', () => {
-    renderSection();
-    expect(screen.getByRole('button', { name: /^项目\d*$/ })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
+  it('默认固定收起；点开后最多完整露出三行，项目再多就在浮层内部滚', () => {
+    const many: ProjectSummary[] = Array.from({ length: 5 }, (_, index) => ({
+      ...base,
+      id: `p${index}`,
+      name: index === 0 ? '合同库' : `项目 ${index}`,
+    }));
+    renderSection(many);
+    const toggle = screen.getByRole('button', { name: /^项目\d*$/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: /合同库/ })).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /合同库/ })).toBeInTheDocument();
 
     const body = document.getElementById('rail-projects-body');
     expect(body).not.toHaveAttribute('aria-hidden');
-    // 上限跟着窗口走，且 overflow-y-auto：行多了滚动，不会被裁掉
-    const scroller = screen.getByText('合同库').closest('.overflow-y-auto');
+    // 第 4 个起只在列表内部滚；上限按前三行实测写进内联样式，不写死 rem。
+    const scroller = screen.getByText('合同库').closest('.rail-project-scroll');
     expect(scroller).not.toBeNull();
-    expect(scroller?.className).toContain('max-h-[min(9.5rem,24vh)]');
+    expect(scroller).toHaveClass('overflow-y-auto');
+    expect((scroller as HTMLElement).style.maxHeight).toMatch(/px$/);
   });
 
-  it('窗口变矮自动收起：内容不可达，但「添加项目」还在标题行', () => {
+  it('三个以内不出现滚动条，也不写 max-height', () => {
+    renderSection(
+      Array.from({ length: 3 }, (_, index) => ({
+        ...base,
+        id: `p${index}`,
+        name: index === 0 ? '合同库' : `项目 ${index}`,
+      })),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^项目\d*$/ }));
+    const scroller = screen.getByText('合同库').closest('.rail-project-scroll') as HTMLElement;
+    expect(scroller).toHaveClass('overflow-hidden');
+    expect(scroller.style.maxHeight).toBe('');
+  });
+
+  it('矮窗口同样默认收起，不因窗口高度改变结构；添加入口仍在标题行', () => {
     renderSection();
     setHeight(600);
 
@@ -126,23 +156,22 @@ describe('ProjectsSection 折叠', () => {
     expect(screen.getByRole('button', { name: '添加项目' })).toBeVisible();
   });
 
-  it('手动点标题行可以收起 / 展开，并记住偏好', () => {
+  it('手动点标题行可以展开 / 收起，并记住偏好', () => {
     renderSection();
     const toggle = screen.getByRole('button', { name: /^项目\d*$/ });
 
     fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(window.localStorage.getItem('oa:rail-projects-open')).toBe('0');
-
-    fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(window.localStorage.getItem('oa:rail-projects-open')).toBe('1');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(window.localStorage.getItem('oa:rail-projects-open')).toBe('0');
   });
 
-  it('用户展开过就听用户的：窗口变矮也不自动收起', () => {
+  it('展开后窗口变矮也保持展开，不再按高度自动收起', () => {
     renderSection();
-    fireEvent.click(screen.getByRole('button', { name: /^项目\d*$/ })); // 收起
-    fireEvent.click(screen.getByRole('button', { name: /^项目\d*$/ })); // 再展开 = 明确表态
+    fireEvent.click(screen.getByRole('button', { name: /^项目\d*$/ })); // 明确表态：展开
     setHeight(560);
     expect(screen.getByRole('button', { name: /^项目\d*$/ })).toHaveAttribute(
       'aria-expanded',

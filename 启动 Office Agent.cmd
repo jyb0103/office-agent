@@ -19,6 +19,15 @@ rem ===========================================================================
 
 if not exist "%~dp0scripts\launch.py" goto no_launcher
 
+rem A machine-wide PYTHONHOME (a python installed at a drive root sets it to
+rem "E:\") overrides the venv stdlib, so the interpreter loads another
+rem version's Lib and dies before printing anything:
+rem   AssertionError: SRE module mismatch
+rem That also breaks the "does this python work" probe below, which then looks
+rem like "no python found". Clear both before any python runs.
+set "PYTHONHOME="
+set "PYTHONPATH="
+
 set "PY="
 set "PYARG="
 

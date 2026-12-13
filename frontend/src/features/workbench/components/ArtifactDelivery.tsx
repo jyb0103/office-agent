@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes } from '../../../shared/lib/format';
+import { IconChevronDown } from '../../../shared/ui/Icons';
 import { Tooltip } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui/toast-context';
 import {
@@ -19,15 +20,28 @@ import type { ArtifactItem } from '../../../shared/types/view';
  * 左侧一行小字「产物」，右侧一行一个文件——类型图块、文件名（带扩展名）、大小、
  * 以及鼠标经过时才浮出来的操作条（预览 / 添加到对话框 / 下载）。
  *
- * 操作条平时不占位：一行文件首先要读得清「叫什么、多大、什么格式」，
- * 三个常驻图标会把文件名挤成省略号；hover 时让「大小 + 格式」原地换成操作条，
- * 位置固定不动，鼠标扫过一行不会看到按钮「跳出来又缩回去」。
+ * **只铺最新一份，其余全部折叠**（用户定的规矩，不看 run_id）：
+ * 同一轮出两张 PDF、或者一次跑出「会议纪要 + 周报」时，全铺开会让对话底部变成
+ * 文件列表，用户反而找不到「刚生成的那一份」。所以只要有第 2 份，就收进
+ * 「更早的产物 · N 个」，默认收起，点开是一个限高可滚动的小盒子。
+ * 默认收起是刻意的：历史文件是用来「回头找」的，不是每次都要看的。
  *
- * 只铺最新一轮：翻旧会话时，历史上每一轮的产物都铺开会导致对话底部整屏都是文件；
- * 更早的产物收在「还有 N 个更早的产物」后面，点一下全展开。
- * 判定「最新一轮」用最后一条产物的 run_id，而不是挂载时间——
- * 刷新页面回到刚跑完的会话时，那一轮的文件仍然应该看得见。
+ * 「最新」按 `created_at` 判，不按数组位置。数组顺序本身就是混的：历史产物来自
+ * 后端 `created_at desc`（新的在前），实时事件是往末尾 append（新的在后）。
+ * 两种拼在一起，按「末位最新」取就会拿到最老的那份——用户看到的就是
+ * 「新的收进折叠区、老的露在外面」。
  */
+
+/** 新的在前；`created_at` 解析不出来的当最老，不参与抢「最新」 */
+function byNewestFirst(a: ArtifactItem, b: ArtifactItem): number {
+  const ta = Date.parse(a.created_at);
+  const tb = Date.parse(b.created_at);
+  if (Number.isNaN(ta) && Number.isNaN(tb)) return 0;
+  if (Number.isNaN(ta)) return 1;
+  if (Number.isNaN(tb)) return -1;
+  return tb - ta;
+}
+
 export function ArtifactDelivery({
   artifacts,
   onAddToChat,
@@ -36,35 +50,66 @@ export function ArtifactDelivery({
   /** 把这份产物放回对话框：交给工作台（上传成下一轮素材 + 提示） */
   onAddToChat?: (artifact: ArtifactItem) => Promise<boolean>;
 }) {
-  /** 用户点了「还有 N 个更早的产物」：全部铺开 */
-  const [showAll, setShowAll] = useState(false);
+  /** 用户点了「更早的产物」：把折叠区摊开 */
+  const [showOlder, setShowOlder] = useState(false);
 
-  if (artifacts.length === 0) return null;
-
-  const latestRunId = artifacts[artifacts.length - 1]?.run_id;
-  const latest = latestRunId
-    ? artifacts.filter((artifact) => artifact.run_id === latestRunId)
-    : artifacts;
-  const cards = showAll ? artifacts : latest;
-  const foldedCount = artifacts.length - cards.length;
+  // 先按时排好再取头一份，其余一律进折叠区（含同轮出的其它文件）。
+  // 空数组时头一份是 undefined，直接整块不渲染。
+  const ordered = [...artifacts].sort(byNewestFirst);
+  const latest = ordered[0];
+  if (!latest) return null;
+  const older = ordered.slice(1);
 
   return (
-    <section aria-label="本次产物" className="flex items-start gap-2.5 pl-[2.375rem]">
+    // deliver-in：整块（含左侧「产物」二字）一起浮上来。跑完时过程行先淡出、
+    // 它再落位，两个动作错开 90ms，才像「这件事做完了」而不是界面上突然多一块。
+    <section
+      aria-label="本次产物"
+      className="deliver-in flex items-start gap-2.5 pl-[2.375rem]"
+    >
       <span className="mt-[9px] shrink-0 text-caption leading-5 text-faint">产物</span>
 
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        {cards.map((artifact) => (
-          <DeliveryCard key={artifact.artifact_id} artifact={artifact} onAddToChat={onAddToChat} />
-        ))}
+        <DeliveryCard key={latest.artifact_id} artifact={latest} onAddToChat={onAddToChat} />
 
-        {foldedCount > 0 ? (
-          <button
-            type="button"
-            onClick={() => setShowAll(true)}
-            className="w-fit text-caption text-faint underline decoration-line underline-offset-2 transition-colors hover:text-brand-strong"
-          >
-            还有 {foldedCount} 个更早的产物
-          </button>
+        {older.length > 0 ? (
+          <div className="mt-0.5">
+            <button
+              type="button"
+              aria-expanded={showOlder}
+              onClick={() => setShowOlder((value) => !value)}
+              className="inline-flex items-center gap-1 rounded-chip px-1.5 py-1 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink-soft"
+            >
+              <IconChevronDown
+                size={12}
+                className={`shrink-0 transition-transform ${showOlder ? '' : '-rotate-90'}`}
+              />
+              更早的产物
+              <span className="tabular-nums text-faint">{older.length} 个</span>
+            </button>
+
+            {showOlder ? (
+              <div className="relative mt-1">
+                <div className="flex max-h-[14rem] flex-col gap-1 overflow-y-auto overscroll-contain rounded-control border border-line bg-surface-sunken/50 p-1.5">
+                  {/* older 已经是新→老，直接按原序铺：盒子里最近的在最上面 */}
+                  {older.map((artifact) => (
+                    <DeliveryCard
+                      key={artifact.artifact_id}
+                      artifact={artifact}
+                      onAddToChat={onAddToChat}
+                    />
+                  ))}
+                </div>
+                {/* 盒子里还能往下翻时给一道渐隐：底部被切断的那一行看起来像坏了 */}
+                {older.length > 3 ? (
+                  <div
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-px bottom-px h-7 rounded-b-control bg-gradient-to-t from-surface to-transparent"
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </div>
     </section>
@@ -128,7 +173,9 @@ function DeliveryCard({
 
       {/* 右侧固定宽度的「信息 ↔ 操作」槽位：hover 时两者原地交换，行高与文件名的宽度都不变 */}
       <span className="relative flex h-6 w-[6rem] shrink-0 items-center justify-end">
-        <span className="pointer-events-none flex items-center gap-1.5 whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-focus-within:opacity-0">
+        {/* 只有指针压着 / 键盘 focus 时才让位；用 focus-within 的话，
+            鼠标点完再移开焦点还在按钮上，操作条会一直亮着 */}
+        <span className="pointer-events-none flex items-center gap-1.5 whitespace-nowrap transition-opacity duration-150 group-hover:opacity-0 group-has-[:focus-visible]:opacity-0">
           <span className="shrink-0 text-caption tabular-nums text-faint">
             {formatBytes(artifact.size)}
           </span>
@@ -144,7 +191,7 @@ function DeliveryCard({
           onPreview={() => setPreviewOpen(true)}
           onAddToChat={onAddToChat ? () => onAddToChat(artifact) : undefined}
           onDownload={save}
-          className="absolute top-1/2 right-0 -translate-y-1/2 translate-x-1 opacity-0 transition-all duration-150 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:translate-x-0 group-focus-within:opacity-100 pointer-events-none"
+          className="absolute top-1/2 right-0 -translate-y-1/2 translate-x-1 opacity-0 transition-all duration-150 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:translate-x-0 group-has-[:focus-visible]:opacity-100 max-sm:pointer-events-auto max-sm:translate-x-0 max-sm:opacity-100 pointer-events-none"
         />
       </span>
 

@@ -3,7 +3,7 @@
   "info": {
     "title": "office-agent-mvp",
     "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /\nAPPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /\nPAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /\nAPPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/v1/health": {
@@ -282,6 +282,48 @@
         }
       }
     },
+    "/api/v1/threads/reorder": {
+      "post": {
+        "tags": [
+          "threads"
+        ],
+        "summary": "重排会话顺序（左栏拖动排序）",
+        "description": "按传入顺序重写 sort_index。整份列表一起传，重编号后顺序才是确定的。",
+        "operationId": "reorder_threads_api_v1_threads_reorder_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThreadReorderIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadReorderOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads/bulk-delete": {
       "post": {
         "tags": [
@@ -410,6 +452,52 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/recognize": {
+      "post": {
+        "tags": [
+          "files"
+        ],
+        "summary": "重试识别（图片 OCR / 音视频转写）",
+        "description": "识别失败后的重试入口：模型没下下来、机器临时忙不过来时，不必删了重传。",
+        "operationId": "recognize_file_api_v1_files__file_id__recognize_post",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "File Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecognizeOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "该素材不需要识别，或已经在识别中"
           },
           "422": {
             "description": "Validation Error",
@@ -1005,10 +1093,10 @@
                   "type": "null"
                 }
               ],
-              "description": "docx | pdf | txt | xlsx | upload",
+              "description": "docx | pdf | xlsx | pptx | txt | upload",
               "title": "Type"
             },
-            "description": "docx | pdf | txt | xlsx | upload"
+            "description": "docx | pdf | xlsx | pptx | txt | upload"
           },
           {
             "name": "page",
@@ -1697,6 +1785,88 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "models"
+        ],
+        "summary": "断开供应商 Key（进程 env、Settings、本地 .env 三处同清，分享/部署前用）",
+        "operationId": "disconnect_model_key_api_v1_models__model_id__key_delete",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelKeyDisconnectOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/models/{model_id}/balance": {
+      "get": {
+        "tags": [
+          "models"
+        ],
+        "summary": "查供应商账户余额（对账用：确认本地账单花的是这个账号）",
+        "operationId": "model_balance_api_v1_models__model_id__balance_get",
+        "parameters": [
+          {
+            "name": "model_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Model Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelBalanceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/models/{model_id}/test": {
@@ -2183,6 +2353,377 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response List Prompt Packs Api V1 Prompt Packs Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/search": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "检索知识库语料片段",
+        "operationId": "search_api_v1_knowledge_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "top_k",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 8,
+              "title": "Top K"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Collection"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeSearchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/stats": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知识库语料规模",
+        "operationId": "stats_api_v1_knowledge_stats_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeStatsOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/collections": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知识域清单",
+        "operationId": "collections_api_v1_knowledge_collections_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeCollectionOut"
+                  },
+                  "type": "array",
+                  "title": "Response Collections Api V1 Knowledge Collections Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/documents": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知识库文档清单",
+        "operationId": "documents_api_v1_knowledge_documents_get",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Collection"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KnowledgeDocumentOut"
+                  },
+                  "title": "Response Documents Api V1 Knowledge Documents Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/outline": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知识库目录",
+        "operationId": "outline_api_v1_knowledge_outline_get",
+        "parameters": [
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Collection"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeOutlineOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/open/{chunk_id}": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "按片段定位打开原文",
+        "operationId": "open_chunk_api_v1_knowledge_open__chunk_id__get",
+        "parameters": [
+          {
+            "name": "chunk_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Chunk Id"
+            }
+          },
+          {
+            "name": "max_chars",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 8000,
+              "minimum": 1,
+              "default": 2000,
+              "title": "Max Chars"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeOpenOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/find": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知识库字面精确查找",
+        "operationId": "find_api_v1_knowledge_find_get",
+        "parameters": [
+          {
+            "name": "pattern",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Pattern"
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Source"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "collection",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Collection"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeFindOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3311,7 +3852,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "docx | pdf | txt | xlsx | upload"
+            "description": "docx | pdf | xlsx | pptx | txt | upload"
           },
           "filename": {
             "type": "string",
@@ -3445,7 +3986,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "docx | pdf | txt | xlsx | upload"
+            "description": "docx | pdf | xlsx | pptx | txt | upload"
           },
           "filename": {
             "type": "string",
@@ -3538,7 +4079,7 @@
           "type": {
             "type": "string",
             "title": "Type",
-            "description": "docx | pdf | txt | xlsx | upload"
+            "description": "docx | pdf | xlsx | pptx | txt | upload"
           },
           "filename": {
             "type": "string",
@@ -3792,6 +4333,38 @@
             "type": "boolean",
             "title": "Degraded",
             "default": false
+          },
+          "request_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Request Ids",
+            "description": "最近几次模型调用的供应商请求 id（用于与供应商控制台对账）"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "本轮外部模型调用次数",
+            "default": 0
+          },
+          "verified_calls": {
+            "type": "integer",
+            "title": "Verified Calls",
+            "description": "带回执 id 的调用次数；小于 calls 说明有调用没拿到回执",
+            "default": 0
+          },
+          "provider_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Model",
+            "description": "供应商回执里的实际模型名，可能与配置的 model 不同（官方侧会做重路由）"
           },
           "approvals": {
             "items": {
@@ -4419,6 +4992,34 @@
             "type": "boolean",
             "title": "Parsed"
           },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "processing / ready / failed",
+            "default": "ready"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "收下了但读不出文字时的说明"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "text_preview": {
             "type": "string",
             "title": "Text Preview",
@@ -4442,6 +5043,40 @@
           "created_at"
         ],
         "title": "FileOut"
+      },
+      "FileRecognizeOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "artifact_id": {
+            "type": "string",
+            "title": "Artifact Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "artifact_id",
+          "status"
+        ],
+        "title": "FileRecognizeOut",
+        "description": "重试识别的回执：立刻返回 processing，结果由文件列表轮询拿到。"
       },
       "HTTPValidationError": {
         "properties": {
@@ -4503,6 +5138,12 @@
             "title": "Degraded",
             "description": "真实模型探测失败后是否已降级"
           },
+          "degraded_reason": {
+            "type": "string",
+            "title": "Degraded Reason",
+            "description": "降级原因（人话，便于判断是 Key、网络还是模型名的问题）",
+            "default": ""
+          },
           "mock": {
             "type": "boolean",
             "title": "Mock"
@@ -4547,6 +5188,24 @@
             "description": "配置的引擎是否已有实现（deepagents 为 planned）",
             "default": true
           },
+          "engine_reason": {
+            "type": "string",
+            "title": "Engine Reason",
+            "description": "实际生效引擎与配置不一致时的人话原因（开关/缺 Key/探测失败）",
+            "default": ""
+          },
+          "model_ready": {
+            "type": "boolean",
+            "title": "Model Ready",
+            "description": "真实引擎下是否有可用模型（演示模式恒为 true）；false 时界面应拦住发送",
+            "default": true
+          },
+          "model_hint": {
+            "type": "string",
+            "title": "Model Hint",
+            "description": "model_ready=false 时的引导文案（怎么把模型配上）",
+            "default": ""
+          },
           "engines": {
             "items": {
               "type": "string"
@@ -4560,6 +5219,12 @@
             },
             "type": "array",
             "title": "Approval Tools"
+          },
+          "media": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Media",
+            "description": "媒体识别能力：ocr / asr 是否可用、转写模型名、单次上限（分钟）"
           }
         },
         "type": "object",
@@ -4579,6 +5244,689 @@
           "prompt_version"
         ],
         "title": "HealthOut"
+      },
+      "KnowledgeCollectionOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "documents": {
+            "type": "integer",
+            "title": "Documents",
+            "default": 0
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "KnowledgeCollectionOut"
+      },
+      "KnowledgeDocumentOut": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "collection": {
+            "type": "string",
+            "title": "Collection",
+            "default": "project"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks",
+            "default": 0
+          },
+          "chars": {
+            "type": "integer",
+            "title": "Chars",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id",
+          "source",
+          "title",
+          "kind"
+        ],
+        "title": "KnowledgeDocumentOut"
+      },
+      "KnowledgeFindMatchOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "section": {
+            "type": "string",
+            "title": "Section",
+            "default": ""
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "collection": {
+            "type": "string",
+            "title": "Collection",
+            "default": "project"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "updatedAt": {
+            "type": "string",
+            "title": "Updatedat",
+            "default": ""
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeLocatorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "citation": {
+            "type": "string",
+            "title": "Citation",
+            "default": ""
+          },
+          "match": {
+            "type": "string",
+            "title": "Match",
+            "default": ""
+          },
+          "context": {
+            "type": "string",
+            "title": "Context",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "source",
+          "snippet",
+          "kind",
+          "score"
+        ],
+        "title": "KnowledgeFindMatchOut"
+      },
+      "KnowledgeFindOut": {
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "title": "Pattern"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeFindMatchOut"
+            },
+            "type": "array",
+            "title": "Matches"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "pattern"
+        ],
+        "title": "KnowledgeFindOut"
+      },
+      "KnowledgeHitOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "section": {
+            "type": "string",
+            "title": "Section",
+            "default": ""
+          },
+          "snippet": {
+            "type": "string",
+            "title": "Snippet"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "collection": {
+            "type": "string",
+            "title": "Collection",
+            "default": "project"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "updatedAt": {
+            "type": "string",
+            "title": "Updatedat",
+            "default": ""
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "locator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnowledgeLocatorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "citation": {
+            "type": "string",
+            "title": "Citation",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "source",
+          "snippet",
+          "kind",
+          "score"
+        ],
+        "title": "KnowledgeHitOut"
+      },
+      "KnowledgeLocatorOut": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "title": "File",
+            "default": ""
+          },
+          "section": {
+            "type": "string",
+            "title": "Section",
+            "default": ""
+          },
+          "block": {
+            "type": "integer",
+            "title": "Block",
+            "default": 0
+          },
+          "start": {
+            "type": "integer",
+            "title": "Start",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeLocatorOut"
+      },
+      "KnowledgeOpenOut": {
+        "properties": {
+          "hit": {
+            "$ref": "#/components/schemas/KnowledgeHitOut"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          },
+          "chars": {
+            "type": "integer",
+            "title": "Chars",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "hit",
+          "text"
+        ],
+        "title": "KnowledgeOpenOut"
+      },
+      "KnowledgeOutlineDocumentOut": {
+        "properties": {
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "collection": {
+            "type": "string",
+            "title": "Collection",
+            "default": "project"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "default": ""
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "default": ""
+          },
+          "chunks": {
+            "type": "integer",
+            "title": "Chunks",
+            "default": 0
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeOutlineSectionOut"
+            },
+            "type": "array",
+            "title": "Sections"
+          }
+        },
+        "type": "object",
+        "required": [
+          "doc_id",
+          "source",
+          "title",
+          "kind"
+        ],
+        "title": "KnowledgeOutlineDocumentOut"
+      },
+      "KnowledgeOutlineOut": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeOutlineDocumentOut"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "total_documents": {
+            "type": "integer",
+            "title": "Total Documents",
+            "default": 0
+          },
+          "total_chunks": {
+            "type": "integer",
+            "title": "Total Chunks",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeOutlineOut"
+      },
+      "KnowledgeOutlineSectionOut": {
+        "properties": {
+          "section": {
+            "type": "string",
+            "title": "Section"
+          },
+          "chunks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Chunks"
+          },
+          "chars": {
+            "type": "integer",
+            "title": "Chars",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "section"
+        ],
+        "title": "KnowledgeOutlineSectionOut"
+      },
+      "KnowledgeSearchOut": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeHitOut"
+            },
+            "type": "array",
+            "title": "Hits"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "description": "库内片段总量，不等于本次返回条数"
+          },
+          "matched": {
+            "type": "integer",
+            "title": "Matched",
+            "description": "本次返回范围内的命中片段数，不等于全库命中总数",
+            "default": 0
+          },
+          "level": {
+            "type": "string",
+            "title": "Level",
+            "description": "browsing | strong | weak | none"
+          },
+          "tookMs": {
+            "type": "number",
+            "title": "Tookms",
+            "default": 0.0
+          },
+          "passages": {
+            "type": "string",
+            "title": "Passages",
+            "description": "给 Agent 注入的带编号片段文本",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "level"
+        ],
+        "title": "KnowledgeSearchOut"
+      },
+      "KnowledgeStatsOut": {
+        "properties": {
+          "blocks": {
+            "type": "integer",
+            "title": "Blocks"
+          },
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "collections": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Collections"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "updatedAt": {
+            "type": "string",
+            "title": "Updatedat",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "blocks",
+          "documents"
+        ],
+        "title": "KnowledgeStatsOut"
+      },
+      "LedgerDayOut": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "发出去的请求数，含失败"
+          },
+          "failed_calls": {
+            "type": "integer",
+            "title": "Failed Calls",
+            "description": "其中失败或被截断重试的请求",
+            "default": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens",
+            "default": 0
+          },
+          "cost_cny": {
+            "type": "number",
+            "title": "Cost Cny",
+            "default": 0.0
+          },
+          "date": {
+            "type": "string",
+            "title": "Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "date"
+        ],
+        "title": "LedgerDayOut"
+      },
+      "LedgerProviderOut": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "发出去的请求数，含失败"
+          },
+          "failed_calls": {
+            "type": "integer",
+            "title": "Failed Calls",
+            "description": "其中失败或被截断重试的请求",
+            "default": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens",
+            "default": 0
+          },
+          "cost_cny": {
+            "type": "number",
+            "title": "Cost Cny",
+            "default": 0.0
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "provider"
+        ],
+        "title": "LedgerProviderOut"
+      },
+      "LedgerPurposeOut": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "发出去的请求数，含失败"
+          },
+          "failed_calls": {
+            "type": "integer",
+            "title": "Failed Calls",
+            "description": "其中失败或被截断重试的请求",
+            "default": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens",
+            "default": 0
+          },
+          "cost_cny": {
+            "type": "number",
+            "title": "Cost Cny",
+            "default": 0.0
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose",
+            "description": "engine 主循环 | reading 理解层 | probe 探测 | title 标题 | enhance 增强 | skill 技能"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls",
+          "purpose"
+        ],
+        "title": "LedgerPurposeOut"
+      },
+      "MediaStatusOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "image / transcript / audio / video"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "中文类别：图片 / 会议记录 / 会议录音 / 会议视频",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "processing 识别中 / ready 可用 / failed 失败",
+            "default": "ready"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "description": "失败原因（给人看的）",
+            "default": ""
+          },
+          "retryable": {
+            "type": "boolean",
+            "title": "Retryable",
+            "description": "失败是否值得重试（缺组件也可以装完再试）",
+            "default": false
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta",
+            "description": "时长、句数、引擎等"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "MediaStatusOut",
+        "description": "媒体素材的识别状态（图片 OCR / 音视频转写）。"
       },
       "MessageOut": {
         "properties": {
@@ -4628,6 +5976,88 @@
           "created_at"
         ],
         "title": "MessageOut"
+      },
+      "ModelBalanceOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "supported": {
+            "type": "boolean",
+            "title": "Supported",
+            "description": "该供应商是否提供余额查询接口（DeepSeek 支持）"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "default": "CNY"
+          },
+          "total_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Balance",
+            "description": "账户总余额"
+          },
+          "granted_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Granted Balance",
+            "description": "赠送余额"
+          },
+          "topped_up_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topped Up Balance",
+            "description": "充值余额"
+          },
+          "checked_at": {
+            "type": "string",
+            "title": "Checked At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "不支持/查询失败的原因（脱敏）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "supported",
+          "provider",
+          "checked_at"
+        ],
+        "title": "ModelBalanceOut"
       },
       "ModelCreateIn": {
         "properties": {
@@ -4777,6 +6207,46 @@
           "trace_id"
         ],
         "title": "ModelEnvelope"
+      },
+      "ModelKeyDisconnectOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "api_key_ref": {
+            "type": "string",
+            "title": "Api Key Ref"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "disconnected": {
+            "type": "boolean",
+            "title": "Disconnected"
+          },
+          "persisted": {
+            "type": "boolean",
+            "title": "Persisted",
+            "description": "是否已从本地 .env 删掉该行（false 时用户需手动删除，Key 仍会随文件分发）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "provider",
+          "api_key_ref",
+          "configured",
+          "disconnected",
+          "persisted"
+        ],
+        "title": "ModelKeyDisconnectOut",
+        "description": "断开 Key 的回执：configured 恒为 false，persisted=false 说明 .env 删行失败。"
       },
       "ModelKeyIn": {
         "properties": {
@@ -5079,7 +6549,7 @@
               }
             ],
             "title": "Output Format",
-            "description": "期望的产物格式（docx | pdf | xlsx | txt），只作为改写提示，不改变产物"
+            "description": "期望的产物格式（docx | pdf | xlsx | pptx | txt），只作为改写提示，不改变产物"
           }
         },
         "type": "object",
@@ -5459,7 +6929,7 @@
               }
             ],
             "title": "Output Format",
-            "description": "产物格式：docx | pdf | xlsx | txt；缺省时与首个上传素材同格式，无素材时 docx"
+            "description": "产物格式：docx | pdf | xlsx | pptx | txt；缺省时与首个上传素材同格式，无素材时 docx"
           },
           "run_id": {
             "anyOf": [
@@ -5511,6 +6981,34 @@
             ],
             "title": "Approval Mode",
             "description": "审批策略：always_ask（高风险一律问）| risky（按设置的规则，默认）| all_allow（全权交给 Agent，不再打断）"
+          },
+          "attachment_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attachment Ids",
+            "description": "本轮使用的附件 ID（会话内上传的素材）；缺省表示沿用该会话全部素材（兼容旧客户端）"
+          },
+          "doc_style": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Style",
+            "description": "本轮文档格式（用户在输入区「文档格式」里点的那几项）：font（中文字体）/ font_en / size（字号，如 12 或「小四」）/ bold / italic / underline / line（行距，如 1.5 或「固定值28磅」）/ indent_chars（首行缩进字符数）/ align（justify/left/center/right）。缺省表示不干预，由 Agent 按版式预设决定"
           }
         },
         "type": "object",
@@ -6565,7 +8063,7 @@
           },
           "uploads": {
             "items": {
-              "$ref": "#/components/schemas/FileOut"
+              "$ref": "#/components/schemas/UploadItemOut"
             },
             "type": "array",
             "title": "Uploads",
@@ -6665,6 +8163,44 @@
           "updated_at"
         ],
         "title": "ThreadOut"
+      },
+      "ThreadReorderIn": {
+        "properties": {
+          "thread_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "minItems": 1,
+            "title": "Thread Ids",
+            "description": "按新顺序排好的会话 ID（从前往后）；顺序写入 threads.sort_index"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_ids"
+        ],
+        "title": "ThreadReorderIn"
+      },
+      "ThreadReorderOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "reordered": {
+            "type": "integer",
+            "title": "Reordered",
+            "description": "真正写进库的会话条数",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id"
+        ],
+        "title": "ThreadReorderOut"
       },
       "ThreadUpdateIn": {
         "properties": {
@@ -6782,11 +8318,52 @@
             "type": "boolean",
             "title": "Parsed"
           },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "processing 识别中 / ready 可用 / failed 失败",
+            "default": "ready"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "收下了但读不出文字时的说明（旧版 .doc、压缩包等），parsed 会是 false"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "媒体素材类别与识别状态"
+          },
           "text_preview": {
             "type": "string",
             "title": "Text Preview",
             "description": "解析文本前 200 字预览",
             "default": ""
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "上传时间（会话详情的素材列表会带）"
           }
         },
         "type": "object",
@@ -6838,11 +8415,52 @@
             "type": "boolean",
             "title": "Parsed"
           },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "processing 识别中 / ready 可用 / failed 失败",
+            "default": "ready"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "收下了但读不出文字时的说明（旧版 .doc、压缩包等），parsed 会是 false"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "媒体素材类别与识别状态"
+          },
           "text_preview": {
             "type": "string",
             "title": "Text Preview",
             "description": "解析文本前 200 字预览",
             "default": ""
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "上传时间（会话详情的素材列表会带）"
           },
           "trace_id": {
             "type": "string",
@@ -6894,6 +8512,18 @@
           "elapsed_ms": {
             "type": "integer",
             "title": "Elapsed Ms"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "当天发生的大模型计费请求次数",
+            "default": 0
+          },
+          "mock_runs": {
+            "type": "integer",
+            "title": "Mock Runs",
+            "description": "当天本地 mock 运行数（不计费）",
+            "default": 0
           }
         },
         "type": "object",
@@ -6905,6 +8535,91 @@
           "elapsed_ms"
         ],
         "title": "UsageDayOut"
+      },
+      "UsageLedgerOut": {
+        "properties": {
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "账本里的请求总数（含失败）"
+          },
+          "failed_calls": {
+            "type": "integer",
+            "title": "Failed Calls",
+            "description": "失败或重试的请求数",
+            "default": 0
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens",
+            "default": 0
+          },
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens",
+            "default": 0
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens",
+            "default": 0
+          },
+          "cache_hit_tokens": {
+            "type": "integer",
+            "title": "Cache Hit Tokens",
+            "default": 0
+          },
+          "cache_miss_tokens": {
+            "type": "integer",
+            "title": "Cache Miss Tokens",
+            "default": 0
+          },
+          "cost_cny": {
+            "type": "number",
+            "title": "Cost Cny",
+            "description": "按现价重算的估算金额",
+            "default": 0.0
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since",
+            "description": "账本最早一条记录的时间；此前的历史请求没有账可查，对不回来"
+          },
+          "by_purpose": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerPurposeOut"
+            },
+            "type": "array",
+            "title": "By Purpose"
+          },
+          "by_provider": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerProviderOut"
+            },
+            "type": "array",
+            "title": "By Provider"
+          },
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerDayOut"
+            },
+            "type": "array",
+            "title": "By Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "calls"
+        ],
+        "title": "UsageLedgerOut",
+        "description": "全量调用账本：**这一栏才接近供应商控制台的口径**。\n\n差异来源是设计使然而非缺陷：`runs` 口径只统计运行内成功的调用；\n账本还包括探测 / 标题 / 提示词增强 / 技能起草这些不属于任何 run 的请求，\n以及失败与重试（失败的请求对面也收，只是没给 usage）。"
       },
       "UsageModelOut": {
         "properties": {
@@ -6972,13 +8687,62 @@
             "type": "integer",
             "title": "Runs"
           },
+          "real_runs": {
+            "type": "integer",
+            "title": "Real Runs",
+            "description": "真实模型调用运行数（会产生费用）",
+            "default": 0
+          },
+          "mock_runs": {
+            "type": "integer",
+            "title": "Mock Runs",
+            "description": "本地 mock 运行数（不计费）",
+            "default": 0
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "运行内已记账的真实请求数（一次运行可含多次调用）；不含运行外请求与失败重试",
+            "default": 0
+          },
           "tokens": {
             "type": "integer",
-            "title": "Tokens"
+            "title": "Tokens",
+            "description": "只统计真实调用的 tokens"
           },
           "cost_cny": {
             "type": "number",
-            "title": "Cost Cny"
+            "title": "Cost Cny",
+            "description": "只统计真实调用的成本；按当前价目表重算，mock 不计费"
+          },
+          "cache_hit_tokens": {
+            "type": "integer",
+            "title": "Cache Hit Tokens",
+            "description": "输入里命中上下文缓存的 tokens",
+            "default": 0
+          },
+          "cache_miss_tokens": {
+            "type": "integer",
+            "title": "Cache Miss Tokens",
+            "description": "输入里未命中缓存的 tokens（按全价计）",
+            "default": 0
+          },
+          "ledger": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageLedgerOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "全量调用账本（含 run 外调用与失败重试）；None = 账本不可用"
+          },
+          "price_note": {
+            "type": "string",
+            "title": "Price Note",
+            "description": "成本口径说明：单价、高峰/闲时",
+            "default": ""
           },
           "elapsed_ms": {
             "type": "integer",

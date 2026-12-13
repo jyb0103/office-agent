@@ -47,6 +47,24 @@ def test_thread_list_pages_with_pinned_first(client: httpx.Client):
     assert beyond["total"] == 5
 
 
+def test_thread_list_all_returns_everything_once(client: httpx.Client):
+    """左栏去分页：all=true 时忽略 page/page_size，一次返回全部（置顶仍优先）。"""
+    prefix = f"全量-{uuid.uuid4().hex[:8]}"
+    ids = [_create(client, f"{prefix}-{index}") for index in range(7)]
+    client.patch(f"/api/v1/threads/{ids[0]}", json={"pinned": True})
+
+    result = client.get(
+        "/api/v1/threads",
+        params={"q": prefix, "all": "true", "page": 2, "page_size": 3},
+    ).json()
+    assert result["total"] == 7
+    assert result["page"] == 1
+    assert result["page_size"] == 7  # 全量时 page_size 就是总数，前端不再算页数
+    assert len(result["threads"]) == 7
+    assert result["threads"][0]["title"] == f"{prefix}-0"  # 置顶优先
+    assert set(item["thread_id"] for item in result["threads"]) == set(ids)
+
+
 def test_thread_search_matches_id(client: httpx.Client):
     prefix = f"检索-{uuid.uuid4().hex[:8]}"
     thread_id = _create(client, f"{prefix}-标题")
@@ -67,3 +85,21 @@ def test_thread_page_size_over_limit_is_rejected(client: httpx.Client):
 
     zero = client.get("/api/v1/threads", params={"page": 0})
     assert zero.status_code == 400
+
+
+def test_threads_reorder_endpoint_keeps_given_order(client: httpx.Client):
+    """拖动排序：整份顺序传上来，后端按数组下标重写 sort_index。"""
+    prefix = f"排序-{uuid.uuid4().hex[:8]}"
+    ids = [_create(client, f"{prefix}-{index}") for index in range(3)]
+
+    # 倒过来排：最后创建的最前
+    response = client.post("/api/v1/threads/reorder", json={"thread_ids": list(reversed(ids))})
+    assert response.status_code == 200, response.text
+    assert response.json()["reordered"] == 3
+
+    listed = client.get("/api/v1/threads", params={"q": prefix, "page_size": 10}).json()
+    assert [item["thread_id"] for item in listed["threads"]] == list(reversed(ids))
+
+    # 空列表在 schema 层就被挡住（应用把校验错误统一映射成 400），不会清空顺序
+    empty = client.post("/api/v1/threads/reorder", json={"thread_ids": []})
+    assert empty.status_code == 400

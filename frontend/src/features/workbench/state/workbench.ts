@@ -25,7 +25,7 @@ import {
 } from './helpers';
 import { applyRunEvent } from './run-events';
 import { createInitialState } from './types';
-import type { WorkbenchAction, WorkbenchState } from './types';
+import type { TimelineItem, WorkbenchAction, WorkbenchState } from './types';
 
 export * from './selectors';
 export * from './types';
@@ -40,8 +40,18 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           mode: action.mode,
           version: action.version,
           checked_at: action.at,
+          engine: action.engine,
+          engineEffective: action.engineEffective,
+          engineReason: action.engineReason,
+          modelReady: action.modelReady,
+          modelHint: action.modelHint,
         },
+        degraded: action.degraded ?? state.degraded,
+        degradedReason: action.degradedReason ?? (action.degraded ? state.degradedReason : ''),
         mode: state.mode ?? action.mode,
+        // 健康检查是唯一知道「现在跑哪个模型」的地方；以前只取了 mode，
+        // model 一直是 null，于是输入框永远写着「选择模型」、面板也无从高亮
+        model: action.model ?? null,
       };
 
     case 'sessions/loading':
@@ -57,16 +67,39 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       };
 
     case 'sessions/upsert': {
-      const next = sortSessions([
-        action.thread,
-        ...state.sessions.filter((session) => session.thread_id !== action.thread.thread_id),
-      ]);
+      const known = state.sessions.some((session) => session.thread_id === action.thread.thread_id);
+      // 已有的会话只更新字段、位置不动：用户拖好的顺序不该被一条新消息顶走；
+      // 新会话才插到最前面。
+      const next = sortSessions(
+        known
+          ? state.sessions.map((session) =>
+              session.thread_id === action.thread.thread_id ? action.thread : session,
+            )
+          : [action.thread, ...state.sessions],
+      );
       return {
         ...state,
         sessions: next,
         threadTitle:
           state.threadId === action.thread.thread_id ? action.thread.title : state.threadTitle,
       };
+    }
+
+    /**
+     * 拖动排序：拿传来的顺序重排当前这一页。
+     * 只动顺序、不碰计数；落库失败时上层会再拉一次列表把顺序纠正回来。
+     */
+    case 'sessions/reordered': {
+      const order = new Map(action.threadIds.map((id, index) => [id, index]));
+      const next = [...state.sessions].sort((a, b) => {
+        // 置顶的永远在最前，置顶组内部也认这次拖出来的顺序
+        const byPin = Number(Boolean(b.pinned)) - Number(Boolean(a.pinned));
+        if (byPin !== 0) return byPin;
+        const ia = order.get(a.thread_id) ?? Number.MAX_SAFE_INTEGER;
+        const ib = order.get(b.thread_id) ?? Number.MAX_SAFE_INTEGER;
+        return ia - ib;
+      });
+      return { ...state, sessions: next };
     }
 
     case 'sessions/removed':
@@ -171,6 +204,40 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 
     case 'thread/selected': {
       const base = createInitialState();
+      const thoughtsByRun = new Map<string, typeof action.thinking>();
+      for (const thought of action.thinking ?? []) {
+        const bucket = thoughtsByRun.get(thought.run_id) ?? [];
+        bucket.push(thought);
+        thoughtsByRun.set(thought.run_id, bucket);
+      }
+      const toolsByRun = new Map<string, NonNullable<typeof action.tools>>();
+      for (const tool of action.tools ?? []) {
+        const bucket = toolsByRun.get(tool.run_id) ?? [];
+        bucket.push(tool);
+        toolsByRun.set(tool.run_id, bucket);
+      }
+      const placedRuns = new Set<string>();
+      const timeline: TimelineItem[] = [];
+      const pushThoughts = (runId: string | undefined) => {
+        if (!runId || placedRuns.has(runId)) return;
+        placedRuns.add(runId);
+        for (const thought of thoughtsByRun.get(runId) ?? []) {
+          timeline.push({ kind: 'thinking', id: thought.id, thinking: thought });
+        }
+        for (const tool of toolsByRun.get(runId) ?? []) {
+          timeline.push({ kind: 'tool', id: tool.id, tool });
+        }
+      };
+      for (const message of action.history) {
+        // 思考落在「这一轮的用户消息之后、助手回复之前」；
+        // 一轮只插一次，避免多段回复把同一份思考复制几遍。
+        if (message.role === 'assistant') pushThoughts(message.run_id);
+        timeline.push({ kind: 'message', id: message.id, message });
+      }
+      // 没有正常收尾的轮次（断流/失败）也不会丢：挂在末尾，仍能展开看
+      for (const runId of new Set([...thoughtsByRun.keys(), ...toolsByRun.keys()])) {
+        pushThoughts(runId);
+      }
       return {
         ...base,
         sessions: state.sessions,
@@ -187,11 +254,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         // 不能挂回输入框——那会让用户以为素材还没发、占着地方
         uploads: [],
         threadUploads: action.threadUploads ?? [],
-        timeline: action.history.map((message) => ({
-          kind: 'message' as const,
-          id: message.id,
-          message,
-        })),
+        timeline,
         status: 'idle',
         queue: state.queue,
         queuePaused: state.queuePaused,
@@ -200,6 +263,13 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
 
     case 'thread/title':
       return { ...state, threadTitle: action.title };
+
+    case 'thread/assets':
+      return {
+        ...state,
+        artifacts: action.artifacts,
+        threadUploads: action.threadUploads ?? state.threadUploads,
+      };
 
     case 'notice':
       return { ...state, notice: action.notice };
@@ -210,6 +280,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         status: 'streaming',
         connection: 'connecting',
         threadId: action.threadId,
+        // 素材已经随这条消息发出去了：从输入框摘干净，否则它会一直挂在
+        // 输入框里，看着像「还没发出去」，下一条消息还会被误当成附件。
+        uploads: [],
         timeline: [
           ...state.timeline,
           {
@@ -221,6 +294,9 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
               content: action.message,
               streaming: false,
               created_at: action.at,
+              ...(action.attachments && action.attachments.length > 0
+                ? { attachments: action.attachments }
+                : {}),
             },
           },
         ],
@@ -230,6 +306,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         runError: null,
         usage: null,
         degraded: false,
+        degradedReason: '',
         audit: { ...state.audit, open: false },
         lastUserMessage: action.message,
       };
@@ -299,7 +376,13 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           approvals: settlePendingApprovals(state.approvals, '连接已关闭，审批已失效'),
         };
       }
-      return { ...state, connection: 'closed' };
+      // 一轮正常跑完，后端会主动关掉 SSE 通道——这是收尾，不是掉线。
+      // 以前这里一律置 closed，顶栏就在「运行完成」旁边挂一句「连接已关闭」，
+      // 看着像故障。跑完/空闲时回到 idle（不显示连接项），下一轮发送会重新 connecting。
+      return {
+        ...state,
+        connection: state.status === 'done' || state.status === 'idle' ? 'idle' : 'closed',
+      };
 
     case 'approval/submitting':
       return {
@@ -376,14 +459,55 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
           upload.local_id === action.localId
             ? {
                 ...upload,
+                // 图片 / 录音 / 视频上传完只是「收到了」，文字还在识别：卡片上要
+                // 继续显示识别中，等轮询把结果带回来；标成 parsed 会让人以为能发了
                 status: 'parsed',
                 file_id: action.response.file_id,
                 artifact_id: action.response.artifact_id ?? action.response.file_id,
                 chars: action.response.chars,
                 ext: action.response.ext,
+                media_kind: action.response.media?.kind ?? upload.media_kind,
+                media_status: action.response.media?.status ?? upload.media_status,
+                media_error: action.response.media?.error,
+                media_meta: action.response.media?.meta,
+                note: action.response.note ?? null,
                 progress: 100,
                 error: null,
               }
+            : upload,
+        ),
+      };
+
+    case 'upload/sync': {
+      // 以服务端为准合并：识别完成的补字数与状态，失败带原因。
+      // 只更新「这一份文件」的字段，别把上传中/本地的 progress 覆盖掉。
+      const byId = new Map(action.files.map((file) => [file.artifact_id ?? file.file_id, file]));
+      return {
+        ...state,
+        uploads: state.uploads.map((upload) => {
+          const remote = byId.get(upload.artifact_id ?? upload.file_id ?? '');
+          if (!remote) return upload;
+          const media = remote.media;
+          return {
+            ...upload,
+            chars: remote.chars ?? upload.chars,
+            preview: remote.text_preview || upload.preview,
+            media_kind: media?.kind ?? upload.media_kind,
+            media_status: media?.status ?? (remote.parsed ? 'ready' : upload.media_status),
+            media_error: media?.error,
+            media_meta: media?.meta,
+            note: remote.note ?? upload.note,
+          };
+        }),
+      };
+    }
+
+    case 'upload/retry':
+      return {
+        ...state,
+        uploads: state.uploads.map((upload) =>
+          upload.local_id === action.localId
+            ? { ...upload, media_status: 'processing', media_error: undefined, error: null }
             : upload,
         ),
       };

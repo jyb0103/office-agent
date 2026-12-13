@@ -14,39 +14,61 @@
   /* 颜色
      中性色统一走 slate 系（色相 ~215）：办公场景里偏冷的灰比偏暖的灰显得干净，
      也不会和白底文档预览打架。明度阶梯（浅色）：canvas < shell < sunken < hover < surface。
-     —— 顺序看着反：亮色下「越白越靠前」，所以面板是纯白，凹陷/悬停才上灰。 */
-  --color-canvas: #f3f5f9;
+     —— 顺序看着反：亮色下「越白越靠前」，所以面板是纸白，凹陷/悬停才上灰。 */
+  --color-canvas: #dbe2ea;
   /* 窗口最外沿（工作台三栏壳 / 独立窗口标题栏区）用色。
      刻意与 canvas 同值：从工作台切到设置、审计这类子页面时，整扇窗口的底色
      不应该变——上一版 shell 比 canvas 深一档，最大化窗口里翻页会看到整片背景
      「换了一层色」，非常突兀。层级靠面板自己的描边 + 投影表达，不靠底色深浅。 */
-  --color-shell: #f3f5f9;
-  --color-surface: #ffffff;
-  --color-surface-soft: #f8fafc;
-  --color-surface-sunken: #eef2f7;
-  --color-surface-hover: #e7edf5; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
-  --color-line: #e2e8f0;
-  --color-line-strong: #cbd5e1;
+  --color-shell: #dbe2ea;
+  /* 浅色主题整体降亮：纯白面板在 27 寸屏上像一块灯箱，长时间读文档会累。
+     面板改成带一点冷灰的纸白，画布再压一档，让「纸」和「桌面」有层次但不刺眼。
+     —— 画布压深一档（#e0e6ec → #dbe2ea）、纸面提到 #f7f9fb 之后，卡片和桌面
+     差 1.24:1，「卡片浮在桌面上」才成立。
+     —— 这一轮把纸面再往回收一档（#f7f9fb → #f1f4f8）：近白面板铺满整屏时
+     仍然偏亮，连续读文档费眼。收一档后卡片/桌面 1.18:1，照样浮得起来；
+     下面三档（soft / sunken / hover）同步下移，档与档之间的差值基本不变，
+     免得「浅凹槽」和「深凹槽」糊成同一个颜色。 */
+  --color-surface: #f1f4f8;
+  --color-surface-soft: #e9edf3;
+  --color-surface-sunken: #e1e7ef;
+  --color-surface-hover: #d5dde7; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
+  /* 用户气泡：浅色下用比纸面稍深的冷灰，不抢品牌蓝；深色下是一块低饱和石墨，
+     贴着近黑背景而不是「发蓝的胶囊」。 */
+  --color-user-bubble: #e8edf3;
+  --color-user-bubble-line: #cbd5e1;
+  /* 描边必须看得见：原来 #c9d4df 对画布只有 1.20:1，一根几乎不存在的线。 */
+  --color-line: #b9c7d8;
+  --color-line-strong: #9fb0c4;
   --color-ink: #0f172a;
   --color-ink-soft: #334155;
   /* 次要文字与注释小字压到「白底 ≥5:1 / 画布 ≥4.7:1」：
      原来 muted 在白底 4.76、画布上 4.36，faint 只有 2.35（12px 的说明文字基本糊掉）。
-     实测口径见 docs/test-report-2026-10-28.md 的对比度一节。 */
-  --color-muted: #556377;
-  --color-faint: #5c6a7d;
-  --color-brand: #2563eb;
-  --color-brand-strong: #1d4ed8;
-  --color-brand-soft: #eff5ff;
-  --color-brand-line: #c9dbff;
+     实测口径见 docs/test-report-2026-10-28.md 的对比度一节。
+     这一轮再抬一档：纸面提亮后 muted 只有 5.43:1，不够宽裕。 */
+  --color-muted: #52607a;
+  --color-faint: #5f6d80;
+  /* 品牌蓝降一档饱和：原来的 #2563eb 在浅灰画布上偏「荧光」，
+     按钮、选中态、链接全是同一块高亮，整页显得吵。文字仍保持可读对比度。 */
+  --color-brand: #2d5aa9;
+  --color-brand-strong: #224a91;
+  --color-brand-soft: #e9f0f9;
+  /* 比 brand-soft 再深一档：「当前模型」那一行要压得住列表里的其它行，
+     只靠 #e9f0f9 跟纸白几乎分不出来 */
+  --color-brand-soft-strong: #cedff3;
+  --color-brand-line: #bccfe8;
   /* 实色按钮与实色边框单独走一组：文字用的 brand 在深色下会被提亮，
      直接拿它当按钮底色会在暗色主题里变成「浅蓝发白」 */
-  --color-brand-solid: #2563eb;
-  --color-brand-solid-hover: #1d4ed8;
-  --color-brand-border: #2563eb;
+  --color-brand-solid: #2d5aa9;
+  --color-brand-solid-hover: #224a91;
+  /* 品牌渐变的收尾色：品牌蓝往亮里走一档（145° 对角）。
+     侧栏品牌图标、提交按钮共用这一条渐变，界面上「这是同一个产品」的信号才连得上。 */
+  --color-brand-grad-end: #4d7fd6;
+  --color-brand-border: #2d5aa9;
   /* 气泡提示：浅色主题下不再是「一块纯黑」——白纸般的浮层 + 细描边，
      只靠投影和背景拉开层次。纯黑气泡在浅色界面里像贴了一块黑胶布，
      每次划过按钮都跳一下，反差过大。 */
-  --color-tooltip: #ffffff;
+  --color-tooltip: #f7f9fb;
   --color-tooltip-ink: #1f2937;
   --color-ok: #067647;
   --color-ok-soft: #ecfdf3;
@@ -57,9 +79,9 @@
   --color-danger: #b42318;
   --color-danger-soft: #fef3f2;
   --color-danger-line: #fecdca;
-  --color-accent: #6941c6;
-  --color-accent-soft: #f4f3ff;
-  --color-accent-line: #ddd6fe;
+  --color-accent: #5c469f;
+  --color-accent-soft: #f0edf9;
+  --color-accent-line: #d5cfec;
 
   /* 发送按钮（输入框右下角那颗 32px 圆形控件）单独一组：
      旧值静息用 surface-sunken(#eef2f7)，对白色输入框只有 1.09:1 —— 浅底浅图标，
@@ -79,19 +101,19 @@
   /* 文档预览的一对底色：doc-page = 纸，doc-backdrop = 纸后面的桌面。
      不能直接复用 surface/surface-soft —— 深色主题里 surface 比 surface-soft 更暗，
      套上去纸就成了「凹坑」。这两个值在深浅两套主题里都保持「纸比桌面亮一档」。 */
-  --color-doc-page: #ffffff;
-  --color-doc-backdrop: #eef2f7;
+  --color-doc-page: #f8fafc;
+  --color-doc-backdrop: #e4eaf1;
 
   /* AI 语义色：整套 AI 交互只认这两个名字，不再各写各的色值。
      ai = AI 产出的内容（回复/思考/推荐），用品牌蓝同族；
      tool = 工具调用这类中性过程，用 accent 紫同族——保持「一个主强调 + 一个副强调」。
      两组都是语义别名（值分别对齐 brand / accent），换皮时只改这里即可整体换调。 */
-  --color-ai: #2563eb;
-  --color-ai-soft: #eff4ff;
-  --color-ai-line: #c7d7fe;
-  --color-tool: #6941c6;
-  --color-tool-soft: #f4f3ff;
-  --color-tool-line: #ddd6fe;
+  --color-ai: #2d5aa9;
+  --color-ai-soft: #e9f0f9;
+  --color-ai-line: #bccfe8;
+  --color-tool: #5c469f;
+  --color-tool-soft: #f0edf9;
+  --color-tool-line: #d5cfec;
 
   /* 字号（正文 13/14，卡片标题 14，页面标题 16）
      说明性小字（caption/mini）按 90% 基准缩完只有 9.9/10.8px，屏幕上偏吃力，
@@ -102,25 +124,53 @@
      这里改成 px × 0.9（历史上的 90% 基准）× --font-scale：
        0.9 让默认值与本文件此前的渲染结果逐像素一致（12px → 10.8px）
        --font-scale 只由「外观 · 字体大小」滑块写，默认 1
-     于是：调字号只动文字；调「界面缩放」（html 的 --ui-scale）只动间距与控件。 */
+     于是：调字号只动文字；调「界面缩放」（html 的 --ui-scale）只动间距与控件。
+
+     【6 档阶梯】以前正文、说明、卡片标题全落在 10.8~12.6px 一个窄带里，
+     层级只能靠颜色和粗细硬撑（页面标题与顶部导航项甚至完全同号）。
+     现在按角色分成 6 档，每档只差半档以上，扫一眼就能分出主次：
+       title 16/600 —— 页面标题
+       block 13/600 —— 区块标题（小节标题、结果区标题）
+       card  14/600 —— 卡片标题
+       body  12.5/400 —— 正文与摘要（要读的内容）
+       note  11.5/400 —— 次要说明
+       micro 11/400 —— 微标签、角标这类接近装饰的小字
+     下面写的是「渲染后的目标像素 ÷ 0.9」，所以乘回 0.9 正好是文档里的目标值。
+
+     〔保留档〕--text-caption（10.8px）与 --text-mini（11.7px）**不动**：
+     这两档是全站最密的小字（会话行、按钮、表单、表格），一档档地抬会挤到
+     工作台侧栏与输入区那些已经调准过高度的固定行。新档位用来把「要读的字」
+     提到该有的高度，而不是把所有小字一起放大。 */
   --text-caption: calc(12px * 0.9 * var(--font-scale, 1));
   --text-caption--line-height: calc(17px * 0.9 * var(--font-scale, 1));
+  --text-micro: calc(12.25px * 0.9 * var(--font-scale, 1));
+  --text-micro--line-height: calc(16px * 0.9 * var(--font-scale, 1));
+  --text-note: calc(12.8px * 0.9 * var(--font-scale, 1)); /* 渲染 11.5px */
+  --text-note--line-height: calc(18px * 0.9 * var(--font-scale, 1));
   --text-mini: 0.8125rem; /* 13px（原 12） */
   --text-mini: calc(13px * 0.9 * var(--font-scale, 1));
   --text-mini--line-height: calc(19px * 0.9 * var(--font-scale, 1));
-  --text-body: calc(13px * 0.9 * var(--font-scale, 1)); /* 13px */
-  --text-body--line-height: calc(24px * 0.9 * var(--font-scale, 1));
+  --text-body: calc(13.9px * 0.9 * var(--font-scale, 1)); /* 渲染 12.5px */
+  --text-body--line-height: calc(23px * 0.9 * var(--font-scale, 1));
+  --text-block: calc(14.45px * 0.9 * var(--font-scale, 1)); /* 渲染 13px */
+  --text-block--line-height: calc(21px * 0.9 * var(--font-scale, 1));
+  --text-card: calc(15.6px * 0.9 * var(--font-scale, 1)); /* 渲染 14px */
+  --text-card--line-height: calc(21px * 0.9 * var(--font-scale, 1));
   --text-regular: calc(14px * 0.9 * var(--font-scale, 1)); /* 14px */
   --text-regular--line-height: calc(24px * 0.9 * var(--font-scale, 1));
-  --text-title: calc(16px * 0.9 * var(--font-scale, 1)); /* 16px */
-  --text-title--line-height: calc(24px * 0.9 * var(--font-scale, 1));
+  --text-title: calc(17.8px * 0.9 * var(--font-scale, 1)); /* 渲染 16px */
+  --text-title--line-height: calc(27px * 0.9 * var(--font-scale, 1));
   --text-display: calc(22px * 0.9 * var(--font-scale, 1)); /* 22px */
   --text-display--line-height: calc(30px * 0.9 * var(--font-scale, 1));
 
-  /* 间距（rem 单位跟着根字号缩放：见下方 html { font-size } 的 90% 基准） */
-  --spacing-gutter: 1.5rem;
-  --spacing-rail: 16.5rem; /* 264px @16 基准 */
-  --spacing-panel: 20rem; /* 320px @16 基准 */
+  /* 外壳间距固定为 px：不跟 --ui-scale 再放大一次。侧栏宽度是产品的硬约束
+     （245px），否则同一台机器只要缩放档位不同，左右栏比例就会漂。
+     右栏 288px：320 在 1920 屏上占到屏幕四分之一，压得对话区偏窄；
+     288 在三栏里仍是「左 245 / 右 288」，1920 下约占 22%，
+     与已确认的预览比例一致。 */
+  --spacing-gutter: 24px;
+  --spacing-rail: 245px;
+  --spacing-panel: 288px;
 
   /* 圆角 / 阴影
      一档一件事，组件只挑名字不写数值；四种尺寸都由这里定，改一处全站跟着变：
@@ -138,10 +188,34 @@
   /* 卡片式外壳：三块面板（左栏 / 对话区 / 右栏）各自的圆角，
      比卡片的 14px 再大一档，浮在画布上才不像「切出来的方块」 */
   --radius-panel: 1rem; /* 16px */
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --shadow-card:
+    0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06),
+    0 6px 18px -12px rgba(16, 24, 40, 0.2);
   /* 面板投影：卡片式布局里面板要「浮起来」一点，比卡片阴影更柔更淡 */
-  --shadow-panel: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 14px -6px rgba(16, 24, 40, 0.1);
+  --shadow-panel:
+    0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 14px -6px rgba(16, 24, 40, 0.1),
+    0 8px 24px -12px rgba(16, 24, 40, 0.16);
+  /* 悬停专用档：比静态卡片再抬高一档，投影更深更散。
+     卡片「缓缓浮起」靠的就是它——背景色不参与，只让阴影与描边说话。 */
+  --shadow-lift: 0 2px 4px rgba(16, 24, 40, 0.06), 0 18px 34px -16px rgba(16, 24, 40, 0.3);
   --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18);
+
+  /* 导航 / 侧栏 hover 的「薄边缘 + 贴地影」。
+     底色仍然用 surface-hover，不做渐变、不做大面积高光；
+     厚度只靠三样东西：上缘一线柔光、下缘一线暗边、外面两层贴地影。
+     顶栏最明显，侧栏导航次之，会话/领域这类密集行最轻。 */
+  --hover-lift-nav:
+    0 1px 0 rgba(16, 24, 40, 0.04), 0 2px 4px -1px rgba(16, 24, 40, 0.16),
+    0 6px 12px -8px rgba(16, 24, 40, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(16, 24, 40, 0.09);
+  --hover-lift-rail:
+    0 1px 1px rgba(16, 24, 40, 0.07), 0 2px 4px -2px rgba(16, 24, 40, 0.16),
+    0 4px 8px -6px rgba(16, 24, 40, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(16, 24, 40, 0.08);
+  --hover-lift-row:
+    0 1px 1px rgba(16, 24, 40, 0.05), 0 2px 4px -2px rgba(16, 24, 40, 0.12),
+    0 4px 7px -5px rgba(16, 24, 40, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -1px 0 rgba(16, 24, 40, 0.05);
 }
 
 /* ------------------------------------------------------------------
@@ -153,35 +227,42 @@ html.dark {
 
   /* 明度阶梯（深色，越亮越靠前）：
      canvas < shell < surface < surface-soft < surface-sunken < surface-hover。
-     外壳压到近黑、面板抬到 #1b1e24，两者明度差翻倍，卡片才真的「浮」得起来；
-     上一版 shell(#0e0e10) 与 surface(#1c1c1f) 挨得太近，三块面板糊成一片。 */
-  --color-canvas: #101317;
+     外壳压到近黑、面板抬到 #1f232a，两者明度差翻倍，卡片才真的「浮」得起来；
+     上一版 shell(#101317) 与 surface(#1b1e24) 挨得太近，三块面板糊成一片。 */
+  --color-canvas: #0e1218;
   /* 与 canvas 同值：翻页时整扇窗口的底色不能变（见浅色主题同一行的说明）。
      面板与外壳的层级改由 border-line + shadow-panel 承担。 */
-  --color-shell: #101317;
-  --color-surface: #1b1e24;
-  --color-surface-soft: #20242b;
-  --color-surface-sunken: #272c33;
-  --color-surface-hover: #2e343c;
-  --color-line: #2a2f37;
-  --color-line-strong: #3b424b;
+  --color-shell: #0e1218;
+  --color-surface: #1b2028;
+  --color-surface-soft: #232932;
+  --color-surface-sunken: #2b323c;
+  --color-surface-hover: #333b46;
+  /* 用户气泡（深色）：冷调石墨灰，明度压到接近画布，避免在暖屏上泛褐；
+     边框只比底色亮一档，既分得开，又不会变成一块发光的胶囊。 */
+  --color-user-bubble: #1c2128;
+  --color-user-bubble-line: #343b45;
+  --color-line: #333b47;
+  --color-line-strong: #46505e;
   --color-ink: #eef1f6;
   --color-ink-soft: #c9d0d9;
   /* 同浅色主题：两档灰都提到「最亮的悬停底色 #2e343c 上仍 ≥4.5:1」，
      原来的 faint #737b88 在悬停行上只有 3.9，读起来像禁用态。 */
-  --color-muted: #adb5c0;
-  --color-faint: #9aa2ae;
+  --color-muted: #aab3c0;
+  --color-faint: #98a2b0;
   /* 品牌蓝降一档饱和：上一版 #3b82f6 在近黑底上会「发光」，
      图标、选中态、按钮全是同一种高饱和蓝，整页偏吵。文字用的 brand 更淡，
      实心按钮单独走 brand-solid（保留饱和，按钮要压得住底）。 */
   --color-brand: #4d8df6;
   --color-brand-strong: #8dbcff;
   --color-brand-soft: #16273f;
+  --color-brand-soft-strong: #1d3354;
   --color-brand-line: #274165;
   --color-brand-solid: #2f63c4;
   --color-brand-solid-hover: #2a5cb8;
+  /* 深色下的渐变收尾色跟着提亮一档：暗底上再压深，渐变就看不出来是渐变了 */
+  --color-brand-grad-end: #4d8df6;
   --color-brand-border: #3f6196;
-  --color-tooltip: #2b303a;
+  --color-tooltip: #2f353f;
   --color-tooltip-ink: #eef1f6;
   /* 语义色统一压到同一明度带（都偏「柔和信号色」，不是霓虹）：
      绿 #4ade80 → #4ecf9a、黄 #fbbf24 → #e2b04a、红 #f87171 → #f07b7b、
@@ -206,8 +287,8 @@ html.dark {
   --color-send-ink-hover: #9aa2ae;
   --color-send-face-active: #7b8593;
   /* 深色下纸面抬到 #1f232a，桌面压到 #12151a：亮暗关系与浅色一致 */
-  --color-doc-page: #1f232a;
-  --color-doc-backdrop: #12151a;
+  --color-doc-page: #242931;
+  --color-doc-backdrop: #15191f;
   --color-ai: #8dbcff;
   --color-ai-soft: #16273f;
   --color-ai-line: #274165;
@@ -216,9 +297,68 @@ html.dark {
   --color-tool-line: #3b3364;
 
   /* 面板阴影加深：近黑外壳上要靠投影才能读出层级，纯描边会显得「贴纸」 */
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4);
-  --shadow-panel: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -14px rgba(0, 0, 0, 0.85);
+  --shadow-card:
+    0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 18px -12px rgba(0, 0, 0, 0.6);
+  --shadow-panel:
+    0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -14px rgba(0, 0, 0, 0.85),
+    0 8px 24px -12px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.5), 0 18px 34px -16px rgba(0, 0, 0, 0.9);
   --shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.8);
+
+  /* 深色下的导航悬停阴影：近黑底上投影要更实一点才看得出「浮起来」 */
+  --nav-hover-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.6);
+  --hover-lift-nav:
+    0 1px 0 rgba(0, 0, 0, 0.28), 0 2px 4px -1px rgba(0, 0, 0, 0.44),
+    0 6px 12px -8px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32);
+  --hover-lift-rail:
+    0 1px 1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.42),
+    0 4px 8px -6px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+  --hover-lift-row:
+    0 1px 1px rgba(0, 0, 0, 0.24), 0 2px 4px -2px rgba(0, 0, 0, 0.34),
+    0 4px 7px -5px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.24);
+}
+
+/* ------------------------------------------------------------------
+   知识库领域色：只用在 6px 的小圆点上。
+   ------------------------------------------------------------------
+   「颜色只表达状态」的铁律仍然成立——但知识库现在有 7 个领域，
+   全部用中性灰的话，读者在导航里分不清「办公文档」和「论文写作」这两组。
+   所以这里给每个领域一个**低饱和度**的色相，只出现在圆点上（不铺底色、
+   不改文字色、不做大面积填充），既能让读者快速定位分组，
+   又不至于把色相预算从「成功/注意/失败/品牌」里挪走。
+
+   取值原则：色相之间要真的分得开（不是三个蓝），
+   饱和度压到 55% 以下，明度靠近中性——在浅底和深底上都不刺眼。 */
+:root {
+  --knowledge-dot-office: #4d7fd6;
+  --knowledge-dot-official: #3f8f7a;
+  --knowledge-dot-proof: #9a7b3f;
+  --knowledge-dot-thesis: #7a63b8;
+  --knowledge-dot-career: #b0644f;
+  --knowledge-dot-compliance: #2f7f8c;
+  --knowledge-dot-finance: #8a6a3c;
+  /* 补齐剩余三个领域：之前只有 7 个色，collab / language / data 落回灰点，
+     导航里看起来像「没分类」。 */
+  --knowledge-dot-collab: #a25f86;
+  --knowledge-dot-language: #7f8f45;
+  --knowledge-dot-data: #5f7a94;
+}
+
+html.dark {
+  /* 深色底上把明度提一档，否则同样的饱和度会糊成灰色 */
+  --knowledge-dot-office: #6f9ae8;
+  --knowledge-dot-official: #58b39c;
+  --knowledge-dot-proof: #c0a05f;
+  --knowledge-dot-thesis: #9c86d8;
+  --knowledge-dot-career: #d0836c;
+  --knowledge-dot-compliance: #52a3b2;
+  --knowledge-dot-finance: #b18d5c;
+  --knowledge-dot-collab: #c47fa3;
+  --knowledge-dot-language: #a3b566;
+  --knowledge-dot-data: #8199b3;
 }
 
 /* ------------------------------------------------------------------
@@ -230,17 +370,25 @@ html.dark {
   --dur-feedback: 160ms; /* 反馈类：hover/按下/描边变化 */
   --dur-enter: 220ms; /* 入场类：气泡淡入、卡片浮现、面板开合 */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
 }
 
 @layer base {
-  /* 基准字号 90%：整页等比缩到「浏览器 90% 缩放」的观感——信息密度更低、留白更多。
+  /* 基准字号 100%：正常浏览器缩放下应按 1:1 还原设计稿，不要再默认缩到 90%。
      Tailwind 的间距/圆角/控件尺寸全部走 rem，改这一处即可整体缩放；
-     设置页「外观 · 界面缩放」可在 85%~110% 之间调（写到 --ui-scale，默认 90%）。
+     设置页「外观 · 界面缩放」可在 85%~110% 之间调（写到 --ui-scale，默认 100%）。
+     工作台首页例外：它把根字号临时锁回 100%，再由主面板 transform 整体缩放，
+     这样侧栏 245px 和右侧栏不会被 rem 带着一起缩。
      注意：字号**不再**跟着它走（字号走 --font-scale，见 @theme 里 --text-* 的说明），
-     所以调这一处只会动间距与控件，字还是那么大。 */
+     所以普通分页调这一处只会动间距与控件，字还是那么大。 */
   /* html 也铺上底色：拖到顶/底的越界回弹区域不会再漏白 */
   html {
-    font-size: var(--ui-scale, 90%);
+    /* 表单控件的默认配色跟着这里走。浅色主题必须显式声明 light：
+       不写的话浏览器按**系统**偏好画，用户系统是深色时，白底页面里的原生
+       复选框/滚动条会变成近黑色（「产物中心里那个黑方块」就是这么来的）。
+       深色主题在下面 html.dark 里覆盖成 dark。 */
+    color-scheme: light;
+    font-size: var(--ui-scale, 100%);
     /* 字号缩放：只由「外观 · 字体大小」写（0.85~1.25，默认 1）。
        所有 --text-* 令牌与 text-[Npx] 工具类都乘它，改一个变量整页文字一起变。 */
     --font-scale: 1;
@@ -248,6 +396,13 @@ html.dark {
        下面 body 与字重语义类都读它，调一处整体平移。 */
     --ui-font-weight: 400;
     background: var(--color-canvas);
+  }
+
+  /* 工作台主面板自己按 --ui-scale 做整体缩放（WorkbenchPage 的 transform 包一层），
+     根字号必须先回到 100%，否则 rem 会先缩一次、主面板再缩一次，变成双重缩放。
+     侧栏宽度和右侧栏不受这个类影响，仍然是固定尺寸。 */
+  html.workbench-base-font {
+    font-size: 100%;
   }
 
   html,
@@ -294,11 +449,45 @@ html.dark {
     background: transparent;
   }
 
+  /* 安静滚动条：滑块平时透明，指针进入这块才浮出来。
+     全局是「一直挂着一条灰条」，放在产物仓库这种窄栏里，
+     未滚动时也像有一根竖线切在内容旁边；这里让它在不被用时彻底消失。
+     只作用于显式加了这个类的容器，别的页面维持原样。 */
+  .scroll-quiet {
+    scrollbar-color: transparent transparent;
+    transition: scrollbar-color 160ms ease;
+  }
+  .scroll-quiet:hover {
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+  .scroll-quiet::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scroll-quiet::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scroll-quiet::-webkit-scrollbar-thumb {
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+  }
+  .scroll-quiet:hover::-webkit-scrollbar-thumb {
+    background: var(--color-line-strong);
+    background-clip: padding-box;
+  }
+
   button {
     cursor: pointer;
   }
   button:disabled {
     cursor: not-allowed;
+  }
+  /* 自定义的图标行、菜单项不是原生 button，悬停也要给手型，不能只有 hover 颜色。 */
+  [role='button']:not([aria-disabled='true']),
+  [role='menuitem']:not([aria-disabled='true']),
+  [role='checkbox']:not([aria-disabled='true']) {
+    cursor: pointer;
   }
 }
 
@@ -323,15 +512,8 @@ html.dark {
 .empty-hero__block {
   margin-top: clamp(0.75rem, 3vh, 1.5rem);
 }
-.empty-hero__foot {
-  margin-top: clamp(0.5rem, 3vh, 2rem);
-}
-/* 矮窗口（<700px）里底部说明与输入区提示重复，直接让位给主内容 */
+/* 矮窗口（<700px）：图标与标题并排，省下一整行高度，首屏才能完整落在可视区内 */
 @media (max-height: 700px) {
-  .empty-hero__foot {
-    display: none;
-  }
-  /* 图标与标题并排，省下一整行高度，首屏才能完整落在可视区内 */
   .empty-hero__head {
     flex-direction: row;
     gap: 0.6rem;
@@ -344,6 +526,67 @@ html.dark {
     height: 2.25rem;
     border-radius: 0.75rem;
   }
+}
+
+/* 执行过程时间轴：一条 1px 竖线串起计划、工具与子智能体。
+   每个节点是一个 8px 圆点，压在线上；状态只改圆点颜色，不再给每行加边框。 */
+.trace-rail {
+  margin-left: 0.625rem;
+  border-left: 1px solid var(--color-line-strong);
+  padding-left: 0.875rem;
+}
+.trace-row {
+  position: relative;
+}
+.trace-row::before {
+  content: '';
+  position: absolute;
+  left: calc(-0.875rem - 4px);
+  top: 0.65rem;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 1.5px var(--color-line-strong);
+}
+.trace-row--done::before {
+  background: var(--color-ok);
+  box-shadow: 0 0 0 2px var(--color-ok-soft);
+}
+.trace-row--bad::before {
+  background: var(--color-warn);
+  box-shadow: 0 0 0 2px var(--color-warn-soft);
+}
+.trace-row--active::before {
+  background: var(--color-brand);
+  box-shadow: 0 0 0 2px var(--color-brand-soft);
+  animation: trace-pulse 1.6s ease-in-out infinite;
+}
+@keyframes trace-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--color-brand-soft);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--color-brand-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-row--active::before {
+    animation: none;
+  }
+}
+
+/* 深度思考框内滚动：Chromium 的 overlay 滚动条会整条隐藏，靠原生滚动条
+   用户看不出框里还有下文；这里收起原生条，右侧可见轨道与滑块由
+   ExecutionTrace 自绘（轨道高度随 clientHeight / scrollHeight 计算）。 */
+.deep-thought-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.deep-thought-scroll::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 /* 打字光标 */
@@ -379,7 +622,34 @@ html.dark {
   }
 }
 .rise-in {
-  animation: rise-in var(--dur-enter) var(--ease-out) both;
+  /* fill-mode 必须是 backwards：`both` 会在动画结束后继续保留终态帧，
+     而终态里的 `transform: none` 到计算值时是 identity matrix——元素于是永远带着
+     一个 transform，也就永远是一个 stacking context。它内部的下拉面板 z-30 就被
+     困在这张卡里，溢出到卡片外的部分会被后面 DOM 顺序的列表盖住（产物中心「会话」
+     面板只露出前两行，就是这个）。backwards 只在开始前垫首帧，结束后不残留。 */
+  animation: rise-in var(--dur-enter) var(--ease-out) backwards;
+}
+
+/* 深度思考是整轮一次批量到前端的：数据一次给全，但逐段错开淡入，
+   避免展开时十几段文字「啪」一下全砸出来。只动透明度和 3px 位移，
+   不碰布局，也不残留 transform。 */
+@keyframes deep-thought-line-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.deep-thought-line {
+  animation: deep-thought-line-in 320ms var(--ease-out) backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .deep-thought-line {
+    animation: none;
+  }
 }
 
 /* hover 气泡淡入：只动透明度，不碰 transform —— 气泡靠 translate 定位，
@@ -394,6 +664,281 @@ html.dark {
 }
 .tip-in {
   animation: tip-in var(--dur-feedback) var(--ease-out) both;
+}
+
+/* 交付区落桌（产物卡片）：
+   跑完那一刻「过程行收束 → 产物浮上来」要有先后，不能同帧硬插入。
+   上浮 8px 比流式气泡（2px）明显一档，因为它是一整块新内容，不是一行字。
+   延迟 90ms 是刻意的：先让过程行的字淡下去，产物再落位，视觉上才是一件事。 */
+@keyframes deliver-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.deliver-in {
+  /* backwards：延迟期间先垫首帧（透明），不然那 90ms 里会闪一下全亮 */
+  animation: deliver-in var(--dur-enter) var(--ease-out) 90ms backwards;
+}
+
+/* 换页：交给浏览器 View Transition 做「旧页溶解到新页」，不再整棵路由重挂。
+   以前的 route-enter 会在每次 pathname 变化时重建页面、顶栏和列表状态，骨架屏
+   与滚动位置都会重新来一遍；现在旧快照保持不动，新页面在同一棵 DOM 里切换。
+
+   这一版修掉「切过去先白一下再出内容」：
+   原来旧页淡出 160ms，新页要等 60ms 才开始淡入——中间那 60ms 两张快照都不在
+   可见状态，屏幕露出生色底，看起来就是闪一下。而且新页自己还要请求接口，
+   切过去先见骨架屏、再见内容，等于闪两次。
+
+   现在改成两段**重叠**：
+     旧页 200ms 淡出上移 4px，新页从 40ms 就开始淡入上浮 6px；
+     新页用 forwards 提前垫住终帧，任何时刻都有不透明内容兜底，不露底色；
+     总时长从 460ms 压到 240ms，切换跟手很多。
+   只动 transform 的小幅位移，fixed 弹窗/抽屉不会在过渡期间换包含块。 */
+.route-frame {
+  min-height: 100dvh;
+}
+
+/* ------------------------------------------------------------------ */
+/* 顶部加载光带（RouteProgress）                                        */
+/*                                                                     */
+/* 评委说换页时"加载状态太吵"：以前每切一页都铺骨架、闪一下。现在改成    */
+/* 一条 2px 的光带——有请求在跑才亮，快请求（<120ms）根本不亮；亮起来时   */
+/* 只推进到 92% 等回包，回包后补满淡出。整条与页面内容分层，不抢视线。   */
+/* ------------------------------------------------------------------ */
+
+.oa-route-progress {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  z-index: 90;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+
+.oa-route-progress[data-shown='true'] {
+  opacity: 1;
+}
+
+/* 卡在 92% 等回包时轻微呼吸，别像死机的进度条。 */
+@keyframes bar-breathe {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.16);
+  }
+}
+
+.oa-route-progress[data-shown='true'] .oa-route-progress__bar {
+  animation: bar-breathe 1.8s ease-in-out infinite;
+}
+
+.oa-route-progress__bar {
+  position: relative;
+  height: 100%;
+  width: 0;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(
+    90deg,
+    rgba(45, 90, 169, 0.18) 0%,
+    var(--color-brand) 22%,
+    var(--color-brand-strong) 62%,
+    #89bcf5 100%
+  );
+  box-shadow:
+    0 0 8px rgba(70, 130, 215, 0.55),
+    0 0 18px rgba(45, 90, 169, 0.28);
+  transition: width 200ms var(--ease-out);
+}
+
+/* 前端那一点高光：像笔尖划过，比整条均匀发亮更"在做事"。 */
+.oa-route-progress__bar::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 6px;
+  height: 6px;
+  transform: translate(50%, -50%);
+  border-radius: 999px;
+  background: #cfe3ff;
+  box-shadow: 0 0 9px 2px rgba(130, 180, 245, 0.85);
+}
+
+html.dark .oa-route-progress__bar {
+  background: linear-gradient(
+    90deg,
+    rgba(90, 140, 220, 0.12) 0%,
+    #4d8be0 24%,
+    #7fb4f2 66%,
+    #bcdcff 100%
+  );
+  box-shadow:
+    0 0 9px rgba(120, 175, 255, 0.55),
+    0 0 22px rgba(70, 130, 220, 0.3);
+}
+
+html.dark .oa-route-progress__bar::after {
+  background: #eef6ff;
+  box-shadow: 0 0 10px 3px rgba(165, 205, 255, 0.9);
+}
+
+/* 骨架延迟 150ms 显形：本机接口往往几十毫秒就回来，骨架来不及出现就换成了
+   内容，切换过程不会再"闪一下灰"。数据慢到 150ms 以上时，它再淡入。 */
+@keyframes skeleton-veil {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.oa-skeleton-paper {
+  animation: skeleton-veil 160ms var(--ease-out) 150ms both;
+}
+
+/* 加载文字比骨架再晚一拍：600ms 内回来的请求只看到纸页，不出现"正在加载…"
+   这类喊话；真的卡住了，文字才浮出来给个交代。 */
+@keyframes loading-hint-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.oa-loading-hint {
+  animation: loading-hint-in 200ms var(--ease-out) 600ms both;
+}
+
+@keyframes page-dissolve-out {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes page-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+::view-transition-old(root) {
+  animation: page-dissolve-out 180ms var(--ease-out) both;
+}
+
+::view-transition-new(root) {
+  /* 延迟 30ms 而不是 40ms：旧页还在淡出时新页就开始进场，两段叠着，
+     屏幕上始终有内容，不会出现「什么都没」的空窗。 */
+  animation: page-rise-in 180ms var(--ease-out) 30ms backwards;
+}
+
+::view-transition-group(root) {
+  animation-duration: 180ms;
+}
+
+/* 二级页面内容区的极淡顶光：只比 canvas 亮一档，低饱和、不抢内容。
+   大面积纯灰在长列表里容易显得“办公软件默认背景”，这一层让页面上沿有一点纵深，
+   滚动时又不会像渐变横幅那样一直压在内容后面。 */
+.page-main {
+  background:
+    radial-gradient(900px 300px at 18% -80px, var(--color-surface) 0%, transparent 72%),
+    var(--color-canvas);
+}
+
+/* 弹窗/抽屉：入场轻微上浮，退场先把遮罩与面板一起淡出，再让父组件卸载。
+   以前关闭是同一帧直接 remove，背景从半透明遮罩“啪”地切回页面；这里给 140ms
+   的退场窗口，既不会拖慢操作，也不会看到面板突然消失。 */
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes overlay-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes panel-out {
+  to {
+    opacity: 0;
+    transform: translateY(4px) scale(0.985);
+  }
+}
+/* 顶部提示条本身用 -translate-x-1/2 居中，不能再套 rise-in 的 transform，
+   否则动画期间会先丢掉水平居中、从左半边闪一下。这里把位移写完整。 */
+@keyframes banner-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 4px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.banner-in {
+  animation: banner-in 180ms var(--ease-out) backwards;
+}
+.modal-backdrop {
+  animation: overlay-in 140ms var(--ease-out) both;
+}
+.modal-panel {
+  transform-origin: center;
+}
+[data-closing='true'] .modal-backdrop {
+  animation: overlay-out 140ms var(--ease-in) both;
+}
+[data-closing='true'] .modal-panel {
+  animation: panel-out 140ms var(--ease-in) both;
+}
+[data-closing='true'] {
+  pointer-events: none;
+}
+
+/* 网格内容换页/换筛选：淡入 + 轻微上浮。
+   列表高度本来就随筛选变化，强行固定高度会留下大片空白；让新卡片淡入，
+   视觉上就不会像“旧卡消失、新卡硬插入”。
+   这一版从 140ms 的纯透明度变化，改成 220ms 的「淡入 + 上浮 6px」：
+   只改透明度时卡片是「亮起来」的，加一点位移才是「长出来」的。
+   多张卡同时入场会糊成一片，所以留了 stagger 的入口——用内联
+   animation-delay 依次推迟（第 N 张推迟 N × 26ms），卡片便依次浮起。 */
+@keyframes content-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.content-in {
+  animation: content-in var(--dur-enter) var(--ease-out) backwards;
 }
 
 /* 进程中的浅色扫光（子智能体运行态） */
@@ -421,23 +966,403 @@ html.dark {
   color-scheme: light;
 }
 
-/* 可悬浮的卡片（产物卡）：鼠标经过时明显浮起 + 品牌色描边 + 一圈柔光。
-   写成类而不是 Tailwind 任意值，多个阴影叠加时更可控，也避免逗号被解析错。 */
-.card-lift {
+/* 顶栏导航项：当前页除了底色，还带一条 18px 的品牌色下划线。
+   以前只有 bg-brand-soft + 文字变色，在一排同色小字里几乎看不出「我在哪一页」；
+   短下划线是位置指示，长度短所以不会像标签页那样抢戏。
+
+   悬停时给一点点上浮 + 薄边缘 + 贴地影：导航项是一排小字，悬停反馈原本只有背景色变化，
+   鼠标扫过去几乎看不出「这里能点」。这一版把阴影拆成上缘柔光、下缘暗边和两层外影，
+   抬 1px，远看仍是平面，近看有一线厚度——伪 3D，不是橡皮泥。 */
+.nav-item {
   transition:
-    box-shadow var(--dur-feedback) var(--ease-out),
-    border-color var(--dur-feedback) var(--ease-out),
     background-color var(--dur-feedback) var(--ease-out),
+    color var(--dur-feedback) var(--ease-out),
+    transform var(--dur-feedback) var(--ease-out),
+    box-shadow var(--dur-feedback) var(--ease-out);
+}
+.nav-item:hover {
+  transform: translateY(-1px);
+  box-shadow: var(
+    --hover-lift-nav,
+    0 1px 0 rgba(16, 24, 40, 0.04),
+    0 2px 4px -1px rgba(16, 24, 40, 0.16),
+    0 6px 12px -8px rgba(16, 24, 40, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 -1px 0 rgba(16, 24, 40, 0.09)
+  );
+}
+.nav-item.is-active:hover {
+  /* 选中项已经带品牌底色和下划线，再浮会显得「跳」；
+     只保留一层比原来略克制的阴影，和周围 hover 项拉开但不抢位置。 */
+  transform: none;
+  box-shadow: var(--nav-hover-shadow, 0 2px 6px -2px rgba(16, 24, 40, 0.2));
+}
+
+/* 侧栏导航 / 侧栏行：与顶栏同一套伪 3D 语言，但分两档。
+   rail 用于功能导航、新建会话、收起态图标（抬 1px）；
+   row 用于会话、项目、知识库领域这类密集行（只抬 0.5px，影子更薄）。 */
+.hover-lift-rail,
+.hover-lift-row {
+  transition:
+    background-color var(--dur-feedback) var(--ease-out),
+    color var(--dur-feedback) var(--ease-out),
+    transform var(--dur-feedback) var(--ease-out),
+    box-shadow var(--dur-feedback) var(--ease-out);
+}
+.hover-lift-rail:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--hover-lift-rail);
+}
+.hover-lift-row:hover {
+  transform: translateY(-0.5px);
+  box-shadow: var(--hover-lift-row);
+}
+
+/* 胶囊类控件：分段切换、下拉、图表类型切换、行内动作按钮。
+   这些控件常态是「灰底平贴、无影」，hover 只换底色，鼠标扫过去
+   和背景几乎没差别，看不出能点。这里给和顶栏导航项同一套参数：
+   抬 1px + 上缘柔光 / 下缘暗边 / 两层外影，底色提到底板色、描边加深一档。
+   远看仍是平面，近看有一线厚度——和 .nav-item 是同一套伪 3D 语言。 */
+.hover-lift-pill {
+  transition:
+    background-color var(--dur-feedback) var(--ease-out),
+    color var(--dur-feedback) var(--ease-out),
+    border-color var(--dur-feedback) var(--ease-out),
+    transform var(--dur-feedback) var(--ease-out),
+    box-shadow var(--dur-feedback) var(--ease-out);
+}
+.hover-lift-pill:not(:disabled):hover {
+  transform: translateY(-1px);
+  background-color: var(--color-surface);
+  border-color: var(--color-line-strong, var(--color-line));
+  box-shadow:
+    0 1px 0 rgba(16, 24, 40, 0.04),
+    0 2px 4px -1px rgba(16, 24, 40, 0.16),
+    0 6px 12px -8px rgba(16, 24, 40, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 0 rgba(16, 24, 40, 0.06);
+}
+
+/* 胶囊类控件的「静态底座」。
+   之前这类控件都是一条 1px 细边 + 纯色底，扁平地贴在页面上，静止时看不出厚度；
+   这里在不动尺寸的前提下补三样东西：边线深半档、顶部 1px 内高光、底部一层贴地影。
+   远看还是平的一块，近看有一线厚度——和 .nav-item 的悬停是同一套语言，只是幅度减半。
+
+   slot 是反过来的：分段控件的浅槽做内凹，里面的滑块才像嵌进去的，
+   不然槽和滑块都是白底，层级分不开。 */
+.pill-surface:not([data-on]) {
+  border-color: color-mix(in srgb, var(--color-line) 46%, var(--color-line-strong, #98a2b3));
+}
+.pill-surface {
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.06),
+    0 3px 8px -3px rgba(16, 24, 40, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+.pill-slot {
+  border-color: color-mix(in srgb, var(--color-line) 60%, var(--color-line-strong, #98a2b3));
+  box-shadow:
+    inset 0 1px 3px rgba(16, 24, 40, 0.085),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.8);
+}
+.pill-knob {
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.12),
+    0 3px 9px -2px rgba(16, 24, 40, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+/* 深色主题：外影换成纯黑（白影在深底上会发灰），内高光压到 6% 左右 */
+[data-theme='dark'] .pill-surface {
+  border-color: color-mix(in srgb, var(--color-line) 68%, #ffffff 32%);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 3px 10px -3px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+[data-theme='dark'] .pill-slot {
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.55),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.04);
+}
+[data-theme='dark'] .pill-knob {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 3px 10px -2px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* 比例条入场：卡片一出现，条从左侧「长」到目标比例。
+   只有一次，不循环，也不做数字滚动——数字跳动会让人以为数据在变。 */
+.bar-grow {
+  transform-origin: left center;
+  animation: bar-grow 640ms cubic-bezier(0.22, 0.8, 0.28, 1) both;
+}
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0.55;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-grow {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-item,
+  .nav-item:hover,
+  .nav-item.is-active:hover,
+  .hover-lift-rail,
+  .hover-lift-rail:hover,
+  .hover-lift-row,
+  .hover-lift-row:hover,
+  .hover-lift-pill,
+  .hover-lift-pill:not(:disabled):hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+.nav-item::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -3px;
+  width: 18px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  opacity: 0;
+  transform: translateX(-50%) scaleX(0.4);
+  transition:
+    opacity var(--dur-feedback) var(--ease-out),
     transform var(--dur-feedback) var(--ease-out);
 }
+.nav-item.is-active::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+
+/* 可悬浮的卡片（产物卡）：鼠标经过时明显浮起 + 品牌色描边 + 一圈柔光。
+   写成类而不是 Tailwind 任意值，多个阴影叠加时更可控，也避免逗号被解析错。
+
+   这一版修掉两处旧毛病：
+   ① hover 的 background-color 写的是 var(--color-surface)，而卡片本身也是
+      bg-surface —— 同值，等于一条死规则，鼠标扫过去背景毫无反应；
+      改为彻底不参与：浮起感全部交给阴影升档与描边。
+   ② 外圈原来是 5px 实色 brand-soft，模糊半径为 0，等于在卡片外又画了一圈
+      蓝框，看着像贴了胶带；现在改成一层大模糊、低透明度的品牌柔光，
+      没有硬边，像光落在纸上。
+   位移也从 -2px 提到 -3px、时长从 160ms 提到 220ms：慢一点、抬一点，
+   才有「缓缓浮起」而不是「啪地跳一下」。 */
+.card-lift {
+  transition:
+    box-shadow var(--dur-enter) var(--ease-out),
+    border-color var(--dur-feedback) var(--ease-out),
+    transform var(--dur-enter) var(--ease-out);
+}
 .card-lift:hover {
-  border-color: var(--color-brand-border);
-  background-color: var(--color-surface);
-  transform: translateY(-2px);
+  /* 不再用 4px 实色外圈（模糊半径 0，等于在卡片外再画一圈蓝框）。
+     现在只有极淡的描边 + 两层大模糊、负扩散的品牌柔光：
+     贴着卡片没有硬边，越往外越淡，像光落在纸面上。 */
+  border-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-line));
+  transform: translateY(-3px);
   box-shadow:
-    0 14px 30px -8px rgba(16, 24, 40, 0.34),
-    0 0 0 1px var(--color-brand-border),
-    0 0 0 5px var(--color-brand-soft);
+    var(--shadow-lift),
+    0 0 18px -6px color-mix(in srgb, var(--color-brand) 32%, transparent),
+    0 0 40px -17px color-mix(in srgb, var(--color-brand) 26%, transparent);
+}
+
+/* 审计页统计卡：鼠标经过时抬起 1px、描边亮一档。
+   只给「一行四张、需要逐个读数字」的指标卡，右侧充值/消耗那类小条目不加——
+   整页都在动等于没有重点。位移 2px、阴影抬一档，够看出「这张能点」，又不至于
+   像浮起来的按钮；尊重系统「减少动态效果」。 */
+.stat-card-hover {
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.7, 0.3, 1),
+    box-shadow 160ms ease,
+    border-color 160ms ease;
+}
+.stat-card-hover:hover {
+  transform: translateY(-2px);
+  border-color: var(--color-line-strong);
+  box-shadow: var(--shadow-lift);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-card-hover,
+  .stat-card-hover:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* 技能/插件卡：外圈比产物卡再柔和一点。
+   原来是 1px 硬描边 + 5px 实色外圈，卡边像被刀切出来；这里改成同一套柔光扩散，
+   圆角从 14px 提到 16px（卡片类自己带 rounded-[16px]），悬浮时仍能看出层级，
+   但不会像选中框一样抢眼。 */
+.store-card.card-lift:hover,
+.knowledge-pack-card.card-lift:hover {
+  /* 技能/插件/知识库卡同样走柔光，不再有一圈硬蓝边 */
+  border-color: color-mix(in srgb, var(--color-brand) 23%, var(--color-line));
+  box-shadow:
+    var(--shadow-lift),
+    0 0 16px -6px color-mix(in srgb, var(--color-brand) 28%, transparent),
+    0 0 36px -16px color-mix(in srgb, var(--color-brand) 24%, transparent);
+}
+
+/* ------------------------------------------------------------------
+   轻量悬浮层（顶栏按钮 / 筛选胶囊 / 卡内操作）
+   ------------------------------------------------------------------
+   和第 9 项卡片柔光同一套「纸面薄层」语言，但尺度更小：
+   1px 品牌灰描边 + 4% 品牌底 + 上缘高光/下缘暗边 + 两层贴地影。
+   只给本来就带边框或透明边框的控件加，实心主按钮不参与。
+   位移只有 1.5px，鼠标扫过时是「贴上去」而不是「弹起来」。 */
+.oa-hover-layer,
+.oa-topbar-actions :is(a, button):not(.bg-brand-solid):not(.bg-ok):not(:disabled) {
+  transition:
+    border-color 180ms var(--ease-out),
+    background-color 180ms var(--ease-out),
+    box-shadow 200ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+/* 顶栏的纯图标按钮本来没有边框：先垫一层透明边，hover 时才有同样的薄边。 */
+.oa-topbar-actions .oa-topbar-icon {
+  border: 1px solid transparent;
+}
+.oa-hover-layer:hover,
+.oa-topbar-actions :is(a, button):not(.bg-brand-solid):not(.bg-ok):not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-line));
+  background: color-mix(in srgb, var(--color-brand) 4%, var(--color-surface));
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 0 rgba(16, 24, 40, 0.06),
+    0 2px 5px -3px rgba(16, 24, 40, 0.2),
+    0 10px 22px -16px rgba(16, 24, 40, 0.42);
+}
+html.dark .oa-hover-layer:hover,
+html.dark .oa-topbar-actions :is(a, button):not(.bg-brand-solid):not(.bg-ok):not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--color-brand) 34%, var(--color-line));
+  background: color-mix(in srgb, var(--color-brand) 7%, var(--color-surface));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.28),
+    0 2px 6px -3px rgba(0, 0, 0, 0.45),
+    0 12px 24px -16px rgba(0, 0, 0, 0.55);
+}
+
+/* 菜单行：只换底色 + 内描边，不做位移，避免一列选项跟着鼠标抖。 */
+.oa-hover-row {
+  transition:
+    background-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+.oa-hover-row:hover {
+  background: color-mix(in srgb, var(--color-brand) 7%, var(--color-surface-hover));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 12%, transparent);
+}
+
+/* ------------------------------------------------------------------
+   页面级「总概括框」：只在上边框（BorderTop）压一道 1px 灰水泥渐变。
+   ------------------------------------------------------------------
+   知识库顶部的检索总框、审计用量的筛选条、产物中心的筛选条——这类「最顶上、
+   铺满一整栏、概括整页」的框，原来只有 1px 的 border-line，框和页面分不开。
+   给它的上沿加一道与「插件与技能」页统计条同款的渐变，像装订线一样把整页兜住。
+
+   注意两件事：
+   ① **只有上边框**。四边一圈彩色环（上一版）像给卡片套了个发光框，太抢；
+      左右下三边仍走原来的 1px border-line，框的层级靠上沿那一笔就够了。
+   ② 浅色下用**冷灰阶**渐变，不是品牌蓝紫。灰阶是纸面上的墨色过渡，
+      和界面其余部分同一套无色语言；彩色留给状态与主操作，画面才不花。
+
+   做法：伪元素比卡片外沿多 1px、只占 1px 高；上沿沿着卡片圆角走，
+   不动盒模型，卡片尺寸一个像素不变。
+
+   渐变的走向照「插件与技能」页那条统计条上沿：**中间最深，向左右两端渐隐**，
+   两端几乎接回页面底色，所以看上去是一根「压在框顶的装订线」，而不是一条黑杠。
+   颜色只在灰阶里取（页面主色是冷灰蓝，就沿用同一族冷灰），不掺品牌蓝紫。 */
+:root {
+  /* 直接复用「插件与技能」页统计条那条 1px 灰水泥线：
+     中心 --color-line-strong，两侧退到 --color-brand-line，两端透明。
+     之前中心用近黑 #5f6b7c、线宽 2px，截出来像压在框顶的一条黑杠；
+     现在与技能页同宽同色，只剩一道能看出「框从这里开始」的冷灰。 */
+  --frame-grad: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-brand-line) 18%,
+    var(--color-line-strong) 50%,
+    var(--color-brand-line) 82%,
+    transparent 100%
+  );
+}
+html.dark {
+  /* 深色沿用同一组语义变量，不另调一套颜色 */
+  --frame-grad: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--color-brand-line) 18%,
+    var(--color-line-strong) 50%,
+    var(--color-brand-line) 82%,
+    transparent 100%
+  );
+}
+.summary-frame {
+  position: relative;
+}
+.summary-frame::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  right: -1px;
+  height: 1px;
+  border-radius: calc(var(--radius-card) + 1px) calc(var(--radius-card) + 1px) 0 0;
+  background: var(--frame-grad);
+  pointer-events: none;
+}
+
+/* ------------------------------------------------------------------
+   详情阅读器（技能 / 插件详情）的正文排版
+   ------------------------------------------------------------------
+   中文长句一屏铺到底是「一堵字墙」：段与段之间留空、首行缩进两字符，
+   眼睛才有落点。标题只留两档——节标题 15px、子标题 13.5px，
+   都比正文大一档，层级不会再倒挂。 */
+.doc-body p {
+  text-indent: 2em;
+}
+/* 卡片里的一行说明不该跟着缩进：缩进是给成段正文用的 */
+.doc-body p.doc-flush {
+  text-indent: 0;
+}
+.doc-indent {
+  text-indent: 2em;
+}
+.doc-body p + p {
+  margin-top: 0.35rem;
+}
+.doc-p {
+  text-indent: 2em;
+  font-size: calc(13px * var(--font-scale));
+  line-height: 1.8;
+  color: var(--color-muted);
+}
+.doc-title {
+  font-size: calc(15px * var(--font-scale));
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.doc-subtitle {
+  font-size: calc(13.5px * var(--font-scale));
+  line-height: 1.6;
+  font-weight: 600;
+  color: var(--color-ink-soft);
 }
 
 /* 产物行（对话交付区 / 右栏仓库）：
@@ -446,6 +1371,8 @@ html.dark {
 
    写成类而不是堆工具类，是因为三件事都不好用 Tailwind 表达：
    ::before 的竖条、color-mix 混出的浅品牌底、还有「hover 与键盘 focus 同款」的状态。
+   focus 只用 :focus-visible：鼠标点完焦点还留在按钮上，:focus-within 会让竖条
+   和 hover 底色一直挂着不消失——「点一下再移开鼠标，效果还在」就是这么来的。
    行高、文件名宽度都不参与变化——操作条是绝对定位在固定宽度的槽位里，
    所以来回扫过一行不会看到文字左右挪动。 */
 .artifact-row {
@@ -468,12 +1395,12 @@ html.dark {
   pointer-events: none;
 }
 .artifact-row:hover::before,
-.artifact-row:focus-within::before {
+.artifact-row:has(:focus-visible)::before {
   height: 56%;
 }
 /* 交付区的行是带描边的「小卡片」：hover 时换成极浅的品牌底 + 一层贴地的阴影 */
 .artifact-row--card:hover,
-.artifact-row--card:focus-within {
+.artifact-row--card:has(:focus-visible) {
   border-color: var(--color-brand-line);
   background-color: color-mix(in srgb, var(--color-brand-soft) 62%, var(--color-surface));
   box-shadow: 0 12px 26px -20px rgba(16, 24, 40, 0.55);
@@ -484,9 +1411,20 @@ html.dark {
     box-shadow var(--dur-feedback) var(--ease-out);
 }
 .artifact-row:hover .artifact-row__tile,
-.artifact-row:focus-within .artifact-row__tile {
+.artifact-row:has(:focus-visible) .artifact-row__tile {
   transform: translateY(-0.5px) scale(1.05);
   box-shadow: var(--shadow-card);
+}
+
+/* 兜底：指针点出来的焦点不画描边，只有键盘走到（:focus-visible）才画。
+   预览弹窗关掉后按钮上还挂着一圈框、右侧悬浮条也不退——根因是那次
+   「关窗时把焦点还给触发按钮」的 focus() 已经脱离用户手势，浏览器一律判成
+   :focus-visible。组件里已经按键盘/指针分开处理，这里再兜一层：
+   以后别的浮层再引入「关闭后还原焦点」，也不会把这道残影带回来。 */
+button:focus:not(:focus-visible),
+a:focus:not(:focus-visible),
+[role='button']:focus:not(:focus-visible) {
+  outline: none;
 }
 
 /* 输入框外缘光晕：从边框往外「散射」的柔光，不是套一圈硬描边。
@@ -517,6 +1455,25 @@ html.dark {
     0 0 110px -34px color-mix(in srgb, var(--color-brand) 42%, transparent);
 }
 
+/* 搜索框聚焦柔光：和输入框同一套散射逻辑，只是底色更亮、聚焦更明显。
+   知识库的搜索框是这一页的主控件，原来的 sunken 底 + 无聚焦反馈让它看着像
+   一个灰色输入框：聚焦时只换描边色，看不出「我正在这里打字」。
+   这里聚焦时给一圈散开的品牌柔光（不是硬 ring），提示位置但不画框。 */
+.search-glow {
+  transition:
+    box-shadow var(--dur-enter) var(--ease-out),
+    border-color var(--dur-enter) var(--ease-out);
+}
+.search-glow:hover {
+  border-color: color-mix(in srgb, var(--color-brand) 26%, var(--color-line-strong));
+}
+.search-glow:focus-within {
+  border-color: color-mix(in srgb, var(--color-brand) 46%, var(--color-line-strong));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-brand) 12%, transparent),
+    0 0 22px -8px color-mix(in srgb, var(--color-brand) 42%, transparent);
+}
+
 /* 拖拽入框 / 输入框需要提醒时的同款散射：别再用 ring-4 那种硬环 */
 .composer-lit {
   box-shadow:
@@ -533,6 +1490,128 @@ html.dark {
     0 0 48px -14px color-mix(in srgb, var(--color-warn) 24%, transparent);
 }
 
+/* 语音输入：输入框自己发光，不在对话流里插「正在听」的文字。
+   颜色只取品牌蓝：亮缘是品牌蓝混白、底边是品牌蓝混 line，暗色下同一套变量
+   会自动变亮，不另开一套「录音专属色」。2px 边框 + 一道 3.2s 绕行的亮弧，
+   比整圈呼吸更容易被余光看见，又不会像彩色跑马灯那样抢正文。 */
+@property --composer-voice-angle {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.composer-voice {
+  border-color: transparent;
+  animation: composer-voice-aura 3.2s ease-in-out infinite;
+}
+.composer-voice::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: 20;
+  padding: 2px;
+  border-radius: calc(var(--radius-panel, 1rem) + 1px);
+  background-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-line));
+  background-image: conic-gradient(
+    from var(--composer-voice-angle),
+    transparent 0deg 170deg,
+    color-mix(in srgb, var(--color-brand) 26%, transparent) 230deg,
+    color-mix(in srgb, var(--color-brand) 76%, transparent) 290deg,
+    var(--color-brand) 318deg,
+    color-mix(in srgb, white 76%, var(--color-brand)) 331deg,
+    var(--color-brand) 344deg,
+    transparent 358deg 360deg
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-brand) 42%, transparent));
+  animation: composer-voice-orbit 3.2s linear infinite;
+  pointer-events: none;
+}
+.composer-voice [aria-label='语音输入'] {
+  animation: composer-voice-mic 1.8s ease-out infinite;
+}
+
+/* 提交按钮的底色：品牌渐变，和侧栏品牌图标同一套配色。
+   原来是一块死掉的墨色（bg-ink）加一块灰（bg-send-face）——两个都是无彩色，
+   放在一整页蓝色语义色里像后贴上去的零件；换成品牌渐变后，
+   按钮自己就是「这个产品的按钮」，不用靠旁边的图标解释。
+   145° 对角，左上深、右上浅，跟 IconLogo 的渐变方向一致。 */
+.send-gradient {
+  background-color: var(--color-brand-solid);
+  background-image: linear-gradient(
+    145deg,
+    var(--color-brand-solid) 0%,
+    var(--color-brand-grad-end) 100%
+  );
+}
+
+/* 还没写内容时的同一支按钮：起手用灰蓝、收尾仍走品牌色，
+   一眼看出「还没激活」，但底子已经是渐变，不会跟就绪态割裂成两个控件。
+   起手色在品牌蓝和原来的中性灰之间取中间值：全用灰就看不出这是渐变，
+   全用品牌蓝又跟就绪态没区别了。 */
+.send-gradient-idle {
+  background-color: var(--color-send-face);
+  background-image: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--color-brand-solid) 45%, var(--color-send-face)) 0%,
+    var(--color-brand-grad-end) 100%
+  );
+}
+
+@keyframes composer-voice-orbit {
+  to {
+    --composer-voice-angle: 360deg;
+  }
+}
+@keyframes composer-voice-aura {
+  0%,
+  100% {
+    box-shadow:
+      var(--shadow-card),
+      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 24%, transparent),
+      0 0 22px -7px color-mix(in srgb, var(--color-brand) 36%, transparent),
+      0 0 56px -24px color-mix(in srgb, var(--color-brand) 44%, transparent);
+  }
+  50% {
+    box-shadow:
+      var(--shadow-card),
+      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 38%, transparent),
+      0 0 30px -7px color-mix(in srgb, var(--color-brand) 52%, transparent),
+      0 0 76px -24px color-mix(in srgb, var(--color-brand) 60%, transparent);
+  }
+}
+@keyframes composer-voice-mic {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-danger) 30%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 8px transparent;
+  }
+}
+
+/* 系统要求减少动效时保留一圈静态极光蓝，不转、不呼吸，也不影响可读性。 */
+@media (prefers-reduced-motion: reduce) {
+  .composer-voice,
+  .composer-voice::before,
+  .composer-voice [aria-label='语音输入'] {
+    animation: none;
+  }
+  .composer-voice {
+    box-shadow:
+      var(--shadow-card),
+      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 28%, transparent),
+      0 0 24px -8px color-mix(in srgb, var(--color-brand) 36%, transparent);
+  }
+  .composer-voice::before {
+    background-image: none;
+  }
+}
+
 /* ------------------------------------------------------------------
    产物预览的阅读版式（mammoth 的 docx HTML / Markdown / 纯文本 / 表格共用）。
 
@@ -542,11 +1621,13 @@ html.dark {
    （Windows 125%/150% 缩放下字形必虚）。这里的数字就是用户看到的像素值。
 
    刻度（改文档排版只动这一段）：
-   - 字号四档 + 注释一档：正文 15 / 小标题 16 / 段落标题 18 / 文档标题 22 / 注释 12。
+   - 字号五档：正文 15 / 三级标题 16 / 二级标题 17 / 一级标题 19 / 文档标题 22，注释 12。
      正文比界面正文（13）大两档——这是要读的正文，不是界面控件标签。
+     **非正文一律居中**：文档标题、副标题、各级小节标题都居中，靠字号与编号区分层级；
+     正文段落走两端对齐（详见下面 .doc-title 那段）。公文版式例外，标题顶格左起。
    - 行高一律整数 px：正文 27（1.8，中英混排的舒适值），标题 24~30（成组更紧）。
-   - 垂直节奏六档：6（列表项）/ 14（段落、列表底）/ 8+22（三级标题 下/上）/
-     10+28（二级标题 下/上）/ 28（分隔线）。同级元素间距一致，不随字号漂移。
+   - 垂直节奏六档：6（列表项）/ 14（段落、列表底）/ 8+20（三级标题 下/上）/
+     10+24（二级标题 下/上）/ 26（一级标题 上）/ 28（分隔线）。同级元素间距一致，不随字号漂移。
    - 颜色只用语义令牌：标题 ink、正文 ink-soft、注释 muted / faint、强调 brand-strong。
    - 容器留白不在内部类里：由 .doc-paper 负责，两者相加才是纸上的最终留白。
    ------------------------------------------------------------------ */
@@ -571,6 +1652,26 @@ html.dark {
 .doc-paper--table {
   max-width: var(--doc-table-width, 880px);
   overflow-x: auto;
+}
+
+/* 全窗口阅读：纸不再只是「一段内容」，而是一整页——
+   高度撑满可用区域、去掉圆角顶在窗口边上，左右留白比半窗口更宽（页面感而不是卡片感）。
+   宽度上限从 720px 提到 1120px：全窗口是用户主动要「看更多」，一行 70 来个汉字仍在
+   舒适阅读范围内；再宽反而要转头。文字宽度不跟着界面缩放放大。 */
+.doc-paper--full {
+  width: 100%;
+  max-width: 1120px;
+  min-height: 100%;
+  padding: 18px clamp(22px, 3vw, 48px) 36px;
+  border-radius: 0;
+}
+@media (min-width: 640px) {
+  .doc-paper--full {
+    padding: 22px clamp(28px, 4vw, 64px) 44px;
+  }
+}
+.doc-paper--full.doc-paper--table {
+  max-width: 100%;
 }
 
 .prose-docx {
@@ -602,19 +1703,48 @@ html.dark {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.prose-docx h1 {
+/* 文档大标题：全文唯一居中、唯一「最大」的一行。
+   mammoth 把 Word 的 Title 样式映射成 h1.doc-title，Heading N 是普通的 h1/h2/h3，
+   两者必须分开写——它们都会落到 `.prose-docx h1` 这个标签上，混在一起写，
+   正文里的每一小节（摘要 / 本周进展 / 关键数据）都会变成居中大标题。 */
+.prose-docx h1.doc-title {
   margin: 0 0 16px;
+  /* 正文 15px，大标题 22px 拉开两档；小节标题最大 19px，永远小一档。
+     别贪大：一行 640px 的版心按 22px 能装 29 个汉字，再大一档，
+     带括注的长标题（「实验二　…（2026 年第 47 周，工作周报）」）就会在括号里断行。 */
+  text-align: center;
   font-size: 22px;
   line-height: 30px;
   letter-spacing: -0.02em;
 }
+/* 小节标题一律贴左、从版心左缘起行，用 !important 顶住文件里带过来的对齐属性。
+   「非正文一律居中」指的是**文首标题块**：大标题、副标题、以及「实验名称 / 姓名
+   学号 专业 日期」这类信息行。小节标题不在此列——读者靠它定位「这一节从哪开始」，
+   居中等于每节都要把视线拉回页面中间重找起行位置（用户给的样张就是这个排法）。
+   用 !important 顶住老产物：改版前生成的 docx，Heading 段落存的是 w:jc="center"，
+   mammoth 会把它转成 inline style 一起带进预览。预览是「按我们的读法呈现」，
+   不是照抄文件里的排版。
+   公文同理（GB/T 9704 顶格），所以它不需要例外分支。 */
+.prose-docx h1:not(.doc-title),
+.prose-docx h2,
+.prose-docx h3,
+.prose-docx h4,
+.prose-docx h5,
+.prose-docx h6 {
+  text-align: left !important;
+}
+.prose-docx h1 {
+  margin: 26px 0 10px;
+  font-size: 19px;
+  line-height: 27px;
+}
 .prose-docx h2 {
-  margin: 28px 0 10px;
-  font-size: 18px;
-  line-height: 26px;
+  margin: 24px 0 10px;
+  font-size: 17px;
+  line-height: 25px;
 }
 .prose-docx h3 {
-  margin: 22px 0 8px;
+  margin: 20px 0 8px;
   font-size: 16px;
   line-height: 24px;
 }
@@ -626,8 +1756,47 @@ html.dark {
   line-height: 24px;
 }
 
+/* 层级缩进：一级顶格，往下每级缩 1 字符。后端 blocks_to_html 给左对齐版式的
+   标题打 `doc-hN`，和 Word 里的 `w:leftChars` 是同一套。
+   1. 与 1.1 顶在同一条竖线上，读者只能靠多读一个编号判断谁是谁的下一层，扫标题
+   时视线一直在重新对齐；缩进之后左边缘本身就分出层级。
+   缩 2 字符会过头——正文段首本来就空两格，标题再缩两格会和正文段首撞在同一条
+   线上，而正文续行在最左边，读起来像正文比标题还宽。一格刚好「看得出是下一层」。
+   用 em 而不是 px：Word 里存的是「1 字符」（w:leftChars），即一个当前字号的字宽，
+   标题字号一改缩进跟着缩放；写死 px 的话二号字的 1 字符和五号字的会一样宽。 */
+.prose-docx .doc-h1 {
+  margin-left: 0;
+}
+.prose-docx .doc-h2 {
+  margin-left: 1em;
+}
+.prose-docx .doc-h3 {
+  margin-left: 2em;
+}
+.prose-docx .doc-h4 {
+  margin-left: 3em;
+}
+
+/* 正文段落默认首行缩进两格（中文的「空两格」），这是默认值，不是可选项。
+   mammoth 转出来的正文是裸 <p>，身上没有 doc-para 类，所以规则必须落在标签上——
+   以前只写了 `.p.doc-para`，预览里的正文就全是顶格的。
+   对齐也在这里定：正文两端对齐，行行撑满版心、右缘齐边；各级标题走居中的那条
+   规则（见上面 h1/h2 那组），不会被这条一起拉成满行。
+   下面一组是白名单：副标题、机器信息、图注、表格与列表里的段落，它们各自已有
+   缩进体系，再空两格会整体右移，看着像没对齐。 */
 .prose-docx p {
   margin: 0 0 14px;
+  text-align: justify;
+  text-indent: 2em;
+}
+.prose-docx p.doc-lead,
+.prose-docx p.doc-meta,
+.prose-docx p.doc-caption,
+.prose-docx li p,
+.prose-docx td p,
+.prose-docx th p,
+.prose-docx figcaption {
+  text-indent: 0;
 }
 .prose-docx strong {
   color: var(--color-ink);
@@ -771,6 +1940,135 @@ html.dark {
   box-shadow: var(--shadow-card);
 }
 .prose-docx figcaption,
+/* 文档标题下的一行说明（副标题）：比正文大一档、加粗、黑字，
+   贴住标题、与下面的内容拉开——它是「这篇讲什么」的一句话，不是正文第一段。
+   和 Word 里 Subtitle 段落的排法一一对应（四号加粗居中）。 */
+.prose-docx .doc-lead {
+  margin: -6px 0 14px;
+  color: var(--color-ink);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  /* 副标题跟着大标题居中：标题居中、下面挂一行左对齐的小字，看着像没对齐 */
+  text-align: center;
+}
+
+/* 文首信息行（实验名称 / 姓名 学号 专业 日期）：和副标题同一块，居中、不缩进、
+   字号跟正文一样，行距收一点——它是「这份材料是谁的」的落款，不是正文第一段。 */
+.prose-docx .doc-byline {
+  margin: 0 0 4px;
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 23px;
+  text-align: center;
+  text-indent: 0;
+  /* 字段多到要折行时，让两行长度接近：只断出「期：2026-11-11」这一小截太难看了 */
+  text-wrap: balance;
+}
+.prose-docx .doc-byline:last-of-type {
+  margin-bottom: 18px;
+}
+
+/* 后端 blocks_to_html 会给正文段落标 doc-para（标签级已经默认缩进，这个类只是
+   让「这一段是正文」在 HTML 里显式可读）；紧凑版式（compact）反过来标 doc-flat，
+   把缩进清掉——资料、说明书这类以信息密度为先的文档顶格排更省地方。
+   缩进用 em：字号一改，两格自动跟着变。 */
+.prose-docx p.doc-para {
+  text-indent: 2em;
+}
+.prose-docx p.doc-flat {
+  text-indent: 0;
+}
+
+/* 后端把「这一篇正文缩进几字符」写在包裹层的 --doc-indent 上（0 / 1 / 2）。
+   接上它，「首行缩进」面板里选的档位才算真的生效——以前这个变量没人读，
+   用户在面板上把缩进改成 0，预览里照样空两格，只能下载下来才看得出区别。
+   只作用于包裹层的直接子段落：表格单元格里的段落不缩（和上面 td p 那条一致）。 */
+.prose-docx .doc-body > p:not(.doc-lead):not(.doc-byline) {
+  text-indent: var(--doc-indent, 2em);
+}
+
+/* 正文对齐：默认是两端对齐（`.prose-docx p` 那条基础规则），只有用户显式改成
+   左 / 中 / 右时，后端才会给包裹层加 doc-align-*，这里负责覆盖回去。
+   **只挑正文段落**——标题自己带 left，表格/代码/引用各自钉住左对齐，
+   副标题（doc-lead）与机器信息（doc-meta）各自有排法，和 Word 里那套段格式一一对应。 */
+.prose-docx .doc-align-center > p:not(.doc-lead):not(.doc-meta):not(.doc-byline) {
+  text-align: center;
+}
+.prose-docx .doc-align-left > p:not(.doc-lead):not(.doc-byline) {
+  text-align: left;
+}
+.prose-docx .doc-align-right > p:not(.doc-lead):not(.doc-byline) {
+  text-align: right;
+}
+
+/* 字型（WPS 工具栏上的 B / I / U）：同样只落到正文段落上，标题不吃。 */
+.prose-docx .doc-bold > p {
+  font-weight: 600;
+}
+.prose-docx .doc-italic > p {
+  font-style: italic;
+}
+.prose-docx .doc-underline > p {
+  text-decoration: underline;
+}
+
+/* 紧凑版式：后端在 preset=compact 时给整篇包一层 `.doc-compact`。
+   排版规则和默认版式**完全一样**——标题逐级内缩、正文首行缩进两格——读者认的
+   是同一套层级，换个版式照样一眼找到段落从哪起。密度靠字号（15→14）、行高
+   （27→24）、段距（14→10）挤出来，不靠抹平缩进与层级：以前那版把缩进全清掉，
+   一页正文连成一片，标题也只剩字号差异，看着像「没排过版」。
+   这里一律写 px，理由同上：阅读区不跟界面缩放走。 */
+.prose-docx .doc-compact {
+  font-size: 14px;
+  line-height: 24px;
+}
+.prose-docx .doc-compact > :first-child {
+  margin-top: 0;
+}
+.prose-docx .doc-compact > :last-child {
+  margin-bottom: 0;
+}
+.prose-docx .doc-compact h1.doc-title {
+  margin-bottom: 12px;
+  font-size: 20px;
+  line-height: 28px;
+}
+.prose-docx .doc-compact h2 {
+  margin: 20px 0 8px;
+  font-size: 17px;
+  line-height: 25px;
+}
+.prose-docx .doc-compact h3 {
+  margin: 16px 0 6px;
+  font-size: 16px;
+  line-height: 24px;
+}
+.prose-docx .doc-compact h4,
+.prose-docx .doc-compact h5,
+.prose-docx .doc-compact h6 {
+  margin: 14px 0 4px;
+  font-size: 14px;
+  line-height: 22px;
+}
+.prose-docx .doc-compact p {
+  margin-bottom: 10px;
+}
+.prose-docx .doc-compact .doc-lead {
+  margin: -4px 0 12px;
+  /* 紧凑版正文 14px，副标题再降一档就比正文还小，层级就反了 */
+  font-size: 15px;
+  line-height: 22px;
+}
+.prose-docx .doc-compact .doc-byline {
+  margin-bottom: 3px;
+  font-size: 14px;
+  line-height: 21px;
+}
+.prose-docx .doc-compact table {
+  font-size: 13px;
+}
+
 .prose-docx .doc-caption {
   margin: 8px 0 0;
   color: var(--color-muted);
@@ -814,6 +2112,10 @@ html.dark {
 
   .caret {
     animation: none;
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 1ms !important;
   }
   .shimmer {
     animation: none;
@@ -886,4 +2188,116 @@ html.dark {
 }
 .font-bold {
   font-weight: calc(var(--ui-font-weight, 400) + 300);
+}
+
+/* ------------------------------------------------------------------
+   回收站翻页：一层“轻幕滑入”，不重播卡片入场、不出现加载闪烁。
+
+   页面切换时旧页直接退场、新页从行进方向错开 12px 滑入，同时用极轻的
+   blur 收束边缘。只有容器在动，卡片本身不再跑 rise-in —— 否则 6 张卡
+   同时从下面弹一遍，翻页会像刷新，而不是翻过去。
+   ------------------------------------------------------------------ */
+.trash-page .rise-in {
+  animation: none;
+}
+
+.trash-page[data-page-move='next'] {
+  animation: trash-page-next 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.trash-page[data-page-move='prev'] {
+  animation: trash-page-prev 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes trash-page-next {
+  from {
+    opacity: 0.82;
+    transform: translate3d(12px, 0, 0);
+    filter: blur(1.2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@keyframes trash-page-prev {
+  from {
+    opacity: 0.82;
+    transform: translate3d(-12px, 0, 0);
+    filter: blur(1.2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: blur(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trash-page[data-page-move] {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------
+   回收站横向翻页（PagedGrid）：轨道平移 + 视口高度同步缓动。
+
+   旧做法是换页时整块卸载重挂，只能补一层淡入/滑入假过渡，快速连点会看到
+   一帧空白（像刷新）。这里换成真的横向轨道：所有页一直在 DOM 里，翻页只
+   平移 track；视口高度跟着目标页高度一起缓动，3 行 ↔ 2 行不会先塌后长。
+   再扫一道很淡的斜向高光，说明「内容被推走了」，而不是「新内容加载出来」。
+   ------------------------------------------------------------------ */
+.pager-viewport {
+  position: relative;
+  transition: height 460ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pager-track {
+  transition: transform 460ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.pager-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card, 14px);
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    transparent 38%,
+    color-mix(in srgb, var(--color-surface) 55%, transparent) 50%,
+    transparent 62%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  animation: pager-sheen 520ms cubic-bezier(0.33, 0, 0.2, 1) 1 both;
+}
+
+@keyframes pager-sheen {
+  from {
+    background-position: 130% 0;
+    opacity: 0;
+  }
+  22% {
+    opacity: 0.75;
+  }
+  to {
+    background-position: -30% 0;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pager-viewport,
+  .pager-track {
+    transition: none;
+  }
+  .pager-sheen {
+    animation: none;
+  }
 }

@@ -15,6 +15,8 @@ from .schemas import (
     ThreadCreateOut,
     ThreadDetailEnvelope,
     ThreadListOut,
+    ThreadReorderIn,
+    ThreadReorderOut,
     ThreadUpdateIn,
 )
 
@@ -65,7 +67,7 @@ async def create_thread(
 @router.get(
     "/threads",
     response_model=ThreadListOut,
-    summary="会话列表（搜索 + 分页，置顶优先）",
+    summary="会话列表（搜索 + 分页；all=true 时一次返回全量，置顶优先）",
 )
 async def list_threads(
     request: Request,
@@ -73,14 +75,29 @@ async def list_threads(
     q: str | None = Query(default=None, description="按标题或 ID 搜索"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
+    all_items: bool = Query(
+        default=False,
+        alias="all",
+        description="一次返回全部会话（左栏不再分页）；为 true 时忽略 page/page_size",
+    ),
 ) -> dict[str, Any]:
-    result = container.threads.list(q=q, page=page, page_size=page_size)
+    result = container.threads.list(
+        q=q,
+        page=page,
+        page_size=page_size,
+        include_all=all_items,
+    )
     return {"trace_id": request.state.trace_id, **result}
 
 
 @router.get("/threads/{thread_id}", response_model=ThreadDetailEnvelope, summary="会话详情")
 async def get_thread(thread_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
-    return {"trace_id": request.state.trace_id, **container.threads.detail(thread_id)}
+    detail = container.threads.detail(thread_id)
+    # 思考不写进 messages：它从 run_events 里还原，刷新后仍在原处
+    detail["thinking"] = container.runs.thinking_by_thread(thread_id)
+    # 工具调用同样从 run_events 还原：刷新后明细与网页来源不丢
+    detail["tools"] = container.runs.tools_by_thread(thread_id)
+    return {"trace_id": request.state.trace_id, **detail}
 
 
 @router.patch(
@@ -115,6 +132,23 @@ async def update_thread(
 )
 async def delete_thread(thread_id: str, container: ContainerDep) -> None:
     container.threads.soft_delete(thread_id)
+
+
+@router.post(
+    "/threads/reorder",
+    response_model=ThreadReorderOut,
+    summary="重排会话顺序（左栏拖动排序）",
+)
+async def reorder_threads(
+    body: ThreadReorderIn,
+    request: Request,
+    container: ContainerDep,
+) -> dict[str, Any]:
+    """按传入顺序重写 sort_index。整份列表一起传，重编号后顺序才是确定的。"""
+    return {
+        "trace_id": request.state.trace_id,
+        "reordered": container.threads.reorder(body.thread_ids),
+    }
 
 
 @router.post(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -171,6 +172,71 @@ def test_server_error_switches_without_retry() -> None:
     assert len(deepseek.calls) == 1
 
 
+def test_bad_format_retries_once_before_switching() -> None:
+    """tool_calls 参数写坏一次，先在同一家重试，别把整个 run 判死。
+
+    2026-12-12 真实链路撞到过：模型把 `todo.write` 的参数写成非法 JSON，
+    当时 `BAD_FORMAT` 不重试，deepseek 一家失败就整轮 `model_unavailable`，
+    0.016 元白花、用户还得把需求重说一遍。而重试只是输入再走一次缓存，
+    约 0.006 元。两边代价不对等，所以允许重试一次。
+    """
+    deepseek = FakeProvider(
+        "deepseek",
+        "deepseek-chat",
+        script=[
+            ProviderError(
+                ErrorCategory.BAD_FORMAT,
+                "tool_calls arguments 不是合法 JSON：{\"a\": 1,}",
+                provider="deepseek",
+            ),
+            ProviderResult(
+                text="第二次写对了",
+                tool_calls=(),
+                finish_reason="stop",
+                model="deepseek-chat",
+                prompt_tokens=12,
+                completion_tokens=6,
+            ),
+        ],
+    )
+    qwen = FakeProvider("qwen", "qwen-plus")
+    router = build_router(deepseek, qwen)
+
+    result = asyncio.run(router.chat_with_tools(MESSAGES))
+
+    assert result.provider == "deepseek"
+    assert result.text == "第二次写对了"
+    assert len(deepseek.calls) == 2
+    assert qwen.calls == []
+
+
+def test_bad_format_twice_still_switches_to_next_provider() -> None:
+    """连着两次写坏就认了，切下一家——不能在同一家死磕。"""
+    bad = ProviderError(ErrorCategory.BAD_FORMAT, "坏 JSON", provider="deepseek")
+    deepseek = FakeProvider("deepseek", "deepseek-chat", script=[bad, bad])
+    qwen = FakeProvider(
+        "qwen",
+        "qwen-plus",
+        script=[
+            ProviderResult(
+                text="qwen 兜住",
+                tool_calls=(),
+                finish_reason="stop",
+                model="qwen-plus",
+                prompt_tokens=12,
+                completion_tokens=6,
+            )
+        ],
+    )
+    router = build_router(deepseek, qwen)
+
+    result = asyncio.run(router.chat_with_tools(MESSAGES))
+
+    assert result.provider == "qwen"
+    assert len(deepseek.calls) == 2
+    assert len(qwen.calls) == 1
+
+
 def test_all_providers_fail_raises_and_marks_degraded() -> None:
     deepseek = FakeProvider(
         "deepseek",
@@ -283,9 +349,14 @@ def test_begin_run_resets_usage() -> None:
 
 def test_price_for_unknown_model_uses_provider_default() -> None:
     router = build_router(FakeProvider("deepseek", "deepseek-chat"))
-    assert router.price_for("deepseek", "unknown-model") == (2.0, 8.0)
-    assert router.price_for("qwen", "qwen-plus") == (0.8, 2.0)
-    assert router.price_for("nobody", "x") == (2.0, 8.0)
+    price = router.price_for("deepseek", "unknown-model")
+    assert (price.cache_miss, price.output) == (2.0, 8.0)
+    # 表里没给命中价时按未命中价的一半兜底，不把命中算成免费
+    assert price.cache_hit == 1.0 and price.hit_known is False
+    qwen = router.price_for("qwen", "qwen-plus")
+    assert (qwen.cache_miss, qwen.output) == (0.8, 2.0)
+    fallback_price = router.price_for("nobody", "x")
+    assert (fallback_price.cache_miss, fallback_price.output) == (2.0, 8.0)
 
 
 def test_qwen_glm_unconfigured_probe_paths_without_network() -> None:
@@ -310,12 +381,29 @@ def test_price_table_yaml_is_configurable() -> None:
     table = load_price_table()
     assert table["currency"] == "CNY"
     assert table["unit"] == "per_million_tokens"
-    assert table["providers"]["deepseek"]["models"]["deepseek-chat"] == {
-        "input": 2.0,
-        "output": 8.0,
+    # 官方口径（闲时价，元/百万）：输入命中 0.02、未命中 1.0、输出 4.0；高峰翻倍
+    assert table["providers"]["deepseek"]["models"]["deepseek-flash"] == {
+        "input_cache_hit": 0.02,
+        "input_cache_miss": 1.0,
+        "output": 4.0,
     }
     router = ModelRouter(make_settings(), price_table=table)
-    assert router.estimate_cost("deepseek-chat", "deepseek", 1_000_000, 1_000_000) == 10.0
+    # 周六中午 = 闲时：1M 输入（全未命中）+ 1M 输出 = 1 + 4
+    weekend = datetime(2026, 10, 31, 12, 0, tzinfo=timezone(timedelta(hours=8)))
+    assert router.estimate_cost(
+        "deepseek-flash", "deepseek", 1_000_000, 1_000_000, at=weekend
+    ) == pytest.approx(5.0)
+    # 工作日 10:00 是高峰，官方价翻倍
+    peak = datetime(2026, 10, 28, 10, 0, tzinfo=timezone(timedelta(hours=8)))
+    assert router.estimate_cost(
+        "deepseek-flash", "deepseek", 1_000_000, 1_000_000, at=peak
+    ) == pytest.approx(10.0)
+    # 缓存命中按 0.02 计：同样 1M 输入，全命中比全未命中便宜 50 倍
+    assert router.estimate_cost(
+        "deepseek-flash", "deepseek", 1_000_000, 0, cache_hit_tokens=1_000_000, at=weekend
+    ) == pytest.approx(0.02)
+    # 旧别名走同一档价，不会掉进 default 的 ¥2/¥8 把账单放大几十倍
+    assert router.estimate_cost("deepseek-chat", "deepseek", 1_000_000, 0, at=weekend) == 1.0
 
 
 def test_reset_providers_picks_up_new_endpoint() -> None:

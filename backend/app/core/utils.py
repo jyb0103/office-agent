@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import PROJECT_ROOT
-from .paths import IS_FROZEN, RESOURCE_ROOT
+from .paths import RESOURCE_ROOT, is_frozen
 
 TZ = timezone(timedelta(hours=8))
 
@@ -100,6 +100,52 @@ def derive_thread_title(message: str, limit: int = 24) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
+_TASK_TITLE_PATTERNS = (
+    # 先认“成品名”，再倒推动作。顺序从具体到宽泛，避免“报告摘要”被认成周报。
+    (("会议纪要", "会议记录"), "整理会议纪要"),
+    (("周报", "周汇报"), "整理周报"),
+    (("摘要", "总结", "要点"), "整理摘要"),
+    # 动作先于对象：「把论文的格式统一一下」说的是改版式，不是处理论文本身
+    (("格式", "排版", "版式"), "调整版式"),
+    (("论文", "文献"), "处理论文"),
+    (("演示稿", "幻灯片", "PPT", "ppt"), "制作演示稿"),
+    (("表格", "数据表", "Excel", "excel", "xlsx"), "整理表格"),
+    (("报告",), "生成报告"),
+    (("翻译", "译成", "译为"), "翻译文档"),
+)
+
+
+def derive_task_title(goal: str, message: str = "", limit: int = 20) -> str:
+    """把“这一轮要什么”压成主对话进度卡上的短标题。
+
+    不是分类器，也不该替代模型理解：它只服务一个很小的界面位置——深度思考折叠后，
+    用户需要一眼看出“这几步是在做哪件事”。因此只从目标里抓一个稳定、可读的动作
+    与成品名（整理摘要 / 整理周报 / 调整版式），抓不到就退回首句，绝不再造一个新任务。
+    """
+    text = re.sub(r"\s+", " ", goal or message or "").strip()
+    if not text:
+        return ""
+    # 目标常写成“把这份材料整理成一份摘要，突出主要观点”；标题只取第一个小句。
+    head = re.split(r"[，,。；;！!？?\n]", text, maxsplit=1)[0].strip()
+    for prefixes in _POLITE_PREFIXES:
+        if head.startswith(prefixes):
+            head = head[len(prefixes) :].lstrip("，,、 ")
+            break
+    for keys, label in _TASK_TITLE_PATTERNS:
+        if any(key in head for key in keys):
+            return label
+    # 抓不到成品名时，去掉“把/将/这份/这些”这类指代，避免标题以虚词开头。
+    # 逐层削：`^(把|这)` 只替换一次，「把这三份合同」会剩个「这」挂在开头。
+    while True:
+        trimmed = re.sub(r"^(把|将|这份|这些|这|那|对|材料|文件|文档|内容)", "", head).strip()
+        if trimmed == head:
+            break
+        head = trimmed
+    if not head:
+        return ""
+    return head if len(head) <= limit else head[:limit] + "…"
+
+
 def read_build_info() -> dict[str, str]:
     """读取打包时写进去的构建信息（packaging/office_agent.spec 生成 build_info.json）。
 
@@ -122,7 +168,7 @@ def detect_git_sha() -> str:
     打包版里没有仓库，改用打包时写进 build_info.json 的 sha：界面「设置 → 关于」要靠它
     判断「跑的是哪一版」，空着就失去意义了。别为了这个字段去 fork git（onefile 启动本来就慢）。
     """
-    if IS_FROZEN:
+    if is_frozen():
         return read_build_info().get("git_sha", "")
     try:
         result = subprocess.run(

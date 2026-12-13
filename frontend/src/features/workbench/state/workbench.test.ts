@@ -398,3 +398,134 @@ describe('workbench reducer 状态机', () => {
     expect(parseRunEvent('run.started', { version: 2, run_id: RUN_ID })).toBeNull();
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* 素材识别状态（图片 OCR / 录音转写）                                   */
+/* ------------------------------------------------------------------ */
+
+describe('上传素材的识别状态', () => {
+  /** 上传完一张要识别的图片：接口只回「识别中」，文字还没出来。 */
+  function recognizingImage(): WorkbenchState {
+    let state = createInitialState();
+    state = dispatch(state, {
+      type: 'upload/start',
+      item: { local_id: 'u1', filename: '周会截图.png', size: 2048, status: 'staged', error: null },
+    });
+    return dispatch(state, {
+      type: 'upload/success',
+      localId: 'u1',
+      response: {
+        file_id: 'f9',
+        artifact_id: 'a9',
+        filename: '周会截图.png',
+        size: 2048,
+        parsed: false,
+        status: 'processing',
+        media: { kind: 'image', label: '图片', status: 'processing' },
+      },
+    });
+  }
+
+  it('上传成功但还在识别：parsed 为 false 不代表失败，卡片要显示「识别中」', () => {
+    const state = recognizingImage();
+    const upload = state.uploads[0];
+    expect(upload?.media_kind).toBe('image');
+    expect(upload?.media_status).toBe('processing');
+    // 关键回归：以前 parsed=false 一律当 error，图片会被标红成「解析失败」
+    expect(upload?.status).toBe('parsed');
+    expect(upload?.error).toBeNull();
+  });
+
+  it('同步识别结果：补上字数与预览，状态转 ready', () => {
+    let state = recognizingImage();
+    state = dispatch(state, {
+      type: 'upload/sync',
+      files: [
+        {
+          file_id: 'f9',
+          artifact_id: 'a9',
+          filename: '周会截图.png',
+          size: 2048,
+          chars: 58,
+          parsed: true,
+          status: 'ready',
+          text_preview: '会议纪要：本周完成 3 项',
+          media: { kind: 'image', label: '图片', status: 'ready', meta: { lines: 4 } },
+        },
+      ],
+    });
+    const upload = state.uploads[0];
+    expect(upload?.media_status).toBe('ready');
+    expect(upload?.chars).toBe(58);
+    expect(upload?.preview).toContain('本周完成 3 项');
+    expect(upload?.media_meta).toEqual({ lines: 4 });
+    expect(upload?.media_error).toBeUndefined();
+  });
+
+  it('同步识别失败：带原因，不吞掉（用户才知道能不能重试）', () => {
+    let state = recognizingImage();
+    state = dispatch(state, {
+      type: 'upload/sync',
+      files: [
+        {
+          file_id: 'f9',
+          artifact_id: 'a9',
+          filename: '周会截图.png',
+          size: 2048,
+          parsed: false,
+          status: 'failed',
+          media: {
+            kind: 'image',
+            label: '图片',
+            status: 'failed',
+            error: '这张图里没有识别到文字',
+            retryable: false,
+          },
+        },
+      ],
+    });
+    expect(state.uploads[0]?.media_status).toBe('failed');
+    expect(state.uploads[0]?.media_error).toBe('这张图里没有识别到文字');
+  });
+
+  it('同步只认自己的文件：别的会话/别的文件的记录不影响本地卡片', () => {
+    let state = recognizingImage();
+    state = dispatch(state, {
+      type: 'upload/sync',
+      files: [
+        {
+          file_id: 'other',
+          artifact_id: 'other',
+          filename: '别人的.pdf',
+          size: 10,
+          parsed: true,
+          status: 'ready',
+          media: null,
+        },
+      ],
+    });
+    expect(state.uploads[0]?.media_status).toBe('processing');
+    expect(state.uploads[0]?.filename).toBe('周会截图.png');
+  });
+
+  it('点重试：卡片先回到识别中并清掉上次的错误', () => {
+    let state = recognizingImage();
+    state = dispatch(state, {
+      type: 'upload/sync',
+      files: [
+        {
+          file_id: 'f9',
+          artifact_id: 'a9',
+          filename: '周会截图.png',
+          size: 2048,
+          parsed: false,
+          status: 'failed',
+          media: { kind: 'image', label: '图片', status: 'failed', error: '模型没下载下来' },
+        },
+      ],
+    });
+    state = dispatch(state, { type: 'upload/retry', localId: 'u1' });
+    expect(state.uploads[0]?.media_status).toBe('processing');
+    expect(state.uploads[0]?.media_error).toBeUndefined();
+  });
+});

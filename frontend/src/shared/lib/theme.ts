@@ -7,17 +7,22 @@
  * 用 useSyncExternalStore 暴露给 React，多个入口（顶栏、设置页）天然同步。
  *
  * 「页面缩放」与「字号缩放」是两个独立变量（用户明确要求拆开）：
- *   --ui-scale  → html font-size，rem 派生的一切（间距、控件、栏宽）
+ *   --ui-scale  → 普通分页走 html font-size（rem 派生的一切）；
+ *                 工作台首页走主面板整体 transform，根字号临时回到 100%，
+ *                 避免 rem 与 transform 双重缩放
  *   --font-scale→ 只乘进 --text-* 令牌（文字大小）
  * 以前两者共用一个滑块，调字号会把整页排版一起放大，这版不再有此副作用。
  */
 
 import { useSyncExternalStore } from 'react';
+import { setThinkingView } from './thinking-pref';
 
 export type ThemeMode = 'light' | 'dark';
 
 const THEME_KEY = 'oa:theme';
 const SCALE_KEY = 'oa:ui-scale';
+const SCALE_VERSION_KEY = 'oa:ui-scale-version';
+const SCALE_VERSION = '4';
 const FONT_SCALE_KEY = 'oa:font-scale';
 const WEIGHT_KEY = 'oa:font-weight';
 const FAMILY_KEY = 'oa:font-family';
@@ -25,7 +30,7 @@ const FAMILY_KEY = 'oa:font-family';
 /** 界面缩放范围：只动间距、控件、容器（html 的 rem 基准），不动字号 */
 export const UI_SCALE_MIN = 85;
 export const UI_SCALE_MAX = 110;
-export const UI_SCALE_DEFAULT = 90;
+export const UI_SCALE_DEFAULT = 100;
 
 /**
  * 字号缩放范围：只动文字（`--font-scale` 乘进每个 --text-* 令牌），不动间距。
@@ -228,7 +233,20 @@ export function initTheme() {
     theme = 'dark';
   }
   const storedScale = Number(readStorage(SCALE_KEY));
-  scale = storedScale ? clampScale(storedScale) : UI_SCALE_DEFAULT;
+  // 旧版本的 85/90 是「紧凑型默认」而不是用户主动选的宽松档：升级到 R31 时
+  // 统一抬到 100（适中）。只迁移一次；之后用户主动选 85/90 不会被再次覆盖。
+  const scaleVersion = readStorage(SCALE_VERSION_KEY);
+  if (
+    storedScale &&
+    scaleVersion !== SCALE_VERSION &&
+    clampScale(storedScale) <= 90
+  ) {
+    scale = UI_SCALE_DEFAULT;
+    writeStorage(SCALE_KEY, String(scale));
+  } else {
+    scale = storedScale ? clampScale(storedScale) : UI_SCALE_DEFAULT;
+  }
+  writeStorage(SCALE_VERSION_KEY, SCALE_VERSION);
   const storedFontScale = Number(readStorage(FONT_SCALE_KEY));
   fontScale = storedFontScale ? clampFontScale(storedFontScale) : FONT_SCALE_DEFAULT;
   weight = clampWeight(Number(readStorage(WEIGHT_KEY)) || WEIGHT_DEFAULT);
@@ -266,6 +284,7 @@ export function setUiScale(next: number) {
   scale = clampScale(next);
   applyScale(scale);
   writeStorage(SCALE_KEY, String(scale));
+  writeStorage(SCALE_VERSION_KEY, SCALE_VERSION);
   emit();
 }
 
@@ -310,8 +329,9 @@ export function setFontFamily(next: string) {
   emit();
 }
 
-/** 一键回到出厂外观：主题深色、界面 90%、字号 100%、字重 400、默认字体。 */
+/** 一键回到出厂外观：主题深色、界面 100%、字号 100%、字重 400、默认字体、思考过程全显示。 */
 export function resetAppearance() {
+  setThinkingView('full');
   setTheme('dark');
   setUiScale(UI_SCALE_DEFAULT);
   setFontScale(FONT_SCALE_DEFAULT);

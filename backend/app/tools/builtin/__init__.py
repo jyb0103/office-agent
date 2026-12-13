@@ -1,5 +1,40 @@
-"""内置工具：file / doc / analyze / code / todo / xlsx（导入即注册）。"""
+"""内置工具：file / doc / thesis / media / video / voice / analyze / code / todo / xlsx / knowledge / skill / mcp / web / fileinfo / inspect_extra（导入即注册）。"""
 
-from . import analyze, code, doc, file, todo, xlsx
+from . import (
+    analyze,
+    code,
+    doc,
+    file,
+    fileinfo,
+    inspect_extra,
+    knowledge,
+    mcp,
+    media,
+    skill,
+    thesis,
+    todo,
+    video,
+    voice,
+    web,
+    xlsx,
+)
 
-__all__ = ["analyze", "code", "doc", "file", "todo", "xlsx"]
+__all__ = [
+    "analyze",
+    "code",
+    "doc",
+    "file",
+    "fileinfo",
+    "inspect_extra",
+    "knowledge",
+    "mcp",
+    "media",
+    "skill",
+    "thesis",
+    "todo",
+    "video",
+    "voice",
+    "web",
+    "xlsx",
+]
+

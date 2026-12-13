@@ -51,7 +51,7 @@ def run_once(client, thread_id: str, message: str = "整理成周报") -> list[t
     with client.stream(
         "POST",
         f"{THREADS}/{thread_id}/runs/stream",
-        json={"message": message, "mode": "mock"},
+        json={"message": message, "mode": "mock", "approval_mode": "always_ask"},
     ) as response:
         assert response.status_code == 200, response.text
         event, seq, data = "", 0, ""
@@ -97,7 +97,8 @@ def test_run_event_sequence(completed_run: dict):
     assert names[0] == "run.started"
     assert "run.completed" in names
     assert names[-1] == "run.completed"
-    assert "approval.required" in names
+    # 审批卡已经删掉：写盘由门控按那一句话判，不再出现 approval.required
+    assert "approval.required" not in names
 
 
 def test_run_event_seq_is_monotonic(completed_run: dict):
@@ -215,15 +216,6 @@ def test_list_thread_runs_pagination(api_client, completed_run: dict):
 
 
 # ---------------------------------------------------------------- 审批状态机
-def test_approval_already_decided_is_409(api_client, seed):
-    response = api_client.post(
-        f"{THREADS}/{seed.ids['thread_id']}/approvals/{seed.ids['approval_id']}",
-        json={"decision": "approved"},
-    )
-    assert response.status_code == 409
-    assert response.json()["error"]["code"] == "APPROVAL_ALREADY_DECIDED"
-
-
 def test_approval_unknown_id_is_404(api_client, seed):
     response = api_client.post(
         f"{THREADS}/{seed.ids['thread_id']}/approvals/apr_nope",
@@ -248,49 +240,6 @@ def test_approval_thread_mismatch_is_404(api_client, seed, fresh_thread: str):
         json={"decision": "approved"},
     )
     assert response.status_code == 404
-
-
-def test_approval_rejected_cancels_tool(api_client):
-    """拒绝审批 → 该工具记为「用户取消」、运行以 rejected 收尾、不产出产物。"""
-    thread_id = api_client.post(THREADS, json={"title": "拒绝审批"}).json()["thread_id"]
-    frames: list[tuple[str, dict]] = []
-    with api_client.stream(
-        "POST",
-        f"{THREADS}/{thread_id}/runs/stream",
-        json={"message": "整理成周报", "mode": "mock"},
-    ) as response:
-        event, data = "", ""
-        for line in response.iter_lines():
-            if line.startswith("event:"):
-                event = line[len("event:") :].strip()
-            elif line.startswith("data:"):
-                data = line[len("data:") :].strip()
-            elif line == "" and event:
-                payload = json.loads(data) if data else {}
-                frames.append((event, payload))
-                if event == "approval.required":
-                    decided = api_client.post(
-                        f"{THREADS}/{thread_id}/approvals/{payload['approval_id']}",
-                        json={"decision": "rejected", "comment": "不批"},
-                    )
-                    assert decided.status_code == 200, decided.text
-                event, data = "", ""
-
-    tool_finished = [payload for name, payload in frames if name == "tool.finished"]
-    rejected = [
-        payload
-        for payload in tool_finished
-        if isinstance(payload.get("output"), dict)
-        and payload["output"].get("reason") == "approval_rejected"
-    ]
-    assert rejected, "拒绝后要有一条工具事件说明「这一步被用户取消了」"
-    assert rejected[0]["ok"] is False
-
-    run_id = next(payload["run_id"] for name, payload in frames if name == "run.started")
-    run = api_client.get(f"{RUNS}/{run_id}").json()
-    assert run["status"] == "rejected", run
-    artifacts = api_client.get(f"{MATRIX_PREFIX}/artifacts?thread_id={thread_id}").json()
-    assert artifacts["total"] == 0
 
 
 def test_run_unknown_thread_is_404(api_client):

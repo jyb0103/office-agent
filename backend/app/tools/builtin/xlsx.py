@@ -1,6 +1,6 @@
 """表格辅助（xlsx）：解析与汇总的纯函数实现，B3 接入上传与工具注册。
 
-当前不注册工具（v0.1 上传格式仍为 docx/txt/md/csv/pdf），仅保留可复用的实现。
+当前不单独注册工具（表格加工由 code.run_python 调 xlsx_utils 完成），仅保留可复用的实现。
 """
 
 from __future__ import annotations

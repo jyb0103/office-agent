@@ -114,16 +114,24 @@ describe('ArtifactCard', () => {
     expect(tip.className).toContain('bg-tooltip');
   });
 
-  it('同一批产物的「源自」素材列在提示里，用户能分清哪份是哪份', async () => {
-    render(<ArtifactCard artifact={artifact({ sources: ['随笔.docx', '周记.docx'] })} />);
+  it('提示条只放文件名和类型/大小/时间，不再罗列素材与花费', async () => {
+    // 素材一多，那几行「源自 a、b、c…」会把提示撑到四五步高，
+    // 挡住用户真正想确认的那一行；花费在行内右侧本来就有。
+    render(
+      <ArtifactCard
+        artifact={artifact({ sources: ['随笔.docx', '周记.docx'], tokens: 1200, cost_cny: 0.02 })}
+      />,
+    );
     const tip = await hoverRow('周报_2026-W43');
-    expect(tip.textContent).toContain('源自 随笔.docx、周记.docx');
+    expect(tip.textContent).toContain('Word 文档');
+    expect(tip.textContent).not.toContain('源自');
+    expect(tip.textContent).not.toContain('tokens');
   });
 
   it('未知类型在 hover 提示里回落展示原始扩展名', async () => {
-    render(<ArtifactCard artifact={artifact({ type: 'pptx' })} />);
+    render(<ArtifactCard artifact={artifact({ type: 'key' })} />);
     const tip = await hoverRow('周报_2026-W43');
-    expect(tip.textContent).toContain('pptx');
+    expect(tip.textContent).toContain('key');
   });
 
   it('按产物类型区分：DOCX / PDF 各有自己的类型标签与配色', () => {
@@ -158,9 +166,11 @@ describe('ArtifactCard', () => {
     render(<ArtifactCard artifact={artifact({ tokens: 1234, cost_cny: 0.0033 })} />);
     expect(screen.getByText('1,234 tokens')).toBeInTheDocument();
 
-    // 提示里用「用了多少 / 约多少钱」的人话，不用「共消耗」这种报账口径
+    // 提示条只留文件名与类型/大小/时间：行内已经有 tokens，再在气泡里报一次账
+    // 只会把提示撑长（用户明确要求收掉）。
     const tip = await hoverRow('周报_2026-W43');
-    expect(tip.textContent).toContain('生成这份文件用了 1,234 tokens，约 ¥0.0033');
+    expect(tip.textContent).not.toContain('tokens');
+    expect(tip.textContent).toContain('Word 文档');
   });
 
   it('历史产物没有用量数据时不显示消耗行', () => {
@@ -203,6 +213,8 @@ describe('ArtifactCard', () => {
 
     const bar = screen.getByRole('toolbar', { name: /的操作/ });
     expect(bar.className).toContain('opacity-0');
+    // 触屏没有 hover：窄屏必须直接露出操作条，不能只靠鼠标经过
+    expect(bar.className).toContain('max-sm:opacity-100');
     expect(screen.getByRole('button', { name: '预览' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '添加到对话框' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '下载' })).toBeTruthy();
@@ -220,7 +232,7 @@ describe('ArtifactCard', () => {
     const closeButtons = screen.getAllByRole('button', { name: '关闭' });
     expect(closeButtons).toHaveLength(2);
     fireEvent.click(closeButtons[closeButtons.length - 1] as HTMLElement);
-    expect(screen.queryByText('正文')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('正文')).toBeNull());
   });
 });
 
@@ -300,6 +312,40 @@ describe('ArtifactPreviewModal', () => {
     render(<ArtifactPreviewModal artifact={artifact({ type: 'txt' })} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText(/第一段/)).toBeInTheDocument());
+  });
+
+  it('txt：文档名字居中且最大，索引节与出处落款不进预览', async () => {
+    // 用户 2026-11-09 / 11-10 两次指出：文首被当成普通段落（左对齐、正常字号），
+    // 「六、关键文件索引」和「依据《x》整理」这类出处清单还挂在稿子里。
+    fetchOk(
+      [
+        '后端三块核心机制导读',
+        'office-agent-mvp：产物预览、智能体回答、最终结果',
+        '依据《后端三块核心源码提取.md》整理，代码位置沿用该文件的标注',
+        '',
+        '一、总览：一次请求走完的链路',
+        '一次请求从入口走到产物落盘。',
+        '',
+        '六、关键文件索引',
+        '- services/artifact_service.py：产物预览三分支',
+        '- infra/parsing.py：上传文本解析',
+        '',
+        '七、收尾',
+        '结论写在这里。',
+      ].join('\n'),
+    );
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'txt' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('后端三块核心机制导读')).toBeInTheDocument());
+    expect(container.querySelector('h1.doc-title')?.textContent).toBe('后端三块核心机制导读');
+    expect(container.querySelector('p.doc-lead')?.textContent).toContain('office-agent-mvp');
+    const body = container.querySelector('[data-testid="preview-doc"]')?.textContent ?? '';
+    expect(body).not.toContain('依据《');
+    expect(body).not.toContain('关键文件索引');
+    expect(body).not.toContain('artifact_service.py');
+    expect(body).toContain('结论写在这里');
   });
 
   it('pdf：用浏览器内置阅读器内嵌，且走 inline=1（否则浏览器会把附件直接下载）', async () => {
@@ -528,5 +574,70 @@ describe('ArtifactPreviewModal 排版', () => {
 
     await waitFor(() => expect(screen.getByText(/第一段第一行/)).toBeInTheDocument());
     expect(container.querySelectorAll('.prose-docx p')).toHaveLength(2);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 预览窗口尺寸（第六十四轮：默认半窗口，可切全窗口）                   */
+/* ------------------------------------------------------------------ */
+
+describe('ArtifactPreviewModal 窗口尺寸', () => {
+  it('默认是半窗口：不铺满、纸仍是卡片（全窗口是临时放大，不该成为默认）', async () => {
+    fetchOk(new ArrayBuffer(8));
+    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-fullscreen');
+    const article = container.querySelector('[data-testid="preview-doc"]');
+    expect(article?.className).not.toContain('doc-paper--full');
+    expect(screen.getByRole('button', { name: '全窗口查看' })).toBeTruthy();
+  });
+
+  it('点展开切到全窗口，再点还原回半窗口', async () => {
+    fetchOk(new ArrayBuffer(8));
+    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '全窗口查看' }));
+
+    expect(screen.getByRole('dialog')).toHaveAttribute('data-fullscreen', 'true');
+    expect(container.querySelector('[data-testid="preview-doc"]')?.className).toContain(
+      'doc-paper--full',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '还原半窗口' }));
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-fullscreen');
+    expect(container.querySelector('[data-testid="preview-doc"]')?.className).not.toContain(
+      'doc-paper--full',
+    );
+  });
+
+  it('全窗口下按 Esc 先退回半窗口（预览不关），再按一次才关', async () => {
+    const onClose = vi.fn();
+    fetchOk(new ArrayBuffer(8));
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={onClose} />);
+
+    await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '全窗口查看' }));
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).not.toHaveAttribute('data-fullscreen');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('表格类在全窗口下换满宽（宽表不被挤成竖条）', async () => {
+    fetchOk('<table><tbody><tr><td>单元格</td></tr></tbody></table>');
+    const { container } = render(
+      <ArtifactPreviewModal artifact={artifact({ type: 'xlsx' })} onClose={vi.fn()} />,
+    );
+
+    await waitFor(() => expect(screen.getByText('单元格')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: '全窗口查看' }));
+    const article = container.querySelector('[data-testid="preview-doc"]');
+    expect(article?.className).toContain('doc-paper--table');
+    expect(article?.className).toContain('doc-paper--full');
   });
 });

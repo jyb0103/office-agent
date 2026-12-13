@@ -1,0 +1,83 @@
+{
+  "id": "KB-DATA-10",
+  "title": "pandas 读写：csv、xlsx 与编码坑",
+  "category": "Python 与自动化",
+  "summary": "读进来乱码、日期变字符串、数字带逗号——pandas 的坑八成在读写参数上。这一包给出常用参数与排查顺序。",
+  "audience": "分析、开发、财务",
+  "updatedAt": "2026-12-11",
+  "readMinutes": 8,
+  "tags": [
+    "pandas",
+    "csv",
+    "xlsx",
+    "编码"
+  ],
+  "sections": [
+    {
+      "id": "s7264",
+      "heading": "1. 编码与分隔符",
+      "body": [
+        "中文 CSV 常见两种编码：UTF-8 与 GBK。读进来报 UnicodeDecodeError，就换 encoding='gbk' 再试；写出去要给 Excel 打开，用 encoding='utf-8-sig' 带 BOM。",
+        "分隔符不一定是逗号。导出文件常见制表符或分号，用 sep 参数指定；不确定时先读前几行看原始文本。"
+      ],
+      "bullets": [
+        "读：先试 utf-8，报错换 gbk。",
+        "写：要给 Excel 打开用 utf-8-sig。",
+        "sep 按实际分隔符指定。",
+        "读前先看原始文本前 3 行。"
+      ]
+    },
+    {
+      "id": "s7973",
+      "heading": "2. 数据类型与千分位",
+      "body": [
+        "金额列带千分位逗号时会被读成字符串，无法计算。用 thousands=',' 参数，或读入后去逗号再 astype(float)。日期列同理，用 parse_dates 指定列。",
+        "读进来先跑一次 dtypes 和 head，确认每列类型对不对。类型错了，后面的 groupby 和求和全是错的。"
+      ],
+      "bullets": [
+        "金额带逗号用 thousands=','。",
+        "日期列用 parse_dates 指定。",
+        "读入后先看 dtypes 与 head。",
+        "ID 类字段按字符串读，避免丢前导零。"
+      ]
+    },
+    {
+      "id": "s377",
+      "heading": "3. 读写 xlsx 与多表",
+      "body": [
+        "读写 xlsx 需要 openpyxl 引擎。一个工作簿多个 sheet，用 sheet_name=None 一次读成字典，或指定名字读取单个。写多个 sheet 用 ExcelWriter。",
+        "大文件读写慢，可以先读需要的列（usecols），或转成 parquet 中间格式。xlsx 单表超过十万行，处理起来会明显吃力。"
+      ],
+      "bullets": [
+        "xlsx 指定 engine='openpyxl'。",
+        "多 sheet 用 sheet_name=None 读成字典。",
+        "写多表用 ExcelWriter 上下文。",
+        "大文件用 usecols 或转 parquet。"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "WPS 表格·CSV 编码与导入",
+      "publisher": "WPS 官方",
+      "url": "https://help.wps.cn/",
+      "note": "CSV 导入时的编码与分隔符选择。",
+      "origin": "cn"
+    },
+    {
+      "title": "pandas 官方文档·IO tools",
+      "publisher": "pandas",
+      "url": "https://pandas.pydata.org/docs/user_guide/io.html",
+      "note": "read_csv/read_excel 全部参数说明，需外网访问。",
+      "origin": "global"
+    }
+  ],
+  "resources": [
+    {
+      "name": "pandas 读写参数速查",
+      "filename": "pandas读写参数速查.md",
+      "description": "八个高频参数与对应坑点，复制即用。",
+      "content": "# pandas 参数速查\n\n```python\npd.read_csv(path, encoding='gbk', sep=',', thousands=',', parse_dates=['date'], dtype={'id': str})\npd.read_excel(path, sheet_name=None, engine='openpyxl')\ndf.to_csv(path, index=False, encoding='utf-8-sig')\n```\n\n坑：千分位→字符串；前导零丢失；日期变 object；多 sheet 只读到第一张。\n"
+    }
+  ]
+}

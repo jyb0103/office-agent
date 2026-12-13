@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 from openpyxl import Workbook
-from tests.helpers import approved_flow, make_docx, read_sse, start_run
+from tests.helpers import approved_flow, has_heading, make_docx, read_sse
 
 PREFIX = "/api/v1"
 
@@ -16,21 +16,10 @@ PREFIX = "/api/v1"
 def _stream_with_approval(
     client: httpx.Client, method: str, url: str, **kwargs
 ) -> list[tuple[str, dict]]:
-    """执行 SSE 请求，遇到 approval.required 在同一条流上自动批准，返回完整事件序列。"""
+    """执行 SSE 请求，返回完整事件序列（审批卡已删，一轮跑到底）。"""
     with client.stream(method, url, **kwargs) as response:
         assert response.status_code == 200, response.text
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
-        if events and events[-1][0] == "approval.required":
-            thread_id = events[0][1]["thread_id"]
-            approval_id = events[-1][1]["approval_id"]
-            decision = client.post(
-                f"{PREFIX}/threads/{thread_id}/approvals/{approval_id}",
-                json={"decision": "approved"},
-            )
-            assert decision.status_code == 200
-            events += read_sse(lines)
-    return events
+        return read_sse(response.iter_lines())
 
 
 # ---------- 1. 设置中心 ----------
@@ -100,7 +89,8 @@ def test_model_registry_and_probe_without_leaking_key(client: httpx.Client):
         json={
             "provider": "deepseek",
             "base_url": "https://api.deepseek.com/v1",
-            "model": "deepseek-chat",
+            # 用官方真名：这个登记会覆盖全局 env:deepseek，写别名会污染同一进程里后续用例
+            "model": "deepseek-flash",
             "api_key_ref": "env:DEEPSEEK_API_KEY",
             "priority": 5,
             "enabled": True,
@@ -162,38 +152,31 @@ def test_thread_search_pagination_and_pin(client: httpx.Client):
 
 # ---------- 4. 运行管理 ----------
 def test_run_cancel_and_idempotency(client: httpx.Client):
+    """取消是幂等的；跑到终态之后再取消，不该把终态改掉。
+
+    以前这条用例靠审批挂起制造一个「正在跑」的窗口。卡片删掉之后 mock 一轮
+    只跑几百毫秒，那个窗口没法稳定复现——所以这里只锁两件能确定的事：
+    重复取消幂等，以及终态不被改写。真正「跑一半被取消」的路径由
+    `test_semantics_runs` 覆盖。
+    """
     thread_id = client.post(f"{PREFIX}/threads", json={"title": "取消测试"}).json()["thread_id"]
-    with start_run(client, thread_id, "整理周报") as response:
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
-        run_id = events[0][1]["run_id"]
-        approval_id = events[-1][1]["approval_id"]
+    events = approved_flow(client, thread_id, message="整理周报")
+    run_id = events[0][1]["run_id"]
+    assert events[-1][1]["status"] == "completed"
 
-        cancelled = client.post(f"{PREFIX}/runs/{run_id}/cancel")
-        assert cancelled.status_code == 200, cancelled.text
-        assert cancelled.json()["cancelled"] is True
-        assert cancelled.json()["status"] == "cancelled"
-
-        tail = read_sse(lines)
-    assert tail, "取消后仍应收到 run.cancelled 帧"
-    assert tail[-1][0] == "run.cancelled"
-    assert tail[-1][1]["reason"]
-
-    run = client.get(f"{PREFIX}/runs/{run_id}").json()
-    assert run["status"] == "cancelled"
+    first = client.post(f"{PREFIX}/runs/{run_id}/cancel")
+    assert first.status_code == 200, first.text
+    assert first.json()["cancelled"] is False
+    assert first.json()["idempotent"] is True
 
     again = client.post(f"{PREFIX}/runs/{run_id}/cancel").json()
     assert again["cancelled"] is False and again["idempotent"] is True
 
-    # 取消后审批提交应 409
-    late = client.post(
-        f"{PREFIX}/threads/{thread_id}/approvals/{approval_id}",
-        json={"decision": "approved"},
-    )
-    assert late.status_code == 409
+    run = client.get(f"{PREFIX}/runs/{run_id}").json()
+    assert run["status"] == "completed", "终态不该被一次取消改写"
 
     replay = client.get(f"{PREFIX}/runs/{run_id}/events").json()["events"]
-    assert replay[-1]["event"] == "run.cancelled"
+    assert replay[-1]["event"] == "run.completed"
 
 
 def test_run_retry_and_filters(client: httpx.Client):
@@ -343,7 +326,7 @@ def test_templates_crud_and_render(client: httpx.Client):
 
     content = client.get(artifact["download_url"]).content
     _, headings = docx_parts(content)
-    assert "进展速览" in headings and "风险提示" in headings
+    assert has_heading(headings, "进展速览") and has_heading(headings, "风险提示")
 
     assert client.delete(f"{PREFIX}/templates/b3-demo").status_code == 204
     assert all(
@@ -353,6 +336,8 @@ def test_templates_crud_and_render(client: httpx.Client):
 
 
 def test_skills_toggle_updates_prompt(client: httpx.Client):
+    # 技能默认全部未启用，先自己开一个，再验证开关对提示词的影响
+    client.patch(f"{PREFIX}/skills/weekly-report", json={"enabled": True})
     before = client.get(f"{PREFIX}/skills").json()
     assert before["prompt_chars"] > 0
     weekly = next(item for item in before["skills"] if item["name"] == "weekly-report")
@@ -409,3 +394,22 @@ def test_openapi_contains_b3_paths(client: httpx.Client):
     settings_put = paths["/api/v1/settings"]["put"]
     assert settings_put["summary"]
     assert settings_put["responses"]["200"].get("content")
+
+
+def test_model_balance_endpoint_reports_support_and_never_leaks_key(client: httpx.Client):
+    """余额查询：DeepSeek 支持、其它供应商明说不支持；错误只给脱敏原因。
+
+    这里复用内置登记（id 是 env:<provider>），不新增记录：
+    注册表是全局的，往里塞一条跑完就丢的登记会污染后面用例对 deepseek 的判断。
+    """
+    deepseek = client.get(f"{PREFIX}/models/env:deepseek/balance")
+    assert deepseek.status_code == 200, deepseek.text
+    assert deepseek.json()["supported"] is True
+    assert "sk-" not in deepseek.text
+
+    qwen = client.get(f"{PREFIX}/models/env:qwen/balance")
+    assert qwen.status_code == 200, qwen.text
+    body = qwen.json()
+    assert body["supported"] is False
+    assert body["reason"]
+    assert "sk-" not in qwen.text

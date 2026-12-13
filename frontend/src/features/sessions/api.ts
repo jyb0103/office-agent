@@ -28,9 +28,15 @@ function withPinned(thread: ThreadOut): ThreadOut {
 }
 
 export const sessionsApi = {
-  /** 会话列表：支持服务端搜索（q）与分页（page/page_size）。 */
+  /** 会话列表：搜索（q）、分页（page/page_size）或一次全量（all=true，左栏使用）。 */
   async listThreads(
-    options: { q?: string; page?: number; pageSize?: number; signal?: AbortSignal } = {},
+    options: {
+      q?: string;
+      page?: number;
+      pageSize?: number;
+      all?: boolean;
+      signal?: AbortSignal;
+    } = {},
   ): Promise<ApiResponse<ThreadListOut>> {
     if (isMockMode()) {
       const response = mockListThreads();
@@ -50,8 +56,11 @@ export const sessionsApi = {
     }
     const params = new URLSearchParams();
     if (options.q) params.set('q', options.q);
-    if (options.page) params.set('page', String(options.page));
-    if (options.pageSize) params.set('page_size', String(options.pageSize));
+    if (options.all) params.set('all', 'true');
+    else {
+      if (options.page) params.set('page', String(options.page));
+      if (options.pageSize) params.set('page_size', String(options.pageSize));
+    }
     const suffix = params.toString();
     const response = await requestV1<unknown>(`/threads${suffix ? `?${suffix}` : ''}`, 'GET', {
       signal: options.signal,
@@ -130,6 +139,20 @@ export const sessionsApi = {
   async deleteThread(threadId: string, signal?: AbortSignal): Promise<void> {
     if (isMockMode()) return;
     await requestV1<null>(`/threads/${encodeId(threadId)}`, 'DELETE', { signal });
+  },
+
+  /**
+   * 重排会话顺序（左栏拖动）。
+   *
+   * 传的是**整份**顺序而不只是「我拖的这一条」：后端按数组下标重写 sort_index，
+   * 这样翻页、置顶、删会话都不会让顺序错位；只传一条就得在服务端猜前后关系。
+   */
+  async reorderThreads(threadIds: string[], signal?: AbortSignal): Promise<void> {
+    if (threadIds.length === 0 || isMockMode()) return;
+    await requestV1<{ trace_id: string; reordered: number }>('/threads/reorder', 'POST', {
+      signal,
+      body: JSON.stringify({ thread_ids: threadIds }),
+    });
   },
 
   /**

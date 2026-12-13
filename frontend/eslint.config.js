@@ -21,6 +21,8 @@ export default tseslint.config(
       'node_modules/**',
       // 静态资源（manifest / service worker / 图标）：原样发布，不参与 TS 工程与 lint
       'public/**',
+      // 本机排查用的 playwright 脚本、截图（.gitignore 已忽略），不属于交付源码
+      '.tmp/**',
       'src/shared/api/generated/**',
     ],
   },

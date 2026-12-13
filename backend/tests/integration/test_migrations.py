@@ -17,6 +17,7 @@ EXPECTED_TABLES = {
     "artifacts",
     "settings",
     "model_configs",
+    "model_calls",
 }
 
 LEGACY_SCHEMA = """
@@ -77,22 +78,38 @@ def _columns(db_path: Path, table: str) -> set[str]:
         connection.close()
 
 
+def _indexes(db_path: Path, table: str) -> set[str]:
+    connection = sqlite3.connect(str(db_path))
+    try:
+        return {row[1] for row in connection.execute(f"PRAGMA index_list({table})")}
+    finally:
+        connection.close()
+
+
 def test_empty_database_upgrade_head(tmp_path: Path):
     db_path = tmp_path / "empty.db"
     run_migrations(_settings(db_path, tmp_path))
     tables = _tables(db_path)
     assert tables >= EXPECTED_TABLES
     assert "alembic_version" in tables
-    assert {"pinned", "deleted_at"} <= _columns(db_path, "threads")
+    assert {"pinned", "deleted_at", "sort_index"} <= _columns(db_path, "threads")
     assert {"deleted_at"} <= _columns(db_path, "artifacts")
+    # 0005：右栏/回收站两条主查询的索引
+    assert {
+        "ix_artifacts_thread_run",
+        "ix_artifacts_thread_created",
+        "ix_artifacts_deleted_at",
+    } <= _indexes(db_path, "artifacts")
     assert {"policy_version"} <= _columns(db_path, "approvals")
+    # 账本的 run_id 必须可空：探测/标题/增强这些请求不属于任何运行
+    assert {"run_id", "purpose", "status", "request_id"} <= _columns(db_path, "model_calls")
 
     connection = sqlite3.connect(str(db_path))
     try:
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     finally:
         connection.close()
-    assert version == "0002"
+    assert version == "0005"
 
     # 幂等：再执行一次不报错
     run_migrations(_settings(db_path, tmp_path))

@@ -16,14 +16,17 @@ import itertools
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
-import yaml
 
+from ..core import call_journal
 from ..core.config import Settings
 from ..core.logging import get_logger
+from ..core.pricing import PriceSet, cost_for, price_for
+from ..core.pricing import load_price_table as _load_price_table
 from ..infra.http import build_http_client
 from ..providers import (
     API_KEY_ENV,
@@ -44,9 +47,10 @@ PRICE_TABLE_PATH = Path(__file__).resolve().parents[2] / "config" / "model_price
 PROBE_CACHE_TTL_SECONDS = 60.0
 RETRY_BACKOFF_SECONDS = 1.0
 CIRCUIT_COOLDOWN_SECONDS = 60.0
-TOKEN_BUDGET_PER_RUN = 200_000
+TOKEN_BUDGET_PER_RUN = 1_000_000
+# 单次运行最多保留多少条调用回执（超出只统计、不再追加明细）
+RECEIPT_LIMIT = 40
 
-_FALLBACK_PRICE: tuple[float, float] = (2.0, 8.0)
 
 # 当前运行的用量计（每个 run 一个）。
 #
@@ -71,6 +75,15 @@ class ChatResult:
     tool_calls: tuple[ToolCall, ...] = ()
     finish_reason: str = "stop"
     cost_cny: float = 0.0
+    # 输入的缓存拆分与本次计价（高峰/闲时、命中/未命中单价）：审计页据此解释这笔钱怎么来的
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
+    peak: bool = False
+    # 供应商回执：请求 id 是「真的打到了官方接口」的凭据，延迟用于排查慢调用
+    request_id: str = ""
+    latency_ms: int = 0
+    # 推理模型的私有推理流，原样透传给「思考过程」展开区，不参与回复
+    reasoning: str = ""
 
     @property
     def total_tokens(self) -> int:
@@ -82,8 +95,13 @@ class ChatResult:
             "model": self.model,
             "input_tokens": self.prompt_tokens,
             "output_tokens": self.completion_tokens,
+            "cache_hit_tokens": self.cache_hit_tokens,
+            "cache_miss_tokens": self.cache_miss_tokens,
+            "peak": self.peak,
             "total_tokens": self.total_tokens,
             "cost_cny": self.cost_cny,
+            "request_id": self.request_id,
+            "latency_ms": self.latency_ms,
         }
 
 
@@ -93,16 +111,23 @@ class UsageAccumulator:
 
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_hit_tokens: int = 0
+    cache_miss_tokens: int = 0
     cost_cny: float = 0.0
     calls: int = 0
     by_provider: dict[str, dict[str, Any]] = field(default_factory=dict)
     # 单次运行 token 预算：由 Settings.model_token_budget 注入（默认沿用常量）
     budget: int = TOKEN_BUDGET_PER_RUN
+    # 每次外部调用的回执（provider / model / request_id / tokens / 延迟）。
+    # 只留最近 N 条：一次运行最多十来次调用，全留也不占地方，但别让它无限长。
+    receipts: list[dict[str, Any]] = field(default_factory=list)
 
     def add(self, result: ChatResult) -> None:
         self.calls += 1
         self.input_tokens += result.prompt_tokens
         self.output_tokens += result.completion_tokens
+        self.cache_hit_tokens += result.cache_hit_tokens
+        self.cache_miss_tokens += result.cache_miss_tokens
         self.cost_cny = round(self.cost_cny + result.cost_cny, 6)
         key = f"{result.provider}:{result.model}"
         bucket = self.by_provider.setdefault(
@@ -113,13 +138,35 @@ class UsageAccumulator:
                 "calls": 0,
                 "input_tokens": 0,
                 "output_tokens": 0,
+                "cache_hit_tokens": 0,
+                "cache_miss_tokens": 0,
                 "cost_cny": 0.0,
             },
         )
         bucket["calls"] = int(bucket["calls"]) + 1
         bucket["input_tokens"] = int(bucket["input_tokens"]) + result.prompt_tokens
         bucket["output_tokens"] = int(bucket["output_tokens"]) + result.completion_tokens
+        bucket["cache_hit_tokens"] = int(bucket["cache_hit_tokens"]) + result.cache_hit_tokens
+        bucket["cache_miss_tokens"] = int(bucket["cache_miss_tokens"]) + result.cache_miss_tokens
         bucket["cost_cny"] = round(float(bucket["cost_cny"]) + result.cost_cny, 6)
+        if len(self.receipts) < RECEIPT_LIMIT:
+            self.receipts.append(
+                {
+                    "provider": result.provider,
+                    "model": result.model,
+                    "request_id": result.request_id,
+                    # 没有 request_id 说明对面不是官方接口（或自建网关没透传），
+                    # 界面上要能看出来这一笔「对不上账」
+                    "verified": bool(result.request_id),
+                    "input_tokens": result.prompt_tokens,
+                    "output_tokens": result.completion_tokens,
+                    "cache_hit_tokens": result.cache_hit_tokens,
+                    "cache_miss_tokens": result.cache_miss_tokens,
+                    "peak": result.peak,
+                    "cost_cny": result.cost_cny,
+                    "latency_ms": result.latency_ms,
+                }
+            )
 
     @property
     def total_tokens(self) -> int:
@@ -129,10 +176,15 @@ class UsageAccumulator:
         return {
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,
+            "cache_hit_tokens": self.cache_hit_tokens,
+            "cache_miss_tokens": self.cache_miss_tokens,
             "total_tokens": self.total_tokens,
             "cost_cny": self.cost_cny,
             "calls": self.calls,
             "by_provider": list(self.by_provider.values()),
+            # 逐次回执：审计页据此显示请求 id，用来和供应商控制台对账
+            "calls_detail": list(self.receipts),
+            "verified_calls": sum(1 for item in self.receipts if item.get("verified")),
             "budget": self.budget,
             "currency": "CNY",
         }
@@ -161,20 +213,8 @@ class ModelUnavailableError(RuntimeError):
 
 
 def load_price_table(path: Path | None = None) -> dict[str, Any]:
-    """读取价格表；文件缺失/格式错误时退回内置保守价格，不影响主链路。"""
-    target = path or PRICE_TABLE_PATH
-    try:
-        raw = target.read_text(encoding="utf-8")
-        data = yaml.safe_load(raw)
-    except (OSError, yaml.YAMLError) as exc:
-        logger.warning(
-            "价格表读取失败，使用内置价格 path=%s error=%s",
-            target,
-            exc,
-            extra={"event": "price_table_fallback"},
-        )
-        return {}
-    return data if isinstance(data, dict) else {}
+    """读取价格表（委托 core.pricing：按 mtime 缓存，改价不用重启）。"""
+    return _load_price_table(path)
 
 
 @dataclass(frozen=True)
@@ -202,7 +242,9 @@ class ModelRouter:
         self.settings = settings
         self._http_factory = http_client_factory
         self._providers: dict[str, ModelProvider] = dict(providers or {})
-        self._prices = load_price_table() if price_table is None else price_table
+        # None = 跟随 backend/config/model_prices.yaml（每次按 mtime 取最新）；
+        # 测试/灰度传入固定表时用传入的那份。
+        self._prices = price_table
         self._retry_backoff = max(0.0, retry_backoff_seconds)
         self._probe_ttl = max(0.0, probe_cache_ttl)
         self._probe_cache: dict[str, tuple[bool, str, float]] = {}
@@ -331,12 +373,18 @@ class ModelRouter:
         messages: list[dict[str, Any]],
         *,
         provider: str | None = None,
-        max_tokens: int = 800,
+        max_tokens: int | None = None,
         temperature: float = 0.3,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
+        purpose: str = "engine",
     ) -> ChatResult:
-        """显式 provider：只调该供应商；否则走 fallback 链。"""
+        """显式 provider：只调该供应商；否则走 fallback 链。
+
+        `purpose` 只影响账本归类（engine / reading / probe / title …），
+        不改变调用行为。账本是按「谁花的钱」分组的，缺了它所有开销都会
+        被算到主循环头上。
+        """
         if provider:
             instance = self._provider(provider)
             if instance is None or not instance.configured:
@@ -352,6 +400,7 @@ class ModelRouter:
                     tool_choice=tool_choice,
                     temperature=temperature,
                     max_tokens=max_tokens,
+                    purpose=purpose,
                 )
             except ProviderError as exc:
                 raise ModelUnavailableError(
@@ -364,6 +413,7 @@ class ModelRouter:
             tool_choice=tool_choice,
             temperature=temperature,
             max_tokens=max_tokens,
+            purpose=purpose,
         )
 
     async def chat_with_tools(
@@ -373,7 +423,8 @@ class ModelRouter:
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | None = "auto",
         temperature: float = 0.3,
-        max_tokens: int = 800,
+        max_tokens: int | None = None,
+        purpose: str = "engine",
     ) -> ChatResult:
         """按 fallback 链调用，返回首次成功的结果；全部失败抛 ModelUnavailableError。"""
         self._attempts = []
@@ -396,6 +447,7 @@ class ModelRouter:
                 tool_choice=tool_choice,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                purpose=purpose,
             )
             if result is not None:
                 self._preferred = instance.name
@@ -425,7 +477,11 @@ class ModelRouter:
             self._probe_cache[name] = (result[0], result[1], now)
             return result
         try:
-            ok, reason = await instance.probe()
+            token = call_journal.bind_purpose("probe")
+            try:
+                ok, reason = await instance.probe()
+            finally:
+                call_journal.reset(token)
         except Exception as exc:  # 探测绝不冒泡
             ok, reason = False, str(exc)[:200]
         self._probe_cache[name] = (ok, reason, now)
@@ -485,7 +541,9 @@ class ModelRouter:
                 {"role": "system", "content": "你是严谨的中文办公写作助手。"},
                 {"role": "user", "content": prompt},
             ],
-            max_tokens=self.settings.model_max_tokens,
+            # 0 当「不限制」：settings.model_max_tokens 的 0 是「不带这个字段」，
+            # 不能原样传下去——`max_tokens=0` 会被供应商当成「不要输出」。
+            max_tokens=self.settings.model_max_tokens or None,
         )
         if not result.text:
             raise RuntimeError("模型返回空正文")
@@ -527,20 +585,43 @@ class ModelRouter:
         tools: list[dict[str, Any]] | None,
         tool_choice: str | None,
         temperature: float,
-        max_tokens: int,
+        max_tokens: int | None,
+        purpose: str = "engine",
     ) -> ChatResult:
-        result = await provider.chat(
-            messages,
-            tools=tools,
-            tool_choice=tool_choice,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
+        started = time.perf_counter()
+        # 用途打在 ContextVar 上：真正记账的是 provider 那一层（它才知道
+        # 「这次请求到底发出去了没有、发了几次」），而它不该关心这是主循环
+        # 还是标题生成——那是上层的语义。
+        token = call_journal.bind_purpose(purpose)
+        try:
+            result = await provider.chat(
+                messages,
+                tools=tools,
+                tool_choice=tool_choice,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+        finally:
+            call_journal.reset(token)
+        latency_ms = int((time.perf_counter() - started) * 1000)
+        if not result.request_id:
+            # 官方接口都会回 id。没有 id 多半是自建网关/代理把回执吃掉了——
+            # 调用本身可能还是真的，但「拿什么去控制台对账」就没了，记一条告警。
+            logger.warning(
+                "模型响应缺少 request id provider=%s model=%s（无法与供应商控制台对账）",
+                provider.name,
+                result.model or provider.model,
+                extra={"event": "model_call_unverified", "provider": provider.name},
+            )
+        price = self.price_for(result.model or provider.model, provider.name)
         cost = self.estimate_cost(
             result.model or provider.model,
             provider.name,
             result.prompt_tokens,
             result.completion_tokens,
+            cache_hit_tokens=result.cache_hit_tokens,
+            # 0 当「没给」处理：供应商没回这字段时，未命中数按 prompt-hit 推，别把输入算成免费
+            cache_miss_tokens=result.cache_miss_tokens or None,
         )
         chat_result = ChatResult(
             text=result.text,
@@ -551,21 +632,30 @@ class ModelRouter:
             tool_calls=result.tool_calls,
             finish_reason=result.finish_reason,
             cost_cny=cost,
+            cache_hit_tokens=result.cache_hit_tokens,
+            cache_miss_tokens=result.cache_miss_tokens,
+            peak=price.peak,
+            request_id=result.request_id,
+            latency_ms=latency_ms,
+            reasoning=result.reasoning,
         )
         meter = self.current_usage()
         meter.add(chat_result)
         logger.info(
-            "模型调用成功 provider=%s model=%s tokens=%d+%d cost=%s calls=%d",
+            "模型调用成功 provider=%s model=%s request_id=%s tokens=%d+%d cost=%s latency=%dms calls=%d",
             chat_result.provider,
             chat_result.model,
+            chat_result.request_id or "-",
             chat_result.prompt_tokens,
             chat_result.completion_tokens,
             chat_result.cost_cny,
+            chat_result.latency_ms,
             meter.calls,
             extra={
                 "event": "model_call",
                 "provider": chat_result.provider,
                 "model": chat_result.model,
+                "request_id": chat_result.request_id,
             },
         )
         return chat_result
@@ -578,7 +668,8 @@ class ModelRouter:
         tools: list[dict[str, Any]] | None,
         tool_choice: str | None,
         temperature: float,
-        max_tokens: int,
+        max_tokens: int | None,
+        purpose: str = "engine",
     ) -> ChatResult | None:
         """单供应商重试策略：限流/超时类重试 1 次；鉴权/5xx/格式异常立即切换。"""
         for attempt in range(2):
@@ -590,6 +681,7 @@ class ModelRouter:
                     tool_choice=tool_choice,
                     temperature=temperature,
                     max_tokens=max_tokens,
+                    purpose=purpose,
                 )
             except ProviderError as exc:
                 self._attempts.append(
@@ -611,8 +703,20 @@ class ModelRouter:
                 if exc.category == ErrorCategory.AUTH:
                     self._open_circuit(provider.name)
                     return None
-                if attempt == 0 and exc.retryable:
-                    if self._retry_backoff > 0:
+                # `BAD_FORMAT` 也重试一次，尽管它不是「服务端忙」。
+                #
+                # tool_calls 的 arguments 是模型逐字生成的 JSON，写坏一次（中文引号
+                # 混进键名、少个逗号、被预算从中间切开）跟网络抖一样常见。两边代价
+                # 完全不对等：重试一次=input 基本全命中缓存、约 0.006 元；直接放弃
+                # =整个 run 作废，前面所有输出白花，用户还得把需求重说一遍。
+                #
+                # 重试时**原样重发，不插任何「你刚才写错了」的提示**——插一句话会让
+                # 整段前缀失效，一次重试的钱从 0.006 跳到 0.05，正好抵消了重试的意义。
+                # 也因为原样重发，这里不退避：格式抖动不是服务端压力，等 1 秒没用。
+                if attempt == 0 and (
+                    exc.retryable or exc.category == ErrorCategory.BAD_FORMAT
+                ):
+                    if exc.category != ErrorCategory.BAD_FORMAT and self._retry_backoff > 0:
                         await asyncio.sleep(self._retry_backoff)
                     continue
                 return None
@@ -624,31 +728,40 @@ class ModelRouter:
         provider: str,
         prompt_tokens: int,
         completion_tokens: int,
+        *,
+        cache_hit_tokens: int = 0,
+        cache_miss_tokens: int | None = None,
+        at: datetime | None = None,
     ) -> float:
-        input_price, output_price = self.price_for(provider, model)
-        cost = (
-            prompt_tokens / 1_000_000 * input_price + completion_tokens / 1_000_000 * output_price
-        )
-        return round(cost, 6)
+        """按官方口径（分时 + 缓存分级）估算一次调用的钱。
 
-    def price_for(self, provider: str, model: str) -> tuple[float, float]:
-        """返回 (输入单价, 输出单价)，单位：元 / 百万 tokens。"""
-        table = self._prices if isinstance(self._prices, dict) else {}
-        default = table.get("default")
-        fallback = _price_pair(default) or _FALLBACK_PRICE
-        providers = table.get("providers")
-        if not isinstance(providers, dict):
-            return fallback
-        entry = providers.get(provider)
-        if not isinstance(entry, dict):
-            return fallback
-        models = entry.get("models")
-        if isinstance(models, dict):
-            pair = _price_pair(models.get(model))
-            if pair:
-                return pair
-        pair = _price_pair(entry.get("default"))
-        return pair or fallback
+        `cache_miss_tokens` 缺省时按「输入全部未命中」算——这是上限，宁可高估也不低报。
+        """
+        hit = max(0, cache_hit_tokens)
+        miss = (
+            max(0, cache_miss_tokens)
+            if cache_miss_tokens is not None
+            else max(0, prompt_tokens - hit)
+        )
+        return cost_for(
+            provider,
+            model,
+            cache_hit_tokens=hit,
+            cache_miss_tokens=miss,
+            output_tokens=completion_tokens,
+            at=at,
+            table=self._price_book(),
+        )
+
+    def price_for(self, provider: str, model: str, *, at: datetime | None = None) -> PriceSet:
+        """某供应商某模型在 at 时刻的单价（元 / 百万 tokens，含高峰/闲时与缓存档位）。"""
+        return price_for(provider, model, at=at, table=self._price_book())
+
+    def _price_book(self) -> dict[str, Any]:
+        # 构造时传了 price_table（测试）就用它；否则每次跟文件走，改价不用重启
+        if isinstance(self._prices, dict):
+            return self._prices
+        return load_price_table()
 
     def _circuit_open(self, name: str) -> bool:
         until = self._circuit_open_until.get(name)
@@ -667,15 +780,6 @@ class ModelRouter:
             CIRCUIT_COOLDOWN_SECONDS,
             extra={"event": "provider_circuit_open", "provider": name},
         )
-
-
-def _price_pair(value: Any) -> tuple[float, float] | None:
-    if not isinstance(value, dict):
-        return None
-    try:
-        return float(value.get("input", 0.0)), float(value.get("output", 0.0))
-    except (TypeError, ValueError):
-        return None
 
 
 def summarize_exception(exc: Exception) -> dict[str, Any]:

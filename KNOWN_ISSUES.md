@@ -2,7 +2,11 @@
 
 > 计划书 9.3「最小质量体系」要求所有未修问题记录在此，D9 前完成。
 > 每条格式：**现象 → 影响 → 绕过方式**。演示前先读一遍。
-> 最后更新：2026-10-23（V2.1 B5）
+> 最后更新：2026-11-07（补入意图三层重构后的现状；文档总索引见 [docs/README.md](docs/README.md)）
+
+> **怎么读这份文件**：上面的汇总表是**唯一权威**。正文里第 7、13、14、15、18、19 条
+> 保留的是当时的问题描述，结论已经写在汇总表里（多数是「已解决」），不要拿正文当现状读。
+> 判断一条问题是否还在，只看汇总表那一行的状态列。
 
 ## 汇总
 
@@ -29,6 +33,8 @@
  | 19 | ~~前端覆盖率 < 60%~~ **已闭环（72.05%）** | DoD 工程第 13 条已达标 | — | 保留条目记录历史与门槛口径 |
 | 20 | pip-audit 本机无法运行 | 本机缓存目录权限错误，依赖漏洞未本地验证 | 有（CI security job 执行；本机可设 PIP_AUDIT_CACHE_DIR） | CI 验证 |
 | 21 | Playwright 依赖本机 Chrome | 无 Chrome 环境无法跑 E2E | 有（`channel: 'chrome'`；CI nightly 安装 chromium） | CI nightly |
+| 22 | 用户级 `PYTHONHOME` 劫持 venv 标准库 | `.venv` 的 python 直接崩在 `import re`（`SRE module mismatch`），后端起不来 | 已解决（2026-11-08 删除该用户变量，实测干净环境启动 + health 200） | — |
+| 23 | 会议转写默认用 `base` 模型（145MB，约 4 倍实时） | 同音字会错（实测「客户验收」→「客户厌收」、「交付经理」→「交付经历」），专有名词不稳 | 有（`ASR_MODEL=small` / `medium` 更准，代价是更慢、模型更大；`ASR_MAX_MINUTES` 控上限） | 按机器与场景调默认档位 |
 
 ---
 
@@ -163,7 +169,10 @@
 - **现状**：8000 真实模式（DeepSeek）单次 smoke PASS：`run.started.mode=real` → 自主工具调用
   （`file.read` / `doc.generate_report`）→ `approval.required` → 批准 → `run.completed`
   （tokens≈14.8k，成本≈¥0.036）→ DOCX 下载可打开。
-- **仍缺**：千问/GLM 未逐一实测；长任务、限流、超时降级的真实场景未压测。
+- **2026-11-07 补充**：真实链路已多次复测，覆盖「商量不落盘」（只读 + 给方案 + 问一句，零产物）、
+  「拍板才生成」（读 + 生成 + 交代未确认数据）、「无动作词追问」（能读到文件）三类。
+- **仍缺**：千问/GLM 未逐一实测（千问 Key 尚未配置，配置方式见 `.env` 的 `DASHSCOPE_API_KEY`
+  或设置页「添加 Key」）；长任务、限流、超时降级的真实场景未压测。
 - **纪律**：不读取、不打印、不提交 `.env`；CI secret scan 排除 `.env`，只扫 git 跟踪文件。
 
 ## 17. 缺 backend/uv.lock（pyyaml 已修复）
@@ -212,4 +221,48 @@
 - **绕过**：CI 的 nightly e2e job 使用 `npx playwright install --with-deps chromium` 并去掉 channel
   依赖（job 内会安装浏览器）；本地无 Chrome 时安装 Chromium 或改为 headless chromium project。
 
+## 22. 用户级 `PYTHONHOME` 劫持 venv 标准库（环境问题）
 
+- **现象**：`.venv\Scripts\python.exe -m uvicorn ...` 立刻退出，堆栈里是 `E:\lib\re\__init__.py`
+  这类**不在 `.venv` 内**的路径，最后一行 `assert _sre.MAGIC == MAGIC` → `AssertionError: SRE module mismatch`。
+- **原因**：`setx` 留下了一条用户变量 `PYTHONHOME=E:\`（指向另一个 Python 的安装根）。它的优先级高于
+  venv 自己的 `pyvenv.cfg`，解释器于是拿 A 版本的二进制配 B 版本的标准库，版本一对不上就崩在 `import re`。
+- **影响**：所有手动启动方式（cmd 里直接敲、IDE 终端）都会失败；前端 5173 随之刷一排
+  `ECONNREFUSED 127.0.0.1:8000`、页面顶部显示「还没连上本地服务」——都是连带反应，不是前端坏了。
+- **绕过**：`启动开发模式.cmd` / `启动 Office Agent.cmd` 开头已 `set "PYTHONHOME="`，用它们启动即可；
+  手动启动时先在同一窗口执行 `set PYTHONHOME=`（`make` 里对应 `unexport PYTHONHOME`）。
+- **根治**：`setx PYTHONHOME ""` 后重开窗口，或「系统属性 → 环境变量 → 用户变量」里删除该条。
+- **排查口径**：`echo %PYTHONHOME%` 有值即中招；`python -c "import sys; print(sys.path)"` 里出现
+  非 `.venv`、非 `%LOCALAPPDATA%\Programs\Python` 的 Lib 路径同样可疑。
+- **本机处理记录（2026-11-08）**：`E:\` 根目录装的是 **Python 3.11.9**，而 `.venv` 是 **3.13.14**，
+  把 `PYTHONHOME` 指到 `E:\` 等于让 3.13 去读 3.11 的 `Lib`。已删除该用户变量；
+  验证 `E:\python.exe` 脱离 `PYTHONHOME` 仍可用（`sys.prefix` 由 exe 位置推导，不需要这个变量），
+  并实测干净环境启动后端：`/api/v1/health` → 200。
+
+
+## 23. 会议转写的准确率取决于本地模型档位（能力边界）
+
+- **现象**：默认 `ASR_MODEL=base`（约 145MB，CPU 上约 4 倍实时）转 30 秒会议录音，
+  语义与时间轴都对，但同音字会错：实测「客户验收」被听成「客户厌收」、「交付经理」
+  被听成「交付经历」；人名（张伟/李娜）与数字（82%、11 月 15 日）正常。
+- **影响**：转写稿可以直接当素材喂给模型写纪要（模型能靠上下文纠正一部分），但**不适合
+  直接贴进对外的正式文件**，仍要人过一眼。
+- **绕过**：`ASR_MODEL=small`（约 460MB，约 1.7 倍实时）或 `medium` 明显更准，机器慢就
+  用 `base`；`ASR_LANGUAGE=en` 可切换语种（非中文时不加简体提示、不做繁简转换）。
+- **不做的事**：不引入云端 ASR（音频要出本机，和「素材只写本机目录」的调性冲突），
+  也不对结果做二次大模型润色（会把「客户原话」改成「模型以为的意思」，纪要最怕这个）。
+- **观察口径**：`/api/v1/health` 的 `media.asr_model` 就是当前档位；识别结果的
+  `media.meta` 里有 `model` / `duration` / `segments`，报问题时带上这三项。
+
+## 24. 会议视频只用音轨，画面里的字不会被识别（设计边界）
+
+- **现象**：一段带 PPT 录屏的会议 mp4，转写结果只有人说的话；屏幕上打的关键数字、
+  决议列表里的条目**不会出现**。视频再短也一样。
+- **为什么这么做**：会议视频要的是「谁说了什么」，抽画面做 OCR 会把幻灯片上的标题、
+  页脚、水印混进正文，模型会当成发言内容引用，纪要反而更乱。要读图上的字，请把那一页
+  单独截图，按图片上传（两条素材可以同时挂在一个会话里）。
+- **另一个边界**：**没有音轨的视频**（录屏忘开麦、只导出画面）现在会直接报
+  「这个视频里没有音轨」，不可重试 —— 这不是 bug，重试一百次也还是没有声音。
+- **观察口径**：识别结果的 `media.meta.source` 会写 `video` 或 `audio`，
+  `media.meta.audio_codec` 是实际解到的音轨编码（`aac` / `pcm_s16le` …）；
+  转写失败时带上这两个值，能快速区分「文件没音轨」和「编码解不开」。

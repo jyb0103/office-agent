@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "office-agent-backend"
-version = "0.2.0"
+version = "0.3.0"
 description = "Office Agent MVP backend (V2.1 layered)"
 requires-python = ">=3.13"
 dependencies = [
@@ -22,6 +22,45 @@ dependencies = [
     "httpx>=0.27",
     "pyyaml>=6.0",
 ]
+
+# 可选：图片 OCR 与会议录音/视频转写。不打进默认依赖，是因为模型与推理框架
+# 加起来几百 MB（onnxruntime + ctranslate2 + whisper 模型），只用文档的用户
+# 不该为它付安装体积。装了才有识别能力，没装时健康检查会如实报 false，
+# 界面上传图片会提示「识别组件未安装」而不是静默失败。
+#   pip install -e "backend[media]"
+[project.optional-dependencies]
+media = [
+    "pillow>=10.0",              # 图片解码校验（上传时就验，不靠扩展名）
+    "rapidocr>=3.4",             # PP-OCR 中文模型，随 wheel 附带、离线可用（Paddle 装不上时的兜底）
+    "onnxruntime>=1.20",
+    "faster-whisper>=1.2",       # CTranslate2 版 whisper，CPU int8 跑得动
+    # 锁 15.x：19.x 与 faster-whisper 的 metadata_errors 参数不兼容，
+    # 14.4 没有 py3.13 wheel，15.1 是唯一两边都满足的版本
+    "av==15.1.0",
+    "imageio-ffmpeg>=0.6",       # 自带 ffmpeg 二进制：剪视频/抽帧不依赖系统 PATH
+    "opencc-python-reimplemented>=0.1.7",  # 繁转简（whisper 中文常吐繁体）
+]
+# 首选识别引擎。单独一组而不是塞进 media：paddlepaddle 的 Windows wheel 约 105MB，
+# 而且首次使用要联网下模型，离线环境硬装会让 `pip install -e "backend[media]"` 直接失败。
+# 装了它 OCR_ENGINE=auto 就会优先用它（PP-OCRv5/v6，中文与小字明显更准）。
+#   pip install -e "backend[media,ocr-paddle]"
+ocr-paddle = [
+    "paddlepaddle>=3.0",         # 3.3.1 起有 cp313 win_amd64 wheel
+    "paddleocr>=3.0",            # 3.x 用 predict()，返回 rec_texts/rec_scores/rec_polys
+]
+
+[tool.setuptools.packages.find]
+# `backend/` 是扁平布局：app 是源码包，data/ 与 config/ 只是运行时资源目录
+# （desktop_package.json / model_prices.yaml），并不是可分发的 Python 包。
+# 不写这条规则时 setuptools 会看到三个顶层目录、判定「无法确定该收哪个」，
+# 直接拒绝构建 —— 表现为 `pip install -e "backend[media]"` 在
+# "Getting requirements to build editable" 这一步就退出。
+include = ["app*"]
+
+[tool.setuptools.package-data]
+# 技能说明与提示词都是 .md，setuptools 默认只收 .py；不打进包里，
+# 装成 wheel 后 `skills/SKILL.md` 与 `prompts/packs/*.md` 会缺失。
+app = ["**/*.md", "evals/*.json", "infra/db/migrations/*.mako"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -48,6 +87,10 @@ exclude_lines = ["pragma: no cover", "if TYPE_CHECKING:", 'raise NotImplementedE
 line-length = 100
 target-version = "py313"
 src = ["app", "tests"]
+# 技能目录里是随技能一起分发的第三方/开源脚本（含它们自带的 tests 与演示代码），
+# 不按本仓库的规范要求：一跑就是 300+ 条 assert/subprocess/复数声明告警，
+# 把真正需要看的自研代码问题淹掉了。只排除这两个运行时资源目录。
+extend-exclude = ["app/skills", "app/skills_catalog"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "S", "RUF"]

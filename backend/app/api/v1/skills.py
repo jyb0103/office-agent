@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, File, Request, UploadFile, status
@@ -11,8 +12,11 @@ from ...services.skill_drafter import draft_skill as draft_skill_doc
 from ..deps import ContainerDep
 from .schemas import (
     SkillCatalogOut,
+    SkillDetailOut,
     SkillDraftIn,
     SkillDraftOut,
+    SkillGithubImportIn,
+    SkillGithubImportOut,
     SkillInstallOut,
     SkillListOut,
     SkillPatchIn,
@@ -54,6 +58,48 @@ async def install_skill_from_catalog(
 ) -> dict[str, Any]:
     result = container.skills.install_from_catalog(skill_id)
     return {"trace_id": request.state.trace_id, **result}
+
+
+@router.get(
+    "/skills/catalog/{slug}/detail",
+    response_model=SkillDetailOut,
+    summary="技能库条目详情（元信息 + 正文）",
+    responses={404: {"description": "技能库里没有这个技能"}},
+)
+async def skill_catalog_detail(
+    slug: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    return {"trace_id": request.state.trace_id, **container.skills.catalog_detail(slug)}
+
+
+@router.get(
+    "/skills/{skill_id}/detail",
+    response_model=SkillDetailOut,
+    summary="已安装技能详情（元信息 + 正文）",
+    responses={404: {"description": "技能不存在"}},
+)
+async def skill_detail(
+    skill_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    return {"trace_id": request.state.trace_id, **container.skills.skill_detail(skill_id)}
+
+
+@router.get(
+    "/skills/audit",
+    summary="逐个技能过准入闸门：结构 / 调用条件 / 能力边界 / 验收标准 / 质量分",
+)
+async def audit_skills(request: Request, container: ContainerDep) -> dict[str, Any]:
+    reports = container.skills.audit_all()
+    return {
+        "trace_id": request.state.trace_id,
+        "skills": reports,
+        "summary": {
+            "total": len(reports),
+            "pass": sum(1 for item in reports if item["verdict"] == "pass"),
+            "warn": sum(1 for item in reports if item["verdict"] == "warn"),
+            "fail": sum(1 for item in reports if item["verdict"] == "fail"),
+        },
+    }
 
 
 @router.patch(
@@ -105,7 +151,46 @@ async def import_skill(
     request: Request, container: ContainerDep, file: UploadFile = File(...)
 ) -> dict[str, Any]:
     data = await file.read()
-    result = container.skills.import_skill(file.filename or "SKILL.md", data)
+    # 读盘 + 解析 + 写盘都是同步的，放线程池跑：直接在这里调会把事件循环占住，
+    # 同一时刻的 SSE 心跳与别的请求都得排队等这个 SKILL.md 落盘。
+    result = await asyncio.to_thread(
+        container.skills.import_skill, file.filename or "SKILL.md", data
+    )
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.get(
+    "/skills/trash",
+    summary="技能回收站：被删除、仍可恢复的技能目录",
+)
+def list_skill_trash(request: Request, container: ContainerDep) -> dict[str, Any]:
+    return {
+        "trace_id": request.state.trace_id,
+        "skills": container.skills.list_skill_trash(),
+    }
+
+
+@router.post(
+    "/skills/trash/{entry_id}/restore",
+    summary="从技能回收站恢复（目标同名时拒绝覆盖）",
+    responses={404: {"description": "回收站里没有该技能"}, 409: {"description": "同名技能已存在"}},
+)
+def restore_skill_trash(
+    entry_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.skills.restore_skill_from_trash(entry_id)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.delete(
+    "/skills/trash/{entry_id}",
+    summary="彻底删除技能回收站条目（不可恢复）",
+    responses={404: {"description": "回收站里没有该技能"}},
+)
+def purge_skill_trash(
+    entry_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = container.skills.purge_skill_from_trash(entry_id)
     return {"trace_id": request.state.trace_id, **result}
 
 
@@ -113,8 +198,36 @@ async def import_skill(
     "/skills/{skill_id}",
     summary="删除技能（目录挪进 app/skills/.trash，可人工捞回）",
 )
-async def delete_skill(skill_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
+def delete_skill(skill_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
     result = container.skills.delete_skill(skill_id)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post(
+    "/skills/github",
+    response_model=SkillGithubImportOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="从 GitHub 仓库导入开源技能（先过准入审查再落盘）",
+    responses={
+        400: {"description": "仓库地址不合法"},
+        404: {"description": "仓库里没有 SKILL.md，或没有指定的技能"},
+    },
+)
+def import_skill_from_github(
+    body: SkillGithubImportIn, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    """把 GitHub 上的开源 Agent Skill 拉进来。
+
+    技能正文会进运行时提示词，等于让外部作者的话对 agent 发号施令，
+    所以**先审查后入库**：审查结论里带出具体意见（危险指令、越权话术、
+    保留名、正文体量），由人决定要不要留。
+    """
+    result = container.skills.import_from_github(
+        body.repo,
+        skill=body.skill,
+        target=body.target,
+        install=body.install,
+    )
     return {"trace_id": request.state.trace_id, **result}
 
 

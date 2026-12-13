@@ -38,7 +38,7 @@ def test_models_default_names_per_provider_and_registration_override(client: htt
     qwen = _model(client, "env:qwen")
     glm = _model(client, "env:glm")
     openai = _model(client, "env:openai")
-    assert deepseek["model"] == "deepseek-chat"
+    assert deepseek["model"] == "deepseek-flash"
     assert qwen["model"] == "qwen-plus"
     assert glm["model"] == "glm-4-plus"
     assert openai["model"] == "gpt-4o-mini"
@@ -109,14 +109,8 @@ def test_run_records_actual_provider_and_usage(client: httpx.Client):
         f"{PREFIX}/threads/{thread_id}/runs/stream",
         json={"message": "写一份周报", "mode": "mock"},
     ) as response:
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
+        events = read_sse(response.iter_lines(), stop_at="run.completed")
         run_id = events[0][1]["run_id"]
-        client.post(
-            f"{PREFIX}/threads/{thread_id}/approvals/{events[-1][1]['approval_id']}",
-            json={"decision": "approved"},
-        )
-        events += read_sse(lines)
     completed = events[-1][1]
     assert completed["status"] == "completed"
 

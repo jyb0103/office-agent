@@ -94,6 +94,9 @@ async def stream_run(
     message = (body.message or "").strip()
     if not message:
         raise AppError(ErrorCode.BAD_REQUEST, "message 不能为空")
+    # 门禁必须在开流之前查：start() 是异步生成器，等它抛错时响应头已发出，
+    # 用户只会看到连接断掉，连一句「还没配模型」都收不到
+    container.runs.ensure_model_ready(body.mode)
     if body.project_id:
         # 先校验项目存在（目录被移走时给明确 404，而不是等运行到一半才失败）
         container.projects.get(body.project_id)
@@ -109,6 +112,7 @@ async def stream_run(
             project_files=body.project_files,
             approval_mode=body.approval_mode,
             attachment_ids=body.attachment_ids,
+            doc_style=body.doc_style,
         ),
         request.state.trace_id,
     )
@@ -169,6 +173,7 @@ async def cancel_run(run_id: str, request: Request, container: ContainerDep) -> 
 )
 async def retry_run(run_id: str, request: Request, container: ContainerDep) -> StreamingResponse:
     target = container.runs.retry_message(run_id)
+    container.runs.ensure_model_ready()
     return _sse_response(
         container.runs.start(
             target.thread_id,

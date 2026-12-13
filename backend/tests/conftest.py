@@ -45,7 +45,10 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         openai_api_key="test-openai-key",
         approval_rules="doc.generate_report,file.delete,code.run_python",
         approval_timeout_seconds=3,
+        # 测试不读仓库里的 frontend/dist：有没有构建过不该影响接口断言。
+        serve_frontend=False,
         database_url=f"sqlite:///{root / 'app.db'}",
+        env_path=str(root / ".env"),
         upload_dir=str(root / "uploads"),
         artifact_dir=str(root / "artifacts"),
         trash_dir=str(root / "trash"),
@@ -65,6 +68,13 @@ def data_dir(settings: Settings) -> Path:
 
 @pytest.fixture(scope="session")
 def app(settings: Settings):
+    # 兜底断言：测试绝不能连仓库里的生产库。
+    # 那里存着用户真实的 engine / mock_mode / 模型 Key 引用，一次
+    # `PUT /settings` 就会把「现在用哪个模型」改掉，而跑测试的人毫无察觉——
+    # 表现就是「我明明切成 mock 了，跑完测试又开始烧钱」。
+    assert "data/app.db" not in settings.database_url.replace("\\", "/"), (
+        f"测试连到了生产库：{settings.database_url}"
+    )
     return create_app(settings)
 
 
@@ -81,10 +91,32 @@ def base_url(app) -> Iterator[str]:
             break
         time.sleep(0.05)
     assert server.started, "uvicorn 未能启动"
+    # 出厂默认是「插件与技能全部未启用」。集成测试要覆盖完整能力面，先全开；
+    # 开关本身的行为由 test_tool_service / test_skills_manage 自己摆。
+    container = app.state.container
+    for name in container.tools.registry.names():
+        container.tools.set_enabled(name, True)
+    if container.skills.runtime is not None:
+        for name in list(container.skills.runtime.skills):
+            container.skills.set_enabled(name, True)
     port = server.servers[0].sockets[0].getsockname()[1]
     yield f"http://127.0.0.1:{port}"
     server.should_exit = True
     thread.join(timeout=10)
+
+
+@pytest.fixture(autouse=True)
+def tools_all_on() -> Iterator[None]:
+    """单测基线：全局注册表全开。
+
+    `REGISTRY` 是模块级单例，app 一旦启动就会按 `tools.disabled` 把它切成
+    「全部未启用」；而注册类单测（test_tools / test_code_tool / …）验证的是
+    「工具注册进来了」，不该被出厂开关连坐。启停行为本身有独立单测守着。
+    """
+    from app.tools.registry import REGISTRY
+
+    REGISTRY.set_disabled(set())
+    yield
 
 
 @pytest.fixture()
@@ -101,5 +133,19 @@ def thread(client: httpx.Client) -> dict:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """清理 pytest basetemp，保证仓库根/后端目录无残留。"""
+    """清理 pytest basetemp，保证仓库根/后端目录无残留。
+
+    本进程的目录直接删；兄弟目录只带走 24 小时前的——`Ctrl+C` 或超时被杀时
+    这个钩子根本不会跑，只靠"结束时删自己"仍会攒出几十个 `pid*` / `matrix*`
+    （实测堆到 150 个目录、5.9 万个文件、1.09 GB）。留一天是为了不误删
+    另一个正在并发跑的测试进程的目录。
+    """
+    root = _SESSION_TMP.parent
     shutil.rmtree(_SESSION_TMP, ignore_errors=True)
+    cutoff = time.time() - 24 * 3600
+    for child in root.glob("*"):
+        try:
+            if child != _SESSION_TMP and child.is_dir() and child.stat().st_mtime < cutoff:
+                shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            continue

@@ -31,7 +31,7 @@ export function ServiceDownBanner() {
       role="status"
       aria-live="polite"
       data-testid="service-down-banner"
-      className="rise-in fixed left-1/2 z-40 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-card border border-warn-line bg-warn-soft px-3.5 py-3 text-ink shadow-pop"
+      className="banner-in fixed left-1/2 z-40 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-card border border-warn-line bg-warn-soft px-3.5 py-3 text-ink shadow-pop"
       style={{ top: 'calc(var(--titlebar-h, 0px) + 12px)' }}
     >
       <div className="flex items-start gap-2.5">

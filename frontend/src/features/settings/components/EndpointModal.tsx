@@ -1,7 +1,7 @@
 /**
  * 「设置接口」弹窗：填供应商的 Base URL 与模型名。
  *
- * 为什么需要这个入口：WorkBuddy 这类模型没有公共默认地址（各家账号拿到的地址不一样），
+ * 为什么需要这个入口：有的模型没有公共默认地址（各家账号拿到的地址不一样），
  * 只给「添加 Key」的话，用户粘完 Key 还是不通，却看不出差在哪。这里把两件事分开：
  * 先把地址填对，再填 Key。
  *
@@ -54,7 +54,7 @@ export function EndpointModal({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" data-modal-close onClick={onClose}>
             取消
           </Button>
           <Button
@@ -106,7 +106,7 @@ export function EndpointModal({
           autoComplete="off"
           spellCheck={false}
           aria-label="模型名"
-          placeholder="workbuddy-chat"
+          placeholder="deepseek-chat"
           className={inputClass}
         />
       </label>

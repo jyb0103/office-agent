@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
   getArtifact: vi.fn(),
   artifactDownloadUrl: vi.fn(),
   artifactPreviewUrl: vi.fn(),
+  listThreadFiles: vi.fn(),
+  recognizeFile: vi.fn(),
   submitApproval: vi.fn(),
   cancelRun: vi.fn(),
   streamRun: vi.fn(),
@@ -77,9 +79,14 @@ vi.mock('../../artifacts', () => ({
     getArtifact: mocks.getArtifact,
     artifactDownloadUrl: mocks.artifactDownloadUrl,
     artifactPreviewUrl: mocks.artifactPreviewUrl,
+    listThreadFiles: mocks.listThreadFiles,
+    recognizeFile: mocks.recognizeFile,
   },
-  ACCEPTED_UPLOAD_EXTENSIONS: ['.docx', '.txt', '.pdf', '.xlsx'],
+  ACCEPTED_UPLOAD_EXTENSIONS: ['.docx', '.txt', '.pdf', '.xlsx', '.png', '.mp3'],
   MAX_UPLOAD_BYTES: 20 * 1024 * 1024,
+  // 图片 / 音视频走 200MB 那一档（与 shared/config 的 maxUploadMbForFile 同口径）
+  maxUploadBytesForFile: (filename: string) =>
+    /\.(png|jpe?g|mp3|m4a|wav|mp4|mov)$/i.test(filename) ? 200 * 1024 * 1024 : 20 * 1024 * 1024,
 }));
 
 vi.mock('../../runs', () => ({
@@ -161,7 +168,7 @@ beforeEach(() => {
   window.localStorage.clear();
   mocks.isMockMode.mockReturnValue(false);
   mocks.health.mockResolvedValue({
-    data: { mode: 'real', version: '0.2.0' },
+    data: { mode: 'real', version: '0.3.0' },
     traceId: 'tr-health',
   });
   mocks.listThreads.mockResolvedValue({
@@ -199,6 +206,12 @@ beforeEach(() => {
     traceId: 'tr-upload',
   });
   mocks.fetchPreviewText.mockResolvedValue('兜底预览');
+  // 默认「没有待识别的素材」：只有需要轮询的用例才改它，避免定时器漏到别的用例
+  mocks.listThreadFiles.mockResolvedValue({ data: { files: [] }, traceId: null });
+  mocks.recognizeFile.mockResolvedValue({
+    data: { artifact_id: 'a1', status: 'processing', media: null },
+    traceId: null,
+  });
   mocks.getArtifact.mockResolvedValue({ data: { sha256: 'sha-1', created_at: AT }, traceId: null });
   mocks.artifactDownloadUrl.mockImplementation((id: string) => `/dl/${id}`);
   mocks.artifactPreviewUrl.mockImplementation((id: string) => `/pv/${id}`);
@@ -218,10 +231,12 @@ describe('初始化', () => {
 
     await waitFor(() => expect(result.current.state.health.status).toBe('ok'));
     expect(result.current.state.health.mode).toBe('real');
-    expect(result.current.state.health.version).toBe('0.2.0');
+    expect(result.current.state.health.version).toBe('0.3.0');
     expect(result.current.state.sessions).toHaveLength(1);
     expect(result.current.state.sessionsMeta).toEqual({ page: 1, pageSize: 8, total: 1 });
     expect(result.current.state.sessionsStatus).toBe('ready');
+    // 左栏不再分页：首次加载就请求全量
+    expect(mocks.listThreads).toHaveBeenCalledWith({ all: true });
   });
 
   it('健康检查失败 → unreachable，不影响会话列表加载', async () => {
@@ -233,8 +248,26 @@ describe('初始化', () => {
     expect(result.current.state.sessionsStatus).toBe('ready');
   });
 
+  it('探活失败后自动重试，后端恢复时横幅状态回到 ok', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.health
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValue({
+        data: { mode: 'real', model: 'deepseek-flash', version: '0.3.0' },
+        traceId: null,
+      });
+    const { result } = renderHook(() => useWorkbench());
+
+    await waitFor(() => expect(result.current.state.health.status).toBe('unreachable'));
+    await vi.advanceTimersByTimeAsync(2600);
+
+    await waitFor(() => expect(result.current.state.health.status).toBe('ok'));
+    expect(mocks.health).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
+  });
+
   it('后端未告知 mode 时回落到本地 mock 判定', async () => {
-    mocks.health.mockResolvedValue({ data: { version: '0.2.0' }, traceId: null });
+    mocks.health.mockResolvedValue({ data: { version: '0.3.0' }, traceId: null });
     mocks.isMockMode.mockReturnValue(true);
     const { result } = renderHook(() => useWorkbench());
 
@@ -250,13 +283,15 @@ describe('初始化', () => {
     expect(result.current.state.sessionsError).toBe('后端挂了');
   });
 
-  it('分页：goToSessionsPage 带上目标页码重新请求', async () => {
+  it('不再按页加载：列表刷新只请求全量，不传 page/pageSize', async () => {
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
 
-    await act(async () => result.current.goToSessionsPage(3));
-    const lastCall = mocks.listThreads.mock.calls.at(-1)?.[0] as { page: number };
-    expect(lastCall.page).toBe(3);
+    mocks.listThreads.mockClear();
+    await act(async () => result.current.loadSessions());
+    expect(mocks.listThreads).toHaveBeenCalledWith({ all: true });
+    const lastCall = mocks.listThreads.mock.calls.at(-1)?.[0] as { page?: number } | undefined;
+    expect(lastCall?.page).toBeUndefined();
   });
 });
 
@@ -342,6 +377,65 @@ describe('发送任务', () => {
     expect(input.outputFormat).toBe('docx');
     // 初始一次 + 跑完 finally 里刷新一次
     expect(mocks.listThreads).toHaveBeenCalledTimes(2);
+  });
+
+  it('「文档格式」跟着这一轮一起发出去（空对象不发，等于全交给后端判断）', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('3', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () =>
+      result.current.sendMessage('写周报', 'docx', null, undefined, {
+        size: '三号',
+        indent_chars: 0,
+      }),
+    );
+    // 首行缩进 0 是「顶格」，不能在这一层被当成没填丢掉
+    const [input] = mocks.streamRun.mock.calls[0] as [{ docStyle?: Record<string, unknown> }];
+    expect(input.docStyle).toEqual({ size: '三号', indent_chars: 0 });
+  });
+
+  it('跑完一轮补拉一次产物：事件漏了也不会逼用户按 F5', async () => {
+    // 事件里没有 artifact.ready（脚本产出曾经就是这样），只有服务端知道多了文件
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    mocks.getThread.mockResolvedValue({
+      data: {
+        thread_id: 't-new',
+        title: '写周报',
+        messages: [],
+        artifacts: [
+          {
+            artifact_id: 'art_new',
+            type: 'docx',
+            filename: '周报（单倍行距）.docx',
+            size: 1024,
+            sha256: 'sha-new',
+            download_url: '/dl/art_new',
+            preview_url: '/pv/art_new',
+            run_id: 'r1',
+            created_at: AT,
+          },
+        ],
+      },
+      traceId: null,
+    });
+
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.sendMessage('写周报'));
+
+    expect(mocks.getThread).toHaveBeenCalledWith('t-new');
+    const names = result.current.state.artifacts.map((item) => item.filename);
+    expect(names).toContain('周报（单倍行距）.docx');
+    // 补拉只换产物，不能把刚跑出来的对话记录冲掉
+    expect(result.current.state.timeline.some((item) => item.kind === 'message')).toBe(true);
+    expect(result.current.state.status).toBe('done');
   });
 
   it('空白消息直接丢弃，不建会话不起流', async () => {
@@ -776,7 +870,66 @@ describe('上传', () => {
     });
   }
 
-  it('不支持的扩展名 → 直接落 error 项并提示', async () => {
+  function png(name = '周会截图.png'): File {
+    return new File(['fake'], name, { type: 'image/png' });
+  }
+
+  /** 上传一张要识别的图片：接口只回「识别中」，文字得靠轮询补。 */
+  function mockRecognizingUpload(overrides: Record<string, unknown> = {}) {
+    mocks.uploadFile.mockResolvedValue({
+      data: {
+        file_id: 'f9',
+        artifact_id: 'a9',
+        filename: '周会截图.png',
+        size: 2048,
+        chars: 0,
+        parsed: false,
+        status: 'processing',
+        media: { kind: 'image', label: '图片', status: 'processing' },
+        ...overrides,
+      },
+      traceId: 'tr-upload',
+    });
+  }
+
+  /** 服务端 returns 的一份素材：status 与 media.status 必须同口径，否则界面会说不清。 */
+  function threadFile(
+    status: 'processing' | 'ready' | 'failed' = 'processing',
+    chars = 0,
+  ): Record<string, unknown> {
+    return {
+      file_id: 'f9',
+      artifact_id: 'a9',
+      filename: '周会截图.png',
+      size: 2048,
+      ext: 'png',
+      chars,
+      parsed: status === 'ready',
+      status,
+      media: {
+        kind: 'image',
+        label: '图片',
+        status,
+        ...(status === 'failed' ? { error: '模型没下载下来', retryable: true } : {}),
+      },
+    };
+  }
+
+  it('认不出的后缀也照传：能不能读出字由后端回答，前端不按后缀拦', async () => {
+    mocks.uploadFile.mockResolvedValue({
+      data: {
+        file_id: 'a10',
+        artifact_id: 'a10',
+        filename: '病毒.exe',
+        size: 1024,
+        ext: 'exe',
+        chars: 0,
+        parsed: false,
+        status: 'failed',
+        media: null,
+      },
+      traceId: 't',
+    });
     const { result } = renderHook(() => useWorkbench());
     await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
     // 已经有会话：选文件就立刻上传（没有会话时只暂存，见「没有会话时只进本地队列」）
@@ -784,9 +937,9 @@ describe('上传', () => {
 
     await act(async () => result.current.uploadFile(docx('病毒.exe')));
 
-    expect(mocks.uploadFile).not.toHaveBeenCalled();
-    expect(first(result.current.state.uploads)).toMatchObject({ status: 'error' });
-    expect(first(result.current.state.uploads).error).toContain('不支持的格式');
+    // 拖进来的东西五花八门（旧版 .doc、.zip、相机导出的 .heic…），前端拦一道
+    // 只会让人卡在「到底能传什么」上；收下再如实说「读不出文字」更有用
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1);
   });
 
   it('超过 20MB → 拦截并提示', async () => {
@@ -908,6 +1061,28 @@ describe('上传', () => {
     expect(mocks.streamRun).toHaveBeenCalled();
   });
 
+  it('附件跟着消息进会话，不再赖在输入框里', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.uploadFile(docx()));
+    await act(async () => {
+      await result.current.sendMessage('整理成周报');
+    });
+
+    // 输入框清空：素材已经发出去，不能还挂在下面像「没发」
+    expect(result.current.state.uploads).toHaveLength(0);
+
+    const userMessage = result.current.state.timeline.find(
+      (item) => item.kind === 'message' && item.message.role === 'user',
+    );
+    expect(userMessage?.kind).toBe('message');
+    if (userMessage?.kind !== 'message') return;
+    expect(userMessage.message.attachments).toEqual([
+      expect.objectContaining({ filename: '素材.docx' }),
+    ]);
+  });
+
   it('多文件上传按顺序逐个执行', async () => {
     const order: string[] = [];
     mocks.uploadFile.mockImplementation(async (_threadId: string, file: File) => {
@@ -961,6 +1136,181 @@ describe('上传', () => {
 
     expect(result.current.state.uploads).toHaveLength(1);
     expect(result.current.state.notice?.kind).toBe('error');
+  });
+
+  /* ---- 图片 / 录音：上传只回「识别中」，文字靠轮询补 ---- */
+
+  it('图片上传后是「识别中」：先说要等，识别完再提示可用字数', async () => {
+    mockRecognizingUpload();
+    // 第一次轮询先挂住：这样能看清「还没出结果时界面说的是什么」
+    let release: ((value: unknown) => void) | undefined;
+    mocks.listThreadFiles.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.selectThread('t1'));
+
+    await act(async () => result.current.uploadFile(png()));
+
+    // 上传一落地就说清楚「在识别」，否则用户会以为传丢了
+    expect(result.current.state.notice?.text).toContain('正在识别文字');
+    expect(first(result.current.state.uploads).media_status).toBe('processing');
+
+    await act(async () => {
+      release?.({ data: { files: [threadFile('ready', 58)] }, traceId: null });
+    });
+
+    await waitFor(() =>
+      expect(result.current.state.notice?.text).toContain('识别完成，58 字已可用'),
+    );
+    // 状态同步回素材本身：徽标从「识别中」变成「图片」，可发送
+    expect(first(result.current.state.uploads)).toMatchObject({
+      status: 'parsed',
+      media_status: 'ready',
+      media_kind: 'image',
+    });
+    expect(mocks.listThreadFiles).toHaveBeenCalledWith('t1');
+  });
+
+  it('识别中每 2.5 秒追一次状态，完成后自己停（不一直轮）', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mockRecognizingUpload();
+      mocks.listThreadFiles
+        .mockResolvedValueOnce({ data: { files: [threadFile()] }, traceId: null })
+        .mockResolvedValue({
+          data: { files: [threadFile('ready', 12)] },
+          traceId: null,
+        });
+      const { result } = renderHook(() => useWorkbench());
+      await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+      await act(async () => result.current.selectThread('t1'));
+      await act(async () => result.current.uploadFile(png()));
+
+      // 第一次是上传后立刻拉的，此时还在识别 → 素材保持「识别中」
+      expect(mocks.listThreadFiles).toHaveBeenCalledTimes(1);
+      expect(first(result.current.state.uploads).media_status).toBe('processing');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2600);
+      });
+      expect(mocks.listThreadFiles).toHaveBeenCalledTimes(2);
+      expect(first(result.current.state.uploads).media_status).toBe('ready');
+
+      // 已经出结果：再等也不会继续请求
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(6000);
+      });
+      expect(mocks.listThreadFiles).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('进会话第一次拉状态：不为早就有结果的老素材播报「识别完成」', async () => {
+    // 会话里躺着一份上周就转写好的录音
+    mocks.getThread.mockResolvedValue({
+      data: {
+        thread_id: 't1',
+        title: '旧会话',
+        messages: [],
+        artifacts: [],
+        uploads: [
+          {
+            artifact_id: 'old1',
+            file_id: 'old1',
+            filename: '上周录音.m4a',
+            size: 10,
+            ext: 'm4a',
+            parsed: true,
+            chars: 88,
+            media: { kind: 'audio', label: '会议录音', status: 'ready' },
+          },
+        ],
+      },
+      traceId: null,
+    });
+    mocks.listThreadFiles.mockResolvedValue({
+      data: {
+        files: [
+          {
+            file_id: 'old1',
+            artifact_id: 'old1',
+            filename: '上周录音.m4a',
+            size: 10,
+            ext: 'm4a',
+            chars: 88,
+            parsed: true,
+            status: 'ready',
+            media: { kind: 'audio', label: '会议录音', status: 'ready' },
+          },
+        ],
+      },
+      traceId: null,
+    });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.selectThread('t1'));
+
+    // 再传一张新图，触发第一轮轮询
+    mockRecognizingUpload();
+    await act(async () => result.current.uploadFile(png()));
+    await waitFor(() => expect(mocks.listThreadFiles).toHaveBeenCalled());
+
+    // 旧录音不该被当新闻播报出来
+    expect(result.current.state.notice?.text).not.toContain('上周录音');
+    expect(result.current.state.notice?.text).toContain('正在识别文字');
+  });
+
+  it('识别失败 → 素材标失败并带原因；点重试重新入队并继续追状态', async () => {
+    mockRecognizingUpload();
+    mocks.listThreadFiles
+      .mockResolvedValueOnce({
+        data: {
+          files: [threadFile('failed')],
+        },
+        traceId: null,
+      })
+      .mockResolvedValue({
+        data: { files: [threadFile('ready', 30)] },
+        traceId: null,
+      });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.selectThread('t1'));
+    await act(async () => result.current.uploadFile(png()));
+
+    await waitFor(() => expect(result.current.state.notice?.text).toContain('识别失败'));
+    expect(first(result.current.state.uploads)).toMatchObject({
+      media_status: 'failed',
+      media_error: '模型没下载下来',
+    });
+
+    await act(async () => {
+      await result.current.retryUpload(first(result.current.state.uploads).local_id);
+    });
+
+    // 走服务端的重试接口（不重新上传，文件已经在库里）
+    expect(mocks.recognizeFile).toHaveBeenCalledWith('a9');
+    await waitFor(() => expect(first(result.current.state.uploads).media_status).toBe('ready'));
+  });
+
+  it('识别中的素材不占「可发送」名额，发送前被拦下', async () => {
+    mockRecognizingUpload();
+    mocks.listThreadFiles.mockResolvedValue({ data: { files: [threadFile()] }, traceId: null });
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+    await act(async () => result.current.selectThread('t1'));
+    await act(async () => result.current.uploadFile(png()));
+
+    const upload = first(result.current.state.uploads);
+    // status 是 parsed（文件收下了），但 media 还在识别：两者不能混为一谈
+    expect(upload.status).toBe('parsed');
+    expect(upload.media_status).toBe('processing');
   });
 });
 
@@ -1199,6 +1549,8 @@ describe('会话操作', () => {
     await act(async () => result.current.sendMessage('写周报'));
     expect(result.current.state.threadId).toBe('t-new');
 
+    // 跑完那一轮会补拉一次产物（对账用），这里只关心「点当前会话」本身不该再发请求
+    mocks.getThread.mockClear();
     await act(async () => result.current.selectThread('t-new'));
     expect(mocks.getThread).not.toHaveBeenCalled();
   });

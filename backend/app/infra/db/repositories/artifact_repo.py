@@ -70,11 +70,14 @@ class SqlArtifactRepository:
         exclude_type: str | None = None,
     ) -> list[Artifact]:
         stmt = self._filtered(thread_id, run_id, type, include_deleted, deleted_only, exclude_type)
-        # 回收站按「删除时间倒序」更有意义（最近删的在最上面），普通列表仍按创建升序
+        # 两种列表都按「最近的在最上面」：
+        # - 回收站看删除时间；
+        # - 普通列表看创建时间——右栏只摊前 5 条、产物页第一页也是这些，
+        #   按升序排会把刚生成的文件埋到最底下，还会被 limit 截掉。
         order = (
             (ArtifactModel.deleted_at.desc(), ArtifactModel.id.desc())
             if deleted_only
-            else (ArtifactModel.created_at.asc(), ArtifactModel.id.asc())
+            else (ArtifactModel.created_at.desc(), ArtifactModel.id.desc())
         )
         stmt = stmt.order_by(*order)
         stmt = stmt.limit(limit).offset(max(0, offset))
@@ -122,14 +125,48 @@ class SqlArtifactRepository:
         return stmt
 
     def count_by_thread(self, thread_id: str) -> int:
+        """会话里「产出了几份文件」。
+
+        只数 Agent 生成的产物，不算上传素材（type=upload）：左栏那个「N 产物」
+        要和产物中心看到的一致，而产物中心本来就不列上传素材——把素材也算进去，
+        用户把产物中心清空后这里还会剩下「2 产物」，看起来像没删掉。
+        """
         stmt = (
             select(func.count())
             .select_from(ArtifactModel)
             .where(ArtifactModel.thread_id == thread_id)
             .where(ArtifactModel.deleted_at.is_(None))
+            .where(ArtifactModel.type != "upload")
         )
         with session_scope(self._sf) as session:
             return int(session.scalar(stmt) or 0)
+
+    def update_extra(self, artifact_id: str, extra: dict[str, Any]) -> None:
+        """只改 extra：识别结果、转写时长这类「后到的元数据」都走这里。
+
+        不另写 UPDATE 语句，是因为 extra 本来就是整块 JSON；整块替换比「读-改-写
+        某几个键」更难写出半更新状态（识别线程和请求线程会同时碰同一条记录）。
+        """
+        with session_scope(self._sf) as session:
+            row = session.get(ArtifactModel, artifact_id)
+            if row is not None:
+                row.extra = dict(extra)
+
+    def replace_file(self, artifact_id: str, *, size: int, sha256: str, created_at: str) -> None:
+        """同一份文件被重写：只更新内容相关字段，id 不动。
+
+        为什么必须复用 id：界面拿的是这条记录的 id。以前「同名重写」是新建一条再把旧的
+        软删，前端那张卡还指着旧 id，点预览就是 404（`get()` 默认不含已删）。
+        顺带清了 `deleted_at`——被别的路径软删过又重写的，应当是活的。
+        """
+        with session_scope(self._sf) as session:
+            row = session.get(ArtifactModel, artifact_id)
+            if row is None:
+                return
+            row.size = size
+            row.sha256 = sha256
+            row.created_at = created_at
+            row.deleted_at = None
 
     def soft_delete(
         self, artifact_id: str, deleted_at: str, extra: dict[str, Any] | None = None

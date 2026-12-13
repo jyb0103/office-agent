@@ -166,6 +166,16 @@ describe('sessionsApi（真实请求）', () => {
     expect(params.get('page_size')).toBe('10');
   });
 
+  it('listThreads 全量模式只带 all=true，不再同时带页码', async () => {
+    const api = await freshSessionsApi();
+    await api.listThreads({ q: '周报', all: true, page: 2, pageSize: 10 });
+    const params = new URLSearchParams(lastCall()[0].split('?')[1]);
+    expect(params.get('q')).toBe('周报');
+    expect(params.get('all')).toBe('true');
+    expect(params.get('page')).toBeNull();
+    expect(params.get('page_size')).toBeNull();
+  });
+
   it('createThread 提交 {title|null}', async () => {
     const api = await freshSessionsApi();
     stubFetch(async () => jsonResponse(200, { thread_id: 't1', title: 'x', pinned: false }));

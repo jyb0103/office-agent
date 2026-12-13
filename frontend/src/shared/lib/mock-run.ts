@@ -23,7 +23,7 @@ import type {
   ThreadSummary,
   UploadResponse,
 } from '../types/api';
-import type { ApprovalDecision } from '../types/events';
+import type { ApprovalDecision, ThinkingKind } from '../types/events';
 import type { ToolFinishedEvent, TodoStatus } from '../types/events';
 
 /* ------------------------------------------------------------------ */
@@ -52,44 +52,44 @@ function delay(ms: number): Promise<void> {
 const MOCK_REPORT_HTML = `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <style>
-  body{margin:0;padding:22px 26px;font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#1f2937;font-size:13px;line-height:1.75;background:#fff}
-  .doc-head{border-bottom:2px solid #2563eb;padding-bottom:10px;margin-bottom:16px}
-  h1{font-size:19px;margin:0 0 6px;letter-spacing:.5px}
-  .meta{color:#6b7280;font-size:11px}
-  h2{font-size:14px;margin:18px 0 6px;color:#111827;border-left:3px solid #2563eb;padding-left:8px}
-  p{margin:6px 0}
-  ul{margin:6px 0;padding-left:18px} li{margin:3px 0}
-  table{border-collapse:collapse;width:100%;margin:8px 0;font-size:12px}
-  th,td{border:1px solid #e5e7eb;padding:5px 8px;text-align:left}
-  th{background:#f8fafc;color:#374151}
-  .sign{margin-top:22px;text-align:right;color:#6b7280;font-size:11px}
+  /* 版式对齐真实产物：黑色居中大标题、灰色副标题、浅灰表头、正文首行缩进两格。
+     演示里长什么样，用户就以为交付件长什么样——所以这里不能比真文档好看，
+     也不能比它花哨（蓝线、彩色标题那种「PPT 味」不是我们要交的东西）。 */
+  body{margin:0;padding:30px 34px;font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;color:#33383f;font-size:13.5px;line-height:1.75;background:#fff}
+  h1{font-size:23px;margin:0 0 6px;font-weight:600;color:#1f2328;letter-spacing:.2px;text-align:center}
+  .lead{color:#6b7280;font-size:13px;margin:0 0 24px;text-align:center}
+  h2{font-size:16px;margin:26px 0 8px;color:#1f2328;font-weight:600}
+  p{margin:0 0 10px;text-indent:2em}
+  ul,ol{margin:0 0 10px;padding-left:20px}
+  li{margin:0 0 5px}
+  table{border-collapse:collapse;width:100%;margin:6px 0 16px;font-size:12.5px}
+  th,td{border:1px solid #d0d5dd;padding:7px 10px;text-align:left;vertical-align:top}
+  th{background:#f2f4f7;color:#1f2328;font-weight:600}
+  .sign{margin-top:26px;color:#6b7280;font-size:12px;text-indent:0}
 </style></head>
 <body>
-  <div class="doc-head">
-    <h1>本周工作周报（2026-W43）</h1>
-    <div class="meta">汇报周期：2026-10-19 至 2026-10-22 · 生成时间：2026-10-22 22:00</div>
-  </div>
-  <h2>一、本周完成</h2>
-  <ul>
-    <li>完成 Office Agent 毛胚前后端主链路联调，SSE 事件流按契约跑通。</li>
-    <li>整理会议记录 2 份，提炼待办 6 条，其中 4 条已完成。</li>
-    <li>输出周报模板 v1，覆盖进展、风险、下周计划三段式结构。</li>
-  </ul>
-  <h2>二、关键进展</h2>
+  <h1>本周工作周报（2026-W43）</h1>
+  <div class="lead">Office Agent 主链路 · 结论先行</div>
+  <h2>一、一句话结论</h2>
+  <p>毛胚前后端主链路已按事件契约跑通，本周完成 3 项交付、2 项风险仍在；下周若不补齐 DOCX 模板变量，下载审计这条链路无法验收。</p>
+  <h2>二、进度：做了什么、走到哪一步</h2>
   <table>
-    <tr><th>事项</th><th>负责人</th><th>状态</th></tr>
-    <tr><td>工作台三区布局</td><td>前端</td><td>已完成</td></tr>
-    <tr><td>事件协议 v1</td><td>后端</td><td>已完成</td></tr>
-    <tr><td>审批阻塞链路</td><td>前后端</td><td>已完成</td></tr>
+    <tr><th>事项</th><th>本周结果</th><th>口径与待补</th></tr>
+    <tr><td>前后端主链路联调</td><td>完成</td><td>SSE 事件流按 v1.1 契约跑通，覆盖 9 类事件</td></tr>
+    <tr><td>会议记录整理</td><td>完成</td><td>2 份素材提炼 6 条待办，4 条已闭环</td></tr>
+    <tr><td>周报模板 v1</td><td>完成</td><td>覆盖进展、风险、下周计划三段式结构</td></tr>
   </table>
-  <h2>三、风险与求助</h2>
-  <p>真实模型额度有限，演示阶段统一使用 mock 引擎；产物只写入本地产物目录，不外发。</p>
+  <h2>三、风险与问题</h2>
+  <ol>
+    <li>真实模型额度有限——演示阶段统一走 mock 引擎，真实链路未按周验证。</li>
+    <li>产物只写入本地产物目录、不外发，收件人需要另行转交。</li>
+  </ol>
   <h2>四、下周计划</h2>
   <ul>
-    <li>补齐 DOCX 模板变量与下载审计。</li>
-    <li>把子智能体占位替换为真实检索实现。</li>
+    <li>补齐 DOCX 模板变量与下载审计：交付物为可复跑的验收用例。</li>
+    <li>把子智能体占位替换为真实检索实现：验收口径待评估后补。</li>
   </ul>
-  <div class="sign">本文件由 Office Agent 自动生成，请审核后使用。</div>
+  <p class="sign">本文件由 Office Agent 生成，请审核后使用。</p>
 </body></html>`;
 
 function mockPreviewUrl(): string {
@@ -305,7 +305,15 @@ export async function runMockStream(
 
   // v1.2：思考过程流（先于正文，与大模型「先想后答」一致）
   // 节奏刻意放慢到 ~1.4s：太快会让用户看不到思考过程，失去「先想后答」的观感。
-  const streamThinking = async (messageId: string, text: string, chunkSize = 4, gapMs = 62) => {
+  // 决策行只在需要判断时出现：v1.5 起 thinking.* 的语义变了，带 kind 让前端
+  // 决定用哪种色调、要不要当「我在做事」之外的东西显示。
+  const streamThinking = async (
+    messageId: string,
+    text: string,
+    kind: ThinkingKind = 'decision',
+    chunkSize = 4,
+    gapMs = 62,
+  ) => {
     let count = 0;
     for (let index = 0; index < text.length; index += chunkSize) {
       if (stopIfAborted() || !(await sleep(gapMs))) return false;
@@ -313,35 +321,27 @@ export async function runMockStream(
         message_id: messageId,
         delta: text.slice(index, index + chunkSize),
         index: count,
+        kind,
       });
       count += 1;
     }
-    emit('thinking.completed', { message_id: messageId, content: text });
+    emit('thinking.completed', { message_id: messageId, content: text, kind });
     return true;
   };
 
-  const waitForApproval = (approvalId: string): Promise<ApprovalDecision | null> =>
-    new Promise((resolve) => {
-      const finish = (decision: ApprovalDecision | null) => {
-        pendingApprovals.delete(approvalId);
-        signal?.removeEventListener('abort', onAbort);
-        resolve(decision);
-      };
-      pendingApprovals.set(approvalId, (decision) => finish(decision));
-      const onAbort = () => finish(null);
-      signal?.addEventListener('abort', onAbort, { once: true });
-    });
-
   handlers.onOpen?.();
 
-  const message1 = '我先读取你上传的材料，然后按周报模板生成文档；写入产物目录前会请你确认。';
+  // 演示也照真实路径走：不再有「写入前请你确认」这一步。审批卡已经拿掉了，
+  // 门控判过就做、判不过就说明——本地 mock 留在旧流程里，会卡在一个
+  // 没人能给出的决议上。
+  const message1 = '我先读取你上传的材料，然后按周报模板生成文档。';
   const message2 = '已读取 2 份素材（会议记录.docx、素材.txt），共 1,240 字。正在提炼周报要点。';
-  const message3 = `要点已提炼完成，准备按周报模板生成 ${mockFormatLabel}；写入前需要你确认。`;
+  const message3 = `要点已提炼完成，正在按周报模板生成 ${mockFormatLabel}。`;
   const message4 = `周报已生成：${mockFilename}，可直接下载。`;
-  const thinking1 =
-    '我先理解任务目标与约束；检测到上传素材，先读取并提炼关键信息；' +
-    '再按周报结构（摘要/进展/数据/风险/计划）组织内容；' +
-    `最后生成 ${mockFormatLabel} 文件，写入产物目录前会停下来等你确认。`;
+  // 决策行：只在要定方向时说一句。演示模式也照这个来——
+  // 以前这里先念一遍「理解目标→读素材→按结构组织→生成文件」的方法论，
+  // 每次开局都一样，像模板在演，而不是有人在想。
+  const decision1 = '先按周报骨架走；材料里要是没有进展和计划，就改给摘要，不硬凑';
 
   emit('run.started', {
     thread_id: threadId,
@@ -354,7 +354,7 @@ export async function runMockStream(
     return;
   }
 
-  if (!(await streamThinking(`m_${runId}_think`, thinking1))) {
+  if (!(await streamThinking(`m_${runId}_think`, decision1))) {
     handlers.onAbort?.();
     return;
   }
@@ -371,7 +371,7 @@ export async function runMockStream(
   const todos = (s1: TodoStatus, s2: TodoStatus, s3: TodoStatus) => [
     todo('读取上传材料', s1, 't1'),
     todo('提炼周报要点', s2, 't2'),
-    todo(`生成 ${mockFormatLabel} 周报（需审批）`, s3, 't3'),
+    todo(`生成 ${mockFormatLabel} 周报`, s3, 't3'),
   ];
   emit('plan.updated', { todos: todos('in_progress', 'pending', 'pending') });
 
@@ -460,135 +460,81 @@ export async function runMockStream(
 
   const previewUrl = mockPreviewUrl();
 
-  emit('approval.required', {
-    approval_id: 'a_01',
-    tool: 'doc.generate_report',
-    risk: 'high',
-    message: '即将生成报告文件并写入产物目录，请确认',
-    preview: {
-      title: '本周工作周报（2026-W43）',
-      template: 'weekly',
-      format: mockFormatLabel,
-      impact: `将生成 ${mockFormatLabel} 文件并写入产物目录，可在产物中心下载。`,
-    },
-  });
-
-  const decision = await waitForApproval('a_01');
-  if (decision === null || stopIfAborted()) {
-    handlers.onAbort?.();
-    return;
-  }
-
   if (!(await sleep(360)) || stopIfAborted()) {
     handlers.onAbort?.();
     return;
   }
 
-  if (decision === 'approved') {
-    emit('tool.finished', {
-      tool: 'doc.generate_report',
-      ok: true,
-      risk: 'high',
-      summary: `按周报模板生成 ${mockFormatLabel}（18.2 KB）`,
-      duration_ms: 1240,
-      input: {
-        template: 'weekly_report_v1',
-        title: '本周工作周报（2026-W43）',
-        format: mockFormat,
-        sections: ['本周完成', '关键进展', '风险与求助', '下周计划'],
-      },
-      output: { filename: mockFilename, size: 18234, artifact_id: 'art_01' },
-      artifact_id: 'art_01',
-      subagent: {
-        id: 'sa_doc',
-        name: '文档撰写子智能体',
-        role: '按模板成文并排版',
-        status: 'done',
-      },
-    } satisfies Partial<ToolFinishedEvent>);
+  emit('tool.finished', {
+    tool: 'doc.generate_report',
+    ok: true,
+    risk: 'high',
+    summary: `按周报模板生成 ${mockFormatLabel}（18.2 KB）`,
+    duration_ms: 1240,
+    input: {
+      template: 'weekly_report_v1',
+      title: '本周工作周报（2026-W43）',
+      format: mockFormat,
+      sections: ['本周完成', '关键进展', '风险与求助', '下周计划'],
+    },
+    output: { filename: mockFilename, size: 18234, artifact_id: 'art_01' },
+    artifact_id: 'art_01',
+    subagent: {
+      id: 'sa_doc',
+      name: '文档撰写子智能体',
+      role: '按模板成文并排版',
+      status: 'done',
+    },
+  } satisfies Partial<ToolFinishedEvent>);
 
-    if (!(await sleep(220)) || stopIfAborted()) {
-      handlers.onAbort?.();
-      return;
-    }
+  if (!(await sleep(220)) || stopIfAborted()) {
+    handlers.onAbort?.();
+    return;
+  }
 
-    const artifact: ArtifactMeta = {
-      artifact_id: 'art_01',
-      type: mockArtifactType,
-      filename: mockFilename,
-      size: 18234,
-      sha256: 'mock-9f2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e',
-      created_at: nowIso(),
-      download_url: previewUrl,
-      preview_url: previewUrl,
-      thread_id: threadId,
-      run_id: runId,
-      trace_id: traceId(),
-    };
-    mockArtifacts.set(artifact.artifact_id, artifact);
+  const artifact: ArtifactMeta = {
+    artifact_id: 'art_01',
+    type: mockArtifactType,
+    filename: mockFilename,
+    size: 18234,
+    sha256: 'mock-9f2c4a6b8d0e1f3a5c7e9b2d4f6a8c0e',
+    created_at: nowIso(),
+    download_url: previewUrl,
+    preview_url: previewUrl,
+    thread_id: threadId,
+    run_id: runId,
+    trace_id: traceId(),
+  };
+  mockArtifacts.set(artifact.artifact_id, artifact);
 
-    emit('artifact.ready', {
-      artifact_id: artifact.artifact_id,
-      type: mockArtifactType,
-      filename: artifact.filename,
-      size: artifact.size,
-      download_url: artifact.download_url,
-      preview_url: artifact.preview_url,
-    });
+  emit('artifact.ready', {
+    artifact_id: artifact.artifact_id,
+    type: mockArtifactType,
+    filename: artifact.filename,
+    size: artifact.size,
+    download_url: artifact.download_url,
+    preview_url: artifact.preview_url,
+  });
 
-    if (!(await sleep(280)) || stopIfAborted()) {
-      handlers.onAbort?.();
-      return;
-    }
-    emit('plan.updated', { todos: todos('completed', 'completed', 'completed') });
+  if (!(await sleep(280)) || stopIfAborted()) {
+    handlers.onAbort?.();
+    return;
+  }
+  emit('plan.updated', { todos: todos('completed', 'completed', 'completed') });
 
-    if (!(await sleep(260)) || stopIfAborted()) {
-      handlers.onAbort?.();
-      return;
-    }
-    // 二次思考：审批通过后先核对写盘结果，再给出收尾结论（更像真实智能体）
-    if (
-      !(await streamThinking(
-        `m_${runId}_think2`,
-        '审批已通过：先确认产物写入结果与下载链接可用，再整理收尾结论。',
-      ))
-    ) {
-      handlers.onAbort?.();
-      return;
-    }
-    if (!(await streamText(`m_${runId}_04`, message4))) {
-      handlers.onAbort?.();
-      return;
-    }
-  } else {
-    emit('tool.finished', {
-      tool: 'doc.generate_report',
-      ok: false,
-      risk: 'high',
-      summary: '审批被拒绝，未生成文件',
-      duration_ms: 12,
-      input: { template: 'weekly_report_v1', title: '本周工作周报（2026-W43）' },
-      output: { skipped: true, reason: 'approval_rejected' },
-      artifact_id: null,
-      error: { code: 'TOOL_ERROR', message: '用户拒绝生成，已取消' },
-    });
-    if (!(await sleep(240)) || stopIfAborted()) {
-      handlers.onAbort?.();
-      return;
-    }
-    emit('plan.updated', { todos: todos('completed', 'completed', 'cancelled') });
-    if (!(await sleep(220)) || stopIfAborted()) {
-      handlers.onAbort?.();
-      return;
-    }
-    if (!(await streamText(`m_${runId}_04`, '审批被拒绝：已拦截写盘动作，本次没有生成新文件。'))) {
-      handlers.onAbort?.();
-      return;
-    }
+  if (!(await sleep(260)) || stopIfAborted()) {
+    handlers.onAbort?.();
+    return;
+  }
+  // 生成后那段「二次思考」删掉了：那只是把「核对结果、整理结论」念一遍，
+  // 用户要看的是文件到底成没成。
+  if (!(await streamText(`m_${runId}_04`, message4))) {
+    handlers.onAbort?.();
+    return;
   }
 
   const finishedAt = nowIso();
-  const status = decision === 'approved' ? 'completed' : 'rejected';
+  const status = 'completed';
   const runSummary: AuditRun = {
     run_id: runId,
     started_at: startedAt,
@@ -597,13 +543,8 @@ export async function runMockStream(
     tokens: 8123,
     cost_cny: 0.06,
     elapsed_ms: 41_700,
-    approvals: [
-      { approval_id: 'a_01', tool: 'doc.generate_report', decision, decided_at: finishedAt },
-    ],
-    artifacts:
-      decision === 'approved'
-        ? [{ artifact_id: 'art_01', type: 'docx', filename: '周报_2026-W43.docx' }]
-        : [],
+    approvals: [],
+    artifacts: [{ artifact_id: 'art_01', type: 'docx', filename: mockFilename }],
   };
   lastAuditRun = runSummary;
   lastAuditThreadId = threadId;
@@ -613,8 +554,9 @@ export async function runMockStream(
     tokens: runSummary.tokens,
     cost_cny: runSummary.cost_cny,
     elapsed_ms: runSummary.elapsed_ms,
-    artifact_ids: decision === 'approved' ? ['art_01'] : [],
-    approvals: [{ approval_id: 'a_01', tool: 'doc.generate_report', decision }],
+    artifact_ids: ['art_01'],
+    // 契约字段照发，永远是空数组：审批层已经拿掉，没人再产生决议。
+    approvals: [],
     degraded: false,
   });
 

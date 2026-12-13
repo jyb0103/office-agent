@@ -133,7 +133,7 @@ function ActionButton({
         aria-label={label}
         disabled={disabled}
         onClick={onClick}
-        className={`grid h-6 w-6 place-items-center rounded-[0.4rem] transition-colors disabled:opacity-50 ${
+        className={`grid h-6 w-6 place-items-center rounded-[0.4rem] transition-colors focus-visible:ring-2 focus-visible:ring-brand-line focus-visible:outline-none disabled:opacity-50 ${
           tone === 'brand'
             ? 'bg-brand-soft text-brand-strong'
             : 'text-muted hover:bg-surface-hover hover:text-ink'

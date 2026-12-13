@@ -114,6 +114,27 @@ describe('health/checked（健康检查）', () => {
     expect(next.mode).toBe('real');
   });
 
+  it('把后端此刻在用的模型名写进 state.model（界面靠它标「当前」）', () => {
+    const next = dispatch(createInitialState(), {
+      type: 'health/checked',
+      status: 'ok',
+      mode: 'real',
+      model: 'deepseek-chat',
+      at: AT,
+    });
+    expect(next.model).toBe('deepseek-chat');
+
+    // 后端不可达时清空：不能继续挂着上一次的名字骗人
+    const down = dispatch(next, {
+      type: 'health/checked',
+      status: 'unreachable',
+      mode: null,
+      model: null,
+      at: AT,
+    });
+    expect(down.model).toBeNull();
+  });
+
   it('后端不可达时保留已有 mode，不覆盖', () => {
     let state = dispatch(createInitialState(), {
       type: 'health/checked',
@@ -139,7 +160,7 @@ describe('health/checked（健康检查）', () => {
 /* ------------------------------------------------------------------ */
 
 describe('sessions 列表与排序', () => {
-  it('loading 清空上一次错误，loaded 写入并按置顶优先排序', () => {
+  it('loading 清空上一次错误，loaded 保留服务端顺序、只把置顶提到前面', () => {
     let state = dispatch(createInitialState(), {
       type: 'sessions/error',
       message: '加载失败',
@@ -159,9 +180,20 @@ describe('sessions 列表与排序', () => {
       ],
       meta: { page: 1, pageSize: 20, total: 3 },
     });
-    expect(state.sessions.map((session) => session.thread_id)).toEqual(['b', 'c', 'a']);
+    // 顺序由后端决定（手动排序优先、没排过按最近更新）：前端不再按时间重排，
+    // 只负责把置顶的提到最前面，其余保持原样——否则用户拖出来的顺序会被冲掉。
+    expect(state.sessions.map((session) => session.thread_id)).toEqual(['b', 'a', 'c']);
     expect(state.sessionsMeta.total).toBe(3);
     expect(state.sessionsStatus).toBe('ready');
+  });
+
+  it('reordered 按传入顺序重排，置顶仍在最前', () => {
+    let state = dispatch(createInitialState(), {
+      type: 'sessions/loaded',
+      sessions: [thread('a'), thread('b'), thread('c'), thread('p', { pinned: true })],
+    });
+    state = dispatch(state, { type: 'sessions/reordered', threadIds: ['c', 'a', 'b'] });
+    expect(state.sessions.map((session) => session.thread_id)).toEqual(['p', 'c', 'a', 'b']);
   });
 
   it('loaded 未传 meta 时保留原有分页信息', () => {
@@ -463,11 +495,19 @@ describe('运行中断与异常收尾', () => {
     expect(first(closed.approvals).error).toBe('连接已关闭，审批已失效');
   });
 
-  it('run/streamClosed（idle/done 中）：只关连接，不改状态', () => {
+  it('run/streamClosed（idle/done 中）：正常收尾回到 idle，不挂「连接已关闭」', () => {
     const idle = dispatch(createInitialState(), { type: 'run/streamClosed', at: AT });
     expect(idle.status).toBe('idle');
-    expect(idle.connection).toBe('closed');
+    expect(idle.connection).toBe('idle');
     expect(idle.runError).toBeNull();
+
+    const done = dispatch(
+      { ...createInitialState(), status: 'done', connection: 'open' } as unknown as WorkbenchState,
+      { type: 'run/streamClosed', at: AT },
+    );
+    expect(done.status).toBe('done');
+    expect(done.connection).toBe('idle');
+    expect(done.runError).toBeNull();
   });
 });
 

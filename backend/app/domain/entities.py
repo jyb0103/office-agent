@@ -13,6 +13,8 @@ class Thread:
     created_at: str
     updated_at: str
     pinned: bool = False
+    # 用户拖出来的顺序（越小越前）；None 表示没手动排过，按最近更新排
+    sort_index: float | None = None
     deleted_at: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -118,3 +120,5 @@ class UploadInfo:
     chars: int
     text_path: str = ""
     parsed: bool = True
+    #: 素材状态：ready 可用 / processing 识别中（OCR、转写）/ failed 识别失败
+    status: str = "ready"

@@ -1,0 +1,12 @@
+{
+  "name": "office-agent-media-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "后端调用的媒体渲染运行时（Remotion）。node_modules 不入库，装完跑 node scripts/ensure-browser.mjs。",
+  "dependencies": {
+    "remotion": "4.0.548",
+    "@remotion/bundler": "4.0.548",
+    "@remotion/renderer": "4.0.548"
+  }
+}

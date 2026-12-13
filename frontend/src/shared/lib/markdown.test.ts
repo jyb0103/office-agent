@@ -89,6 +89,30 @@ describe('parseMarkdown 块级解析', () => {
     ]);
   });
 
+  it('空行分隔的松散有序列表仍合成一块，编号连续', () => {
+    expect(parseMarkdown('1. 第一\n\n2. 第二\n\n3. 第三')).toEqual([
+      { type: 'list', ordered: true, items: ['第一', '第二', '第三'] },
+    ]);
+  });
+
+  it('列表条目之间夹着裸 URL 时，URL 收回上一条且编号连续', () => {
+    expect(
+      parseMarkdown(
+        '1. 第一条｜2026-12-07\n\nhttps://example.com/a\n\n1. 第二条｜2026-12-03\n\nhttps://example.com/b\n\n1. 第三条',
+      ),
+    ).toEqual([
+      {
+        type: 'list',
+        ordered: true,
+        items: [
+          '第一条｜2026-12-07\nhttps://example.com/a',
+          '第二条｜2026-12-03\nhttps://example.com/b',
+          '第三条',
+        ],
+      },
+    ]);
+  });
+
   it('有序与无序相邻时切成两块（类型切换即分块）', () => {
     expect(parseMarkdown('- a\n1. b')).toEqual([
       { type: 'list', ordered: false, items: ['a'] },
@@ -158,6 +182,22 @@ describe('parseInline 行内解析', () => {
     ]);
   });
 
+  it('正文里裸写的网址也变成可点链接，句末标点留在外面', () => {
+    expect(parseInline('来源 www.zknu.edu.cn。')).toEqual([
+      { type: 'text', text: '来源 ' },
+      { type: 'link', text: 'www.zknu.edu.cn', href: 'https://www.zknu.edu.cn' },
+      { type: 'text', text: '。' },
+    ]);
+  });
+
+  it('不带 www / https 的裸域名也能补成外链', () => {
+    expect(parseInline('见 gaokao.chsi.com.cn 页面')).toEqual([
+      { type: 'text', text: '见 ' },
+      { type: 'link', text: 'gaokao.chsi.com.cn', href: 'https://gaokao.chsi.com.cn' },
+      { type: 'text', text: ' 页面' },
+    ]);
+  });
+
   it('同一行里混合三种标记', () => {
     expect(parseInline('`code` 与 **bold** 与 [链接](https://a.b)')).toEqual([
       { type: 'code', text: 'code' },
@@ -177,6 +217,22 @@ describe('parseInline 行内解析', () => {
     expect(parseInline('**未闭合')).toEqual([{ type: 'text', text: '**未闭合' }]);
     expect(parseInline('`未闭合')).toEqual([{ type: 'text', text: '`未闭合' }]);
     expect(parseInline('[未闭合](url')).toEqual([{ type: 'text', text: '[未闭合](url' }]);
+  });
+
+  it('流式输出断在链接中间时，只显示标题、不露出原始括号和 URL', () => {
+    expect(parseInline('2. [周口智慧能源](https://gaokao.chsi.com.cn/sch', true)).toEqual([
+      { type: 'text', text: '2. 周口智慧能源' },
+    ]);
+    expect(parseInline('2. [周口智慧能源]', true)).toEqual([
+      { type: 'text', text: '2. 周口智慧能源' },
+    ]);
+  });
+
+  it('流式输出里已闭合的链接仍按链接渲染', () => {
+    expect(parseInline('见 [文档](https://example.com)', true)).toEqual([
+      { type: 'text', text: '见 ' },
+      { type: 'link', text: '文档', href: 'https://example.com' },
+    ]);
   });
 
   it('link href 含空格时不匹配（避免吞掉后面的正文）', () => {

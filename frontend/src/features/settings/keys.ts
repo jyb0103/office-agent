@@ -6,12 +6,6 @@ export const DEFAULT_ENV_NAME: Record<string, string> = {
   qwen: 'DASHSCOPE_API_KEY',
   glm: 'GLM_API_KEY',
   openai: 'OPENAI_API_KEY',
-  workbuddy: 'WORKBUDDY_API_KEY',
-};
-
-/** WorkBuddy 之类的「自带接口」供应商：没有默认端点，得先填地址。 */
-export const NEEDS_ENDPOINT: Record<string, boolean> = {
-  workbuddy: true,
 };
 
 /** 掩码展示：sk-****abcd（与后端 masked_secret 口径一致）。 */

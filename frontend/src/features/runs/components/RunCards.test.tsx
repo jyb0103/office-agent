@@ -1,5 +1,5 @@
 /** 运行过程卡片（工具 / 子智能体）单元测试：加载态、错误态、正常态与展开交互。 */
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { SubagentCard } from './SubagentCard';
@@ -64,17 +64,20 @@ describe('ToolCard', () => {
     expect(screen.queryByText('工具执行失败')).toBeNull();
   });
 
-  it('有异常对象时展示中文原因，英文错误码退到角落', () => {
+  it('异常详情收在展开里：外层只留一句「这次没成」', () => {
     render(
       <ToolCard
         tool={makeTool({
           tool: 'code.run_python',
           ok: false,
-          summary: '工具执行失败',
+          summary: '这次没成',
           error: { code: 'TOOL_ERROR', message: '磁盘写满了' },
         })}
       />,
     );
+    // 红色调用栈摊在流水里，看着像整轮崩了；现在要点开才看得到
+    expect(screen.queryByText('磁盘写满了')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { expanded: false }));
     expect(screen.getByText('磁盘写满了')).toBeTruthy();
     expect(screen.getByText('TOOL_ERROR')).toBeTruthy();
   });

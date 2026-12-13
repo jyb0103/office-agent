@@ -32,6 +32,14 @@ function AuditRunRow({
   }>;
   const artifacts = (run.artifacts ?? []) as Array<{ artifact_id?: string; filename?: string }>;
   const tone = status === 'completed' ? 'ok' : status === 'rejected' ? 'warn' : 'neutral';
+  // 供应商回执：请求 id 能拿去控制台对账，是「这轮真调了模型」最硬的证据
+  const requestIds = run.request_ids ?? [];
+  const calls = run.calls ?? 0;
+  const verified = run.verified_calls ?? 0;
+  const isReal = (run.mode ?? '') === 'real';
+  // 配置名与官方回执名不一致很常见（deepseek-chat 会被路由到 deepseek-flash），
+  // 控制台按回执名归账单，不写出来用户会以为压根没调。
+  const servedAs = run.provider_model && run.provider_model !== run.model ? run.provider_model : '';
 
   return (
     <Card className="p-3">
@@ -62,6 +70,39 @@ function AuditRunRow({
           <span className="font-medium text-ink-soft">{formatDuration(run.elapsed_ms)}</span>
         </div>
       </div>
+
+      {servedAs ? (
+        <div className="mt-1.5 text-caption text-faint">
+          官方按 <span className="font-mono text-ink-soft">{servedAs}</span>{' '}
+          计费（控制台账单归类以此为准）
+        </div>
+      ) : null}
+
+      {isReal ? (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1 text-caption">
+          <span className="text-faint">请求 id</span>
+          {requestIds.length > 0 ? (
+            requestIds.map((id) => (
+              <span
+                key={id}
+                title={id}
+                className="rounded-chip bg-surface-sunken px-1 py-px font-mono text-[calc(10px*var(--font-scale))] text-ink-soft"
+              >
+                {id.length > 8 ? `${id.slice(0, 8)}…` : id}
+              </span>
+            ))
+          ) : (
+            <span className="text-warn">这次没拿到回执（未真正打到官方接口？）</span>
+          )}
+          {calls > 0 ? (
+            <span className={verified >= calls ? 'text-ok' : 'text-warn'}>
+              {verified}/{calls} 次带回执
+            </span>
+          ) : null}
+        </div>
+      ) : (
+        <div className="mt-1.5 text-caption text-faint">本地 mock 运行：不调用外部模型</div>
+      )}
 
       {approvals.length > 0 ? (
         <div className="mt-2 flex flex-wrap gap-1.5">
@@ -131,10 +172,10 @@ export function AuditDrawer({
       <button
         type="button"
         aria-label="关闭审计"
-        className="absolute inset-0 cursor-default bg-[#101828]/40 backdrop-blur-[1px]"
+        className="modal-backdrop absolute inset-0 cursor-default bg-[#101828]/40 backdrop-blur-[1px]"
         onClick={onClose}
       />
-      <div className="relative flex max-h-[82vh] w-full max-w-[680px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-pop">
+      <div className="modal-panel rise-in relative flex max-h-[82vh] w-full max-w-[680px] flex-col overflow-hidden rounded-card border border-line bg-surface shadow-pop">
         <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
           <span className="text-regular font-semibold text-ink">审计记录</span>
           <span className="text-caption text-faint">GET /api/threads/:id/audit</span>
@@ -159,7 +200,7 @@ export function AuditDrawer({
           ) : runs.length === 0 ? (
             <CardEmpty
               label="本次会话还没有运行记录"
-              hint="完成一次任务后自动记录运行摘要、审批与产物"
+              hint="完成一次任务后自动记录运行摘要、耗用与产物"
             />
           ) : (
             runs.map((run) => (
@@ -169,7 +210,7 @@ export function AuditDrawer({
         </div>
 
         <div className="flex shrink-0 items-center justify-between border-t border-line px-4 py-2.5">
-          <span className="text-caption text-faint">审计包含运行摘要、审批决议与产物清单</span>
+          <span className="text-caption text-faint">审计包含运行摘要、耗用明细与产物清单</span>
           <Button variant="secondary" size="sm" onClick={onClose}>
             关闭
           </Button>

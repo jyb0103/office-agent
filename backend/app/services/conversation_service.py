@@ -104,6 +104,7 @@ class ConversationService:
             if wanted and artifact.id not in wanted:
                 continue
             extra = artifact.extra or {}
+            media = extra.get("media") or {}
             uploads.append(
                 UploadInfo(
                     artifact_id=artifact.id,
@@ -113,6 +114,9 @@ class ConversationService:
                     chars=int(extra.get("chars", 0)),
                     text_path=str(extra.get("text_path", "")),
                     parsed=bool(extra.get("parsed", False)),
+                    status=str(
+                        media.get("status") or ("ready" if extra.get("parsed") else "failed")
+                    ),
                 )
             )
         return uploads

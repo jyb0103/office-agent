@@ -1,0 +1,56 @@
+/*
+ * 左栏项目区不能直接改 ProjectsSection 的 Tailwind 高度（那个组件也用于其它位置），
+ * 所以在左栏作用域内用 CSS 变量覆盖：只影响 aside.rail-shell 里的项目区。
+ *
+ * 这里同时修掉两个矮窗口问题：
+ * 1. 固定 26px 项目区会把 24px 标题行的 hover 胶囊顶部裁掉，圆角变方；
+ * 2. 展开项目后，正文只分到 2px 高，列表被 overflow 裁得完全看不见。
+ * 现在项目区允许溢出，展开的列表改成贴着标题向下弹的浮层（覆盖会话区但不改红框
+ * 高度），收起时仍是原来的固定高度。
+ */
+.rail-shell section[aria-label='项目'] {
+  position: relative;
+  z-index: 30;
+  height: var(--rail-project-h);
+  margin-top: var(--rail-project-mt);
+  padding-top: var(--rail-project-pt);
+  overflow: visible;
+}
+
+.rail-shell section[aria-label='项目'] > div:first-child {
+  height: var(--rail-project-row-h);
+}
+
+.rail-shell section[aria-label='项目'][data-open='true'] > #rail-projects-body {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 6px;
+  left: 6px;
+  z-index: 40;
+  max-height: min(22rem, 42vh);
+  overflow: hidden;
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-pop);
+}
+
+/* 项目超过三个时只让列表内部滚：滚动条要细，不能因为出现滚动条把行宽挤一下。 */
+.rail-shell section[aria-label='项目'] .rail-project-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+}
+
+.rail-shell section[aria-label='项目'] .rail-project-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.rail-shell section[aria-label='项目'] .rail-project-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--color-line-strong);
+}
+
+.rail-shell section[aria-label='项目'] .rail-project-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

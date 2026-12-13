@@ -89,7 +89,7 @@ export function DirPickerModal({
       size="lg"
       footer={
         <>
-          <Button variant="ghost" size="sm" onClick={onClose}>
+          <Button variant="ghost" size="sm" data-modal-close onClick={onClose}>
             取消
           </Button>
           <Button

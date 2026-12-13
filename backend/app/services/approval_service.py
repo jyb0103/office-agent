@@ -7,16 +7,19 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Any
 
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
+from ..core.logging import get_logger
 from ..core.utils import new_id, now_iso
 from ..domain.entities import Approval
 from ..domain.enums import Decision
 from ..domain.ports import ApprovalRepository
 
 POLICY_VERSION = "v1"
+logger = get_logger(__name__)
 
 
 class ApprovalService:
@@ -25,7 +28,6 @@ class ApprovalService:
         self.settings = settings
         self._events: dict[str, asyncio.Event] = {}
         self._decisions: dict[str, Decision] = {}
-        self._timed_out: set[str] = set()
 
     # ---------- ApprovalGate 端口 ----------
     async def create(
@@ -51,16 +53,45 @@ class ApprovalService:
         return approval
 
     async def wait(self, approval_id: str, timeout_seconds: float) -> Decision | None:
+        """等决议；超时返回 None。
+
+        ## 这里的每一行都可能炸，而它不该炸
+
+        `wait()` 是引擎那条等待链的最后一环（`_wait_for_approval` → 本函数 →
+        审批仓储）。它抛出去，用户看到的就是「服务内部错误」加一整轮运行丢失。
+        两处以前会抛：
+
+        - 没有内存事件时回查落库结果：库忙/连接断 → 异常；
+        - 超时分支里写 `timed_out` 标记：**写在 except 里**，一失败就把真正的
+          超时结局盖掉，变成一次莫名其妙的运行失败。
+
+        现在两处都降级：查不到就当"没有决议"，写不上就只记一条日志——超时
+        这个事实本身已经成立，标记是给审计看的，不是给流程用的。
+        """
         event = self._events.get(approval_id)
         if event is None:
             # 已超时/已决议/服务重启：直接返回落库结果
-            approval = self.approvals.get(approval_id)
-            return Decision(approval.decision) if approval and approval.decision else None
+            try:
+                approval = self.approvals.get(approval_id)
+            except Exception:  # 库不可用：按"没有决议"处理，别把异常抛进引擎
+                logger.warning("回查审批失败 approval=%s", approval_id, exc_info=True)
+                return None
+            if approval is None or not approval.decision:
+                return None
+            try:
+                return Decision(approval.decision)
+            except ValueError:
+                logger.warning(
+                    "审批决议值无法识别 approval=%s decision=%s",
+                    approval_id,
+                    approval.decision,
+                )
+                return None
         try:
             await asyncio.wait_for(event.wait(), timeout=max(1.0, float(timeout_seconds)))
         except TimeoutError:
-            self._timed_out.add(approval_id)
-            self.approvals.update_extra(approval_id, {"timed_out": True})
+            with contextlib.suppress(Exception):
+                self.approvals.update_extra(approval_id, {"timed_out": True})
             return None
         finally:
             self._events.pop(approval_id, None)

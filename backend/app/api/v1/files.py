@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, File, Request, UploadFile, status
 
 from ...services.artifact_service import UploadInput
 from ..deps import ContainerDep
-from .schemas import DeleteOut, FileListOut, UploadResultOut
+from .schemas import DeleteOut, FileListOut, FileRecognizeOut, UploadResultOut
 
 router = APIRouter(tags=["files"])
 
@@ -43,7 +44,9 @@ async def upload_files(
                 data=await candidate.read(),
             )
         )
-    results = container.artifacts.upload_many(thread_id, inputs)
+    # 校验（magic bytes / 解压炸弹 / PDF 页数）+ 解析 + 落盘都是同步重活，
+    # 放线程池：一个 100 MB 的 PPTX 在事件循环里解析，期间 SSE 心跳会一起停。
+    results = await asyncio.to_thread(container.artifacts.upload_many, thread_id, inputs)
     primary = results[0]
     return {
         "trace_id": request.state.trace_id,
@@ -59,6 +62,19 @@ async def list_files(thread_id: str, request: Request, container: ContainerDep) 
         "thread_id": thread_id,
         "files": container.artifacts.list_files(thread_id),
     }
+
+
+@router.post(
+    "/files/{file_id}/recognize",
+    response_model=FileRecognizeOut,
+    status_code=status.HTTP_200_OK,
+    summary="重试识别（图片 OCR / 音视频转写）",
+    responses={400: {"description": "该素材不需要识别，或已经在识别中"}},
+)
+async def recognize_file(file_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
+    """识别失败后的重试入口：模型没下下来、机器临时忙不过来时，不必删了重传。"""
+    result = container.artifacts.retry_recognition(file_id)
+    return {"trace_id": request.state.trace_id, **result}
 
 
 @router.delete(

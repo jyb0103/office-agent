@@ -24,6 +24,12 @@ export function formatCost(cny: number | undefined | null): string {
   return `¥${cny.toFixed(2)}`;
 }
 
+/** 比率 → 百分比文案（0.0034 → "0.3%"）；用于「缓存命中率」这类小比例 */
+export function formatPercent(rate: number | undefined | null, digits = 1): string {
+  if (rate == null || Number.isNaN(rate)) return '—';
+  return `${(rate * 100).toFixed(digits)}%`;
+}
+
 export function formatNumber(value: number | undefined | null): string {
   if (value == null || Number.isNaN(value)) return '—';
   return value.toLocaleString('zh-CN');
@@ -64,6 +70,8 @@ export function timeAgo(iso: string | undefined | null): string {
 const TOOL_LABELS: Record<string, string> = {
   'file.list': '列出素材',
   'file.read': '读取文件',
+  // 和执行过程里其他动作区分开：搜素材不是又读了一遍，是「按问题取片段」
+  'file.search': '检索素材',
   'doc.analyze_material': '脚本解析素材',
   'doc.generate_report': '生成文档',
   'doc.generate': '生成文档',
@@ -71,6 +79,10 @@ const TOOL_LABELS: Record<string, string> = {
   'code.run_python': '执行 Python',
   'web.search': '检索资料',
   'knowledge.search': '检索知识库',
+  'knowledge.outline': '查看知识目录',
+  'knowledge.open': '打开知识原文',
+  'knowledge.find': '精确查知识库',
+  'knowledge.collections': '查看知识域',
 };
 
 export function toolLabel(tool: string): string {

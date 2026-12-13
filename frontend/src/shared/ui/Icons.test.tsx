@@ -18,7 +18,7 @@ const ICON_EXPORTS = Object.entries(Icons).filter(
 
 describe('图标清单', () => {
   it('数量符合预期（新增/删除图标时需同步更新这里）', () => {
-    expect(ICON_EXPORTS.length).toBe(65);
+    expect(ICON_EXPORTS.length).toBe(72);
   });
 });
 
@@ -84,21 +84,25 @@ describe('描边类图标的统一样式', () => {
 });
 
 describe('IconLogo 品牌图形', () => {
-  it('与桌面端应用图标同源：深墨底板 + 白色文档 + 蓝色星，且不参与描边约定', () => {
+  it('与桌面端应用图标同源：渐变底板 + 白色双星，且不参与描边约定', () => {
     const { container } = render(<Icons.IconLogo />);
     const svg = container.querySelector('svg') as SVGSVGElement;
     // 直接复用 512 的 viewBox，改图标时两边不会走偏
     expect(svg.getAttribute('viewBox')).toBe('0 0 512 512');
     expect(svg.getAttribute('stroke')).toBeNull();
-    // 底板 / 文档 / 星：三个填充色必须都在
-    const fills = Array.from(svg.querySelectorAll('rect, path')).map((el) =>
-      el.getAttribute('fill'),
+    // 底板是品牌渐变（品牌蓝 → 亮一档的蓝），星形是白色描边，不再是深墨文档
+    const rect = svg.querySelector('rect');
+    const fill = rect?.getAttribute('fill') ?? '';
+    expect(fill).toMatch(/^url\(#oa-logo-\w+\)$/);
+    const gradient = svg.querySelector('linearGradient');
+    expect(gradient).not.toBeNull();
+    const stops = [...(gradient?.querySelectorAll('stop') ?? [])].map((stop) =>
+      stop.getAttribute('stop-color'),
     );
-    expect(fills).toContain('#0d1526');
-    expect(fills).toContain('#ffffff');
-    expect(fills).toContain('#2563eb');
-    // 21px 下只留两条文字行，多了会糊
-    expect(svg.querySelectorAll('rect[height="30"]')).toHaveLength(2);
+    expect(stops).toEqual(['#2d5aa9', '#4d7fd6']);
+    const group = svg.querySelector('g');
+    expect(group?.getAttribute('stroke')).toBe('#ffffff');
+    expect(group?.querySelectorAll('path')).toHaveLength(2);
   });
 });
 

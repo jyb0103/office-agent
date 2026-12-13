@@ -6,6 +6,7 @@ import {
   summarizeTitle,
   toApprovalItems,
   toHistoryMessages,
+  toHistoryTools,
   toThreadAssets,
 } from './mappers';
 import type { ThreadDetailEnvelope } from '../../../shared/api/types';
@@ -127,6 +128,51 @@ describe('toThreadAssets', () => {
     expect(artifacts[0]?.download_url).toBe('/api/v1/artifacts/a%20b/download');
     expect(artifacts[0]?.meta).toBeNull();
   });
+
+  it('重建会话时「识别中」不是失败：只有 media.status=failed 才标红', () => {
+    const { threadUploads: uploads } = toThreadAssets(
+      detail({
+        uploads: [
+          {
+            artifact_id: 'a1',
+            file_id: 'a1',
+            filename: '周会截图.png',
+            size: 10,
+            ext: 'png',
+            parsed: false,
+            media: { kind: 'image', label: '图片', status: 'processing' },
+          },
+          {
+            artifact_id: 'a2',
+            file_id: 'a2',
+            filename: '会议录音.m4a',
+            size: 10,
+            ext: 'm4a',
+            parsed: false,
+            media: {
+              kind: 'audio',
+              label: '会议录音',
+              status: 'failed',
+              error: '语音识别模型加载失败',
+            },
+          },
+        ],
+      }),
+    );
+
+    expect(uploads[0]).toMatchObject({
+      status: 'parsed',
+      media_status: 'processing',
+      media_kind: 'image',
+      error: null,
+    });
+    // 失败才带原因，卡片据此显示红色与「重试」
+    expect(uploads[1]).toMatchObject({
+      status: 'error',
+      media_status: 'failed',
+      media_error: '语音识别模型加载失败',
+    });
+  });
 });
 
 describe('toApprovalItems', () => {
@@ -185,5 +231,48 @@ describe('failureToError', () => {
       message: '超时',
       retryable: true,
     });
+  });
+});
+
+describe('toHistoryTools', () => {
+  it('还原网页来源字段，丢弃没有 run_id 的条目', () => {
+    const items = toHistoryTools(
+      detail({
+        tools: [
+          {
+            run_id: 'r1',
+            tool: 'web.search',
+            ok: true,
+            risk: 'low',
+            summary: '搜到 3 条公开网页结果',
+            duration_ms: 1200,
+            input: { query: '周口师范学院' },
+            output: {
+              total: 3,
+              results: [
+                {
+                  title: '官方',
+                  url: 'https://example.com/a',
+                  source_tier: 1,
+                  source_label: '官方/一手',
+                },
+              ],
+            },
+            created_at: '2026-12-10T23:00:00',
+          },
+          { tool: 'web.fetch', ok: true },
+        ],
+      }),
+    );
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      run_id: 'r1',
+      tool: 'web.search',
+      ok: true,
+      risk: 'low',
+      output: { total: 3 },
+    });
+    expect((items[0]?.output as { results: unknown[] }).results).toHaveLength(1);
   });
 });

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ from backend.app.core import utils
 
 @pytest.fixture()
 def frozen_bundle(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    monkeypatch.setattr(utils, "IS_FROZEN", True)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(utils, "RESOURCE_ROOT", tmp_path)
     return tmp_path
 

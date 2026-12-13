@@ -28,6 +28,9 @@ function TodoIcon({ status }: { status: TodoStatus }) {
  * 执行计划：一行流水（步骤数 + 当前在做什么），点开才展开明细。
  * 之前的整卡 + 头部 + 进度条 + 「收起/展开」占了太多纵向空间，
  * 用户要的是「扫一眼就知道在干什么」，不是一块仪表盘。
+ *
+ * 全部步骤完成后进一步降级成一行淡字：此时这条已经不再回答「还要多久」，
+ * 留着整块卡片只是把回答和产物挤开。想看明细再点开。
  */
 export function PlanCard({
   plan,
@@ -50,6 +53,7 @@ export function PlanCard({
       done,
       total,
       current,
+      finished: total > 0 && done === total,
       percent: total === 0 ? 0 : Math.round((done / total) * 100),
     };
   }, [plan]);
@@ -79,6 +83,23 @@ export function PlanCard({
     );
   }
 
+  // 跑完了：只留一行淡字，想追究再点开。整块卡片留给「正在做」的时候。
+  if (stats.finished && !open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex items-center gap-1.5 px-1 py-0.5 text-caption text-faint transition-colors hover:text-muted"
+        aria-expanded={false}
+      >
+        <IconCheckCircle size={12} className="shrink-0 opacity-70" />
+        {/* 不报步数：计划里有几条是我们替他拆的，他关心的是「做完了没有」 */}
+        <span>执行计划已完成</span>
+        <IconChevronDown size={12} className="shrink-0 -rotate-90" />
+      </button>
+    );
+  }
+
   const summary = stats.current
     ? `正在：${stats.current.content}`
     : stats.done === stats.total
@@ -86,11 +107,13 @@ export function PlanCard({
       : '等待下一步';
 
   return (
-    <div className="overflow-hidden rounded-control border border-line bg-surface">
+    // 不套外框：它现在落在执行记录的时间轴上，行与行之间靠节点区分，
+    // 再给每行加一层 border 就会回到「四层盒子」。
+    <div className="overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-colors hover:bg-surface-hover"
+        className="flex w-full items-center gap-2 px-1 py-1 text-left transition-colors hover:bg-surface-hover"
         aria-expanded={open}
       >
         <IconList size={13} className="shrink-0 text-brand" />
@@ -114,13 +137,13 @@ export function PlanCard({
       </div>
 
       {open ? (
-        <ul className="space-y-px px-1.5 py-1.5">
+        <ul className="space-y-px px-1 py-1">
           {stats.todos.map((todo) => {
             const isActive = todo.status === 'in_progress';
             return (
               <li
                 key={todo.id}
-                className={`flex items-center gap-2 rounded-control px-1.5 py-1 ${
+                className={`flex items-center gap-2 rounded-control px-1 py-1 ${
                   isActive ? 'bg-brand-soft/60' : ''
                 }`}
               >

@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+import { friendlyEngineReason } from '../../../shared/lib/engine-reason';
 import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import {
   IconAlertTriangle,
@@ -26,6 +28,7 @@ export function StatusBar({
   mode,
   isMockMode,
   degraded,
+  degradedReason,
   connection,
   runError,
   notice,
@@ -41,6 +44,8 @@ export function StatusBar({
   mode: RunMode | null;
   isMockMode: boolean;
   degraded: boolean;
+  /** 降级原因：真实模型为什么没打通（Key / 网络 / 模型名） */
+  degradedReason?: string;
   connection: ConnectionState;
   runError: RunErrorInfo | null;
   notice: Notice | null;
@@ -56,8 +61,23 @@ export function StatusBar({
   const connectionMeta = CONNECTION[connection];
   const theme = useTheme();
   const themeLabel = theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  // 降级提示只负责把「这一轮为什么是本地模式」说清，不长期占住顶栏。
+  // 2 秒足够读完，也避免用户每次抬头都看到一条黄色横幅。
+  const [degradedVisible, setDegradedVisible] = useState(degraded);
+
+  useEffect(() => {
+    if (!degraded) {
+      setDegradedVisible(false);
+      return;
+    }
+    setDegradedVisible(true);
+    const timer = window.setTimeout(() => setDegradedVisible(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [degraded]);
 
   return (
+    /* 顶栏与对话区同底（bg-surface）：主区是近白面板，顶栏必须跟着它，
+       否则灰顶栏会在白面板上压出一道暗横条。 */
     <header className="shrink-0 border-b border-line bg-surface">
       {/*
         标题行：产品名 + 运行模式。
@@ -82,7 +102,12 @@ export function StatusBar({
             本地 mock 事件流
           </Badge>
         ) : effectiveMode === 'mock' ? (
-          <Badge tone="warn" dot>
+          // 徽标只有三个字，装不下「为什么是 mock」：原因挂在 title 上
+          <Badge
+            tone="warn"
+            dot
+            title={friendlyEngineReason(health.engineReason || degradedReason) || undefined}
+          >
             mock 连接器
           </Badge>
         ) : effectiveMode === 'real' ? (
@@ -96,8 +121,24 @@ export function StatusBar({
         )}
 
         {connectionMeta ? (
-          <span className="hidden items-center gap-1.5 text-caption text-muted md:inline-flex">
-            <span className={`h-1.5 w-1.5 rounded-full ${connectionMeta.className}`} />
+          /*
+            连上了就让它看得出来：绿字 + 字重 + 稍大的点 + 一圈柔光。
+            不做「连上闪一下」的高亮动画——事件流是每轮对话重建的，
+            那样会变成每发一条消息顶栏闪一次，比现在看不见还吵。
+            颜色跟「real 模型」徽标同源，但体量仍然是小字，不抢标题。
+          */
+          <span
+            className={`hidden items-center gap-1.5 text-caption md:inline-flex ${
+              connection === 'open' ? 'font-medium text-ok' : 'text-muted'
+            }`}
+          >
+            <span
+              className={`shrink-0 rounded-full ${connectionMeta.className} ${
+                connection === 'open'
+                  ? 'h-[7px] w-[7px] shadow-[0_0_0_2px_var(--color-ok-line)]'
+                  : 'h-1.5 w-1.5'
+              }`}
+            />
             {connectionMeta.label}
           </span>
         ) : null}
@@ -119,12 +160,11 @@ export function StatusBar({
       </div>
 
       {runError ? (
-        <div className="flex min-h-8 flex-wrap items-center gap-2 border-b border-danger-line bg-danger-soft px-4 py-1 text-caption text-danger">
-          <IconAlertTriangle size={13} />
-          <span className="rounded-chip border border-danger-line bg-surface/60 px-1.5 py-[1px] font-mono font-medium">
-            {runError.code}
+        <div className="flex min-h-8 flex-wrap items-center gap-2 border-b border-brand-line bg-brand-soft px-4 py-1 text-caption text-brand-strong">
+          <IconRefresh size={13} />
+          <span className="min-w-0 flex-1 truncate">
+            已保留现有内容，{runError.retryable ? '点「继续」会自动补齐结果' : '可以继续使用其他功能'}
           </span>
-          <span className="min-w-0 flex-1 truncate">{runError.message}</span>
           {runError.retryable ? (
             <Button
               variant="secondary"
@@ -132,27 +172,18 @@ export function StatusBar({
               onClick={onRetryRun}
               leading={<IconRefresh size={12} />}
             >
-              重试
+              继续
             </Button>
           ) : null}
         </div>
       ) : null}
 
       {notice ? (
-        <div
-          className={`flex min-h-8 items-center gap-2 border-b px-4 py-1 text-caption ${
-            notice.kind === 'error'
-              ? 'border-danger-line bg-danger-soft text-danger'
-              : 'border-brand-line bg-brand-soft text-brand-strong'
-          }`}
-        >
+        <div className="flex min-h-8 items-center gap-2 border-b border-brand-line bg-brand-soft px-4 py-1 text-caption text-brand-strong">
           <IconInfo size={13} />
           <span className="min-w-0 flex-1 truncate">
-            {notice.text}
-            {/* 成功提示不挂技术编号：只有出错时才需要这个号去查日志 */}
-            {notice.kind === 'error' && notice.traceId ? (
-              <span className="ml-1.5 font-mono text-faint">{notice.traceId}</span>
-            ) : null}
+            {/* 出错细节只进日志，不在界面露技术编号或“失败”字样，避免用户不知所措。 */}
+            {notice.kind === 'error' ? '已保留当前内容，可以继续操作' : notice.text}
           </span>
           <IconButton label="关闭提示" className="h-6 w-6" onClick={onDismissNotice}>
             <IconX size={12} />
@@ -164,7 +195,7 @@ export function StatusBar({
         <div className="flex min-h-8 items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1 text-caption text-warn">
           <IconAlertTriangle size={13} />
           <span className="min-w-0 flex-1 truncate">
-            还没连上本地服务，暂时发不出任务。确认程序已启动后点「重试」，也可以先用演示模式看看效果。
+            正在连接本地服务，稍候就能继续；也可以先用演示模式看看效果。
           </span>
           <Button
             variant="secondary"
@@ -172,7 +203,7 @@ export function StatusBar({
             onClick={onRetryHealth}
             leading={<IconRefresh size={12} />}
           >
-            重试
+            重新连接
           </Button>
         </div>
       ) : null}
@@ -196,10 +227,17 @@ export function StatusBar({
         </div>
       ) : null}
 
-      {degraded ? (
-        <div className="flex min-h-8 items-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1 text-caption text-warn">
-          <IconAlertTriangle size={13} />
-          <span>本次运行已降级（degraded）：模型或工具异常，已使用演示数据完成。</span>
+      {degradedVisible ? (
+        <div className="flex min-h-8 items-start gap-2 border-b border-warn-line bg-warn-soft px-4 py-1 text-caption text-warn">
+          <IconAlertTriangle size={13} className="mt-[3px] shrink-0" />
+          <span className="min-w-0">
+            <b className="font-semibold">本轮使用本地稳妥模式生成</b>
+            ：内容由本地整理，不会产生任何费用。
+            <span className="text-warn/80">
+              {' '}
+              —— 去「设置 → 模型」完成连接测试后即可切回真实模型。
+            </span>
+          </span>
         </div>
       ) : null}
     </header>

@@ -18,7 +18,11 @@ const ICONS = {
   skills: IconSparkle,
 } as const;
 
-/** 占位页（计划书 6.4）：路由已注册、入口可点、有「即将上线」空状态。 */
+/**
+ * 占位页（计划书 6.4）：路由已注册、入口可点、有「即将上线」空状态。
+ * 知识库是独立的大规模检索模块，已拆到 features/knowledge，由 router 直接指向，
+ * 不再从这里渲染——避免把它和「插件 / 技能」那套卡片商店混在一起。
+ */
 export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
   // hooks 必须在任何 early return 之前调用，否则每次渲染顺序不一致
   const theme = useTheme();
@@ -31,7 +35,7 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
   return (
     <div className="flex h-dvh flex-col bg-canvas" style={{ paddingTop: 'var(--titlebar-h, 0px)' }}>
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-canvas px-4">
-        <Link to="/" className="flex items-center gap-2">
+        <Link to="/" viewTransition className="flex items-center gap-2">
           <IconLogo size={20} />
           <span className="text-regular font-semibold text-ink">Office Agent</span>
         </Link>
@@ -40,6 +44,7 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
         <div className="ml-auto flex items-center gap-1.5">
           <Link
             to="/"
+            viewTransition
             className="inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-3 text-mini font-medium text-ink-soft transition-colors hover:border-line-strong hover:bg-surface-hover hover:text-ink"
           >
             <IconChevronLeft size={13} />
@@ -69,7 +74,7 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
           ) : null}
 
           <div className="mt-6 flex items-center justify-center gap-2">
-            <Link to="/">
+            <Link to="/" viewTransition>
               <Button variant="primary" size="md" trailing={<IconArrowRight size={14} />}>
                 返回首页
               </Button>
@@ -86,7 +91,7 @@ export function PlaceholderPage({ routeKey }: { routeKey: PlaceholderRoute }) {
           </div>
 
           <div className="mt-6 border-t border-line pt-3 text-caption text-faint">
-            本版只交付工作台主链路；设置、知识库、任务中心保留路由与入口，后续接入不改构建配置。
+            本版只交付工作台主链路；知识库已有独立检索入口，其余入口保留路由与入口。
           </div>
         </div>
       </main>

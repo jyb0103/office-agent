@@ -130,6 +130,7 @@ export function applyRunEvent(
             content: event.delta,
             streaming: true,
             collapsed: false,
+            kind: event.kind,
             created_at: at,
           },
         ),
@@ -146,21 +147,37 @@ export function applyRunEvent(
             content: event.content,
             streaming: false,
             collapsed: true,
+            kind: event.kind ?? thinking.kind,
             elapsed_ms: event.elapsed_ms,
+            step_index: event.step_index,
+            started_at: event.started_at,
+            ended_at: event.ended_at,
           }),
           {
             id: event.message_id,
             content: event.content,
             streaming: false,
             collapsed: true,
+            kind: event.kind,
             elapsed_ms: event.elapsed_ms,
+            step_index: event.step_index,
+            started_at: event.started_at,
+            ended_at: event.ended_at,
             created_at: at,
           },
         ),
       };
 
     case 'plan.updated': {
-      const plan: PlanSnapshot = { run_id: event.run_id, todos: event.todos, updated_at: at };
+      const plan: PlanSnapshot = {
+        run_id: event.run_id,
+        todos: event.todos,
+        updated_at: at,
+        // 老后端可能不带标题：保留 undefined，界面再退回当前会话名。
+        task_title: event.task_title,
+        // 阶段短句同理：缺省就别写空串，让任务进度卡退回工具动作。
+        stage: event.stage?.trim() || undefined,
+      };
       return {
         ...state,
         plan,
@@ -176,6 +193,7 @@ export function applyRunEvent(
         run_id: event.run_id,
         tool: event.tool,
         ok: event.ok,
+        skipped: event.output?.skipped === true,
         risk: event.risk,
         summary: event.summary,
         duration_ms: event.duration_ms,

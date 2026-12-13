@@ -66,6 +66,7 @@ async def suggest_title(
                 tools=None,
                 temperature=0.3,
                 max_tokens=40,
+                purpose="title",
             ),
             timeout=TIMEOUT_SECONDS,
         )

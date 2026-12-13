@@ -48,11 +48,8 @@ function framesNamed(frames: SseFrame[], name: string): SseFrame[] {
   return frames.filter((frame) => frame.event === name);
 }
 
-/** 把整条 mock 流跑完（可选在某个审批点给出决策）。 */
-async function runScript(
-  outputFormat: string | undefined,
-  decision: 'approved' | 'rejected' | null,
-): Promise<Collected> {
+/** 把整条 mock 流跑完（假定时器一次性推到底，真实耗时约 7s）。 */
+async function runScript(outputFormat: string | undefined): Promise<Collected> {
   const spy = collector();
   const promise = runMockStream(
     { threadId: 'th_mock_001', message: '写周报', outputFormat },
@@ -64,10 +61,7 @@ async function runScript(
       onFailure: spy.onFailure,
     },
   );
-  // 推进到审批点（真实耗时约 7s，假定时器一次性跑完）
-  await vi.advanceTimersByTimeAsync(20_000);
-  if (decision) mockSubmitApproval('th_mock_001', 'a_01', decision);
-  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.advanceTimersByTimeAsync(30_000);
   await promise;
   return spy;
 }
@@ -163,8 +157,8 @@ describe('非流式 fixture', () => {
 /* ------------------------------------------------------------------ */
 
 describe('runMockStream', () => {
-  it('审批通过：11 类事件齐全，终态 completed 并关流', async () => {
-    const spy = await runScript('docx', 'approved');
+  it('一次跑到底：中途不停、终态 completed 并关流', async () => {
+    const spy = await runScript('docx');
     const events = eventsOf(spy.frames);
 
     expect(spy.onOpen).toHaveBeenCalledTimes(1);
@@ -181,11 +175,13 @@ describe('runMockStream', () => {
       'plan.updated',
       'tool.finished',
       'artifact.ready',
-      'approval.required',
       'run.completed',
     ]) {
       expect(events).toContain(name);
     }
+    // 审批卡已经拿掉了：演示流里也不该再出现这个事件，否则前端会卡在一个
+    // 没人能给出的决议上。
+    expect(events).not.toContain('approval.required');
 
     const started = payload(spy.frames[0] as SseFrame);
     expect(started).toMatchObject({
@@ -198,7 +194,7 @@ describe('runMockStream', () => {
     expect(completed).toMatchObject({
       status: 'completed',
       artifact_ids: ['art_01'],
-      approvals: [{ approval_id: 'a_01', tool: 'doc.generate_report', decision: 'approved' }],
+      approvals: [],
     });
 
     // 计划推了 4 次，最后一次全部完成
@@ -210,7 +206,6 @@ describe('runMockStream', () => {
       ),
     ).toBe(true);
 
-    // 审批通过后才写盘：最后一张工具卡是生成文档 + 二次思考
     const tools = framesNamed(spy.frames, 'tool.finished').map(payload);
     expect(tools.map((tool) => tool.tool)).toEqual([
       'file.list',
@@ -218,31 +213,10 @@ describe('runMockStream', () => {
       'doc.generate_report',
     ]);
     expect(tools.at(-1)).toMatchObject({ ok: true, risk: 'high' });
-    expect(framesNamed(spy.frames, 'thinking.completed')).toHaveLength(2);
-  });
-
-  it('审批拒绝：终态 rejected，不产生文件，计划最后一项 cancelled', async () => {
-    const spy = await runScript('docx', 'rejected');
-
-    const completed = payload(framesNamed(spy.frames, 'run.completed')[0] as SseFrame);
-    expect(completed).toMatchObject({ status: 'rejected' });
-
-    const doc = framesNamed(spy.frames, 'tool.finished')
-      .map(payload)
-      .find((tool) => tool.tool === 'doc.generate_report');
-    expect(doc).toMatchObject({ ok: false, error: { code: 'TOOL_ERROR' } });
-
-    // 拒绝写盘后不应对外发出产物事件
-    expect(framesNamed(spy.frames, 'artifact.ready')).toHaveLength(0);
-    expect(completed).toMatchObject({ artifact_ids: [] });
-
-    const plans = framesNamed(spy.frames, 'plan.updated').map(payload);
-    const lastTodos = plans.at(-1)?.todos as Array<{ id: string; status: string }>;
-    expect(lastTodos.find((todo) => todo.id === 't3')?.status).toBe('cancelled');
-
-    // 拒绝路径没有二次思考
-    expect(framesNamed(spy.frames, 'thinking.completed')).toHaveLength(1);
-    expect(spy.onClose).toHaveBeenCalledTimes(1);
+    // 一轮只留一句决策行：不再有「开工前念方法论」和「生成后二次思考」那两段仪式
+    const thinks = framesNamed(spy.frames, 'thinking.completed').map(payload);
+    expect(thinks).toHaveLength(1);
+    expect(thinks[0]).toMatchObject({ kind: 'decision' });
   });
 
   it('产物格式 → 事件类型与文件名跟着变', async () => {
@@ -252,7 +226,7 @@ describe('runMockStream', () => {
       ['txt', 'txt'],
     ];
     for (const [format, expectedType] of cases) {
-      const spy = await runScript(format, 'approved');
+      const spy = await runScript(format);
       const artifact = payload(framesNamed(spy.frames, 'artifact.ready')[0] as SseFrame);
       expect(artifact.type).toBe(expectedType);
       expect(artifact.filename).toBe(`周报_2026-W43.${format}`);
@@ -261,7 +235,7 @@ describe('runMockStream', () => {
 
   it('非法 / 缺省格式回落 docx', async () => {
     for (const format of [undefined, 'zip']) {
-      const spy = await runScript(format, 'approved');
+      const spy = await runScript(format);
       const artifact = payload(framesNamed(spy.frames, 'artifact.ready')[0] as SseFrame);
       expect(artifact.type).toBe('docx');
       expect(artifact.filename).toBe('周报_2026-W43.docx');
@@ -269,16 +243,13 @@ describe('runMockStream', () => {
   });
 
   it('产物写入内存，产物详情与审计都能查到这一轮', async () => {
-    const spy = await runScript('pdf', 'approved');
+    const spy = await runScript('pdf');
     const artifact = mockGetArtifact('art_01').data;
     expect(artifact).toMatchObject({ type: 'pdf', filename: '周报_2026-W43.pdf' });
 
     const audit = mockGetAudit('th_mock_001').data;
     expect(audit.runs).toHaveLength(1);
-    expect(audit.runs[0]).toMatchObject({
-      status: 'completed',
-      approvals: [{ decision: 'approved' }],
-    });
+    expect(audit.runs[0]).toMatchObject({ status: 'completed', approvals: [] });
     expect(spy.onClose).toHaveBeenCalled();
   });
 
@@ -324,7 +295,7 @@ describe('runMockStream', () => {
     expect(spy.onAbort).toHaveBeenCalledTimes(1);
   });
 
-  it('审批阶段被 abort：按取消处理，不写终态', async () => {
+  it('生成中途 abort：按取消处理，不写终态', async () => {
     const spy = collector();
     const controller = new AbortController();
     const promise = runMockStream(
@@ -337,8 +308,10 @@ describe('runMockStream', () => {
       },
     );
 
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(eventsOf(spy.frames)).toContain('approval.required');
+    // 推到「正在生成」那一步（已过读取与提炼，还没发 artifact.ready）
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(eventsOf(spy.frames)).toContain('tool.finished');
+    expect(eventsOf(spy.frames)).not.toContain('run.completed');
 
     controller.abort();
     await vi.advanceTimersByTimeAsync(1000);

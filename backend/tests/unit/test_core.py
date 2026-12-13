@@ -127,7 +127,10 @@ def test_provider_key_resolution_matches_providers_base():
 
 
 def test_engine_kind_normalization():
-    assert Settings().engine_kind == "real"
+    # 显式传值，别用 Settings() 去断言默认档：它会读本机 .env，而开发机为了
+    # 不烧钱把它设成 mock、生产环境却是 real。那样测的是这台机器的配置，
+    # 不是归一化逻辑本身。
+    assert Settings(engine="real").engine_kind == "real"
     assert Settings(engine="mock").engine_kind == "mock"
     assert Settings(engine="deepagents").engine_kind == "deepagents"
     assert Settings(engine="unknown").engine_kind == "real"

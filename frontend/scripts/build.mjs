@@ -10,6 +10,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 
+import { pruneDist } from './prune-dist.mjs';
+
 const projectRoot = path.resolve(import.meta.dirname, '..');
 const tmpDir = path.join(projectRoot, '.tmp');
 mkdirSync(tmpDir, { recursive: true });
@@ -29,4 +31,13 @@ if (tsc.status !== 0) {
 }
 
 const { build } = await import('vite');
+
+// 先清历史产物再构建：emptyOutDir=false 是为了照顾还停在旧外壳上的窗口，
+// 但那份照顾只需要最近几天；更早的文件只会把 dist 撑到几十上百 MB。
+const pruned = pruneDist(path.join(projectRoot, 'dist'));
+if (pruned.removed > 0) {
+  const mb = (pruned.freedBytes / 1024 / 1024).toFixed(1);
+  console.log(`[build] 清理历史产物 ${pruned.removed} 个，回收 ${mb} MB`);
+}
+
 await build({ root: projectRoot, mode: 'production' });

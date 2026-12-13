@@ -46,7 +46,15 @@ _ALLOWED_CATEGORIES = ("办公文档", "表格数据", "会议协作", "内容�
 
 _FRONTMATTER_KEYS = ("name", "title", "description", "triggers", "category", "icon")
 
-_SYSTEM_PROMPT = """你是「技能便签」作者。用户会用一句话说他想要什么效果，你要把它写成一张技能便签。
+_SYSTEM_PROMPT = """你是「技能便签」作者。用户会用一句话说他想要什么效果，你要把它写成一张能照着干的技能便签。
+
+一张好便签的价值不在于「讲清楚道理」，而在于「换谁来照着做，出来的东西都差不多」。
+所以正文必须有四块，缺一块这张便签就是废纸：
+
+1. 什么时候用：什么话/什么材料会触发它，以及什么情况**不该**用它；
+2. 怎么做：3 到 6 步，每步一个能直接做的动作，不写「根据需求处理」这种空话；
+3. 产出模板：把成品长什么样画出来（标题、分段、每段写几句），别人照着填就行；
+4. 验收：3 到 4 条能回答「是/否」的自查项。
 
 严格按下面的格式输出，除了这份文件内容不要写任何解释、不要加代码块围栏：
 
@@ -59,22 +67,43 @@ category: 办公文档 / 表格数据 / 会议协作 / 内容写作 / 文件处�
 icon: doc / sheet / minutes / retro / shield / book / terminal / folder / list / puzzle 里选一个
 ---
 
+# 什么时候用
+
+- 触发场景两到三条，写用户会怎么说
+- 不该用的一条：什么情况交给别的技能或人工
+
 # 怎么做
 
-1. 第一步具体做什么
-2. 第二步具体做什么
-3. 最后怎么自查
+1. 第一步：先读什么、先确认什么
+2. 第二步：主要动作，按顺序
+3. 第三步：…
+4. 收尾：产出成什么、放哪里
 
-# 注意
+# 产出模板
 
-- 三到五条「容易做错的地方」
+用短横线画出成品结构，每段注明写几句、放什么，不要用代码块：
+
+- 标题：一行，写清主题和时间范围
+- 第一部分：几句话，讲什么
+- 第二部分：几条，每条多长
+- 结尾：一句结论，说明交付了什么
+
+# 验收
+
+- 该有的部分齐不齐
+- 有没有材料里没有的数字、人名、日期
+- 篇幅对不对（写明具体字数或条数）
+
+# 硬指标
+
+- 逐条列出用户提到的字数、格式、条数、篇幅；用户没提的，给一个具体默认值并注明「默认」
 
 写作要求：
-- 每一条都要是能直接执行的动作，不要写「根据需求处理」这种空话；
-- 步骤控制在 3 到 6 步，全文 300 到 900 字；
+- 数字必须落到具体值：写「不超过 300 字」而不是「尽量简短」；
+- 禁止出现「根据需求」「视情况」「酌情」「适当」「尽可能」这类没法执行的词；
+- 步骤控制在 3 到 6 步，全文 400 到 1100 字；
 - 不虚构材料里没有的数字、人名、日期；
-- 用第二人称「你」或祈使句，不要写「本技能」；
-- 如果用户提到字数、格式、篇幅，必须写进要求里。"""
+- 用第二人称「你」或祈使句，不要写「本技能」。"""
 
 
 def _squash(text: str) -> str:
@@ -155,28 +184,43 @@ def _fallback_meta(idea: str, taken: set[str]) -> dict[str, Any]:
 
 
 def _local_body(idea: str) -> str:
+    """没模型时给的骨架：四块都在，方括号就是让人填的地方。
+
+    这张骨架本身是可用的——填空比从零写容易，所以宁可留空也不塞空话。
+    """
     return (
+        "# 什么时候用\n\n"
+        f"- 你说「{idea}」这类活的时候\n"
+        "- [补一条：得先拿到什么材料、什么前提下才做]\n"
+        "- 不该用：材料里根本没有这件事，先问我，不要自己编\n\n"
         "# 怎么做\n\n"
-        f"1. 先读我这次给的素材，确认要做的是「{idea}」这件事\n"
-        "2. 按上面的要求一步一步做，中途不要跳步\n"
-        "3. 做完自己检查一遍：该有的部分齐不齐、有没有编造的内容\n"
-        "4. 最后给一句结论，说明这次交付了什么\n\n"
-        "# 注意\n\n"
-        "- 材料里没有的数字、人名、日期不要编\n"
-        "- 拿不准的地方直接标出来，不要猜\n"
-        "- 篇幅按我说的来，我加码就压缩重点，不要删结论\n"
+        "1. [第一步：先读什么、先确认哪件事]\n"
+        "2. [第二步：主要动作，一步一句，别合并]\n"
+        "3. [第三步：接着做什么]\n"
+        "4. 收尾：按下面的模板整理好，放回我能看到的地方\n\n"
+        "# 产出模板\n\n"
+        "- 标题：一行，写清主题和时间范围\n"
+        "- 正文：3 到 5 条，每条一句话结论\n"
+        "- 结尾：一句交付说明，讲清这次给了什么\n\n"
+        "# 验收\n\n"
+        "- 模板里每一部分都填了，没有空着的占位\n"
+        "- 没有材料里没有的数字、人名、日期\n"
+        "- 篇幅按我说的来（我没说就控制在 300 字内）\n\n"
+        "# 硬指标\n\n"
+        "- 字数：[填，默认不超过 300 字]\n"
     )
 
 
 def _local_draft(idea: str, taken: set[str], *, model: str = "", note: str = "") -> dict[str, Any]:
     meta = _fallback_meta(idea, taken)
+    body = _local_body(idea)
     markdown = (
         "---\n"
         f"name: {meta['name']}\n"
         f"title: {meta['title']}\n"
         f"description: {meta['description']}\n"
         f"triggers: {_format_triggers(meta['triggers'])}\n"
-        "---\n\n" + _local_body(idea)
+        "---\n\n" + body
     )
     return {
         "markdown": markdown,
@@ -186,7 +230,35 @@ def _local_draft(idea: str, taken: set[str], *, model: str = "", note: str = "")
         "triggers": meta["triggers"],
         "model": model,
         "source": "local",
-        "note": note or "先给了你一张空便签：把第 2 步那几条换成你自己的做法就能用。",
+        "quality": _audit_body(body),
+        "note": note or "先给了你一张骨架：把方括号里的内容换成你自己的做法，就能用。",
+    }
+
+
+#: 这些话写了等于没写，出现在正文里说明模型在敷衍
+_FILLER_WORDS = (
+    "根据需求",
+    "视情况",
+    "酌情",
+    "适当处理",
+    "尽可能",
+    "具体问题具体分析",
+)
+
+
+def _audit_body(body: str) -> dict[str, Any]:
+    """把正文的四块拆开看一眼：缺哪块、有没有空话。
+
+    不改写模型的话——只负责告诉人「这张便签还差什么」，改不改由人决定。
+    """
+    text = body or ""
+    return {
+        "has_usage": "# 什么时候用" in text,
+        "has_steps": "# 怎么做" in text,
+        "has_template": "# 产出模板" in text,
+        "has_check": "# 验收" in text,
+        "has_metrics": bool(re.search(r"\d+\s*(字|条|行|页|份|句|段|分钟|个)", text)),
+        "filler": [word for word in _FILLER_WORDS if word in text],
     }
 
 
@@ -223,6 +295,19 @@ def _normalize(markdown: str, idea: str, taken: set[str]) -> dict[str, Any]:
     lines.append("---")
     markdown_out = ("\n".join(lines) + "\n\n" + body.strip() + "\n")[:MAX_DRAFT_CHARS]
 
+    quality = _audit_body(body)
+    missing = [
+        label
+        for key, label in (("has_usage", "什么时候用"), ("has_template", "产出模板"), ("has_metrics", "硬指标"))
+        if not quality[key]
+    ]
+    if missing:
+        note = "初稿缺了「" + "」「".join(missing) + "」：补上这几行，换个 AI 来也能照着做出来。"
+    elif quality["filler"]:
+        note = "初稿里有几句没法执行的话（" + "、".join(quality["filler"]) + "），建议换成具体动作。"
+    else:
+        note = "四块都齐了：重点核一遍步骤顺序和产出模板合不合你的习惯，再导入。"
+
     return {
         "markdown": markdown_out,
         "name": name,
@@ -230,7 +315,8 @@ def _normalize(markdown: str, idea: str, taken: set[str]) -> dict[str, Any]:
         "description": description,
         "triggers": triggers,
         "source": "model",
-        "note": "核对一下步骤对不对；不满意可以再让模型写一版，或直接改文件。",
+        "quality": quality,
+        "note": note,
     }
 
 
@@ -264,7 +350,8 @@ async def draft_skill(
                 ],
                 tools=None,
                 temperature=0.4,
-                max_tokens=1400,
+                max_tokens=2200,
+                purpose="skill",
             ),
             timeout=TIMEOUT_SECONDS,
         )

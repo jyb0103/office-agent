@@ -13,6 +13,7 @@ from typing import Any
 
 from ..core.config import Settings
 from ..core.logging import get_logger
+from ..core.skill_meta import parse_frontmatter, split_triggers
 from ..core.utils import detect_git_sha
 from ..domain.ports import FileStorage
 from ..subagents.registry import REGISTRY as SUBAGENT_REGISTRY
@@ -44,6 +45,12 @@ class SkillInfo:
     category: str = ""
     icon: str = ""
     badge: str = ""
+    #: 从哪来的（开源仓库地址 / 同步来源）与许可证。外部技能必填——
+    #: 技能正文会进系统提示词，得让人一眼看出它是哪来的、什么授权。
+    source: str = ""
+    license: str = ""
+    #: 上游仓库星标（开源条目才有；0 表示没有统计，不能拿它冒充高星）
+    stars: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -55,6 +62,9 @@ class SkillInfo:
             "category": self.category,
             "icon": self.icon,
             "badge": self.badge,
+            "source": self.source,
+            "license": self.license,
+            "stars": self.stars,
         }
 
 
@@ -79,6 +89,7 @@ class AgentRuntime:
     storage: FileStorage
     approval_tools: list[str]
     degraded: bool = False
+    degraded_reason: str = ""
     git_sha: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -97,21 +108,18 @@ class AgentRuntime:
         expected_real = not self.settings.mock_mode and provider != "mock"
         if force_mock or not self.settings.real_model_configured:
             degraded = False if force_mock else (self.degraded or expected_real)
-            engine = build_mock_engine(
-                self.settings, self.tools, active_approval_tools, self.prompt
-            )
+            engine = build_mock_engine(self.tools, active_approval_tools, self.prompt)
             return EngineSelection(engine, "mock", degraded, "mock", "mock-scripted")
 
         # 真实模式：按 fallback 链逐家探测（60s 缓存），全部不可用才降级 mock
         ok_provider, reason = await self.router.probe_chain()
         if ok_provider:
-            engine = build_real_engine(
-                self.settings,
-                self.tools,
-                active_approval_tools,
-                self.router,
-                self.prompt,
-            )
+            # 探测通了就复位降级标记。以前这里只 set 不清，一次瞬时故障（比如
+            # 探测请求被限流）会让进程在重启前一直跑 mock，用户以为在跟大模型对话，
+            # 实际看到的是本地脚本生成的内容——这是最伤信任的一类 bug。
+            self.degraded = False
+            self.degraded_reason = ""
+            engine = build_real_engine(self.tools, active_approval_tools, self.router, self.prompt)
             return EngineSelection(
                 engine, "real", self.degraded, ok_provider, self.router.model_for(ok_provider)
             )
@@ -119,10 +127,11 @@ class AgentRuntime:
         logger.warning(
             "真实模型不可用，自动降级 mock：%s",
             reason,
-            extra={"event": "engine_degraded"},
+            extra={"event": "engine_degraded", "reason": reason},
         )
         self.degraded = True
-        engine = build_mock_engine(self.settings, self.tools, active_approval_tools, self.prompt)
+        self.degraded_reason = reason
+        engine = build_mock_engine(self.tools, active_approval_tools, self.prompt)
         return EngineSelection(engine, "mock", True, provider, "mock-scripted")
 
     # ---------- 健康检查 ----------
@@ -141,12 +150,14 @@ class AgentRuntime:
             "provider": self.settings.configured_provider,
             "model": self.router.active_model,
             "degraded": self.degraded,
+            "degraded_reason": self.degraded_reason,
             "mock": self.settings.mode == "mock" or self.degraded,
             "tools": len(self.tools.names()),
             "subagents": len(self.subagents.all()),
             "skills": sorted(self.skills),
             "prompt_version": self.prompt_version,
-            "engines": [engine["name"] for engine in engine_capabilities()],
+            # 契约里是英文 id 列表（前端 mock 也照这个写），中文展示名不进接口
+            "engines": [engine["id"] for engine in engine_capabilities()],
             "approval_tools": list(self.approval_tools),
         }
 
@@ -173,22 +184,27 @@ def load_prompt(name: str = "system.md") -> tuple[str, str]:
 
 
 def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
-    if not text.startswith("---"):
-        return {}, text
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        return {}, text
-    metadata: dict[str, str] = {}
-    for line in parts[1].splitlines():
-        if ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        metadata[key.strip().lower()] = value.strip()
-    return metadata, parts[2].strip()
+    """读 frontmatter。
+
+    规则只有一份，在 `core/skill_meta.py`——导入器和运行时必须用同一套，
+    否则会出现「导进来 description 是好的，装上之后变空」这种症状。
+    """
+    return parse_frontmatter(text)
 
 
 def _split_triggers(raw: str) -> list[str]:
-    return [trigger.strip() for trigger in raw.strip("[]").split(",") if trigger.strip()]
+    return split_triggers(raw)
+
+
+def _stars(raw: str) -> int:
+    """星标是统计值，不是营销词：解析失败就归零，不要拿 0 之外的数糊弄。"""
+    text = str(raw or "").strip().replace(",", "")
+    if not text:
+        return 0
+    try:
+        return max(0, int(float(text)))
+    except ValueError:
+        return 0
 
 
 def read_skill(path: Path) -> SkillInfo:
@@ -206,6 +222,9 @@ def read_skill(path: Path) -> SkillInfo:
         category=metadata.get("category", ""),
         icon=metadata.get("icon", ""),
         badge=metadata.get("badge", ""),
+        source=metadata.get("source", ""),
+        license=metadata.get("license", ""),
+        stars=_stars(metadata.get("stars", "")),
     )
 
 

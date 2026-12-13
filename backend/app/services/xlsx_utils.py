@@ -12,18 +12,43 @@
 from __future__ import annotations
 
 import csv
+import re
 import shutil
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl import load_workbook
+from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.worksheet import Worksheet
 
+try:  # 脚本工作目录里 *_utils.py 是平铺复制的，没有包结构，只能绝对导入
+    from .sheet_lexicon import (
+        HEADER_FILL,
+        NUMBER_FORMATS,
+        resolve_sheet_type,
+    )
+    from .sheet_render import preset_of, render_table, style_sheet, write_grid
+except ImportError:  # pragma: no cover - 沙箱里平铺运行时走这条
+    from sheet_lexicon import (  # type: ignore[no-redef]
+        HEADER_FILL,
+        NUMBER_FORMATS,
+        resolve_sheet_type,
+    )
+    from sheet_render import (  # type: ignore[no-redef]
+        preset_of,
+        render_table,
+        style_sheet,
+        write_grid,
+    )
+
+#: 表头底色、线型、字号的**数值**只在 `sheet_lexicon` 里有；这里重导 `HEADER_FILL`
+#: 只是让老脚本 `from xlsx_utils import HEADER_FILL` 还能用。
 __all__ = [
     "HEADER_FILL",
+    "NUMBER_FORMATS",
     "add_autofilter",
     "add_total_row",
     "append_records",
@@ -32,18 +57,19 @@ __all__ = [
     "freeze_header",
     "group_sum",
     "load_workbook_safe",
+    "preset_of",
     "read_csv_records",
     "read_report",
     "records_to_rows",
+    "render_table",
+    "resolve_sheet_type",
     "sheet_records",
+    "strip_proof_sheets",
     "style_header",
     "write_csv",
+    "write_grid",
     "write_table",
 ]
-
-HEADER_FILL = "EEF1F6"
-_THIN = Side(style="thin", color="B9C0CC")
-_BORDER = Border(left=_THIN, right=_THIN, top=_THIN, bottom=_THIN)
 
 
 # --------------------------------------------------------------------------- #
@@ -184,35 +210,36 @@ def write_table(
     sheet: str = "Sheet1",
     number_formats: dict[str, str] | None = None,
     widths: dict[str, float] | None = None,
+    sheet_type: str = "",
 ) -> dict[str, Any]:
-    """新建一个工作簿写一张表（表头加粗、冻结首行、可选列格式）。"""
-    workbook = Workbook()
-    worksheet = workbook.active
-    worksheet.title = sheet
-    start = 1
-    if headers:
-        for index, value in enumerate(headers, start=1):
-            worksheet.cell(row=1, column=index, value=value)
-        style_header(worksheet)
-        start = 2
-    for offset, row in enumerate(rows):
-        for index, value in enumerate(row, start=1):
-            worksheet.cell(row=start + offset, column=index, value=value)
-    if headers:
-        freeze_header(worksheet)
-        add_autofilter(worksheet, len(headers), start + len(rows) - 1)
-        autofit_columns(worksheet)
-    if number_formats:
-        for column, fmt in number_formats.items():
-            apply_number_format(worksheet, column, fmt)
-    if widths:
-        for column, width in widths.items():
-            worksheet.column_dimensions[column].width = width
-    out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    workbook.save(str(out))
-    cols = len(headers) if headers else (len(rows[0]) if rows else 0)
-    return {"out": str(out), "rows": len(rows), "cols": cols}
+    """新建一个工作簿写一张表（表头加粗、冻结首行、可选列格式）。
+
+    `number_formats` / `widths` 不传时**按表头自动推断**：看到「金额」给货币格式，
+    看到「占比」给百分比，看到「备注」给 40 宽。表格里最常见的错不是内容错，
+    是格式错——金额存成文本求和为 0、占比存 12.5 再加 `%` 变成 1250%。
+    推断只在认得出时生效，认不出就不设（宁可常规格式，也别乱套）。
+
+    `sheet_type` 选表类型（台账 / 汇总 / 明细 / 对比 / 排班 / 库存…）：决定了要不要
+    冻结首列、要不要筛选。传了就在自动推断之外再套一层，传空只按首行冻结。
+
+    **样式不在这里拼**：走 `sheet_render.render_table`，跟产品文档、跟
+    `write_grid` 用同一份版式（`sheet_lexicon.SHEET_PRESETS`）。以前这个函数自己
+    设字体边框，另一处又设一套，同一份产品里表格长得不一样。
+    """
+    result = render_table(
+        path,
+        rows,
+        headers,
+        sheet=sheet,
+        number_formats=number_formats,
+        widths=widths,
+        sheet_type=sheet_type,
+    )
+    return {
+        "out": result["out"],
+        "rows": len(rows),
+        "cols": result["cols"],
+    }
 
 
 def append_records(
@@ -261,13 +288,24 @@ def write_csv(
 
 
 def style_header(worksheet: Worksheet, row: int = 1, fill: str = HEADER_FILL) -> None:
-    for cell in worksheet[row]:
-        if cell.value in (None, ""):
-            continue
-        cell.font = Font(bold=True, color="1F2937")
-        cell.fill = PatternFill("solid", fgColor=fill)
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = _BORDER
+    """把某一行刷成表头（加粗 + 浅灰底 + 居中 + 框线）。
+
+    样式本身来自 `sheet_render.style_sheet`，这里只是「指定哪一行」的便捷写法——
+    老脚本 `style_header(ws)` 还能用，不用为了换个版式改一堆脚本。
+    """
+    preset = preset_of("default")
+    if fill != HEADER_FILL:
+        # 单独指定底色（少数表要按公司色做表头）：只改这一项，其余仍走版式
+        preset = replace(preset, header_fill=fill)
+    style_sheet(
+        worksheet,
+        preset,
+        header_rows=(row,),
+        first_row=row,
+        last_row=row,
+        first_col=1,
+        last_col=worksheet.max_column,
+    )
 
 
 def autofit_columns(worksheet: Worksheet, min_width: float = 8, max_width: float = 40) -> None:
@@ -344,6 +382,93 @@ def group_sum(
         bucket[value_field] += number
         bucket["笔数"] += 1
     return sorted(buckets.values(), key=lambda item: item[value_field], reverse=True)
+
+
+# --------------------------------------------------------------------------- #
+# 交付前清理：把「识别原文」这类对照附录摘掉
+# --------------------------------------------------------------------------- #
+#: 「识别原文 / OCR 原文 / 图片识别结果」这类附录的标题。
+#:
+#: 它们本来是给写稿人自己核对用的：OCR 出来的那串流水文字行列是错位的，
+#: 摆进产物里读者只会盯着它怀疑数据——用户 2026-11-10 明确要求删掉。
+#: 「核对说明」不在此列：那是**结论**（哪一格不确定、按什么规则复原的），
+#: 读者需要，保留。
+_PROOF_TITLE = re.compile(
+    r"识别原文|图片识别|OCR\s*原文|原文对照|识别文字|识别结果原文|原始识别结果",
+    re.IGNORECASE,
+)
+
+#: 附录里那一整段辨认不出结构的文字（往往是一格管一大段），用来判断「这一段是内容」。
+#: 它不是标题：内容行不会是一个人能拿来当小节名的短词。
+_SECTION_LIKE = 24
+
+
+def strip_proof_sheets(path: str | Path) -> list[str]:
+    """删掉「识别原文」这类对照附录，返回删掉的东西（给日志/说明用）。
+
+    两种形态都处理，因为模型两种都写过：
+
+    - 单开一张 sheet（最常见）——整张删；
+    - 塞在同一张表末尾的一节——从标题行删到该节结束。
+
+    只认标题，不猜内容：正文里顺带提到「识别」二字的表格不动。删完一张不剩时
+    不删（工作簿至少要有一张表），交给调用方判断。
+    """
+    target = Path(path)
+    if not target.is_file():
+        return []
+    try:
+        workbook = load_workbook(str(target))
+    except Exception:  # 打不开就原样返回：这不是清理该负责的事
+        return []
+    if _has_graphics(workbook):
+        # openpyxl 存回去会丢掉图表、图片、条件格式这类它不建模的东西。
+        # 为了删一节附录赔掉一张图表不划算——宁可不清理，让提示词去拦。
+        return []
+
+    removed: list[str] = []
+    for worksheet in list(workbook.worksheets):
+        if _PROOF_TITLE.search(worksheet.title or ""):
+            if len(workbook.worksheets) > 1:
+                workbook.remove(worksheet)
+                removed.append(worksheet.title)
+            continue
+        last = _last_proof_row(worksheet)
+        if last is not None:
+            start, stop = last
+            worksheet.delete_rows(start, stop - start + 1)
+            removed.append(f"{worksheet.title}!{start}:{stop}")
+
+    if removed:
+        workbook.save(str(target))
+    return removed
+
+
+def _has_graphics(workbook: Any) -> bool:
+    """表里有没有 openpyxl 存不住的图形（图表 / 图片）。有就不动这个文件。"""
+    for worksheet in workbook.worksheets:
+        if getattr(worksheet, "_charts", None) or getattr(worksheet, "_images", None):
+            return True
+    return False
+
+
+def _last_proof_row(worksheet: Worksheet) -> tuple[int, int] | None:
+    """在同张表里找「识别原文」那一节，返回 (起, 止) 行号；没有就 None。"""
+    for row in range(1, worksheet.max_row + 1):
+        cell = worksheet.cell(row=row, column=1)
+        if not isinstance(cell.value, str) or not _PROOF_TITLE.search(cell.value):
+            continue
+        # 标题行本身可能带「（行列错位，仅作对照）」这种括注，不影响判定
+        stop = worksheet.max_row
+        for index in range(row + 2, worksheet.max_row + 1):
+            values = [item.value for item in worksheet[index] if item.value not in (None, "")]
+            # 下一节的标题：只有一个短词，且不在第一列以外——附录内容是长字符串，
+            # 撞上这条的概率很低，撞上也不会误删（宁可少删一点）
+            if len(values) == 1 and isinstance(values[0], str) and len(values[0]) <= _SECTION_LIKE:
+                stop = index - 1
+                break
+        return row, stop
+    return None
 
 
 def backup(src: str | Path, out_dir: str | Path) -> str:

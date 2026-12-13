@@ -44,14 +44,48 @@ class RunContext:
     prompt_extra: str = ""
     """本轮关联的项目（左栏「项目」里选中的文档文件夹），无项目时为 None。"""
     project: dict[str, Any] | None = None
-    """审批策略：always_ask（高风险一律问）/ risky（按配置规则，默认）/ all_allow（全放行）。"""
+    """本轮关联的项目（左栏「项目」里选中的文档文件夹），无项目时为 None。"""
     approval_mode: str = "risky"
-    """历史对话（已按预算裁切/压缩，成对编排好），直接拼在 system 与本轮用户消息之间。"""
+    """信任档位：always_ask（谨慎：模棱两可就别动）/ risky（标准，默认）/ all_allow（放手）。
+
+    它调的是门控的放行线：写操作该不该放行由 `policy.decide_write` 自己判，判不过就
+    拦下并让模型解释，**不弹卡问人**。审批闸门仍然留在端口上——外部接入或未来的
+    「真停下来问一句」按 `ApprovalGate.create/wait` 发起时，界面那侧的确认卡片接得住。
+    """
     history: list[dict[str, Any]] = field(default_factory=list)
-    """被挤出窗口的更早轮次的抽取式摘要（空串表示没有压缩）。"""
+    """历史对话（已按预算裁切/压缩，成对编排好），直接拼在 system 与本轮用户消息之间。"""
     context_summary: str = ""
-    """上下文装配的统计信息（turns_total / kept_turns / dropped_turns / summary_chars）。"""
+    """被挤出窗口的更早轮次的抽取式摘要（空串表示没有压缩）。"""
     context_meta: dict[str, Any] = field(default_factory=dict)
+    """上下文装配的统计信息（turns_total / kept_turns / dropped_turns / summary_chars）。"""
+    doc_style: dict[str, Any] = field(default_factory=dict)
+    """用户在「文档格式」里点的那几项（字体/字号/字型/行距/首行缩进/对齐）。
+
+    空字典 = 这一轮没点，全部由 Agent 自己判断。工具层只覆盖真正给了值的字段，
+    不拿默认值把版式预设整个顶掉。
+    """
+    task_frame: Any = None
+    """本轮任务框架（`agents.task_frame.TaskFrame`）；引擎启动后由 reading 派生。"""
+    translation_meta: dict[str, Any] = field(default_factory=dict)
+    """翻译执行约束的快照（语言 / 术语表 / 版式），给日志与提示词用。"""
+    knowledge_plan: Any = None
+    """知识检索计划（`agents.knowledge_planner.KnowledgePlan`）。"""
+    knowledge_brief: Any = None
+    """预检索简报；只在尾段注入，不碰稳定前缀缓存。"""
+    knowledge_citations: list[dict[str, Any]] = field(default_factory=list)
+    """本轮引用台账：工具或预检索登记过的片段，交付前可核对。"""
+    knowledge_used: bool = False
+    gate_trace: list[dict[str, Any]] = field(default_factory=list)
+    """本轮所有写操作的门控凭据（GateTrace.to_dict），供日志与审计。"""
+    route_meta: dict[str, Any] = field(default_factory=dict)
+    """任务路由的一行摘要（task_family / deliverable / language / confidence）。"""
+    delivered: list[dict[str, Any]] = field(default_factory=list)
+    """本会话已经交付过的产物（新的在后，最多几条）。
+
+    为什么每轮都要带上：用户说「你自己斟酌吧」这类话时，他指的是**手上这版**继续改，
+    模型却很容易当成一次新任务，从零再产一份（同名就成了 `X(2)`）。把已交付的文件
+    摆在它眼前，它才会先打开去改。只放文件名与时间，不放内容——正文走 file.read。
+    """
 
     @property
     def tool_names(self) -> list[str]:
@@ -65,27 +99,6 @@ def normalize_approval_mode(value: str | None) -> str:
     """非法值一律回落到 risky：宁可多问一句，也不要静默放行高风险动作。"""
     mode = (value or "").strip().lower()
     return mode if mode in APPROVAL_MODES else "risky"
-
-
-def needs_approval(
-    *,
-    mode: str,
-    tool_name: str,
-    risk: str,
-    approval_tools: list[str],
-) -> bool:
-    """按审批策略判断某个工具要不要停下来问用户。
-
-    - always_ask：所有高风险工具都问（写盘、跑代码、删文件），只读工具照常；
-    - risky：只问配置里点名的那几个（默认 code.run_python / file.delete）；
-    - all_allow：全部放行，Agent 自己决定怎么干。
-    """
-    normalized = normalize_approval_mode(mode)
-    if normalized == "all_allow":
-        return False
-    if normalized == "always_ask":
-        return risk == "high" or tool_name in approval_tools
-    return tool_name in approval_tools
 
 
 @dataclass(frozen=True)

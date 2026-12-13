@@ -4,6 +4,6 @@ export { SkillImportGuide } from './components/SkillImportGuide';
 export { SkillsPanel } from './components/SkillsPanel';
 export { promptPacksApi, skillsApi } from './api';
 export { useSkills } from './useSkills';
-export type { ImportedSkill, PromptPack, SkillItem, SkillList } from './api';
+export type { ImportedSkill, PromptPack, SkillItem, SkillList, TrashSkill } from './api';
 export type { SkillsPanelProps } from './components/SkillsPanel';
 export type { SkillsState } from './useSkills';

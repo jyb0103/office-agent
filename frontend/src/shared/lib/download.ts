@@ -34,10 +34,32 @@ export async function saveRemoteFile(
   options: { signal?: AbortSignal } = {},
 ): Promise<void> {
   const blob = await fetchRemoteFile(url, options);
+  saveBlob(blob, filename);
+}
+
+/**
+ * 保存前端生成的文本资料（Markdown / CSV / TXT）。
+ *
+ * 知识库的检查清单和模板不经过服务端：直接在浏览器里拼 Blob，用户点“下载”
+ * 就能拿到一份可编辑的文件。和远端下载一样，每次新建 objectURL，用完回收。
+ */
+export function saveTextFile(
+  filename: string,
+  content: string,
+  mimeType = 'text/plain;charset=utf-8',
+): void {
+  const blob = new Blob([content], { type: mimeType });
+  saveBlob(blob, filename);
+}
+
+function saveBlob(blob: Blob, filename: string): void {
+  // Windows 文件名不能含 : * ? " < > | 等字符；知识包标题里的“：”直接落盘会被浏览器替换，
+  // 这里统一换成下划线，保证下载名和用户看到的资料名一致、可预期。
+  const safeName = filename.replace(/[\\/:*?"<>|]/g, '_').trim() || 'download';
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = objectUrl;
-  anchor.download = filename;
+  anchor.download = safeName;
   anchor.rel = 'noopener';
   anchor.style.display = 'none';
   document.body.appendChild(anchor);

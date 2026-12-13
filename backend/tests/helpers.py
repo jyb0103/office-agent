@@ -60,6 +60,15 @@ def docx_parts(content: bytes) -> tuple[list[str], list[str]]:
     return paragraphs, headings
 
 
+def has_heading(headings: list[str], name: str) -> bool:
+    """标题里是否有这一节。
+
+    一级标题现在会自动编号（「一、摘要」），所以不能再用 `name in headings` 精确匹配——
+    那是断言「排版没编号」，而编号正是我们要的。
+    """
+    return any(name in heading for heading in headings)
+
+
 def start_run(
     client: httpx.Client,
     thread_id: str,
@@ -67,6 +76,11 @@ def start_run(
     *,
     prefix: str = "/api/v1",
 ):
+    """起一轮运行。
+
+    审批卡已经整个删掉了：写产物是这一轮的正事，授权由门控按那句话自己判，
+    所以这里不再需要「先等卡片再点批准」的成套动作。
+    """
     return client.stream(
         "POST",
         f"{prefix}/threads/{thread_id}/runs/stream",
@@ -81,16 +95,11 @@ def approved_flow(
     prefix: str = "/api/v1",
     message: str = "把这份材料整理成 600 字周报，发我邮箱草稿",
 ) -> list[tuple[str, dict]]:
-    """走完整批准链路，返回全部事件。"""
+    """跑完一轮，返回全部事件。
+
+    名字保留（调用方太多），但它已经不再是「批准流程」：现在没有卡片要批，
+    一次跑到底。
+    """
     with start_run(client, thread_id, message, prefix=prefix) as response:
         assert response.status_code == 200, response.text
-        lines = response.iter_lines()
-        events = read_sse(lines, stop_at="approval.required")
-        approval_id = events[-1][1]["approval_id"]
-        decision = client.post(
-            f"{prefix}/threads/{thread_id}/approvals/{approval_id}",
-            json={"decision": "approved", "comment": "可以"},
-        )
-        assert decision.status_code == 200, decision.text
-        events += read_sse(lines)
-    return events
+        return read_sse(response.iter_lines())

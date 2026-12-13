@@ -5,6 +5,7 @@
  * 因此这里额外用 FakeXhr 覆盖：进度回调、成功解析、错误体映射、网络失败、abort。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MEDIA_UPLOAD_EXTENSIONS, mediaKindOf } from '../../shared/config/output-formats';
 
 const state = vi.hoisted(() => ({ mockMode: false }));
 
@@ -129,11 +130,17 @@ afterEach(() => {
 /* ------------------------------------------------------------------ */
 
 describe('产物类型常量与映射', () => {
-  it('上传扩展名与产物类型标签一一对应', async () => {
+  it('文档扩展名与产物类型标签一一对应，媒体另有自己的标签', async () => {
     const { ACCEPTED_UPLOAD_EXTENSIONS, ARTIFACT_TYPE_LABELS, ARTIFACT_TYPES } =
       await import('./api');
     for (const ext of ACCEPTED_UPLOAD_EXTENSIONS) {
+      // 图片 / 录音 / 视频不是产物类型，走 mediaKindOf 那条路（见 uploadTypeLabel 用例）
+      if (mediaKindOf(`x${ext}`)) continue;
       expect(ARTIFACT_TYPE_LABELS[ext.replace('.', '')]).toBeTruthy();
+    }
+    // 媒体扩展名一个都不能漏在两张表之外：漏了拖进来就是「不支持的类型」
+    for (const exts of Object.values(MEDIA_UPLOAD_EXTENSIONS)) {
+      for (const ext of exts) expect(ACCEPTED_UPLOAD_EXTENSIONS).toContain(ext);
     }
     for (const type of ARTIFACT_TYPES) {
       expect(ARTIFACT_TYPE_LABELS[type]).toBeTruthy();
@@ -147,6 +154,7 @@ describe('产物类型常量与映射', () => {
     expect(artifactTypeTone('xlsx')).toBe('ok');
     expect(artifactTypeTone('csv')).toBe('ok');
     expect(artifactTypeTone('pdf')).toBe('warn');
+    expect(artifactTypeTone('pptx')).toBe('warn');
     expect(artifactTypeTone('md')).toBe('accent');
     expect(artifactTypeTone('txt')).toBe('neutral');
     expect(artifactTypeTone('未知类型')).toBe('neutral');
@@ -157,7 +165,14 @@ describe('产物类型常量与映射', () => {
     expect(uploadTypeLabel('a.docx')).toBe('Word 文档');
     expect(uploadTypeLabel('a.pdf')).toBe('PDF');
     expect(uploadTypeLabel('a.csv')).toBe('CSV 表格');
-    expect(uploadTypeLabel('a.pptx')).toBe('PPTX');
+    expect(uploadTypeLabel('a.pptx')).toBe('PPT 演示文稿');
+    // 媒体报「是哪一类素材」而不是后缀：用户要知道它还要等识别
+    expect(uploadTypeLabel('周会截图.png')).toBe('图片');
+    expect(uploadTypeLabel('例会.mp4')).toBe('会议视频');
+    expect(uploadTypeLabel('录音.m4a')).toBe('会议录音');
+    expect(uploadTypeLabel('转写稿.srt')).toBe('会议记录');
+    // 没登记的扩展名仍按大写展示，不至于只剩一个点
+    expect(uploadTypeLabel('a.key')).toBe('KEY');
     // 无后缀时 split('.').pop() 拿到整个文件名，仍按大写扩展名展示
     expect(uploadTypeLabel('noext')).toBe('NOEXT');
     // 真正的空扩展名才回退「文件」

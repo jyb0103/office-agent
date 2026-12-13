@@ -1,4 +1,13 @@
-import { IconDoc, IconFile, IconPdf, IconSheet, IconText } from '../../shared/ui/Icons';
+import {
+  IconDoc,
+  IconFile,
+  IconImage,
+  IconPdf,
+  IconSheet,
+  IconSlides,
+  IconText,
+  IconVideo,
+} from '../../shared/ui/Icons';
 import type { ComponentType } from 'react';
 
 /**
@@ -15,6 +24,7 @@ export const ARTIFACT_TYPE_STYLE: Record<
   docx: { tile: 'bg-brand-soft text-brand', chip: 'bg-brand-soft text-brand', icon: IconDoc },
   xlsx: { tile: 'bg-ok-soft text-ok', chip: 'bg-ok-soft text-ok', icon: IconSheet },
   pdf: { tile: 'bg-danger-soft text-danger', chip: 'bg-danger-soft text-danger', icon: IconPdf },
+  pptx: { tile: 'bg-warn-soft text-warn', chip: 'bg-warn-soft text-warn', icon: IconSlides },
   txt: {
     tile: 'bg-surface-sunken text-muted',
     chip: 'bg-surface-sunken text-muted',
@@ -23,6 +33,16 @@ export const ARTIFACT_TYPE_STYLE: Record<
   md: { tile: 'bg-accent-soft text-accent', chip: 'bg-accent-soft text-accent', icon: IconText },
   csv: { tile: 'bg-ok-soft text-ok', chip: 'bg-ok-soft text-ok', icon: IconSheet },
   html: { tile: 'bg-accent-soft text-accent', chip: 'bg-accent-soft text-accent', icon: IconFile },
+  image: {
+    tile: 'bg-accent-soft text-accent',
+    chip: 'bg-accent-soft text-accent',
+    icon: IconImage,
+  },
+  video: {
+    tile: 'bg-accent-soft text-accent',
+    chip: 'bg-accent-soft text-accent',
+    icon: IconVideo,
+  },
   upload: {
     tile: 'bg-accent-soft text-accent',
     chip: 'bg-accent-soft text-accent',

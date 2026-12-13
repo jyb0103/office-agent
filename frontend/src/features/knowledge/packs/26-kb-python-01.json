@@ -1,0 +1,136 @@
+{
+  "id": "KB-PYTHON-01",
+  "title": "Python 处理表格数据：从合并到对账的实际做法",
+  "category": "Python 与自动化",
+  "summary": "批量读表、合并、对账、导出成图的常见坑与正确写法。重点讲清 concat 与 merge 的区别、类型不一致怎么查、以及每次跑完都要核的三件事。",
+  "scope": {
+    "solves": "pandas 读表、合并与对账，讲清 concat/merge 区别、类型不一致排查",
+    "notFor": "搭建数据 pipeline、大数据集群、Excel 公式写法看 Excel 包",
+    "signals": [
+      "多张表要合并/对账/清洗",
+      "Excel 公式太慢或出错",
+      "要批量改文件名/转格式"
+    ],
+    "requires": [
+      "输入文件与字段",
+      "目标输出格式",
+      "运行环境限制"
+    ],
+    "handoff": "单纯写 Excel 公式走 KB-EXCEL-02；大数据集群/pipeline 不在这里。"
+  },
+  "audience": "用脚本处理 Excel、CSV 数据的办公与数据岗",
+  "updatedAt": "2026-12-07",
+  "readMinutes": 13,
+  "tags": [
+    "Python",
+    "pandas",
+    "Excel",
+    "数据合并",
+    "自动化"
+  ],
+  "sections": [
+    {
+      "id": "read",
+      "heading": "1. 先把表读对，再谈处理",
+      "body": [
+        "用 pandas 读 Excel 的默认行为会在后面埋雷。read_excel 会把数字列里的空单元格读成浮点空值，把「2026-3-1」这种日期读成文本，混合了数字和文本的编号列会被整体转成字符串；真正要的是数字的地方拿到的是文本，统计就错了。稳妥做法是读进来先统一 dtype=str 做文本处理，算完再转数值。",
+        "读进来第一件事是看形状和缺失：df.shape 看行列数，df.isna().sum() 看每列缺多少。缺得多说明源表本身有空洞（可能多个人填了同一张月报），这时候要先判断是补还是剔除，而不是让缺失值一路带到最终结果。",
+        "批量的关键是别在循环里反复开文件。收集路径 → 逐个 read_excel 存进列表 → 一次性 concat，比循环里 append 到同一个 DataFrame 快一个量级，也少踩「新版本对 append 的性能警告」的坑。文件名本身是信息，合并前先把文件 stem 存成一列（df[\"来源文件\"] = file.stem），后面追查某一行的来源就靠它。"
+      ],
+      "bullets": [
+        "read_excel 统一 dtype=str 处理，算完再转数值，避免隐式类型坑。",
+        "读入后先看 df.shape 和 df.isna().sum()，缺失要判断补还是剔。",
+        "收集到列表后一次性 pd.concat，不要循环 append。",
+        "合并前把文件名存成「来源文件」列，出问题能追回原表。"
+      ]
+    },
+    {
+      "id": "merge",
+      "heading": "2. concat 和 merge 不是一回事",
+      "body": [
+        "pd.concat 是沿轴堆叠：上下拼行用 axis=0，左右拼列用 axis=1，多份结构相同的月报合成一张总表用它。pd.merge 是按共同列做关联，类似 SQL 的 JOIN，用「id」「工号」把两张表的信息对到一起。选错的症状很典型：用 merge 去合结构相同的两张表，结果变成笛卡尔积，行数暴涨；用 concat 去合两张列不同的表，结果多出 NaN 填充列。",
+        "对账场景通常要同时用到两者。比如两份名单按 id 关联后，要把「只在 A 表」「只在 B 表」「两边都有」三类分开：共有部分用 merge(on=\"id\")，A 表独有的是 df_a[~df_a[\"id\"].isin(df_b[\"id\"])]，B 表独有同理。写对账程序时，这三块要分别输出到三张表或三个 sheet，不要只输出「共有」那部分——差异往往才是要查的东西。",
+        "merge 有三种连法要分清：how=\"inner\" 只留两边都有的，how=\"outer\" 留全部并把缺的填 NaN，how=\"left\" 以左表为准、右表缺的填 NaN。做「左表为主、补充右表信息」时用 left；但要注意右表如果有同一 id 的重复行，left merge 会让左表行数变多——先去重或加校验。"
+      ],
+      "bullets": [
+        "concat 上下拼行、merge 按列关联，用错会出现笛卡尔积或 NaN 填充列。",
+        "对账要分三块输出：共有、仅 A 有、仅 B 有，差异才是重点。",
+        "merge 前查重复键，否则行数会莫名其妙变多。",
+        "需要新增序号列时用 df.reset_index(drop=True)。"
+      ]
+    },
+    {
+      "id": "type",
+      "heading": "3. 类型对不上，是最常见的静默错误",
+      "body": [
+        "合并报错或者结果不对，八成是类型问题。日期在 A 表里是日期类型、在 B 表里是字符串「2026/03/01」，直接 merge 出来一堆 NaN；金额在一张表里是数字、另一张里带「元」字，也是同理。合并前先统一：日期用 pd.to_datetime(errors=\"coalesce\")，数字用 pd.to_numeric(errors=\"coalesce\")，把转换不了的行变成缺失值，这样问题会暴露成可统计的缺失，而不是整张表对不上。",
+        "写文件时同样有类型陷阱。to_excel 的 datetime_format 要显式指定（如 \"YYYY-MM-DD\"），否则日期列可能写成 Excel 序列号或者带时分秒。带千分位或货币符号的数字要先转成数值再写，写成文本的「1,234」在 Excel 里不能求和。index=False 别忘，否则会多出一列 0、1、2 的行号。",
+        "导 CSV 有一个常被忽略的坑：编码。Excel 打开 UTF-8 的 CSV 可能显示乱码，写文件时指定 encoding=\"utf-8-sig\"，Excel 会正确识别。如果源文件本身就是 GBK 编码，用 encoding 参数按源编码读，别让乱码进到数字列里——那会让「金额」变成字符串，汇总结果全错，而且不报错。"
+      ],
+      "bullets": [
+        "合并前统一日期与数字类型，转换不了的用 errors=\"coalesce\" 变缺失。",
+        "to_excel 指定 datetime_format，index=False。",
+        "带符号的数字先转数值，否则 Excel 里不能求和。",
+        "CSV 读写显式指定编码；源文件是 GBK 就按 GBK 读。"
+      ]
+    },
+    {
+      "id": "verify",
+      "heading": "4. 跑完必须核的三件事",
+      "body": [
+        "第一件，行数对不对。合并前的总行数应该等于合并后的行数（做 inner merge 时会少于总和，差值就是没匹配上的）。把行数打印出来，和预期对一遍，这一行代码能挡住绝大多数事故。",
+        "第二件，关键列的空值和异常值。df.isna().sum() 看有没有意外的空；金额列检查是否出现负数、超大值（比业务上限大一个数量级通常是单位错了，比如「万元」当成「元」）。百分比列要确认加起来是 100 还是 1，两种口径混在一起是最常见的报表错误。",
+        "第三件，结果能不能被第二个人看懂。列名用中文业务名而不是 df0、df1；加一列「来源文件」和「处理时间」；输出目录里不要留 tmp、temp 开头的中间文件。把脚本和输入输出路径写进一个说明文件，下次接手的人不用猜。做完这三步，脚本才算真的可以交出去。"
+      ],
+      "bullets": [
+        "合并前后行数必须对得上，差值就是没匹配上的部分。",
+        "查金额负数与量级异常，单位错一位最常见。",
+        "确认百分比口径是 100 还是 1，两种混用是报表经典错误。",
+        "输出带来源列和时间戳，中间文件不留在交付目录。"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "Python 官方文档（简体中文）：csv 模块",
+      "publisher": "Python 软件基金会",
+      "url": "https://docs.python.org/zh-cn/3/library/csv.html",
+      "note": "标准库 csv 的 DictReader/DictWriter 用法，处理分隔符、编码与表头行的权威依据。",
+      "origin": "cn"
+    },
+    {
+      "title": "Python 42 个自动化办公案例，让你的效率原地起飞",
+      "publisher": "腾讯云开发者社区",
+      "url": "https://developer.cloud.tencent.com/article/2712662",
+      "note": "中文办公自动化场景合集，含多表合并、批量群发等可直接改造的实用代码。",
+      "origin": "cn"
+    },
+    {
+      "title": "Python 办公自动化全场景实践指南：从数据处理到智能交互",
+      "publisher": "百度智能云",
+      "url": "https://cloud.baidu.com/article/6035141",
+      "note": "梳理 openpyxl 与 pandas 的分工、透视表实现方式与正则清洗身份证等字段的做法。",
+      "origin": "cn"
+    },
+    {
+      "title": "pandas 用户指南：合并与连接（merging）",
+      "publisher": "pandas 官方文档",
+      "url": "https://pandas.pydata.org/docs/user_guide/merging.html",
+      "note": "concat 与 merge 的完整语义、how 参数和重复键行为的权威说明。",
+      "origin": "global"
+    }
+  ],
+  "resources": [
+    {
+      "name": "表格脚本参数卡",
+      "filename": "表格脚本参数卡.md",
+      "description": "读入、清洗、合并、对账、输出五步的常用参数和函数，写脚本时照抄再改列名。",
+      "content": "# 表格脚本参数卡\n\n## 1. 读入\n- `pd.read_csv(path, encoding='utf-8-sig', dtype=str)`：先全读成字符串，避免编号丢前导 0\n- 日期列单独转：`pd.to_datetime(df['日期'], errors='coerce')`\n- 大文件加 `usecols=` 只读需要的列\n\n## 2. 清洗\n- 去空格：`df['列'] = df['列'].str.strip()`\n- 空值：`na_values=['', '无', '—', 'N/A']`，别让四种空值混着\n- 金额：`pd.to_numeric(df['金额'].str.replace(',', ''), errors='coerce')`\n\n## 3. 合并与对账\n- `merge(left, right, on=['单据号'], how='outer', indicator=True)`\n- `indicator` 生成 `_merge`：`left_only` 只有一边有，`both` 对上了\n- 对账前先查键唯一：`df['单据号'].duplicated().sum()`\n\n## 4. 汇总\n- `groupby(['月份', '部门'], as_index=False)['金额'].sum()`\n- 计数用 `size()`，求和用 `sum()`，别混\n\n## 5. 输出\n- `to_csv(out, index=False, encoding='utf-8-sig')`：带 BOM，Excel 双击不乱码\n- 交付前抽查 5 行与原表逐字段对照\n\n用法：先把用户素材里的字段对到这张表，对不上的补一列，用不上的删掉；模板只是骨架，不要为了套格式去改素材内容。\n",
+      "formats": {
+        "md": "表格脚本参数卡.md",
+        "txt": "表格脚本参数卡.txt",
+        "html": "表格脚本参数卡.html"
+      }
+    }
+  ]
+}

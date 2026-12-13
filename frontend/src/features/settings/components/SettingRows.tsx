@@ -11,15 +11,22 @@ export function SettingSection({
   description,
   action,
   children,
+  flush = false,
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
   children: ReactNode;
+  /** 融进外层大面板时用：自身不再画边框、底色与投影，只留标题与分割线 */
+  flush?: boolean;
 }) {
   return (
-    <section className="overflow-hidden rounded-card border border-line bg-surface shadow-card">
-      <div className="flex items-start gap-3 border-b border-line px-5 py-3.5">
+    <section className={flush ? '' : 'overflow-hidden rounded-card border border-line bg-surface shadow-card'}>
+      <div
+        className={`flex items-start gap-3 px-5 ${
+          flush ? 'pt-4 pb-3' : 'border-b border-line py-3.5'
+        }`}
+      >
         <div className="min-w-0 flex-1">
           <h2 className="text-regular font-semibold text-ink">{title}</h2>
           {description ? (
@@ -51,7 +58,7 @@ export function SettingRow({
   controlWidth?: string;
 }) {
   return (
-    <div className="border-b border-line px-5 py-3.5 last:border-b-0">
+    <div className="border-b border-line/50 px-5 py-3.5 last:border-b-0">
       <div
         className={
           stacked ? 'space-y-2' : 'flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-6'
@@ -83,7 +90,7 @@ export function SettingRow({
 /**
  * 带刻度说明的滑杆（参照桌面端「字体大小 · 小 / 默认 / 大」那种写法）。
  *
- * 刻度不是均匀排的：例如界面缩放 85%~110% 的「默认 90%」落在 20% 处，
+ * 刻度不是均匀排的：例如界面缩放 85%~110% 的「适中 100%」落在 60% 处，
  * 硬按三等分摆会在视觉上骗人（拖到中间以为回了默认）。这里按真实数值定位。
  */
 export function ScaleSlider({

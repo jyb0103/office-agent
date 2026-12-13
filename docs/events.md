@@ -51,8 +51,8 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 | 10 | `run.failed` | 运行异常结束 | 错误条 + 重试 | v1 |
 | 11 | `run.cancelled` | 用户取消 / 服务端终止 | 显示已取消 | **v1.1 追加** |
 | 12 | `heartbeat` | 预留（当前用 SSE 注释帧） | 保活 | **v1.1 预留** |
-| 13 | `thinking.delta` | 智能体思考过程增量 | 渲染「正在思考」打字机区块 | **v1.2 追加** |
-| 14 | `thinking.completed` | 单段思考结束 | 折叠为「已思考」摘要 | **v1.2 追加** |
+| 13 | `thinking.delta` | 决策行增量（判断 / 等你回话 / 出错） | 对话里一行淡字（v1.5） | **v1.2 追加** |
+| 14 | `thinking.completed` | 一句决策话结束 | 同样只占一行，不再折叠成摘要 | **v1.2 追加** |
 
 `tool.started` / `run.cancelled` / `heartbeat` 是 v1.1 追加，不修改上述 6 类事件的任何语义；
 `thinking.delta` / `thinking.completed` 是 v1.2 追加，语义独立于 `message.*`（思考不等于回答），
@@ -128,6 +128,13 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 - 工具失败时 `ok=false` 并带 `error:{"code":"TOOL_ERROR","message":"..."}`；**运行不中断**。
 - 敏感字段（密钥、密码等）由后端 `sanitize()` 脱敏后才写入 `input/output`；邮箱允许展示。
 - `doc.generate_report` 成功时 `output.artifact_id` 为登记到产物表中的 ID；拒绝审批时 `output.skipped=true` 且不产生新文件。
+- 三类"没执行"的 `output.reason`，语义不同，前端文案不要混用：
+
+  | `output.reason` | 含义 | `error.code` |
+  |---|---|---|
+  | `not_authorized` | 写权限门控拦下（他还在商量 / 说了先别 / 说了算了），`output.gate` 给具体原因 | 无（`ok=false`） |
+  | `approval_rejected` | 用户点了"拒绝" | `TOOL_ERROR` |
+  | `approval_unavailable` | 审批通道自己坏了（库断了、事件丢了），**运行继续** | `APPROVAL_UNAVAILABLE` |
 
 ### 3.7 approval.required
 
@@ -181,8 +188,10 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 ```
 
 - `status ∈ completed | rejected`（审批被拒时 `status="rejected"`，运行正常结束，产物保留）。
-- `stop_reason ∈ completed | max_steps | token_budget | degraded | cancelled` 等（真实引擎；
+- `stop_reason ∈ completed | max_steps | token_budget | degraded | cancelled | awaiting_user` 等（真实引擎；
   达到步数上限/Token 预算时终止并在 `message.completed` 说明）。
+- `awaiting_user`：这一轮没有动手，只问了一句。出现在意图理解判定「缺关键信息且没把握」时——
+  猜错要白干一轮还附赠一份没人要的文件，问一句只要半句话。此时不产生 `tool.*` 与 `artifact.*`。
 - `fallback_actions`：本次运行发生的降级/重试动作（脱敏，便于审计）。
 - `usage`：输入/输出 tokens 分开；mock 引擎给估算值，真实引擎来自供应商返回。
 
@@ -212,27 +221,30 @@ data: {"version":1,"run_id":"r_20261023_ccc2a2","tool":"file.read", ...}
 - 未来如需要应用层心跳事件，将发送 `event: heartbeat` + `data: {"version":1,"run_id":...}`；
   前端 `switch` 的 `default` 分支已能忽略未知事件，兼容无成本。
 
-### 3.13 thinking.delta / thinking.completed（v1.2 追加）
+### 3.13 thinking.delta / thinking.completed（v1.2 追加，v1.5 语义收窄）
 
 ```json
-{"version":1,"run_id":"r_x","message_id":"m_think","delta":"我先理解任务目标与约束；","index":0}
-{"version":1,"run_id":"r_x","message_id":"m_think","content":"我先理解任务目标与约束；…","elapsed_ms":1840}
+{"version":1,"run_id":"r_x","message_id":"m_think1","delta":"两份表头口径对不上，","index":0,"kind":"ask"}
+{"version":1,"run_id":"r_x","message_id":"m_think1","content":"两份表头口径对不上，先按哪份算？","elapsed_ms":120,"kind":"ask"}
 ```
 
-- `thinking.completed.elapsed_ms`（v1.2 追加，可选）：该段思考的**实际耗时**（毫秒），前端折叠行展示为
-  「已思考 1.8 秒」。真实引擎为真模型推理耗时，mock 引擎按分片节奏累计；旧前端忽略该字段即可。
-
-- 语义：智能体的**思考过程**，与 `message.*`（对外回答）分开，前端渲染为独立的「正在思考」区块，
-  完成后自动折叠成「已思考」一行摘要，可点击展开。
-- 顺序：`run.started` 之后、首条 `message.delta` 之前；审批结束、结论消息之前会再发一段（`m_think_done`）。
-- `message_id` 按段唯一，前端按 id 聚合增量；同一 run 可出现多段思考。
+- `kind`（v1.5 追加，可选）：这一行的场合。
+  - `decision`：它在两个方向之间做了选择；
+  - `ask`：它停下来等用户回话；
+  - `error`：某一步没成，得换个做法。
+  缺省按 `decision` 处理，旧前端忽略该字段即可。
+- 语义（v1.5 起）：**决策点的一句话**，不是每轮开工的推演。只在三种时候出现：
+  判断、等你回话、某步出错；一轮通常 0～2 条，且长度不超过 64 字。
+  没有决策就一条都不发——静静地干活比先念一遍流程更像人。
+- 渲染：前端把它当一行淡字摊在对话里（出错时告警色），不再做成「正在思考」面板，
+  也不再显示「已思考 1.8 秒」。`elapsed_ms` 保留但界面不再使用。
+- 顺序：在其后的 `message.delta` / `tool.started` 之前；同一 run 的多条按 `message_id` 区分。
 - 兼容：未知该事件的旧前端忽略即可，不阻塞主链路。
 
 ## 4. 事件顺序（主链路）
 
 ```
 run.started
-  -> thinking.delta* -> thinking.completed          # v1.2 思考过程（先想后答）
   -> message.delta* -> message.completed            # 开场说明（channel=process，进「执行过程」）
   -> plan.updated
   -> tool.started* / tool.finished(file.list)
@@ -245,12 +257,15 @@ run.started
   -> approval.required                              # 挂起；15s 注释心跳
       批准 -> tool.finished(doc.generate_report, ok=true)
       拒绝 -> tool.finished(doc.generate_report, ok=false, output.skipped=true)
+      通道故障 -> tool.finished(..., error.code=APPROVAL_UNAVAILABLE) + 继续
       超时 -> run.failed(APPROVAL_TIMEOUT)
   -> plan.updated
-  -> thinking.delta* -> thinking.completed          # v1.2 收尾前二次思考
   -> message.delta* -> message.completed            # 结论（channel=reply，唯一的助手气泡）
   -> run.completed(status=completed|rejected)
 ```
+
+- `thinking.delta* -> thinking.completed` **不是固定环节**：只在它要定方向、要问你、或某步没成时
+  插在对应位置（v1.5）。上面这条主链没有决策，就一条都不发。
 
 - 取消可在任意执行阶段发生：`run.cancelled` 为终态（之后不再有 `run.completed`）。
 - 审批拒绝是**正常结束**：发 `run.completed(status=rejected)`，不发 `run.failed`。

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import Select, func, or_, select, update
+from sqlalchemy import Select, case, func, or_, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from ....domain.entities import Thread
@@ -15,6 +15,7 @@ def _to_entity(row: ThreadModel) -> Thread:
         id=row.id,
         title=row.title,
         pinned=bool(row.pinned),
+        sort_index=row.sort_index,
         deleted_at=row.deleted_at,
         created_at=row.created_at,
         updated_at=row.updated_at,
@@ -33,6 +34,7 @@ class SqlThreadRepository:
                     id=thread.id,
                     title=thread.title,
                     pinned=thread.pinned,
+                    sort_index=thread.sort_index,
                     deleted_at=thread.deleted_at,
                     created_at=thread.created_at,
                     updated_at=thread.updated_at,
@@ -55,11 +57,19 @@ class SqlThreadRepository:
         offset: int = 0,
         q: str | None = None,
     ) -> list[Thread]:
-        """置顶优先 + 最近更新优先；关键词过滤与分页都下推到 SQL。"""
+        """置顶优先 → 手动顺序 → 最近更新；关键词过滤与分页都下推到 SQL。
+
+        手动顺序（sort_index）只有用户拖过才有值：有值的一律排在没值的前面，
+        没有值的（从没拖过）仍按最近更新排。新建会话拿「最小值 - 1」，所以永远在最前面；
+        拖过的不会被新消息顶走——这正是「手动排过」的意思。
+        一份从没拖过的库全是 NULL，顺序跟以前完全一样。
+        """
         stmt = self._filtered(include_deleted, q)
         stmt = (
             stmt.order_by(
                 ThreadModel.pinned.desc(),
+                case((ThreadModel.sort_index.is_(None), 1), else_=0),
+                ThreadModel.sort_index.asc(),
                 ThreadModel.updated_at.desc(),
                 ThreadModel.id.desc(),
             )
@@ -91,10 +101,42 @@ class SqlThreadRepository:
                 raise ValueError(f"thread not found: {thread.id}")
             row.title = thread.title
             row.pinned = thread.pinned
+            row.sort_index = thread.sort_index
             row.deleted_at = thread.deleted_at
             row.updated_at = thread.updated_at
             row.extra = dict(thread.extra)
         return thread
+
+    def min_sort_index(self) -> float | None:
+        """当前最小的手动序号：新建会话要插到它前面（再减 1）。"""
+        stmt = select(func.min(ThreadModel.sort_index)).where(
+            ThreadModel.sort_index.is_not(None),
+            ThreadModel.deleted_at.is_(None),
+        )
+        with session_scope(self._sf) as session:
+            value = session.scalar(stmt)
+        return float(value) if value is not None else None
+
+    def reorder(self, thread_ids: list[str]) -> int:
+        """按传入顺序重写 sort_index（0,1,2…），一次提交。
+
+        整份列表重编号而不是「取前后中点」：前端拖完会把完整顺序一起传上来，
+        重编号后数值永远是连续整数，翻页、置顶、删会话都不会把顺序拖乱。
+        不存在的 ID 直接跳过（会话可能刚被别处删掉），不让整次请求失败。
+        """
+        ids = [thread_id for thread_id in dict.fromkeys(thread_ids) if thread_id]
+        if not ids:
+            return 0
+        updated = 0
+        with session_scope(self._sf) as session:
+            for index, thread_id in enumerate(ids):
+                result = session.execute(
+                    update(ThreadModel)
+                    .where(ThreadModel.id == thread_id, ThreadModel.deleted_at.is_(None))
+                    .values(sort_index=float(index))
+                )
+                updated += int(result.rowcount or 0)
+        return updated
 
     def soft_delete(self, thread_id: str, deleted_at: str) -> None:
         with session_scope(self._sf) as session:

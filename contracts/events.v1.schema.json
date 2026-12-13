@@ -310,6 +310,29 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "event": {
+            "const": "context.compacted"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "required": [
+              "version",
+              "run_id",
+              "turns_total",
+              "kept_turns",
+              "dropped_turns",
+              "summary_chars"
+            ]
+          }
+        }
+      }
     }
   ],
   "description": "POST /api/v1/threads/{thread_id}/runs/stream 的 SSE 帧与 data 契约。version 固定为 1；v1.1 仅追加 run.cancelled / tool.started / heartbeat，不修改 v1 已有事件语义。",
@@ -352,7 +375,8 @@
         "run.completed",
         "run.failed",
         "run.cancelled",
-        "heartbeat"
+        "heartbeat",
+        "context.compacted"
       ]
     },
     "id": {

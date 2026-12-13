@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { SVGProps } from 'react';
 
 export interface IconProps extends SVGProps<SVGSVGElement> {
@@ -20,38 +21,41 @@ function base({ size = 16, ...props }: IconProps): SVGProps<SVGSVGElement> {
 }
 
 /**
- * 品牌标识：与桌面端应用图标同一个符号（白底深墨的文档 + 蓝色星）。
+ * 品牌标识：渐变圆角底板 + 白色双星，和桌面端、PWA 图标同一个 SVG。
  *
  * 这里用 512 的 viewBox 直接缩放，好处是跟 `public/icons/icon.svg` 永远同源。
- * 两个必须的差异：
- *   - 顶栏只显示 21px，省掉第三条文字行、剩下两条加粗，否则会糊成一片灰；
- *   - 白底落在白色顶栏上会「消失」，所以补一圈描边。
+ * 星形沿用 IconSparkle 的 24 单位路径，按 11.75 倍放大后居中；小星留在右下角，
+ * 缩到 16px 仍能读成「应用图标里的一颗亮星」。
+ *
+ * 底板从纯色改成渐变（品牌蓝 → 亮一档的蓝，145°，与发送按钮同一套配色）：
+ * 一块死板的纯色贴在浅灰画布上像贴纸，渐变让图标自己带上光，
+ * 侧栏、空状态、消息气泡三处出现同一个标记时也更像「一个立体的东西」。
+ *
+ * 渐变 id 每个实例独立：同一页会出现多个 logo（侧栏 / 空状态 / 消息气泡），
+ * 共用一个 id 是重复定义；更要命的是首个实例卸载后其余图标会丢掉渐变变成空心。
  */
 export function IconLogo({ size = 20, ...props }: IconProps) {
+  const gradientId = `oa-logo-${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   return (
     <svg width={size} height={size} viewBox="0 0 512 512" fill="none" aria-hidden {...props}>
-      <rect width="512" height="512" rx="112" fill="#ffffff" />
-      <rect
-        x="6"
-        y="6"
-        width="500"
-        height="500"
-        rx="106"
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="0.85" y2="1">
+          <stop offset="0%" stopColor="#2d5aa9" />
+          <stop offset="100%" stopColor="#4d7fd6" />
+        </linearGradient>
+      </defs>
+      <rect width="512" height="512" rx="112" fill={`url(#${gradientId})`} />
+      <g
+        transform="translate(115 115) scale(11.75)"
         fill="none"
-        stroke="#cbd5e1"
-        strokeWidth="12"
-      />
-      <path
-        d="M186 96H280L356 172V386A30 30 0 0 1 326 416H186A30 30 0 0 1 156 386V126A30 30 0 0 1 186 96Z"
-        fill="#0d1526"
-      />
-      <path d="M280 96L356 172H288A8 8 0 0 1 280 164Z" fill="#eef2f7" />
-      <rect x="194" y="250" width="124" height="30" rx="15" fill="#ffffff" />
-      <rect x="194" y="318" width="82" height="30" rx="15" fill="#ffffff" />
-      <path
-        d="M398 282C404 334 412 342 466 348C412 354 404 362 398 414C392 362 384 354 330 348C384 342 392 334 398 282Z"
-        fill="#2563eb"
-      />
+        stroke="#ffffff"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+        <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" />
+      </g>
     </svg>
   );
 }
@@ -183,6 +187,15 @@ export function IconPaperclip(props: IconProps) {
   return (
     <svg {...base(props)}>
       <path d="M20 11.5 12.2 19.3a4.7 4.7 0 0 1-6.6-6.6l7.8-7.8a3.1 3.1 0 0 1 4.4 4.4l-7.8 7.8a1.6 1.6 0 0 1-2.2-2.2l7.1-7.1" />
+    </svg>
+  );
+}
+
+/** 上传：托盘 + 向上箭头。空状态拖拽区与上传入口共用。 */
+export function IconUpload(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M12 16V4M7 9l5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
     </svg>
   );
 }
@@ -321,6 +334,16 @@ export function IconText(props: IconProps) {
     <svg {...base(props)}>
       <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z" />
       <path d="M14 3v5h5M8.5 12h7M8.5 15h7M8.5 18h4" />
+    </svg>
+  );
+}
+
+/** 演示文稿：投影幕 + 底座（PPT）。别用纸的形状——PPT 不是一张纸。 */
+export function IconSlides(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M12 16v3M8.5 21h7" />
     </svg>
   );
 }
@@ -469,6 +492,24 @@ export function IconRefresh(props: IconProps) {
   );
 }
 
+/** 展开到全窗口：四角朝外。和 IconMinimize 成对使用（同一个位置来回切）。 */
+export function IconExpand(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M9 4H4v5M15 4h5v5M15 20h5v-5M9 20H4v-5" />
+    </svg>
+  );
+}
+
+/** 还原成半窗口：四角朝内。 */
+export function IconCollapse(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M4 9h5V4M20 9h-5V4M20 15h-5v5M4 15h5v5" />
+    </svg>
+  );
+}
+
 export function IconWand(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -533,6 +574,25 @@ export function IconPlay(props: IconProps) {
   return (
     <svg {...base(props)}>
       <path d="M8 5.5v13l11-6.5-11-6.5Z" />
+    </svg>
+  );
+}
+
+export function IconImage(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <circle cx="9" cy="9.5" r="1.4" />
+      <path d="m4.5 17 4.8-4.6a2 2 0 0 1 2.7 0l2.3 2.2 1.7-1.6a2 2 0 0 1 2.7 0l2.8 2.6" />
+    </svg>
+  );
+}
+
+export function IconVideo(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <rect x="3" y="6" width="12.5" height="12" rx="2.5" />
+      <path d="m15.5 10.2 4.2-2.4a.8.8 0 0 1 1.3.7v7a.8.8 0 0 1-1.3.7l-4.2-2.4" />
     </svg>
   );
 }
@@ -640,6 +700,16 @@ export function IconArrowUp(props: IconProps) {
   return (
     <svg {...base(props)}>
       <path d="M12 19.5V5M6 11l6-6 6 6" />
+    </svg>
+  );
+}
+
+/** 通知铃铛：左栏底部身份卡的提醒入口。 */
+export function IconBell(props: IconProps) {
+  return (
+    <svg {...base(props)}>
+      <path d="M18 8.5a6 6 0 0 0-12 0c0 6-2.5 7.5-2.5 7.5h17S18 14.5 18 8.5Z" />
+      <path d="M9.5 19a2.5 2.5 0 0 0 5 0" />
     </svg>
   );
 }

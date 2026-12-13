@@ -59,6 +59,29 @@ def test_thread_detail_shape(api_client, fresh_thread: str):
     assert detail["uploads"] == []
 
 
+def test_thread_detail_uploads_carry_recognition_fields(api_client):
+    """会话详情里的素材必须带 status / media / text_preview。
+
+    只给 parsed 一个布尔的话，刷新或切回会话后右栏就分不清「识别中」「已识别 N 字」
+    「识别失败可重试」——素材卡片会退化成一条灰条，用户以为识别结果丢了。
+    """
+    thread = _new_thread(api_client, "素材字段会话")
+    upload = api_client.post(
+        f"{THREADS}/{thread['thread_id']}/files",
+        files={"file": ("字段素材.txt", "第一行\n第二行\n".encode(), "text/plain")},
+    )
+    assert upload.status_code in (200, 201), upload.text
+
+    detail = api_client.get(f"{THREADS}/{thread['thread_id']}").json()
+    assert len(detail["uploads"]) == 1
+    item = detail["uploads"][0]
+    assert item["status"] == "ready"
+    assert item["media"] is None, "普通文档没有媒体类别"
+    assert item["text_preview"].startswith("第一行")
+    assert item["chars"] > 0
+    assert item["created_at"]
+
+
 # ---------------------------------------------------------------- 改名 / 置顶
 def test_rename_thread(api_client, fresh_thread: str):
     response = api_client.patch(f"{THREADS}/{fresh_thread}", json={"title": "  新名字  "})
@@ -269,6 +292,55 @@ def test_upload_rejects_disallowed_extension(api_client, fresh_thread: str, file
     )
     assert response.status_code == 415, response.text
     assert response.json()["error"]["code"] == "UNSUPPORTED_FILE_TYPE"
+
+
+def test_upload_accepts_unknown_extension_that_is_readable_text(api_client, fresh_thread: str):
+    """白名单外的后缀不再拒收：日志/配置这类纯文本照样能读出内容。"""
+    response = api_client.post(
+        f"{THREADS}/{fresh_thread}/files",
+        files={"file": ("运行日志.log", "启动完成\n共 3 条".encode(), "application/octet-stream")},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["parsed"] is True
+    assert body["chars"] > 0
+    assert body["note"] is None
+
+
+def test_upload_keeps_legacy_doc_and_says_how_to_fix_it(api_client, fresh_thread: str):
+    """旧版 .doc 收下但读不出字：给一句「另存为 docx」，而不是把人挡在门外。"""
+    payload = bytes.fromhex("D0CF11E0A1B11AE1") + b"\x00" * 128
+    response = api_client.post(
+        f"{THREADS}/{fresh_thread}/files",
+        files={"file": ("旧合同.doc", payload, "application/msword")},
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["parsed"] is False
+    assert "另存为 .docx" in (body["note"] or "")
+    # 状态不能说成 failed：文件确实收下了，刷新后也不该变红
+    assert body["status"] == "ready"
+    files = api_client.get(f"{THREADS}/{fresh_thread}/files").json()["files"]
+    kept = [item for item in files if item["filename"] == "旧合同.doc"]
+    assert kept and kept[0]["status"] == "ready"
+    assert kept[0]["note"]
+
+
+def test_legacy_excel_asks_for_xlsx_not_docx(api_client, fresh_thread: str):
+    """旧版 .xls 的「下一步」必须是另存为 xlsx。
+
+    一直照 Word 那句说「另存为 .docx」，用户照着做就把表格存成了文档——
+    提示指错方向比没有提示更糟。
+    """
+    payload = bytes.fromhex("D0CF11E0A1B11AE1") + b"\x00" * 128
+    response = api_client.post(
+        f"{THREADS}/{fresh_thread}/files",
+        files={"file": ("成绩表.xls", payload, "application/vnd.ms-excel")},
+    )
+    assert response.status_code == 201, response.text
+    note = response.json()["note"] or ""
+    assert "另存为 .xlsx" in note
+    assert ".docx" not in note
 
 
 def test_upload_empty_file_is_422(api_client, fresh_thread: str):

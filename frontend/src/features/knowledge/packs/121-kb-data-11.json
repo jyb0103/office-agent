@@ -1,0 +1,85 @@
+{
+  "id": "KB-DATA-11",
+  "title": "批量重命名与归档脚本",
+  "category": "Python 与自动化",
+  "summary": "几百个文件按规则改名、按月份归文件夹，手工做一下午，脚本三分钟。这一包给出可直接改用的脚本骨架。",
+  "audience": "行政、财务、项目助理",
+  "updatedAt": "2026-12-11",
+  "readMinutes": 7,
+  "tags": [
+    "批量重命名",
+    "归档",
+    "脚本",
+    "pathlib"
+  ],
+  "sections": [
+    {
+      "id": "s2766",
+      "heading": "1. 先干跑，再真改",
+      "body": [
+        "批量操作最怕改错。脚本先写成「只打印不执行」：把原文件名和新文件名成对打印出来，人工扫一遍确认规则对不对，再把执行语句打开。",
+        "改名前做一次备份，或者先复制到临时目录试跑。文件名一旦覆盖，很难恢复。"
+      ],
+      "bullets": [
+        "先打印新旧文件名对照，不直接改。",
+        "确认规则后再执行。",
+        "执行前备份或复制试跑。",
+        "记录处理日志，便于回滚。"
+      ]
+    },
+    {
+      "id": "s878",
+      "heading": "2. 命名规则写成函数",
+      "body": [
+        "把「怎么生成新名字」写成一个函数，输入原文件名、输出新文件名。规则集中在一处，改起来方便，也便于测试。",
+        "常见规则：去掉前缀、统一日期格式、加序号、把中文空格替换成下划线。规则里避免使用文件内容相关的信息，除非能稳定提取。"
+      ],
+      "bullets": [
+        "命名规则封装成函数。",
+        "用正则提取日期、编号等关键片段。",
+        "统一空格、全角半角、大小写。",
+        "同名冲突时加序号而不是覆盖。"
+      ]
+    },
+    {
+      "id": "s1007",
+      "heading": "3. 归档：按时间或类别建目录",
+      "body": [
+        "归档目录按「年/月」或「类别/年」建，选一种全公司统一。脚本用 pathlib 建目录、移动文件，遇到目标已存在时先比对大小再决定是否覆盖。",
+        "移动完成输出一份清单：原路径、新路径、大小、时间。这份清单就是归档记录，日后找文件能查。",
+        "固定每月做的整理可以交给计划任务。Windows 用「任务计划程序」、macOS 用 launchd，把脚本设成每月固定日期运行，输出日志到指定目录。设置前先手动跑通三次，确认路径、权限、编码都没问题，再交给定时任务。",
+        "文件名里的特殊字符要先清理。问号、星号、冒号在 Windows 上不合法，竖线在部分同步盘上会出问题。脚本里统一把非法字符替换成下划线，再拼新名字，能避免一半的失败。"
+      ],
+      "bullets": [
+        "目录结构全公司统一。",
+        "移动前检查目标是否存在。",
+        "输出归档清单并留存。",
+        "定期检查空目录与重复文件。"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "title": "WPS 表格·批量处理与文件管理",
+      "publisher": "WPS 官方",
+      "url": "https://help.wps.cn/",
+      "note": "批量重命名与文件整理的内置功能。",
+      "origin": "cn"
+    },
+    {
+      "title": "Python 官方文档·pathlib",
+      "publisher": "Python",
+      "url": "https://docs.python.org/3/library/pathlib.html",
+      "note": "路径与文件操作的官方说明，需外网访问。",
+      "origin": "global"
+    }
+  ],
+  "resources": [
+    {
+      "name": "批量重命名脚本骨架",
+      "filename": "批量重命名脚本骨架.py",
+      "description": "干跑开关 + 规则函数 + 日志，改规则即可用。",
+      "content": "# 干跑：DRY_RUN=True 只打印\nDRY_RUN = True\n\nimport re\nfrom pathlib import Path\n\ndef new_name(old: str) -> str:\n    m = re.search(r'(\\d{4})[-_年]?(\\d{2})', old)\n    if not m:\n        return old\n    return f\"{m.group(1)}-{m.group(2)}-\" + old\n\nfor p in Path('.').glob('*.pdf'):\n    target = p.with_name(new_name(p.name))\n    print(p.name, '->', target.name)\n    if not DRY_RUN and not target.exists():\n        p.rename(target)\n"
+    }
+  ]
+}

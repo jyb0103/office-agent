@@ -80,7 +80,7 @@ def test_目录穿越拿不到仓库文件(spa_client: TestClient):
 
 
 def test_不开启静态托管时根路径仍是JSON():
-    """开发态（uvicorn + vite 双进程）与 pytest 都走这条，行为不能变。"""
+    """显式关掉托管的纯接口模式（SERVE_FRONTEND=0），行为不能变。"""
     client = TestClient(
         create_app(
             Settings(
@@ -91,3 +91,48 @@ def test_不开启静态托管时根路径仍是JSON():
     response = client.get("/")
     assert response.status_code == 200
     assert response.json()["version"]
+
+
+def test_默认就托管界面(tmp_path: Path):
+    """不传 serve_frontend 也要出界面。
+
+    手动 `uvicorn ... --port 8080` 不会带任何环境变量，默认关掉托管的话根路径只有
+    一行 JSON，用户看到的就是「页面渲染不出来」（这个坑踩过两次）。
+    """
+    root = _fake_dist(tmp_path)
+    client = TestClient(
+        create_app(
+            Settings(
+                engine="mock",
+                model_provider="mock",
+                mock_mode=True,
+                frontend_dist=str(root),
+                database_url="sqlite://",
+            )
+        )
+    )
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "<title>Office Agent</title>" in response.text
+
+
+def test_dist没构建时给说明页而不是JSON(tmp_path: Path):
+    """想托管但没 build：回一张写明命令的说明页，别回 {"name": ...} 让人以为界面坏了。"""
+    empty = tmp_path / "empty-dist"
+    empty.mkdir()
+    client = TestClient(
+        create_app(
+            Settings(
+                engine="mock",
+                model_provider="mock",
+                mock_mode=True,
+                frontend_dist=str(empty),
+                database_url="sqlite://",
+            )
+        )
+    )
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "npm.cmd run build" in response.text

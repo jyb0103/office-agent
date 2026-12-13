@@ -27,6 +27,8 @@ PLACEHOLDERS: tuple[str, ...] = (
     "template_id",
     "project_id",
     "skill_id",
+    "slug",
+    "tool_name",
     "model_id",
     "approval_id",
 )
@@ -117,7 +119,7 @@ OPS: tuple[Op, ...] = (
         "post",
         "/api/v1/models",
         "rw",
-        body={"provider": "deepseek", "model": "deepseek-chat", "priority": 50},
+        body={"provider": "deepseek", "model": "deepseek-flash", "priority": 50},
         body_required=True,
     ),
     Op(
@@ -142,6 +144,8 @@ OPS: tuple[Op, ...] = (
     # skills
     Op("get", "/api/v1/skills", "ro"),
     Op("get", "/api/v1/skills/catalog", "ro"),
+    Op("get", "/api/v1/skills/{skill_id}/detail", "ro"),
+    Op("get", "/api/v1/skills/catalog/{slug}/detail", "ro"),
     Op("post", "/api/v1/skills/catalog/{skill_id}/install", "ext"),
     Op("patch", "/api/v1/skills/{skill_id}", "ext", body={"enabled": False}, body_required=True),
     Op("delete", "/api/v1/skills/{skill_id}", "ext"),
@@ -180,6 +184,8 @@ OPS: tuple[Op, ...] = (
     Op("post", "/api/v1/projects/{project_id}/reveal", "ext"),
     # misc
     Op("get", "/api/v1/tools", "ro"),
+    # 停用工具会改运行时能力清单，标 ext：矩阵只打它的错误路径，不真停
+    Op("patch", "/api/v1/tools/{tool_name}", "ext", body={"enabled": False}, body_required=True),
     Op("get", "/api/v1/subagents", "ro"),
     Op("get", "/api/v1/prompt-packs", "ro"),
     Op("get", "/api/v1/usage/summary", "ro"),

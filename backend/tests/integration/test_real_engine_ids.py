@@ -155,7 +155,9 @@ def test_real_engine_marks_message_ids_with_run_prefix(tmp_path: Path) -> None:
         assert message_ids
         assert all(message_id.startswith(f"{run_id}_m") for message_id in message_ids)
         assert len(message_ids) == len(set(message_ids))
-        # 只有正式回复落库；旁白进「执行过程」，重开会话不该再看到它
+        # 只有正式回复落库。动手前那句「收到，先读取素材」是过程播报，
+        # 走 message.* 的 channel=process，同样不该进库——重开会话只该看到
+        # 用户的问题和最后的结论。
         replies = [
             str(event.data["message_id"])
             for event in events
@@ -163,6 +165,20 @@ def test_real_engine_marks_message_ids_with_run_prefix(tmp_path: Path) -> None:
         ]
         stored = [message.id for message in messages.list_by_thread(thread_id)]
         assert set(stored) == set(replies)
-        assert len(replies) < len(message_ids)
+        assert len(replies) == 1
+        notes = [
+            str(event.data["content"])
+            for event in events
+            if event.event == "message.completed" and event.data.get("channel") == "process"
+        ]
+        micros = [
+            str(event.data["content"])
+            for event in events
+            if event.event == "thinking.completed" and event.data.get("kind") == "micro"
+        ]
+        # 动手前那句话要么压成过程播报，要么已经收进主对话的「思路」；
+        # 有了思路就不再重复一条旁白，两条都没有才说明这句话被吞了。
+        assert notes or micros, "动手前那句话应该有去处（过程播报或思路）"
+        assert all(message.content not in notes for message in messages.list_by_thread(thread_id))
     finally:
         database.dispose()

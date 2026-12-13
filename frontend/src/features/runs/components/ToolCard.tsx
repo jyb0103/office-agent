@@ -33,12 +33,19 @@ export function ToolCard({
   tool,
   loading = false,
   loadError = null,
+  retried = false,
 }: {
   tool: ToolCallItem;
   loading?: boolean;
   loadError?: string | null;
+  /** 这一次没成，但同一件工具后面成功了——它只是一次草稿，不该画成事故 */
+  retried?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  // 有意跳过（门控没放行）不是故障：以前一律按失败画红框 + 红叉，界面上就成了
+  // 「×1 步失败」——用户以为程序坏了，其实是我们替他把了道门。
+  const skipped = tool.skipped === true && !tool.ok;
+  const bad = !tool.ok && !skipped && !retried;
 
   if (loading) {
     return (
@@ -57,20 +64,27 @@ export function ToolCard({
   }
 
   return (
-    <div className={tool.ok ? '' : 'overflow-hidden rounded-control border border-danger-line'}>
+    <div className={bad ? 'overflow-hidden rounded-control bg-warn-soft/60' : ''}>
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left transition-colors hover:bg-surface-hover"
+        className="flex w-full items-center gap-2 rounded-control px-1 py-1 text-left transition-colors hover:bg-surface-hover"
         aria-expanded={open}
       >
-        <IconTerminal size={13} className={`shrink-0 ${tool.ok ? 'text-muted' : 'text-danger'}`} />
+        <IconTerminal
+          size={13}
+          className={`shrink-0 ${bad ? 'text-warn' : skipped || retried ? 'text-faint' : 'text-muted'}`}
+        />
         <span className="shrink-0 text-mini font-medium text-ink">{toolLabel(tool.tool)}</span>
         <span className="min-w-0 flex-1 truncate text-mini text-faint">{tool.summary}</span>
-        {tool.ok ? (
-          <IconCheck size={12} className="shrink-0 text-ok" />
+        {bad ? (
+          <IconX size={12} className="shrink-0 text-warn" />
+        ) : skipped ? (
+          <span className="shrink-0 text-caption text-faint">已跳过</span>
+        ) : retried ? (
+          <span className="shrink-0 text-caption text-faint">已重试</span>
         ) : (
-          <IconX size={12} className="shrink-0 text-danger" />
+          <IconCheck size={12} className="shrink-0 text-ok" />
         )}
         <span className="shrink-0 text-caption tabular-nums text-faint">
           {formatDuration(tool.duration_ms)}
@@ -81,23 +95,20 @@ export function ToolCard({
         />
       </button>
 
-      {!tool.ok && tool.error ? (
-        // 失败原因已经写在上面那行的摘要里，这里只补充后端给的真实异常。
-        // 以前无论有没有异常都渲染一条 “TOOL_ERROR 工具执行失败”，
-        // 英文码 + 废话，红色底一压，看着像整次运行都崩了。
-        <div className="mx-2.5 mb-2 flex items-start gap-2 rounded-control border border-danger-line bg-danger-soft px-2.5 py-1.5 text-caption text-danger">
-          <span className="min-w-0 flex-1 break-words">
-            {tool.error.message || '这次没有成功，错误已回传给模型继续处理'}
-          </span>
-          <span className="shrink-0 rounded-chip border border-danger-line/60 px-1 font-mono text-[10px] leading-4 text-danger/70">
-            {tool.error.code}
-          </span>
-        </div>
-      ) : null}
-
       {open ? (
         <div className="border-t border-line px-2.5 py-2.5">
           <div className="mb-2 font-mono text-caption text-faint">{tool.tool}</div>
+          {tool.error ? (
+            // 报错只在这层出现：外层那一行已经说了「这次没成」，展开是给想深究的人看的。
+            <div className="mb-2 rounded-control border border-line bg-surface-soft px-2.5 py-1.5 text-caption text-ink-soft">
+              <span className="break-words">
+                {tool.error.message || '这次没有成功，错误已回传给模型继续处理'}
+              </span>
+              <span className="ml-2 shrink-0 font-mono text-[10px] text-faint">
+                {tool.error.code}
+              </span>
+            </div>
+          ) : null}
           <div className="grid gap-2.5 md:grid-cols-2">
             <div>
               <div className="mb-1 text-caption font-medium text-faint">入参</div>

@@ -1,7 +1,7 @@
 """供应商注册表：新增供应商只加一个类 + 一行注册，即可参与 fallback 链。
 
 已实现（均为 OpenAI 兼容的 `/chat/completions`）：
-- DeepSeek：https://api.deepseek.com/v1，默认 deepseek-chat
+- DeepSeek：https://api.deepseek.com/v1，默认 deepseek-flash（`deepseek-chat` 是官方会静默改写的旧别名）
 - 通义千问：https://dashscope.aliyuncs.com/compatible-mode/v1，默认 qwen-plus
 - 智谱 GLM：https://open.bigmodel.cn/api/paas/v4，默认 glm-4-plus
 - OpenAI（兼容保留位）

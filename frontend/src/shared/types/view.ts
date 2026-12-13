@@ -26,6 +26,10 @@ export interface PlanSnapshot {
   run_id: string;
   todos: PlanTodo[];
   updated_at: string;
+  /** 任务短标题（后端 plan.updated 追加）；没有时前端退回会话标题 */
+  task_title?: string;
+  /** 当前阶段短句（如「正在核对结构」）；没有时用最近一次工具动作兜底 */
+  stage?: string;
 }
 
 export interface ToolCallItem {
@@ -33,6 +37,8 @@ export interface ToolCallItem {
   run_id: string;
   tool: string;
   ok: boolean;
+  /** 有意跳过（门控没放行 / 等不到审批）：不是故障，别按失败渲染。 */
+  skipped?: boolean;
   risk: RiskLevel;
   summary: string;
   duration_ms: number;

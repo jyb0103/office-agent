@@ -13,14 +13,43 @@ describe('SkillImportGuide', () => {
     );
 
     expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(screen.getByText('下一张空便签')).toBeTruthy();
-    expect(screen.getByText('照着高亮的三行，改成你自己的话')).toBeTruthy();
+    expect(screen.getByText('先下载一张空白便签')).toBeTruthy();
+    expect(screen.getByText('先想清楚这三句，再填进模板')).toBeTruthy();
     expect(screen.getByText('把这个文件选进来')).toBeTruthy();
     expect(screen.getByRole('button', { name: /下载便签/ })).toBeTruthy();
     // 第 3 步的主按钮就在正文里，读完不用再往下找
     expect(screen.getByRole('button', { name: /选文件导入/ })).toBeTruthy();
-    // 示例里给出可以直接照抄的写法
-    expect(screen.getByText('title: 周报小助手')).toBeTruthy();
+    // 默认用中文便签表，不把 frontmatter 字段直接铺开
+    expect(screen.getByText('名字')).toBeTruthy();
+    expect(screen.getByText('它做什么')).toBeTruthy();
+    expect(screen.getByText('什么时候用')).toBeTruthy();
+    expect(screen.queryByText('title: 周报小助手')).toBeNull();
+  });
+
+  it('两条路径分 tab，默认只展示文件导入', () => {
+    render(
+      <SkillImportGuide
+        onClose={() => {}}
+        onImport={() => {}}
+        importing={false}
+        notice={null}
+        onDraft={async () => null}
+      />,
+    );
+
+    expect(screen.getByRole('tab', { name: '导入文件' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: '让模型写' }).getAttribute('aria-selected')).toBe(
+      'false',
+    );
+    expect(screen.getByText('先下载一张空白便签')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: '让模型写' }));
+    expect(screen.getByRole('tab', { name: '让模型写' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
+    expect(screen.getByLabelText('一句话说清你要什么')).toBeTruthy();
   });
 
   it('不讲实现细节：术语收进「进阶」折叠区', () => {
@@ -99,6 +128,7 @@ describe('SkillImportGuide', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('tab', { name: '让模型写' }));
     fireEvent.change(screen.getByLabelText('一句话说清你要什么'), {
       target: { value: '整理会议纪要' },
     });
@@ -133,6 +163,7 @@ describe('SkillImportGuide', () => {
         draftError="模型这次没写出内容，换句话再说一次试试"
       />,
     );
+    fireEvent.click(screen.getByRole('tab', { name: '让模型写' }));
     expect(screen.getByText(/换句话再说一次/)).toBeTruthy();
   });
 });

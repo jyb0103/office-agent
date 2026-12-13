@@ -59,7 +59,10 @@ export function ExportMenu({ session }: { session: ThreadSummary }) {
       <span ref={anchorRef} className="inline-flex">
         <IconButton
           label="导出会话"
-          tip={!open}
+          // 不要悬浮气泡：这一行右边只剩 24px，气泡会往上盖住上一行的标题与产物数，
+          // 两个会话行叠在一起看像渲染错位。图标本身（带箭头的方框）够直观。
+          tip={false}
+          aria-expanded={open}
           className={`h-6 w-6 ${open ? 'bg-surface-sunken text-ink' : ''}`}
           onClick={() => setOpen((value) => !value)}
         >

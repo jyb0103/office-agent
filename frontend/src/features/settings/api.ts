@@ -3,6 +3,8 @@ import { isMockMode } from '../../shared/config/runtime';
 import { ApiError, isEndpointUnavailable, requestV1 } from '../../shared/lib/api';
 import type {
   HealthOut,
+  ModelBalanceOut,
+  ModelKeyDisconnectOut,
   ModelKeyOut,
   ModelListOut,
   ModelOut,
@@ -100,21 +102,16 @@ const MOCK_MODELS: ModelOut[] = [
     last_probe: null,
     extra: {},
   },
-  {
-    // 演示模式也把它列出来：让人先看见「还有个 WorkBuddy 可以用」，再去填地址
-    id: 'env:workbuddy',
-    provider: 'workbuddy',
-    base_url: '',
-    model: 'workbuddy-chat',
-    api_key_ref: 'env:WORKBUDDY_API_KEY',
-    configured: false,
-    enabled: true,
-    priority: 40,
-    builtin: true,
-    last_probe: null,
-    extra: {},
-  },
 ];
+
+/**
+ * 设置页不展示的供应商。
+ *
+ * WorkBuddy 没有公共接口地址，Key 也要用户自带，实际没人用；
+ * 后端的历史清单里还留着它，这里统一过滤掉——模型列表与「模型供应商」下拉都读这份清单，
+ * 过滤一处就都不会再露出这一行。
+ */
+const HIDDEN_PROVIDERS = new Set(['workbuddy']);
 
 export interface ModelTestResult {
   ok: boolean;
@@ -215,6 +212,7 @@ export const settingsApi = {
           provider: 'mock',
           model: 'mock-scripted',
           degraded: false,
+          degraded_reason: '',
           mock: true,
           tools: 4,
           subagents: 1,
@@ -223,6 +221,9 @@ export const settingsApi = {
           engine: 'real',
           engine_effective: 'mock',
           engine_supported: true,
+          engine_reason: '演示数据：没有真实后端',
+          model_ready: true,
+          model_hint: '',
           engines: ['mock', 'real', 'deepagents'],
           approval_tools: ['doc.generate_report', 'file.delete', 'code.run_python'],
         },
@@ -374,7 +375,16 @@ export const settingsApi = {
     if (isMockMode()) {
       return { data: { trace_id: 'mock-trace', models: MOCK_MODELS }, traceId: 'mock-trace' };
     }
-    return requestV1<ModelListOut>('/models', 'GET', { signal });
+    const response = await requestV1<ModelListOut>('/models', 'GET', { signal });
+    return {
+      data: {
+        ...response.data,
+        models: (response.data.models ?? []).filter(
+          (model) => !HIDDEN_PROVIDERS.has(model.provider),
+        ),
+      },
+      traceId: response.traceId,
+    };
   },
 
   /**
@@ -453,6 +463,40 @@ export const settingsApi = {
     });
   },
 
+  /**
+   * 断开某个模型的 Key：后端把进程 env、Settings 与本地 .env 三处同清，
+   * 分享/部署项目前用它止损（Key 留在 .env 里会跟着数据目录被拷走）。
+   */
+  async removeModelKey(
+    modelId: string,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<ModelKeyDisconnectOut>> {
+    if (isMockMode()) {
+      const target = MOCK_MODELS.find(
+        (item) => item.id === modelId || item.provider === modelId.replace(/^env:/, ''),
+      );
+      if (target) target.configured = false;
+      return {
+        data: {
+          trace_id: 'mock-trace',
+          provider: target?.provider ?? modelId.replace(/^env:/, ''),
+          api_key_ref: target?.api_key_ref ?? `env:API_KEY`,
+          configured: false,
+          disconnected: true,
+          persisted: true,
+        },
+        traceId: 'mock-trace',
+      };
+    }
+    return requestV1<ModelKeyDisconnectOut>(
+      `/models/${encodeURIComponent(modelId)}/key`,
+      'DELETE',
+      {
+        signal,
+      },
+    );
+  },
+
   async listTools(signal?: AbortSignal): Promise<ApiResponse<ToolListOut>> {
     if (isMockMode()) return { data: { trace_id: 'mock-trace', tools: [] }, traceId: 'mock-trace' };
     return requestV1<ToolListOut>('/tools', 'GET', { signal });
@@ -473,6 +517,17 @@ export const settingsApi = {
       };
     }
     return requestV1<SkillListOut>('/skills', 'GET', { signal });
+  },
+
+  /**
+   * 账户余额：GET /models/{model_id}/balance（DeepSeek 有 /user/balance）。
+   * 对账用——拿同一把 Key 问供应商还有多少钱，跟控制台一比就知道是不是同一个账号。
+   */
+  async getBalance(modelId: string, signal?: AbortSignal): Promise<ApiResponse<ModelBalanceOut>> {
+    return requestV1<ModelBalanceOut>(`/models/${encodeURIComponent(modelId)}/balance`, 'GET', {
+      signal,
+      timeoutMs: 20_000,
+    });
   },
 
   /**

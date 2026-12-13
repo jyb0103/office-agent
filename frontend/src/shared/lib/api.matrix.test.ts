@@ -9,6 +9,7 @@ import { afterEach, vi } from 'vitest';
 import { describe, expect, it } from 'vitest';
 import { ApiError, requestWithBase } from './api';
 import { onBackendStatus } from './backend-status';
+import { currentInflight } from './net-activity';
 
 type BodyKind = 'envelope' | 'detail-string' | 'text' | 'empty' | 'json-without-error';
 
@@ -204,5 +205,31 @@ describe('请求构造', () => {
     const fetchMock = stubFetch(200, 'envelope');
     await requestWithBase('/api/v1', '/threads/th_1', 'GET');
     expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/v1/threads/th_1');
+  });
+});
+
+describe('quiet 后台请求', () => {
+  it('在途期间不计入顶部光带，普通请求照常计数', async () => {
+    let release: (() => void) | null = null;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        await gate;
+        return makeResponse(200, 'envelope');
+      }),
+    );
+
+    const quiet = requestWithBase('/api/v1', '/knowledge/review', 'POST', { quiet: true });
+    expect(currentInflight()).toBe(0);
+
+    const normal = requestWithBase('/api/v1', '/threads', 'GET');
+    expect(currentInflight()).toBe(1);
+
+    release!();
+    await Promise.all([quiet, normal]);
+    expect(currentInflight()).toBe(0);
   });
 });

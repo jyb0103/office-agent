@@ -10,6 +10,7 @@
  */
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Checkbox } from '../../../shared/ui/Checkbox';
 import {
   IconChevronRight,
   IconPlus,
@@ -63,6 +64,7 @@ export function SkillsPanel({
         ) : null}
         <Link
           to="/skills"
+          viewTransition
           onClick={onNavigate}
           className="ml-auto flex shrink-0 items-center gap-0.5 rounded-chip px-1.5 py-0.5 text-caption text-muted transition-colors hover:bg-surface-hover hover:text-ink"
         >
@@ -88,13 +90,13 @@ export function SkillsPanel({
               key={skill.name}
               className="group flex items-start gap-2 px-3 py-2 transition-colors hover:bg-surface-hover"
             >
-              <input
-                type="checkbox"
+              <Checkbox
                 checked={skill.enabled}
                 disabled={busyName === skill.name}
-                onChange={(event) => onToggle(skill.name, event.target.checked)}
-                aria-label={`启用技能 ${skill.title}`}
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--color-brand)]"
+                onChange={(next) => onToggle(skill.name, next)}
+                label={`启用技能 ${skill.title}`}
+                size="sm"
+                className="mt-0.5"
               />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-caption font-medium text-ink" title={skill.name}>
@@ -127,7 +129,7 @@ export function SkillsPanel({
               ) : (
                 <IconButton
                   label={`删除技能 ${skill.title}`}
-                  className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  className="h-5 w-5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
                   disabled={busyName === skill.name}
                   onClick={() => setConfirming(skill.name)}
                 >

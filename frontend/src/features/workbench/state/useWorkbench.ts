@@ -10,9 +10,10 @@ import {
   SSE_RECONNECT_BASE_DELAY_MS,
 } from '../../../shared/config/runtime';
 import { ApiError, endpointUnavailableMessage, errorMessage } from '../../../shared/lib/api';
+import { onArtifactsChanged } from '../../../shared/lib/artifacts-signal';
 import { mockCreateThread, mockListThreads, runMockStream } from '../../../shared/lib/mock-run';
 import { parseRunEvent } from '../../../shared/types/events';
-import { ACCEPTED_UPLOAD_EXTENSIONS, artifactsApi, MAX_UPLOAD_BYTES } from '../../artifacts';
+import { artifactsApi, maxUploadBytesForFile } from '../../artifacts';
 import { auditApi } from '../../audit';
 import { resumeRunEvents, runsApi, streamRun } from '../../runs';
 import { sessionsApi } from '../../sessions';
@@ -30,6 +31,8 @@ import {
   summarizeTitle,
   toApprovalItems,
   toHistoryMessages,
+  toHistoryThinking,
+  toHistoryTools,
   toThreadAssets,
 } from './mappers';
 import {
@@ -46,8 +49,6 @@ import type { SseFrame } from '../../runs';
 const NOTICE_TTL_MS = 5000;
 /** 批量删除单次请求上限（后端 `thread_ids` 的 max_length=200）。 */
 const BULK_DELETE_CHUNK = 200;
-/** 「全选全部」最多翻多少页（100/页 → 2000 个会话），防止后端分页异常时死循环。 */
-const MAX_SESSION_PAGES = 20;
 
 export function useWorkbench() {
   const [state, dispatch] = useReducer(workbenchReducer, undefined, createInitialState);
@@ -55,7 +56,6 @@ export function useWorkbench() {
   const threadIdRef = useRef<string | null>(null);
   const threadPromiseRef = useRef<Promise<string> | null>(null);
   const noticeTimerRef = useRef<number | null>(null);
-  const sessionsQueryRef = useRef({ page: 1, pageSize: 8 });
   /**
    * 当前「前台」那条事件流：切会话时会被摘成后台任务。
    * 一个 key 对应一条 SSE；不在前台的流一律不再 dispatch，避免污染新会话的消息列表。
@@ -65,6 +65,10 @@ export function useWorkbench() {
   const detachedRef = useRef<Set<string>>(new Set());
   /** 用户已经主动选过会话/开过新会话：此时「恢复上次会话」不能再抢回来 */
   const restoreCancelledRef = useRef(false);
+  /** 媒体识别轮询的定时器；同一时刻只跑一条（换会话时重开） */
+  const mediaPollRef = useRef<number | null>(null);
+  /** 已经提示过「识别完成/失败」的素材，避免每轮轮询都再弹一次 */
+  const mediaNotifiedRef = useRef<Set<string>>(new Set());
   // 回调里要读最新状态，但不想把每个回调都绑上 state 依赖
   const stateRef = useRef(state);
   useEffect(() => {
@@ -76,6 +80,32 @@ export function useWorkbench() {
     // 记住当前会话：路由切走再回来时据此恢复，避免每次回首页都变成新会话
     if (state.threadId) writeLastThreadId(state.threadId);
   }, [state.threadId]);
+
+  // 换会话 / 卸载时停掉识别轮询：旧会话的识别结果已经和新界面对不上了，
+  // 继续拉只会白耗请求，还可能把「识别完成」的提示弹在别的会话里
+  useEffect(
+    () => () => {
+      if (mediaPollRef.current) {
+        window.clearTimeout(mediaPollRef.current);
+        mediaPollRef.current = null;
+      }
+    },
+    [state.threadId],
+  );
+
+  /**
+   * 进会话时把「早就有结果的素材」先标成已提示过。
+   *
+   * 轮询是「这一轮识别完了就报一声」，但第一次拉取会把会话里**所有**素材带回来：
+   * 上午传的录音、昨天传的截图都会跟着报一遍「识别完成」。那不是新闻，是噪音。
+   */
+  const seedNotifiedMedia = useCallback((uploads: UploadItem[]) => {
+    for (const upload of uploads) {
+      if (!upload.media_status || upload.media_status === 'processing') continue;
+      const id = upload.file_id ?? upload.artifact_id ?? upload.local_id;
+      if (id) mediaNotifiedRef.current.add(id);
+    }
+  }, []);
 
   const notify = useCallback((kind: 'info' | 'error', text: string, traceId?: string | null) => {
     dispatch({ type: 'notice', notice: { kind, text, traceId } });
@@ -93,19 +123,32 @@ export function useWorkbench() {
         type: 'health/checked',
         status: 'ok',
         mode: normalizeRunMode(response.data.mode) ?? (isMockMode() ? 'mock' : null),
+        model: response.data.model ?? null,
+        degraded: response.data.degraded,
+        degradedReason: response.data.degraded_reason ?? '',
+        engine: response.data.engine,
+        engineEffective: response.data.engine_effective,
+        engineReason: response.data.engine_reason ?? '',
+        modelReady: response.data.model_ready,
+        modelHint: response.data.model_hint ?? '',
         version: response.data.version,
         at,
       });
     } catch {
-      dispatch({ type: 'health/checked', status: 'unreachable', mode: null, at });
+      dispatch({ type: 'health/checked', status: 'unreachable', mode: null, model: null, at });
     }
   }, []);
 
-  const loadSessions = useCallback(async () => {
-    dispatch({ type: 'sessions/loading' });
-    const { page, pageSize } = sessionsQueryRef.current;
+  /**
+   * 拉会话列表。
+   * 左栏已经去掉分页：一次把全部会话拉回来，列表自己滚动，不再有「上一页/下一页」。
+   * `silent` 用于「别处删了产物，顺手把 N 产物对一下账」这类后台刷新：
+   * 不需要再闪一次骨架屏，失败了也不用弹错——下一次操作自然会重试。
+   */
+  const loadSessions = useCallback(async (options: { silent?: boolean } = {}) => {
+    if (!options.silent) dispatch({ type: 'sessions/loading' });
     try {
-      const response = await sessionsApi.listThreads({ page, pageSize });
+      const response = await sessionsApi.listThreads({ all: true });
       dispatch({
         type: 'sessions/loaded',
         sessions: response.data.threads,
@@ -116,23 +159,39 @@ export function useWorkbench() {
         },
       });
     } catch (error) {
+      if (options.silent) return;
       dispatch({ type: 'sessions/error', message: errorMessage(error) });
     }
   }, []);
-
-  /** 服务端分页。 */
-  const goToSessionsPage = useCallback(
-    (page: number) => {
-      sessionsQueryRef.current = { ...sessionsQueryRef.current, page };
-      void loadSessions();
-    },
-    [loadSessions],
-  );
 
   useEffect(() => {
     void checkHealth();
     void loadSessions();
   }, [checkHealth, loadSessions]);
+
+  /**
+   * 后端热重载 / 刚启动时，第一次探活可能正好落在不可达窗口里。
+   * 以前只在挂载时查一次，后台恢复后黄色「正在连接本地服务」会一直挂着，
+   * 用户明明已经能正常跑 real。这里在 unreachable 时自动重试，直到恢复。
+   */
+  useEffect(() => {
+    if (state.health.status !== 'unreachable') return;
+    const timer = window.setTimeout(() => {
+      void checkHealth();
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [checkHealth, state.health.status, state.health.checked_at]);
+
+  /**
+   * 产物被删/恢复后，会话行上的「N 产物」要立刻跟上。
+   * 这个数字是会话接口算的，跟产物中心不是同一份数据，只能重新拉一次列表；
+   * 用静默刷新，避免用户正看着列表时骨架屏又闪一下。
+   */
+  useEffect(() => {
+    return onArtifactsChanged(() => {
+      void loadSessions({ silent: true });
+    });
+  }, [loadSessions]);
 
   /**
    * 回到工作台时恢复上次打开的会话（只跑一次）。
@@ -160,22 +219,27 @@ export function useWorkbench() {
         if (threadIdRef.current !== null || restoreCancelledRef.current) return;
 
         const detail = detailResult.value.data;
+        const assets = toThreadAssets(detail);
         dispatch({
           type: 'thread/selected',
           threadId: saved,
           title: detail.title ?? '会话',
           history: toHistoryMessages(detail),
-          ...toThreadAssets(detail),
+        thinking: toHistoryThinking(detail),
+        tools: toHistoryTools(detail),
+          ...assets,
           approvals:
             auditResult.status === 'fulfilled'
               ? toApprovalItems(auditResult.value.data.approvals ?? [])
               : [],
         });
+        // 恢复会话时，昨天识别完的素材不该再弹一次「识别完成」
+        seedNotifiedMedia(assets.threadUploads);
       } catch {
         clearLastThreadId();
       }
     })();
-  }, []);
+  }, [seedNotifiedMedia]);
 
   // notice 自动消失
   useEffect(() => {
@@ -214,7 +278,7 @@ export function useWorkbench() {
         dispatch({
           type: 'sessions/loaded',
           sessions: mockListThreads().data.map((thread) => ({ ...thread, pinned: false })),
-          meta: { page: 1, pageSize: 8, total: mockListThreads().data.length },
+          meta: { page: 1, pageSize: mockListThreads().data.length, total: mockListThreads().data.length },
         });
         return created.data.thread_id;
       }
@@ -256,6 +320,8 @@ export function useWorkbench() {
         threadId,
         title: detail.title ?? '会话',
         history: toHistoryMessages(detail),
+        thinking: toHistoryThinking(detail),
+        tools: toHistoryTools(detail),
         ...toThreadAssets(detail),
         approvals:
           auditResult.status === 'fulfilled'
@@ -266,6 +332,29 @@ export function useWorkbench() {
     },
     [notify],
   );
+
+  /**
+   * 只补拉产物与素材，不动对话。
+   *
+   * 产品要求：这一轮出的文件必须当场出现在对话里，其余（含同一轮多出的）
+   * 自动收进「更早的产物」折叠区。
+   * 正常靠 `artifact.ready` 事件就够了，但事件在某些路径上可能丢（早期的脚本产出、
+   * 代理断流重连的边界），所以跑完再对一次账——代价是一次 GET，换来「永不要求用户刷新」。
+   */
+  const refreshAssets = useCallback(async (threadId: string) => {
+    try {
+      const response = await sessionsApi.getThread(threadId);
+      if (threadIdRef.current !== threadId) return; // 期间用户切走了
+      const assets = toThreadAssets(response.data);
+      dispatch({
+        type: 'thread/assets',
+        artifacts: assets.artifacts ?? [],
+        threadUploads: assets.threadUploads ?? [],
+      });
+    } catch {
+      // 补拉失败不影响主流程：事件已经把大多数情况覆盖了
+    }
+  }, []);
 
   /**
    * 把正在跑的任务摘成「后台任务」：SSE 不断开，只是不再往当前会话的界面写事件。
@@ -351,7 +440,6 @@ export function useWorkbench() {
         dispatch({ type: 'sessions/removedMany', threadIds: ids });
         if (activeRemoved) clearLastThreadId();
         notify('info', deleted > 0 ? `已清理 ${deleted} 个会话` : '这些会话已经不在了');
-        sessionsQueryRef.current = { ...sessionsQueryRef.current, page: 1 };
         void loadSessions();
         return true;
       } catch (error) {
@@ -362,24 +450,44 @@ export function useWorkbench() {
     [loadSessions, notify],
   );
 
-  /** 「全选全部」用：按 100/页（后端上限）把整个会话列表的 ID 捞出来，跨页也算上。 */
+  /** 拖拽排序用：一次取回全量会话 ID，不再按 100/页循环翻页。 */
   const listAllThreadIds = useCallback(async (): Promise<string[]> => {
-    const pageSize = 100;
-    const ids: string[] = [];
     try {
-      for (let page = 1; page <= MAX_SESSION_PAGES; page += 1) {
-        const response = await sessionsApi.listThreads({ page, pageSize });
-        const batch = response.data.threads.map((thread) => thread.thread_id);
-        for (const threadId of batch) {
-          if (!ids.includes(threadId)) ids.push(threadId);
-        }
-        if (batch.length < pageSize || ids.length >= response.data.total) break;
-      }
+      const response = await sessionsApi.listThreads({ all: true });
+      return response.data.threads.map((thread) => thread.thread_id);
     } catch (error) {
       notify('error', `读取会话列表失败：${errorMessage(error)}`);
+      return [];
     }
-    return ids;
   }, [notify]);
+
+  /**
+   * 拖动重排（左栏）。
+   *
+   * 传上来的是「当前筛选下看见的新顺序」，落库要的是整份顺序：先按服务端当前顺序
+   * 把全量 ID 拉回来，用看见的这一段替换掉原来的那一段，再整体提交。
+   * 本地先改（拖完立刻见效），失败就重新拉列表纠正——比「先转圈再动」跟手。
+   */
+  const reorderThreads = useCallback(
+    async (orderedIds: string[]) => {
+      if (orderedIds.length === 0) return;
+      dispatch({ type: 'sessions/reordered', threadIds: orderedIds });
+      try {
+        const allIds = await listAllThreadIds();
+        if (allIds.length === 0) return;
+        const movedIds = new Set(orderedIds);
+        const anchor = allIds.findIndex((threadId) => movedIds.has(threadId));
+        const rest = allIds.filter((threadId) => !movedIds.has(threadId));
+        const merged = [...rest];
+        merged.splice(anchor < 0 ? 0 : anchor, 0, ...orderedIds);
+        await sessionsApi.reorderThreads(merged);
+      } catch (error) {
+        notify('error', `调整会话顺序失败：${errorMessage(error)}`);
+        void loadSessions({ silent: true });
+      }
+    },
+    [listAllThreadIds, loadSessions, notify],
+  );
 
   const deleteThread = useCallback(
     async (threadId: string) => {
@@ -434,16 +542,74 @@ export function useWorkbench() {
         threadId,
         title: detail.title ?? session?.title ?? '会话',
         history: toHistoryMessages(detail),
+        thinking: toHistoryThinking(detail),
+        tools: toHistoryTools(detail),
         ...assets,
         approvals,
       });
+      // 老素材的识别结果不再当新闻播报（只报这一轮新传的）
+      seedNotifiedMedia(assets.threadUploads);
     },
-    [detachCurrentStream, notify, state.sessions],
+    [detachCurrentStream, notify, seedNotifiedMedia, state.sessions],
   );
 
   /* ---------------------------------------------------------------- */
   /* 上传                                                              */
   /* ---------------------------------------------------------------- */
+
+  /**
+   * 识别状态轮询：图片 OCR 几秒、录音转写几分钟，上传接口只回「识别中」，
+   * 结果靠这里定时拉 `/threads/{id}/files` 补上。
+   *
+   * 节奏 2.5 秒：比这更快只是白耗请求（转写是分钟级的），更慢则图片识别完
+   * 还要干等。识别完成后自己停，不会一直轮下去。
+   */
+  const pollMedia = useCallback(
+    (threadId: string) => {
+      if (mediaPollRef.current) window.clearTimeout(mediaPollRef.current);
+      const tick = async (attempt = 0) => {
+        try {
+          const response = await artifactsApi.listThreadFiles(threadId);
+          const files = response.data.files ?? [];
+          dispatch({ type: 'upload/sync', files });
+          for (const file of files) {
+            if (!file.media) continue; // 文档解析是同步的，不在这里报「识别完成」
+            const id = file.artifact_id ?? file.file_id;
+            if (mediaNotifiedRef.current.has(id)) continue;
+            if (file.status === 'ready') {
+              mediaNotifiedRef.current.add(id);
+              notify(
+                'info',
+                `${file.filename} 识别完成，${file.chars ?? 0} 字已可用`,
+                response.traceId,
+              );
+            } else if (file.status === 'failed') {
+              mediaNotifiedRef.current.add(id);
+              notify(
+                'error',
+                `${file.filename} 识别失败：${file.media.error || '可以在素材上点重试'}`,
+                response.traceId,
+              );
+            }
+          }
+          if (files.some((file) => file.status === 'processing')) {
+            mediaPollRef.current = window.setTimeout(() => void tick(attempt), 2500);
+          } else {
+            mediaPollRef.current = null;
+          }
+        } catch {
+          // 网络抖一下不代表识别失败：前几次继续追，追不上就交给用户手动刷新
+          if (attempt < 5) {
+            mediaPollRef.current = window.setTimeout(() => void tick(attempt + 1), 3000);
+          } else {
+            mediaPollRef.current = null;
+          }
+        }
+      };
+      void tick(0);
+    },
+    [dispatch, notify],
+  );
 
   const performUpload = useCallback(
     async (localId: string, file: File, threadId: string): Promise<boolean> => {
@@ -453,13 +619,19 @@ export function useWorkbench() {
           onProgress: (progress) => dispatch({ type: 'upload/progress', localId, progress }),
         });
         dispatch({ type: 'upload/success', localId, response: response.data });
+        const processing = response.data.status === 'processing';
         notify(
           'info',
-          response.data.parsed === false
-            ? `已上传 ${file.name}，解析失败（可在任务中重试）`
-            : `已上传 ${file.name}${response.data.chars ? `，解析 ${response.data.chars} 字` : ''}`,
+          processing
+            ? `已收到 ${file.name}，正在识别文字（${response.data.media?.label || '素材'}），完成后会提示你`
+            : response.data.note
+              ? `已添加 ${file.name}：${response.data.note}`
+              : response.data.parsed === false
+                ? `已上传 ${file.name}，解析失败（可在任务中重试）`
+                : `已上传 ${file.name}${response.data.chars ? `，解析 ${response.data.chars} 字` : ''}`,
           response.traceId,
         );
+        if (processing) pollMedia(threadId);
         const textPreview = response.data.text_preview;
         if (textPreview) {
           dispatch({ type: 'upload/preview', localId, preview: textPreview.slice(0, 200) });
@@ -485,7 +657,7 @@ export function useWorkbench() {
         return false;
       }
     },
-    [notify],
+    [notify, pollMedia],
   );
 
   /**
@@ -535,6 +707,7 @@ export function useWorkbench() {
       outputFormat?: string,
       project?: { id: string; files?: string[] } | null,
       approvalMode?: string,
+      docStyle?: Record<string, unknown>,
     ) => {
       const key = `stream_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const controller = new AbortController();
@@ -628,7 +801,7 @@ export function useWorkbench() {
       try {
         if (isMockMode()) {
           await runMockStream(
-            { threadId, message, outputFormat, signal: controller.signal },
+            { threadId, message, outputFormat, docStyle, signal: controller.signal },
             {
               ...handlers,
               onFailure: (failure: { code: string; message: string; retryable: boolean }) => {
@@ -649,6 +822,7 @@ export function useWorkbench() {
             threadId,
             message,
             outputFormat,
+            docStyle,
             signal: controller.signal,
             ...(project ? { projectId: project.id, projectFiles: project.files } : {}),
             ...(approvalMode ? { approvalMode } : {}),
@@ -693,6 +867,8 @@ export function useWorkbench() {
         streamCtrlsRef.current.delete(key);
         // 会话列表的 message_count / updated_at 由后端更新，跑完后刷新一次
         void loadSessions();
+        // 产物对账：把这一轮新出的文件补进对话，别让用户按 F5
+        if (!detachedRef.current.has(key)) void refreshAssets(threadId);
 
         if (detachedRef.current.delete(key)) {
           // 后台任务收尾：撤掉指示条；用户正停在这个会话，就把新消息与产物补拉回来
@@ -705,7 +881,7 @@ export function useWorkbench() {
         }
       }
     },
-    [loadSessions, notify, reloadThread],
+    [loadSessions, notify, refreshAssets, reloadThread],
   );
 
   const sendMessage = useCallback(
@@ -714,6 +890,7 @@ export function useWorkbench() {
       outputFormat?: string,
       project?: { id: string; files?: string[] } | null,
       approvalMode?: string,
+      docStyle?: Record<string, unknown>,
     ) => {
       const message = rawMessage.trim();
       if (!message) return;
@@ -736,6 +913,7 @@ export function useWorkbench() {
           threadId,
           text: message,
           ...(outputFormat ? { output_format: outputFormat } : {}),
+          ...(docStyle && Object.keys(docStyle).length > 0 ? { doc_style: docStyle } : {}),
           project: project ?? null,
           ...(approvalMode ? { approval_mode: approvalMode } : {}),
           uploads: carried,
@@ -748,14 +926,33 @@ export function useWorkbench() {
 
       const threadId = await ensureThread(summarizeTitle(message));
       if (!threadId) return;
+      // 先记住「这一条要带走的素材」，再上传。上传完文档可能还在后台解析
+      // （status 变成 processing），那时再从 uploads 里按 parsed 筛就筛空了。
+      const outgoing = stateRef.current.uploads.filter(
+        (upload) => upload.status === 'parsed' || upload.status === 'staged',
+      );
       // 首次提交才会真正上传暂存素材（上传需要会话 id，但不能因此提前建会话）
       const uploaded = await flushStagedUploads(threadId);
       if (!uploaded) {
         notify('error', '素材上传失败，本次任务没有提交');
         return;
       }
-      dispatch({ type: 'run/begin', threadId, message, at: new Date().toISOString() });
-      await runStream(threadId, message, outputFormat, project ?? null, approvalMode);
+      // 发出去的那一刻就把素材从输入框搬进消息里。上传成功之后才搬，
+      // 失败时留在输入框让用户能重试，不至于两边都找不到文件。
+      const carried = outgoing.map((snapshot) => {
+        const current =
+          stateRef.current.uploads.find((upload) => upload.local_id === snapshot.local_id) ??
+          snapshot;
+        return {
+          id: current.local_id,
+          filename: current.filename,
+          ext: current.ext ?? '',
+          size: current.size,
+          ...(current.chars ? { chars: current.chars } : {}),
+        };
+      });
+      dispatch({ type: 'run/begin', threadId, message, at: new Date().toISOString(), attachments: carried });
+      await runStream(threadId, message, outputFormat, project ?? null, approvalMode, docStyle);
     },
     [ensureThread, flushStagedUploads, notify, runStream],
   );
@@ -785,11 +982,21 @@ export function useWorkbench() {
         return;
       }
       dispatch({ type: 'queue/remove', id: next.id });
+      // 队列里的素材已经随入队时从输入框摘下来，出队时同样要挂回这条消息，
+      // 否则它在对话里看着像「没带文件」。
+      const carried = next.uploads.map((upload) => ({
+        id: upload.local_id,
+        filename: upload.filename,
+        ext: upload.ext ?? '',
+        size: upload.size,
+        ...(upload.chars ? { chars: upload.chars } : {}),
+      }));
       dispatch({
         type: 'run/begin',
         threadId,
         message: next.text,
         at: new Date().toISOString(),
+        attachments: carried,
       });
       await runStream(
         threadId,
@@ -797,6 +1004,7 @@ export function useWorkbench() {
         next.output_format,
         next.project ?? null,
         next.approval_mode,
+        next.doc_style,
       );
     } finally {
       drainingRef.current = false;
@@ -875,12 +1083,12 @@ export function useWorkbench() {
   }, [notify, state.runId]);
 
   const retryRun = useCallback(
-    (outputFormat?: string) => {
+    (outputFormat?: string, docStyle?: Record<string, unknown>) => {
       if (!state.lastUserMessage) {
         notify('info', '没有可重试的任务');
         return;
       }
-      void sendMessage(state.lastUserMessage, outputFormat);
+      void sendMessage(state.lastUserMessage, outputFormat, undefined, undefined, docStyle);
     },
     [notify, sendMessage, state.lastUserMessage],
   );
@@ -936,7 +1144,12 @@ export function useWorkbench() {
       const localId = `upload_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const ext = `.${(file.name.split('.').pop() ?? '').toLowerCase()}`;
 
-      if (!(ACCEPTED_UPLOAD_EXTENSIONS as readonly string[]).includes(ext)) {
+      // 这里不再按后缀挡：拖进来的东西五花八门（旧版 .doc、.zip、相机导出的 .heic…），
+      // 收不收由后端判断——它认得格式就解析，认不出就收下并说明「读不出文字」。
+      // 前端拦一遍只会让人卡在「到底能传什么」上。
+      const limitBytes = maxUploadBytesForFile(file.name);
+      if (file.size > limitBytes) {
+        const limitMb = Math.round(limitBytes / (1024 * 1024));
         dispatch({
           type: 'upload/start',
           item: {
@@ -944,24 +1157,10 @@ export function useWorkbench() {
             filename: file.name,
             size: file.size,
             status: 'error',
-            error: `不支持的格式 ${ext || '(无扩展名)'}，支持 docx / txt / md / csv / pdf / xlsx`,
+            error: `文件超过 ${limitMb}MB 上限`,
           },
         });
-        notify('error', `不支持的格式：${ext || '(无扩展名)'}`);
-        return;
-      }
-      if (file.size > MAX_UPLOAD_BYTES) {
-        dispatch({
-          type: 'upload/start',
-          item: {
-            local_id: localId,
-            filename: file.name,
-            size: file.size,
-            status: 'error',
-            error: '文件超过 20MB 上限',
-          },
-        });
-        notify('error', `${file.name} 超过 20MB 上限`);
+        notify('error', `${file.name} 超过 ${limitMb}MB 上限`);
         return;
       }
 
@@ -1017,6 +1216,24 @@ export function useWorkbench() {
       dispatch({ type: 'upload/remove', localId });
     },
     [notify],
+  );
+
+  /** 识别失败后重试：模型下载失败、CPU 忙不过来是常见原因，重跑一次比重新上传省事。 */
+  const retryUpload = useCallback(
+    async (localId: string) => {
+      const upload = stateRef.current.uploads.find((item) => item.local_id === localId);
+      const fileId = upload?.artifact_id ?? upload?.file_id;
+      const threadId = threadIdRef.current;
+      if (!fileId || !threadId) return;
+      try {
+        await artifactsApi.recognizeFile(fileId);
+        dispatch({ type: 'upload/retry', localId });
+        pollMedia(threadId);
+      } catch (error) {
+        notify('error', `重试识别失败：${errorMessage(error)}`);
+      }
+    },
+    [notify, pollMedia],
   );
 
   /* ---------------------------------------------------------------- */
@@ -1090,6 +1307,7 @@ export function useWorkbench() {
     uploadFile,
     uploadFiles,
     removeUpload,
+    retryUpload,
     editQueued,
     removeQueued,
     promoteQueued,
@@ -1098,11 +1316,10 @@ export function useWorkbench() {
     toggleThreadPin,
     deleteThread,
     cleanupThreads,
-    listAllThreadIds,
+    reorderThreads,
     newThread,
     selectThread,
     loadSessions,
-    goToSessionsPage,
     loadArtifactMeta,
     openAudit,
     closeAudit,

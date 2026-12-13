@@ -11,12 +11,13 @@
  *   审批 POST 成功      → streaming（connection 始终保持打开）
  */
 import type { AuditOut } from '../../../shared/api/types';
-import type { ThreadSummary, UploadResponse } from '../../../shared/types/api';
+import type { ThreadSummary, ThreadFile, UploadResponse } from '../../../shared/types/api';
 import type {
   ApprovalDecision,
   ParsedRunEvent,
   RunErrorInfo,
   RunMode,
+  ThinkingKind,
 } from '../../../shared/types/events';
 import type {
   ApprovalItem,
@@ -53,18 +54,54 @@ export interface ChatMessage {
   content: string;
   streaming: boolean;
   created_at: string;
+  /** 这条消息属于哪一轮：历史加载时用它把思考插回正确的位置 */
+  run_id?: string;
+  /**
+   * 这条消息带进对话的素材。
+   * 发送前它们挂在输入框里；发出去之后必须跟着消息走，
+   * 不能继续留在输入框里冒充「还没发出去的文件」。
+   */
+  attachments?: MessageAttachment[];
 }
 
-/** 思考过程条目（v1.2 thinking.*）：先于正文展示「怎么想」，完成后自动折叠。 */
+export interface MessageAttachment {
+  id: string;
+  filename: string;
+  ext: string;
+  size: number;
+  chars?: number;
+}
+
+/**
+ * 决策行（v1.5，沿用 thinking.* 事件）。
+ *
+ * 语义已经不是「每轮开工先想一遍」，而是「需要判断的时候说一句」：
+ * 挑了哪个方向 / 停下来问你 / 某一步没成。所以界面上它是一行字，不是一块面板。
+ */
 export interface ThinkingItem {
   id: string;
   content: string;
   streaming: boolean;
-  /** 完成后折叠，用户可手动展开 */
+  /** 完成后折叠，用户可手动展开（老的长思考才有这块） */
   collapsed: boolean;
-  /** 思考耗时（毫秒）：让用户看到「它真的想了一会儿」 */
+  /** 这句话属于哪种场合；老事件没有这个字段 */
+  kind?: ThinkingKind;
+  /** 思考耗时（毫秒） */
   elapsed_ms?: number;
+  /** 底层第几块推理：reasoning 与 micro 共享序号，用来一一映射 */
+  step_index?: number;
+  /** 本轮起止：两路共用一个时间范围 */
+  started_at?: string;
+  ended_at?: string;
   created_at: string;
+}
+
+/**
+ * 历史思考：从 `/threads/{id}` 的 thinking 列表还原。
+ * 带 run_id，才能插回对应那一轮，而不是全堆在会话末尾。
+ */
+export interface HistoryThinkingItem extends ThinkingItem {
+  run_id: string;
 }
 
 /**
@@ -107,6 +144,18 @@ export interface UploadItem {
   artifact_id?: string;
   ext?: string;
   error: string | null;
+  /**
+   * 文件收下了、但里面的文字读不出来（旧版 .doc、压缩包、二进制）。
+   * 和 error 分开：这不是失败——文件确实在素材里，只是模型读不到内容。
+   */
+  note?: string | null;
+  /** 媒体类别（图片 / 会议记录 / 会议录音 / 会议视频）；文档为空 */
+  media_kind?: 'image' | 'transcript' | 'audio' | 'video' | string;
+  /** 识别状态：processing 识别中 / ready 可用 / failed 失败（reducer 与轮询都会写） */
+  media_status?: 'processing' | 'ready' | 'failed' | string;
+  media_error?: string;
+  /** 识别结果的元信息：转写时长、句数、模型名 */
+  media_meta?: Record<string, unknown>;
   /** staged 状态下暂存的原始文件；上传成功后即释放。 */
   file?: File;
 }
@@ -123,6 +172,8 @@ export interface QueuedMessage {
   threadId: string;
   text: string;
   output_format?: string;
+  /** 这条消息跟着走的文档格式设置（入队时一起拍下来，别让它串到下一条） */
+  doc_style?: Record<string, unknown>;
   project?: { id: string; name?: string; files?: string[] } | null;
   approval_mode?: string;
   /** 跟着这条消息走的素材（入队时从输入区搬过来，下一条不会再带上） */
@@ -135,6 +186,16 @@ export interface HealthState {
   mode: RunMode | null;
   version?: string;
   checked_at: string | null;
+  /** 配置的引擎（设置页下拉里的值） */
+  engine?: string;
+  /** 实际生效的引擎：没 Key / 探测失败时会和 engine 不同 */
+  engineEffective?: string;
+  /** 两者不同时，后端给的人话原因（谁挡住的：开关、缺 Key、还是探测失败） */
+  engineReason?: string;
+  /** 发送门禁：false = 一个能用的模型都没有（演示模式恒为 true） */
+  modelReady?: boolean;
+  /** modelReady=false 时的引导文案（怎么把模型配上） */
+  modelHint?: string;
 }
 
 export interface Notice {
@@ -165,6 +226,8 @@ export interface WorkbenchState {
   mode: RunMode | null;
   model: string | null;
   degraded: boolean;
+  /** 降级原因（来自 /health）；有值说明真实模型没打通 */
+  degradedReason: string;
   usage: UsageSummary | null;
   /** 历史会话最近一次运行的用量（来自审计），只在没有实时 usage 时兜底右栏 */
   runError: RunErrorInfo | null;
@@ -199,6 +262,7 @@ export function createInitialState(): WorkbenchState {
     mode: null,
     model: null,
     degraded: false,
+    degradedReason: '',
     usage: null,
     runError: null,
     connection: 'idle',
@@ -220,7 +284,19 @@ export type WorkbenchAction =
       type: 'health/checked';
       status: HealthState['status'];
       mode: RunMode | null;
+      /** 后端此刻真正在用的模型名；没有就传 null（界面显示「选择模型」） */
+      model?: string | null;
+      /** /health 的 degraded / degraded_reason：区分「真在调模型」和「已降级到本地模拟」 */
+      degraded?: boolean;
+      degradedReason?: string;
       version?: string;
+      /** 引擎三件套：配置值 / 实际生效值 / 原因，用于「两处不一致」时解释 */
+      engine?: string;
+      engineEffective?: string;
+      engineReason?: string;
+      /** 发送门禁：false = 一个能用的模型都没有（演示模式恒 true），界面应拦住发送 */
+      modelReady?: boolean;
+      modelHint?: string;
       at: string;
     }
   | { type: 'sessions/loading' }
@@ -232,6 +308,7 @@ export type WorkbenchAction =
   | { type: 'sessions/upsert'; thread: ThreadSummary }
   | { type: 'sessions/removed'; threadId: string }
   | { type: 'sessions/removedMany'; threadIds: string[] }
+  | { type: 'sessions/reordered'; threadIds: string[] }
   | { type: 'sessions/error'; message: string }
   | { type: 'thread/new' }
   | { type: 'thread/created'; thread: ThreadSummary }
@@ -240,6 +317,10 @@ export type WorkbenchAction =
       threadId: string;
       title: string;
       history: ChatMessage[];
+      /** 历史思考：深度思考原文 + 思路微输出，按 run_id 插回对应轮次 */
+      thinking?: HistoryThinkingItem[];
+      /** 历史工具调用：刷新后恢复工具明细与网页来源卡 */
+      tools?: ToolCallItem[];
       artifacts?: ArtifactItem[];
       approvals?: ApprovalItem[];
       /** 历史会话自带的素材：进 threadUploads（右栏用），不进输入框 */
@@ -247,8 +328,21 @@ export type WorkbenchAction =
       /** 历史会话最近一次运行（审计里带回来），没有就不传 */
     }
   | { type: 'thread/title'; title: string }
+  /** 只换产物与素材，不动对话与状态：跑完一轮后补拉用，避免整条时间线被重置 */
+  | {
+      type: 'thread/assets';
+      artifacts: ArtifactItem[];
+      threadUploads?: UploadItem[];
+    }
   | { type: 'notice'; notice: Notice | null }
-  | { type: 'run/begin'; threadId: string; message: string; at: string }
+  | {
+      type: 'run/begin';
+      threadId: string;
+      message: string;
+      at: string;
+      /** 这一条带进对话的素材：发送后从输入框摘走，挂到消息上 */
+      attachments?: MessageAttachment[];
+    }
   | { type: 'run/connection'; connection: ConnectionState }
   | { type: 'run/event'; parsed: ParsedRunEvent; frameId: string | null; at: string }
   | { type: 'run/stopped'; at: string }
@@ -262,6 +356,10 @@ export type WorkbenchAction =
   | { type: 'upload/progress'; localId: string; progress: number }
   | { type: 'upload/preview'; localId: string; preview: string }
   | { type: 'upload/success'; localId: string; response: UploadResponse }
+  /** 识别状态回写：轮询 /threads/{id}/files 拿到最新结果后同步到卡片上 */
+  | { type: 'upload/sync'; files: ThreadFile[] }
+  /** 点了「重试」：卡片先回到识别中，结果仍由轮询带回来 */
+  | { type: 'upload/retry'; localId: string }
   | { type: 'upload/error'; localId: string; message: string }
   | { type: 'upload/remove'; localId: string }
   | { type: 'queue/add'; item: QueuedMessage }

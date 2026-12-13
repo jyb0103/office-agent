@@ -8,6 +8,7 @@
  */
 import { API_BASE, API_V1_BASE, REQUEST_TIMEOUT_MS } from '../config/runtime';
 import { emitBackendStatus } from './backend-status';
+import { beginRequest, endRequest } from './net-activity';
 import type { ApiResponse } from '../types/api';
 
 export type { ApiResponse } from '../types/api';
@@ -59,6 +60,14 @@ export interface RequestOptions {
   signal?: AbortSignal;
   body?: BodyInit | null;
   headers?: Record<string, string>;
+  /**
+   * 后台请求：照常发、照常报错，但不计入顶部光带。
+   *
+   * 给「页面已经能看了、这只是补一个标记」的请求用（比如知识库的整库准入审查：
+   * 卡片是本地数据同步渲染的，审查结果晚一秒到不影响阅读，却会让光带亮一秒）。
+   * 别拿它盖住真正的首屏数据请求——那样用户就完全看不到加载状态了。
+   */
+  quiet?: boolean;
 }
 
 export function extractTraceId(raw: unknown): string | null {
@@ -92,6 +101,9 @@ export async function requestWithBase<T>(
 
   const onCallerAbort = () => controller.abort();
   options.signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+  // 顶部光带的数据源：所有普通请求在这里进出各记一笔（SSE 长连接不走这里）
+  if (!options.quiet) beginRequest();
 
   try {
     const response = await fetch(`${base}${path}`, {
@@ -163,6 +175,7 @@ export async function requestWithBase<T>(
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', onCallerAbort);
+    if (!options.quiet) endRequest();
   }
 }
 

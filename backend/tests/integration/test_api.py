@@ -7,6 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
+from app import __version__
 from tests.helpers import make_docx, read_sse
 
 
@@ -15,7 +16,7 @@ def test_health_v1_fields(client: httpx.Client):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["version"] == "0.2.0"
+    assert body["version"] == __version__
     assert body["git_sha"]
     # 第五十七轮：进程载入的版本与仓库当前 HEAD 分开报，界面才能分清「重建」还是「重启」
     assert body["git_sha_live"] == body["git_sha"]

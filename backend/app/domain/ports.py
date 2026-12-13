@@ -40,6 +40,10 @@ class ThreadRepository(Protocol):
 
     def soft_delete_many(self, thread_ids: list[str], deleted_at: str) -> int: ...
 
+    def reorder(self, thread_ids: list[str]) -> int: ...
+
+    def min_sort_index(self) -> float | None: ...
+
 
 @runtime_checkable
 class MessageRepository(Protocol):
@@ -124,6 +128,12 @@ class ArtifactRepository(Protocol):
     ) -> int: ...
 
     def count_by_thread(self, thread_id: str) -> int: ...
+
+    def update_extra(self, artifact_id: str, extra: dict[str, Any]) -> None: ...
+
+    def replace_file(
+        self, artifact_id: str, *, size: int, sha256: str, created_at: str
+    ) -> None: ...
 
     def soft_delete(
         self, artifact_id: str, deleted_at: str, extra: dict[str, Any] | None = None

@@ -210,6 +210,8 @@ def test_extensions_models_tools_skills_subagents(client: httpx.Client) -> None:
     assert "implemented" in statuses and "placeholder" in statuses
 
     # ---- 技能启停：prompt_chars 立即变化，测试后恢复 ----
+    # 默认口径是「技能全部未启用」，先开一个再测开关的增减
+    client.patch(f"{V1}/skills/weekly-report", json={"enabled": True})
     skills_resp = client.get(f"{V1}/skills").json()
     assert any(skill["name"] == "weekly-report" for skill in skills_resp["skills"])
     before_chars = skills_resp["prompt_chars"]
