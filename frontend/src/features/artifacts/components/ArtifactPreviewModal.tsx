@@ -1,4 +1,8 @@
-import mammoth from 'mammoth';
+// mammoth（docx → HTML）是首屏包里最贵的一块：mammoth 405KB + jszip 98KB，
+// 占主包近三成。它只在一个 docx 预览真正打开时才用得上，所以走动态 import，
+// 让 Vite 拆成独立 chunk：不点预览就不用下载、不用解析。
+// 这里的类型只是编译期用，擦除后不进运行包。
+type MammothLib = typeof import('mammoth');
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
@@ -307,7 +311,7 @@ function decorateDocxFigures(html: string): string {
 
 /** mammoth 的转换选项：图片转成 data URI（否则图片会被静默丢掉），图注按样式名认出来。
  *  运行时再拼：单测里 mammoth 是 stub，没有 images 分支，模块加载阶段不能直接调用。 */
-function docxOptions(): Record<string, unknown> {
+function docxOptions(mammoth: MammothLib): Record<string, unknown> {
   const styleMap = [
     "p[style-name='Caption'] => p.doc-caption:fresh",
     "p[style-name='Title'] => h1.doc-title:fresh",
@@ -851,10 +855,15 @@ export function ArtifactPreviewModal({
           });
           if (!response.ok) throw new Error(`下载不可用（HTTP ${response.status}）`);
           const arrayBuffer = await response.arrayBuffer();
+          // 到这一刻才加载 mammoth+jszip（约 500KB）：首屏和普通对话都不该为它付费
+          // mammoth 是 CJS + `export =`：动态 import 拿到的是模块对象，真身可能在 .default
+          const mod = (await import('mammoth')) as unknown as { default?: MammothLib } & MammothLib;
+          const mammoth = (mod.default ?? mod) as MammothLib;
+          if (controller.signal.aborted) return;
           const result = await mammoth.convertToHtml(
             { arrayBuffer },
             // mammoth 的类型定义没覆盖 convertImage 的完整签名，这里按库的公开用法传
-            docxOptions() as never,
+            docxOptions(mammoth) as never,
           );
           setHtml(
             decorateDocxFigures(
@@ -995,9 +1004,22 @@ export function ArtifactPreviewModal({
         </span>
       }
       onClose={onClose}
-      // 全窗口时 Esc 先退回半窗口（像看全屏 PDF 那样），再按一次才关；
-      // 直接关掉会让人「一按 Esc 预览就没了」，还得重新点开。
-      onEscape={() => (full ? setFull(false) : onClose())}
+      // Esc 在这两类的含义不同：
+      // - 视频：它是「全窗口 ↔ 半窗口」的来回键（用户点名要拿它当缩放键），
+      //   所以不关弹窗，关窗走右上角的 × 或底部按钮。
+      // - 其余（文档、PDF、表格）：全窗口时先退回半窗口（像看全屏 PDF 那样），
+      //   再按一次才关；直接关掉会让人「一按 Esc 预览就没了」，还得重新点开。
+      onEscape={() => {
+        if (kind === 'video') {
+          setFull((value) => !value);
+          return;
+        }
+        if (full) {
+          setFull(false);
+          return;
+        }
+        onClose();
+      }}
       size="lg"
       padded={false}
       fullscreen={full}

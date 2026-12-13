@@ -892,9 +892,15 @@ export function ArtifactsPage() {
                       <TypeIcon size={16} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="text-regular font-medium break-all text-ink">
+                      {/* 文件名可点开预览：右栏产物行就是点名字看内容，
+                          产物页这边点了没反应，两处手感对不上。 */}
+                      <button
+                        type="button"
+                        onClick={() => setPreview(artifact)}
+                        className="block w-full rounded-control text-left text-regular font-medium break-all text-ink transition-colors hover:text-brand-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-line"
+                      >
                         {artifact.filename}
-                      </div>
+                      </button>
                       {/* 4 列之后卡片只有 297px：把「大小 · 时间」锁成一块，
                           换行就整块下去，不会把「·」单吊在行尾 */}
                       <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-faint">

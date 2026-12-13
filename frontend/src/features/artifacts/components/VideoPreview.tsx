@@ -171,8 +171,25 @@ export function VideoPreview({
     }
   }, [wake]);
 
-  const seekByClientX = useCallback((clientX: number) => {
-    const bar = barRef.current;
+  // 空格 = 播放/暂停。
+  //
+  // 挂在 `<video>` 上的 onKeyDown 只有视频自己拿到焦点才生效，而弹窗打开时焦点
+  // 落在弹窗容器上——所以那条路从来没被走过，用户按空格一直没反应。
+  // 挂到 window 才在整块预览里都管用；焦点在按钮/输入框/下拉上时交回原生，
+  // 否则「按空格激活按钮」会被这里吞掉。
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== ' ' && event.code !== 'Space') return;
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      event.preventDefault();
+      toggle();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [toggle]);
+
+  const seekByClientX = useCallback((clientX: number) => {    const bar = barRef.current;
     const video = videoRef.current;
     if (!bar || !video || !Number.isFinite(video.duration) || video.duration <= 0) return;
     const rect = bar.getBoundingClientRect();

@@ -231,9 +231,12 @@ export function RightPanel({
                             )}
                           </button>
 
-                          {/* 「视频」角标平时在左上，指针进来就退场——它要让位给操作条 */}
+                          {/* 「视频」角标平时在左上，指针进来就退场——它要让位给操作条。
+                              底必须是固定黑，不能跟主题走：深色主题里 `bg-ink` 反成浅色，
+                              白字压在浅底上直接糊掉。字号给到 10px（原 8px 放在天空、
+                              白墙这类浅画面上读不出来）。 */}
                           {artifact.type === 'video' ? (
-                            <span className="pointer-events-none absolute top-1 left-1 rounded-[3px] bg-ink/55 px-1 text-[calc(8px*var(--font-scale))] leading-[1.5] text-white transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                            <span className="pointer-events-none absolute top-1 left-1 rounded-[5px] bg-black/70 px-1.5 font-medium text-[calc(10px*var(--font-scale))] leading-[1.55] text-white transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
                               视频
                             </span>
                           ) : null}
@@ -276,7 +279,8 @@ export function RightPanel({
                             </span>
                           </span>
 
-                          <span className="pointer-events-none absolute inset-x-1 bottom-1 truncate rounded-[4px] bg-ink/62 px-1 py-px text-[calc(8px*var(--font-scale))] leading-[1.6] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
+                          {/* 文件名条同样用固定黑：跟角标一个道理，压在画面上不能吃主题色 */}
+                          <span className="pointer-events-none absolute inset-x-1 bottom-1 truncate rounded-[4px] bg-black/62 px-1 py-px text-[calc(8px*var(--font-scale))] leading-[1.6] text-white opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100">
                             {artifact.filename}
                           </span>
                         </div>

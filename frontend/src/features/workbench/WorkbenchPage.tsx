@@ -85,7 +85,28 @@ export function WorkbenchPage() {
   // 本次任务关联的项目：左栏点选，或项目页「用这些文件开始」
   const [activeProject, setActiveProject] = useState<ProjectSummary | null>(null);
   const [projectFiles, setProjectFiles] = useState<string[] | null>(null);
-  const [draft, setDraft] = useState('');
+  /**
+   * 草稿按会话各存一份。
+   *
+   * 以前是一份页面级草稿：在 A 会话写了半句话，切到 B，那半句还停在输入框里，
+   * 手快一点就发给 B 了。现在按 threadId 分桶，切走再切回来原样还在；
+   * 发出去就把这个桶删掉，不给 map 攒一串空字符串。
+   */
+  const draftKey = state.threadId ?? 'new';
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draft = drafts[draftKey] ?? '';
+  const setDraft = useCallback(
+    (value: string) => {
+      setDrafts((prev) => {
+        if (value) return prev[draftKey] === value ? prev : { ...prev, [draftKey]: value };
+        if (!(draftKey in prev)) return prev;
+        const next = { ...prev };
+        delete next[draftKey];
+        return next;
+      });
+    },
+    [draftKey],
+  );
   // 待确认卡片的位置：输入区那条「去确认」要能把它滚进视野
   const approvalRef = useRef<HTMLDivElement>(null);
   // 右栏默认收起：交付物已经摆在对话里，仓库是「回头翻」时才展开的次要视图
