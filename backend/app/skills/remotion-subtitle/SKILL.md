@@ -1,7 +1,7 @@
 ---
 name: remotion-subtitle
 title: Remotion 字幕显示
-description: 用本机可用的 @remotion/captions 解析 SRT，配两种字幕组件（整句切换、逐字高亮）。SRT 内容要内联成字符串。
+description: 用本机可用的 @remotion/captions 解析 SRT，配三种字幕组件（整句切换、中英双行、逐字高亮）。SRT 内容要内联成字符串。
 triggers: [字幕, 字幕条, srt, 字幕高亮, 导入字幕]
 category: 视频制作
 icon: video
@@ -84,6 +84,34 @@ export const Subtitles: React.FC<{ cues: Cue[] }> = ({ cues }) => {
   );
 };
 ```
+
+### 中英双行（默认建议加）
+
+`Cue` 加一个可选 `en` 字段，中文主行、英文次行：
+
+```tsx
+<div style={{ fontSize: 42, fontWeight: 600, lineHeight: 1.35, textAlign: 'center' }}>
+  {active.text}
+  {active.en ? (
+    <div
+      style={{
+        marginTop: 6,
+        fontSize: 21,
+        fontWeight: 500,
+        letterSpacing: 2.4,
+        textTransform: 'uppercase',
+        opacity: 0.72,
+      }}
+    >
+      {active.en}
+    </div>
+  ) : null}
+</div>
+```
+
+- 英文**全大写 + 加字距**，像片头字幕；字号压到中文的一半，抢主行就不好看了
+- 英文是给人「扫一眼」用的，**意译优先**，别逐字对译（"光伏板"写 `SOLAR PANEL`，不是 `PHOTOVOLTAIC PANEL`）
+- 两行加起来超过 3 行，说明这句太长——**拆成两句**，不要缩字号
 
 ### 逐字高亮（短视频风）
 
