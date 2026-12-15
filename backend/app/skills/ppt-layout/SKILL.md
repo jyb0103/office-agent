@@ -14,6 +14,14 @@ stars: 33844
 
 > 开源来源：iOfficeAI/OfficeCLI（Apache-2.0，★ 33,844）。正文来自上游 `skills/officecli-pptx/SKILL.md`。
 > 本项目没有安装 `officecli` 时，不要停在“装不上”：改用现有 `doc.generate_report`、`code.run_python` + python-docx/openpyxl/python-pptx 走等价路径；缺 CLI 不能伪造成稿。
+>
+> **Office-Agent 当前引擎（做 PPT 优先按这段写，不要照搬下面的 officecli 安装步骤）**
+> `doc.generate_report(format="pptx")` 已内置多版式引擎：每个 `##` 一页，标题写成这一页的结论，
+> 标题末尾加 `{cards}`（2–6 个「**短标题**：说明」卡片）、`{kpi}`（2–4 个「数字 + 说明」大数字卡）、
+> `{two_col}`（两个 `###` 分栏）、`{table}`（纯表格自动成原生表格）、`{quote}`（引用）、`{statement}`（一句结论）、
+> `{section}`（分章）、`{bullets}`、`{closing}`；不写时引擎按内容形态自动判断，封面与目录（>5 节）自动加。
+> 配色用 `theme`：极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 商务蓝 / 极简 / 深色 / 党政红 / 赤金 / 学术。
+> 好的标准仍然沿用下面：一页一个观点、字号层级分明（标题 ≥36pt、正文 ≥18pt）、每页有非文字视觉、不堆 6 条以上要点。
 
 # OfficeCLI PPTX Skill
 

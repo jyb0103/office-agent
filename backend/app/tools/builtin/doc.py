@@ -1266,7 +1266,86 @@ def render_markdown(title: str, sections: list[DocSection], meta: dict[str, Any]
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) -> str:
+def _markdown_sections(body: str) -> list[dict[str, Any]]:
+    """Markdown body → 纯文本用的 sections；表格按行拍平成「a | b」。
+
+    非 docx 的几种产物以前只看素材抽出来的 sections，模型写好的 body（包括
+    小节和表格）根本没进文件。这里先统一把 body 变成可渲染的段落结构，
+    txt 直接用它，xlsx / pptx 再各自按块处理。
+    """
+    from ...services.doc_render import parse_markdown
+
+    sections: list[dict[str, Any]] = []
+    current: dict[str, Any] = {"heading": "", "paragraphs": []}
+
+    def flush() -> None:
+        nonlocal current
+        if current["heading"] or current["paragraphs"]:
+            sections.append(current)
+        current = {"heading": "", "paragraphs": []}
+
+    for block in parse_markdown(body):
+        if block.kind == "heading":
+            flush()
+            current = {"heading": block.text.strip(), "paragraphs": []}
+            continue
+        if block.kind == "paragraph":
+            if block.text.strip():
+                current["paragraphs"].append(block.text.strip())
+        elif block.kind == "bullet":
+            current["paragraphs"].extend(
+                item.strip() for item in block.items if item.strip()
+            )
+        elif block.kind == "number":
+            current["paragraphs"].extend(
+                f"{index}. {item.strip()}"
+                for index, item in enumerate(block.items, start=1)
+                if item.strip()
+            )
+        elif block.kind == "table":
+            rows = ([block.header] if block.header else []) + block.rows
+            current["paragraphs"].extend(
+                " | ".join(str(cell or "").strip() for cell in row) for row in rows
+            )
+        elif block.kind == "quote":
+            if block.text.strip():
+                current["paragraphs"].append(block.text.strip())
+        elif block.kind == "figure":
+            if block.caption.strip():
+                current["paragraphs"].append(block.caption.strip())
+        elif block.kind == "code":
+            if block.text.strip():
+                current["paragraphs"].append(block.text.strip())
+    flush()
+    return sections
+
+
+def _render_text_sections(title: str, sections: list[dict[str, Any]]) -> str:
+    """sections → txt。标题用词表里的【】标记，正文一行一段。"""
+    from ...services.text_lexicon import section_mark
+
+    left, right = section_mark("bold")
+    lines = [title, ""]
+    for section in sections:
+        heading = str(section.get("heading") or "").strip()
+        if heading:
+            lines.append(f"{left}{heading}{right}")
+        for text in section.get("paragraphs") or [""]:
+            # 纯文本没有「首行缩进」可用，正文就是一行一段；前面挂「- 」会被预览
+            # 当成项目符号（用户明确说过默认不要小圆点）。
+            lines.append(str(text))
+        for figure in section.get("images") or []:
+            lines.append(_figure_note(figure))
+        lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_text(
+    title: str,
+    sections: list[DocSection],
+    meta: dict[str, Any],
+    body: str = "",
+) -> str:
     """纯文本产物：靠标记与缩进分层（没有字号可用）。
 
     章节标记从 `text_lexicon` 取：txt / md / 日志三处用同一套【】，用户拿同一份稿子
@@ -1276,64 +1355,488 @@ def render_text(title: str, sections: list[DocSection], meta: dict[str, Any]) ->
     这是它唯一说得通的形态。所以这里不收 `doc_style` 里的对齐/字号——用户在「文档格式」
     里点了居中，只对 docx 生效；把 txt 也当排版稿处理，只会在文件里塞进看不见的空格。
     """
-    from ...services.text_lexicon import section_mark
-
-    left, right = section_mark("bold")
-    lines = [title, ""]
-    for section in sections:
-        lines.append(f"{left}{section['heading']}{right}")
-        for text in section.get("paragraphs") or [""]:
-            # 纯文本没有「首行缩进」可用，正文就是一行一段；前面挂「- 」会被预览
-            # 当成项目符号（用户明确说过默认不要小圆点）。
-            lines.append(text)
-        for figure in section.get("images") or []:
-            lines.append(_figure_note(figure))
-        lines.append("")
+    rendered = (
+        _render_text_sections(title, _markdown_sections(body))
+        if body.strip()
+        else _render_text_sections(title, sections)
+    )
     # 纯文本也是「交到用户手上的稿子」：素材里自带的出处节、模型顺手补的落款行
     # 一并兜掉，别让用户以为索引清单是正文的一部分。
-    return _strip_source_notes("\n".join(lines).rstrip()) + "\n"
+    return _strip_source_notes(rendered.rstrip()) + "\n"
 
 
-def render_xlsx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
-    """xlsx 产物：一张「内容」表，章节名单独成行并加粗，方便再加工。"""
-    from ...services import xlsx_utils
+def _unique_sheet_name(name: str, used: set[str]) -> str:
+    """Excel 工作表名：去掉非法字符、压到 31 字，重名时加序号。"""
+    base = re.sub(r"[\[\]:*?/\\]", " ", str(name or "")).strip()
+    base = re.sub(r"\s+", " ", base)[:31] or "表格"
+    candidate = base
+    index = 2
+    while candidate in used:
+        suffix = f"（{index}）"
+        candidate = f"{base[: 31 - len(suffix)]}{suffix}"
+        index += 1
+    used.add(candidate)
+    return candidate
 
-    rows: list[list[Any]] = []
-    for section in sections:
-        rows.append([section["heading"]])
-        for text in section.get("paragraphs") or [""]:
-            rows.append([text])
-        for figure in section.get("images") or []:
-            rows.append([_figure_note(figure)])
-    xlsx_utils.write_table(path, rows, headers=["内容"], sheet="报告", widths={"A": 90})
+
+def _fit_xlsx_page(worksheet: Any) -> None:
+    """让工作表按页宽打印：横版、A4、只压宽度不压高度。
+
+    不设这一层时，Excel 会把 B 列 80 字宽的表按默认纸张硬塞，导出 PDF
+    缩成指甲盖大小——用户看到的是「这份表坏了」，不是「没调打印」。
+    """
+    from openpyxl.worksheet.properties import PageSetupProperties
+
+    worksheet.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+    worksheet.page_setup.orientation = "landscape"
+    worksheet.page_setup.paperSize = worksheet.PAPERSIZE_A4
+    worksheet.page_setup.fitToWidth = 1
+    worksheet.page_setup.fitToHeight = 0
+    worksheet.print_options.horizontalCentered = True
+
+
+def render_xlsx(
+    title: str,
+    sections: list[DocSection],
+    path: Path,
+    meta: dict[str, Any],
+    body: str = "",
+    subtitle: str = "",
+    theme: str = "",
+) -> None:
+    """xlsx 产物：按内容意图排成一册工作表（而不是「正文 + 原样表」）。
+
+    每个 `##` 小节是一份内容：带表格的小节 → 一张独立数据表（小节标题做页头、
+    表前说明留在同页）；纯文字小节 → 报告页 / 概览页的要点区；表格数字转真数值、
+    状态列上语义色、汇总用公式。配色与 PPT 共用 `theme`。
+    """
+    from ...services.xlsx_design import render_workbook
+
+    if not body.strip():
+        lines: list[str] = []
+        for section in sections:
+            if section["heading"]:
+                lines.extend([f"## {section['heading']}", ""])
+            for text in section.get("paragraphs") or []:
+                if text:
+                    lines.extend([text, ""])
+            for figure in section.get("images") or []:
+                lines.extend([_figure_note(figure), ""])
+        body = "\n".join(lines).strip() or title
+    meta_line = " · ".join(
+        part for part in (str(meta.get("generated_at") or "")[:10], str(meta.get("source_names") or "")) if part
+    )
+    render_workbook(path, title, subtitle=subtitle, body=body, theme=theme, meta=meta_line)
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("XLSX 保存失败")
 
 
-def render_pptx(title: str, sections: list[DocSection], path: Path, meta: dict[str, Any]) -> None:
-    """pptx 产物：封面 + 每节一页。一节超过六条要点时拆成续页。
+def _table_as_bullets(headers: Any, rows: Any) -> list[str]:
+    """表格兜底：一张表塞不进一页时，按「表头：值」压成逐行要点。"""
+    lines: list[str] = []
+    for row in rows:
+        if headers and len(headers) == len(row):
+            lines.append(
+                "；".join(
+                    f"{str(head).strip()}：{str(cell).strip()}"
+                    for head, cell in zip(headers, row, strict=False)
+                )
+            )
+        elif row:
+            lines.append("｜".join(str(cell).strip() for cell in row))
+    return lines
 
-    一页塞 12 条要点是做给自己看的——投影出来没人读得完。宁可多一页。
-    每页条数从 `slide_lexicon.MAX_BULLETS_PER_SLIDE` 取：这条规矩在版式技能里也写着，
-    两处写死两个数字，迟早一边改了另一边没改。
+
+_PPT_LAYOUT_ALIASES = {
+    "cover": "cover",
+    "封面": "cover",
+    "section": "section",
+    "divider": "section",
+    "分节": "section",
+    "toc": "toc",
+    "agenda": "toc",
+    "目录": "toc",
+    "bullets": "bullets",
+    "bullet": "bullets",
+    "list": "bullets",
+    "要点": "bullets",
+    "cards": "cards",
+    "card": "cards",
+    "grid": "cards",
+    "卡片": "cards",
+    "kpi": "kpi",
+    "stats": "kpi",
+    "metric": "kpi",
+    "数据": "kpi",
+    "two_col": "two_col",
+    "two-col": "two_col",
+    "twocol": "two_col",
+    "columns": "two_col",
+    "两栏": "two_col",
+    "table": "table",
+    "表格": "table",
+    "quote": "quote",
+    "引用": "quote",
+    "statement": "statement",
+    "金句": "statement",
+    "closing": "closing",
+    "end": "closing",
+    "结尾": "closing",
+}
+
+
+def _split_layout_hint(title: str) -> tuple[str, str]:
+    """`## 进度 {cards}` → ("进度", "cards")；认不出的花括号原样留在标题里。"""
+    text = str(title or "").strip()
+    match = re.search(r"[{｛]\s*([^{}｛｝]{1,24}?)\s*[}｝]\s*$", text)
+    if not match:
+        return text, ""
+    for token in re.split(r"[,，;；|\s]+", match.group(1).strip()):
+        key = token.split("=")[-1].strip().lower()
+        if key in _PPT_LAYOUT_ALIASES:
+            return text[: match.start()].strip() or "正文", _PPT_LAYOUT_ALIASES[key]
+    return text, ""
+
+
+def _card_like(text: str) -> bool:
+    value = str(text or "").strip()
+    for sep in ("：", ":"):
+        if sep in value:
+            head, tail = value.split(sep, 1)
+            head = head.replace("**", "").strip()
+            if 1 < len(head) <= 14 and tail.strip():
+                return True
+    return False
+
+
+_KPI_RE = re.compile(
+    r"^\**\s*[+\-¥￥$]?\d[\d,.]*\s*(?:%|‰|万|亿|元|万元|单|人|天|小时|分|项|次|倍|x|X)?\s*[\s，,：:\-—·]+\S+"
+)
+
+
+def _kpi_like(text: str) -> bool:
+    return bool(_KPI_RE.match(str(text or "").strip()))
+
+
+def _pptx_pages_from_markdown(
+    title: str, subtitle: str, body: str, *, meta_line: str = ""
+) -> list[dict[str, Any]]:
+    """Markdown body → 幻灯片页。
+
+    版式由模型写在标题尾部的 `{cards}` / `{kpi}` / `{quote}` … 决定；
+    没写时按这一节的内容形态自动挑（全是数值→数据卡，成对「标签：说明」→卡片，
+    纯表格→原生表格，单句短段落→大字页）。结构永远跟着内容走，不套固定模板。
+    """
+    from ...services.doc_render import parse_markdown
+
+    sections: list[dict[str, Any]] = []
+    current: dict[str, Any] | None = None
+    sub: dict[str, Any] | None = None
+
+    def ensure() -> dict[str, Any]:
+        nonlocal current
+        if current is None:
+            current = {
+                "title": "",
+                "hint": "",
+                "paras": [],
+                "bullets": [],
+                "tables": [],
+                "quotes": [],
+                "subs": [],
+            }
+            sections.append(current)
+        return current
+
+    for block in parse_markdown(body, keep_bullets=True):
+        if block.kind == "heading":
+            text = block.text.strip()
+            if block.level <= 2:
+                if block.level == 1 and text == title.strip():
+                    continue
+                heading, hint = _split_layout_hint(text)
+                current = {
+                    "title": heading or "正文",
+                    "hint": hint,
+                    "paras": [],
+                    "bullets": [],
+                    "tables": [],
+                    "quotes": [],
+                    "subs": [],
+                }
+                sections.append(current)
+                sub = None
+            else:
+                section = ensure()
+                sub = {"title": _split_layout_hint(text)[0], "items": []}
+                section["subs"].append(sub)
+            continue
+        section = ensure()
+        target = sub["items"] if sub is not None else None
+        if block.kind == "paragraph":
+            if block.text.strip():
+                (target if target is not None else section["paras"]).append(block.text.strip())
+        elif block.kind in ("bullet", "number"):
+            bucket = target if target is not None else section["bullets"]
+            bucket.extend(item.strip() for item in block.items if item.strip())
+        elif block.kind == "table":
+            header = [str(head).strip() for head in (block.header or [])]
+            rows = [[str(cell).strip() for cell in row] for row in block.rows]
+            if header and rows:
+                section["tables"].append({"header": header, "rows": rows})
+            elif rows and target is None:
+                section["bullets"].extend(_table_as_bullets(header, rows))
+        elif block.kind == "quote":
+            if block.text.strip():
+                section["quotes"].append(block.text.strip())
+        elif block.kind == "figure":
+            if block.caption.strip():
+                section["paras"].append(block.caption.strip())
+        elif block.kind == "code" and block.text.strip():
+            section["paras"].append(block.text.strip())
+
+    pages: list[dict[str, Any]] = [
+        {"layout": "cover", "title": title, "subtitle": subtitle or "", "meta": meta_line}
+    ]
+    toc_items: list[str] = []
+
+    for section in sections:
+        sec_title = section["title"]
+        hint = section["hint"]
+        paras: list[str] = list(section["paras"])
+        bullets: list[str] = list(section["bullets"])
+        tables: list[dict[str, Any]] = section["tables"]
+        quotes: list[str] = section["quotes"]
+        subs: list[dict[str, Any]] = section["subs"]
+
+        if hint == "section":
+            pages.append(
+                {
+                    "layout": "section",
+                    "title": sec_title,
+                    "subtitle": _clip_phrase(paras[0] if paras else (bullets[0] if bullets else ""), 40),
+                }
+            )
+            continue
+        if hint == "closing":
+            pages.append(
+                {
+                    "layout": "closing",
+                    "title": sec_title if sec_title not in ("正文", "结尾", "结束") else "谢谢",
+                    "subtitle": paras[0] if paras else (bullets[0] if bullets else ""),
+                }
+            )
+            continue
+        if hint == "toc":
+            pages.append({"layout": "toc", "title": sec_title or "目录", "items": bullets or paras})
+            continue
+
+        # 有两个以上 `###` 子块 → 两栏
+        if len(subs) >= 2:
+            cols = [
+                {"title": item["title"], "items": (item["items"] or ["—"])[:5]}
+                for item in subs[:2]
+            ]
+            pages.append({"layout": "two_col", "title": sec_title, "columns": cols})
+            if sec_title not in ("正文",):
+                toc_items.append(sec_title)
+            continue
+
+        # 纯表格小节 → 原生表格（多张表按续页接上）
+        if tables and not bullets and not paras and not subs and hint not in ("cards", "kpi", "quote", "statement"):
+            for index, table in enumerate(tables):
+                page_title = sec_title if index == 0 else f"{sec_title}（{index + 1}）"
+                pages.append({"layout": "table", "title": page_title, "table": table})
+            if sec_title not in ("正文",):
+                toc_items.append(sec_title)
+            continue
+
+        # 引言页
+        if not tables and (hint == "quote" or (quotes and not bullets and not paras)):
+            if quotes:
+                quote_text = quotes[0]
+                attribution = paras[0] if paras else ""
+            elif paras:
+                quote_text = paras[0]
+                attribution = paras[1] if len(paras) > 1 else ""
+            else:
+                quote_text, attribution = "", ""
+            lines = [line.strip() for line in quote_text.splitlines() if line.strip()]
+            if len(lines) > 1:
+                quote_text = " ".join(lines[:-1])
+                attribution = attribution or lines[-1]
+            elif "——" in quote_text:
+                quote_text, tail = quote_text.rsplit("——", 1)
+                attribution = attribution or tail.strip()
+            attribution = attribution.lstrip("—- ").strip()
+            pages.append(
+                {
+                    "layout": "quote",
+                    "quote": quote_text.strip(),
+                    "attribution": attribution,
+                    "title": sec_title,
+                }
+            )
+            if sec_title not in ("正文",):
+                toc_items.append(sec_title)
+            continue
+
+        # 这一节如果有表又有文字：表并进要点，或提示 table 时优先出表
+        if tables and bullets:
+            for table in tables:
+                bullets.extend(_table_as_bullets(table["header"], table["rows"]))
+
+        items: list[str] = []
+        if bullets:
+            items.extend(bullets)
+        elif paras:
+            items.extend(paras)
+
+        if not items:
+            if tables:
+                for index, table in enumerate(tables):
+                    pages.append(
+                        {
+                            "layout": "table",
+                            "title": sec_title if index == 0 else f"{sec_title}（{index + 1}）",
+                            "table": table,
+                        }
+                    )
+            continue
+
+        width = len(items)
+        if hint == "cards" or (
+            not hint and 2 <= width <= 6 and sum(1 for item in items if _card_like(item)) >= max(2, width - 1)
+        ):
+            pages.append({"layout": "cards", "title": sec_title, "cards": items, "subtitle": paras[0] if bullets and paras else ""})
+        elif hint == "kpi" or (not hint and 2 <= width <= 4 and all(_kpi_like(item) for item in items)):
+            pages.append({"layout": "kpi", "title": sec_title, "kpis": items})
+        elif hint == "statement" or (not hint and len(paras) == 1 and not bullets and len(paras[0]) <= 64):
+            pages.append(
+                {
+                    "layout": "statement",
+                    "title": sec_title,
+                    "statement": paras[0],
+                    "subtitle": paras[1] if len(paras) > 1 else "",
+                }
+            )
+        elif hint == "bullets" or hint == "":
+            if bullets and paras:
+                items = bullets + paras
+            pages.append(
+                {
+                    "layout": "bullets",
+                    "title": sec_title,
+                    "bullets": items,
+                    "subtitle": "",
+                }
+            )
+        else:
+            pages.append({"layout": hint, "title": sec_title, "bullets": items})
+        if sec_title not in ("正文",):
+            toc_items.append(sec_title)
+
+    # 内容小节够多时自动加一页目录（最多列 8 条，再多就不适合放目录了）
+    if 5 <= len(toc_items) <= 8:
+        pages.insert(1, {"layout": "toc", "title": "目录", "items": toc_items})
+    if len(pages) == 1:
+        pages.append({"title": "正文", "bullets": []})
+    return pages
+
+
+def render_pptx(
+    title: str,
+    sections: list[DocSection],
+    path: Path,
+    meta: dict[str, Any],
+    body: str = "",
+    subtitle: str = "",
+    theme: str = "",
+) -> None:
+    """pptx 产物：按 body 的每一节选版式（卡片 / 数据 / 两栏 / 表格 / 引言…）。
+
+    标题尾部的 `{cards}` 这类提示是模型自己决定这一页怎么排；没写就按内容形态推断。
+    配色走 `theme`（PPT 与 Excel 共用 `slide_lexicon.THEMES` 那套色板）。
     """
     from ...services import pptx_utils
-    from ...services.slide_lexicon import MAX_BULLETS_PER_SLIDE
 
-    pages: list[dict[str, Any]] = [{"title": title, "subtitle": meta.get("source_names") or ""}]
-    for section in sections:
-        lines = [text for text in (section.get("paragraphs") or []) if text]
-        lines.extend(_figure_note(figure) for figure in section.get("images") or [])
-        if not lines:
-            pages.append({"title": section["heading"], "bullets": []})
-            continue
-        chunk = MAX_BULLETS_PER_SLIDE
-        for start in range(0, len(lines), chunk):
-            heading = section["heading"] if start == 0 else f"{section['heading']}（续）"
-            pages.append({"title": heading, "bullets": lines[start : start + chunk]})
-    pptx_utils.write_deck(path, pages, title=title)
+    meta_line = " · ".join(
+        part for part in (str(meta.get("generated_at") or "")[:10], str(meta.get("source_names") or "")) if part
+    )
+    if body.strip():
+        pages = _pptx_pages_from_markdown(
+            title, subtitle or meta.get("source_names") or "", body, meta_line=meta_line
+        )
+    else:
+        from ...services.slide_lexicon import MAX_BULLETS_PER_SLIDE
+
+        pages = [
+            {
+                "layout": "cover",
+                "title": title,
+                "subtitle": subtitle or meta.get("source_names") or "",
+                "meta": meta_line,
+            }
+        ]
+        for section in sections:
+            lines = [text for text in (section.get("paragraphs") or []) if text]
+            lines.extend(_figure_note(figure) for figure in section.get("images") or [])
+            if not lines:
+                pages.append({"layout": "section", "title": section["heading"]})
+                continue
+            chunk = MAX_BULLETS_PER_SLIDE
+            for start in range(0, len(lines), chunk):
+                heading = section["heading"] if start == 0 else f"{section['heading']}（续）"
+                pages.append(
+                    {"layout": "bullets", "title": heading, "bullets": lines[start : start + chunk]}
+                )
+    pptx_utils.write_deck(path, pages, title=title, theme=theme)
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PPTX 保存失败")
+
+
+def _pdf_blocks_from_markdown(body: str) -> list[dict[str, Any]]:
+    """Markdown body → pdf_utils 的块；表格保留为真表格，不再拍成一行文字。"""
+    from ...services.doc_render import parse_markdown
+
+    blocks: list[dict[str, Any]] = []
+    for block in parse_markdown(body):
+        if block.kind == "heading":
+            blocks.append(
+                {
+                    "type": "h1" if block.level <= 2 else "h2",
+                    "text": block.text.strip(),
+                }
+            )
+        elif block.kind == "paragraph":
+            if block.text.strip():
+                blocks.append({"type": "p", "text": block.text.strip()})
+        elif block.kind == "bullet":
+            blocks.extend(
+                {"type": "bullet", "text": item.strip()}
+                for item in block.items
+                if item.strip()
+            )
+        elif block.kind == "number":
+            blocks.extend(
+                {"type": "p", "text": f"{index}. {item.strip()}"}
+                for index, item in enumerate(block.items, start=1)
+                if item.strip()
+            )
+        elif block.kind == "table":
+            rows = ([block.header] if block.header else []) + block.rows
+            if rows:
+                blocks.append({"type": "table", "rows": rows})
+        elif block.kind == "quote":
+            if block.text.strip():
+                blocks.append({"type": "p", "text": block.text.strip()})
+        elif block.kind == "figure":
+            if block.caption.strip():
+                blocks.append({"type": "bullet", "text": block.caption.strip()})
+        elif block.kind == "code":
+            if block.text.strip():
+                blocks.append({"type": "p", "text": block.text.strip()})
+    return blocks
 
 
 def render_pdf(
@@ -1342,18 +1845,27 @@ def render_pdf(
     path: Path,
     meta: dict[str, Any],
     subtitle: str = "",
+    body: str = "",
 ) -> None:
-    """pdf 产物：走 pdf_utils 的统一版式（中文字体、页码、转义都在那一层处理）。"""
+    """pdf 产物：走 pdf_utils 的统一版式（中文字体、页码、转义都在那一层处理）。
+
+    给了 body 就用 body 的块：表格进真表格，标题层级按 Markdown 走。
+    以前 PDF 只认素材抽出来的 sections，模型写好的正文和表格在 PDF 里看不到，
+    同一份稿 Word 与 PDF 会变成两篇不同的文章。
+    """
     from ...services import pdf_utils
 
-    blocks: list[dict[str, Any]] = []
-    for section in sections:
-        blocks.append({"type": "h1", "text": section["heading"]})
-        for text in section.get("paragraphs") or [""]:
-            blocks.append({"type": "p", "text": text})
-        for figure in section.get("images") or []:
-            # PDF 版式不走图片解码，给一行图注占位，图文对照章节至少不是空的
-            blocks.append({"type": "bullet", "text": _figure_note(figure)})
+    if body.strip():
+        blocks = _pdf_blocks_from_markdown(body)
+    else:
+        blocks = []
+        for section in sections:
+            blocks.append({"type": "h1", "text": section["heading"]})
+            for text in section.get("paragraphs") or [""]:
+                blocks.append({"type": "p", "text": text})
+            for figure in section.get("images") or []:
+                # PDF 版式不走图片解码，给一行图注占位，图文对照章节至少不是空的
+                blocks.append({"type": "bullet", "text": _figure_note(figure)})
     # 副标题显式传进去：docx 那边也是分开传的，两边要显示同一行字
     pdf_utils.make_pdf(
         path, title=title, blocks=blocks, subtitle=subtitle, footer_text="Office Agent 生成"
@@ -1378,6 +1890,22 @@ def render_pdf(
     "**摘要不是纪要**：用户要「摘要/总结」时，body 只留 3–4 个由内容决定的标题，"
     "不要把素材小节名整套抄来，也不要固定「会议概况/本周进展/风险与阻塞/下周计划/决议」五段；"
     "没有内容的方面不设节。用户要「完整纪要」时才按议题、结论、待办展开。"
+    "换格式不换内容，但排版方式跟着意图走："
+    "**Excel（xlsx）**：每个 `## 小节` 是一份内容——带表格的小节会生成一张以它命名的工作表"
+    "（小节标题做成页头、表前的说明留在同页表格上方），纯文字小节收进「概览/报告」页；"
+    "所以给 Excel 时，`##` 就写成这张表该有的业务名（如「退款明细」「排期」「预算执行」），"
+    "表格列名写成业务字段（金额/占比/状态/负责人/截止日期），状态写 已完成/进行中/阻塞/待办，"
+    "数字写纯数值——会自动转数值、套金额/百分比格式、状态上色、加合计公式，不要写「见某表」。"
+    "**PPT（pptx）**：按 `##` 分页，可在标题尾部用 `{cards}` `{kpi}` `{two_col}` `{table}` "
+    "`{quote}` `{statement}` `{section}` `{bullets}` `{closing}` 指定这一页的版式（不写会按内容自动判断）："
+    "2–6 个「**短标题**：说明」用 cards；2–4 个「数字+说明」用 kpi；"
+    "用 `### 小标题` 分成两组用 two_col；纯表格用 table；一句结论用 statement；分章用 section；"
+    "结尾页用 closing。封面与目录自动生成，内容多于 5 节会自动加目录。"
+    "**theme 配色**（PPT 与 Excel 共用）：商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
+    "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金——按内容气质选，不确定用 商务蓝；"
+    "科技/产品用 极光·海盐·暗夜，创意/营销用 暮霞·莓紫，总结汇报用 暖砂·商务蓝，"
+    "生态/教育用 松林，党建/动员用 党政红·赤金，论文答辩用 学术。"
+    "**PDF/纯文本**：PDF 保留真表格，txt 保留【小节】标记；同一份 body 在四种格式里必须看到同一件事。"
     "title 从内容里起（「退款率复盘」而不是「数据分析报告」），空着会取素材首行标题或素材名。"
     "subtitle 是标题下面那行小字（如「登录模块联调 · 结论先行」），空着就不显示。"
     "layout 选版式：report（默认，就是大标题居中、小节标题左起分档、正文空两格那种）/ "
@@ -1419,6 +1947,7 @@ def generate_report(
     line_spacing: str = "",
     doc_type: str = "",
     numbering: str = "",
+    theme: str = "",
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
@@ -1545,14 +2074,14 @@ def generate_report(
             style=ctx.doc_style,
         )
     elif output_format == "pdf":
-        render_pdf(doc_title, sections, path, meta, subtitle=subtitle)
+        render_pdf(doc_title, sections, path, meta, subtitle=subtitle, body=body)
     elif output_format == "xlsx":
-        render_xlsx(doc_title, sections, path, meta)
+        render_xlsx(doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme)
     elif output_format == "pptx":
-        render_pptx(doc_title, sections, path, meta)
+        render_pptx(doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme)
     else:
         # 只剩纯文本一种：md 已经从产物格式里摘掉了（不再承诺做不到的事）
-        ctx.storage.write_text(path, render_text(doc_title, sections, meta))
+        ctx.storage.write_text(path, render_text(doc_title, sections, meta, body=body))
 
     extra: dict[str, Any] = {
         "template": template,
@@ -1583,7 +2112,7 @@ def generate_report(
         extra["preview_path"] = str(preview_path)
     elif output_format in ("xlsx", "pdf", "pptx"):
         text_preview = path.with_suffix(".preview.txt")
-        ctx.storage.write_text(text_preview, render_text(doc_title, sections, meta))
+        ctx.storage.write_text(text_preview, render_text(doc_title, sections, meta, body=body))
         extra["text_path"] = str(text_preview)
 
     sha = sha256_file(path)

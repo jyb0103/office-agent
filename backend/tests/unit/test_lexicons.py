@@ -203,7 +203,9 @@ def test_slide_sizes_and_layouts() -> None:
 
 def test_slide_themes_have_all_four_colors() -> None:
     for name, theme in slide.THEMES.items():
-        assert set(theme) == {"bg", "title", "body", "accent"}, f"{name} 缺色值"
+        assert {"bg", "title", "body", "accent"} <= set(theme), f"{name} 缺色值"
+        for key in ("bg", "title", "body", "accent", "surface", "accent2", "grad_start", "grad_end"):
+            assert len(theme[key].lstrip("#")) == 6, f"{name}.{key} 不是 6 位色值"
     assert slide.resolve_theme("党建")["title"] == slide.THEMES["党政红"]["title"]
 
 

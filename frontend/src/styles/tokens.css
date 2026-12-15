@@ -15,70 +15,47 @@
      中性色统一走 slate 系（色相 ~215）：办公场景里偏冷的灰比偏暖的灰显得干净，
      也不会和白底文档预览打架。明度阶梯（浅色）：canvas < shell < sunken < hover < surface。
      —— 顺序看着反：亮色下「越白越靠前」，所以面板是纸白，凹陷/悬停才上灰。 */
-  --color-canvas: #dbe2ea;
+  --color-canvas: #e9eff8;
   /* 窗口最外沿（工作台三栏壳 / 独立窗口标题栏区）用色。
-     刻意与 canvas 同值：从工作台切到设置、审计这类子页面时，整扇窗口的底色
-     不应该变——上一版 shell 比 canvas 深一档，最大化窗口里翻页会看到整片背景
-     「换了一层色」，非常突兀。层级靠面板自己的描边 + 投影表达，不靠底色深浅。 */
-  --color-shell: #dbe2ea;
-  /* 浅色主题整体降亮：纯白面板在 27 寸屏上像一块灯箱，长时间读文档会累。
-     面板改成带一点冷灰的纸白，画布再压一档，让「纸」和「桌面」有层次但不刺眼。
-     —— 画布压深一档（#e0e6ec → #dbe2ea）、纸面提到 #f7f9fb 之后，卡片和桌面
-     差 1.24:1，「卡片浮在桌面上」才成立。
-     —— 这一轮把纸面再往回收一档（#f7f9fb → #f1f4f8）：近白面板铺满整屏时
-     仍然偏亮，连续读文档费眼。收一档后卡片/桌面 1.18:1，照样浮得起来；
-     下面三档（soft / sunken / hover）同步下移，档与档之间的差值基本不变，
-     免得「浅凹槽」和「深凹槽」糊成同一个颜色。 */
-  --color-surface: #f1f4f8;
-  --color-surface-soft: #e9edf3;
-  --color-surface-sunken: #e1e7ef;
-  --color-surface-hover: #d5dde7; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
-  /* 用户气泡：浅色下用比纸面稍深的冷灰，不抢品牌蓝；深色下是一块低饱和石墨，
-     贴着近黑背景而不是「发蓝的胶囊」。 */
-  --color-user-bubble: #e8edf3;
-  --color-user-bubble-line: #cbd5e1;
-  /* 描边必须看得见：原来 #c9d4df 对画布只有 1.20:1，一根几乎不存在的线。 */
-  --color-line: #b9c7d8;
-  --color-line-strong: #9fb0c4;
-  --color-ink: #0f172a;
-  --color-ink-soft: #334155;
-  /* 次要文字与注释小字压到「白底 ≥5:1 / 画布 ≥4.7:1」：
-     原来 muted 在白底 4.76、画布上 4.36，faint 只有 2.35（12px 的说明文字基本糊掉）。
-     实测口径见 docs/test-report-2026-10-28.md 的对比度一节。
-     这一轮再抬一档：纸面提亮后 muted 只有 5.43:1，不够宽裕。 */
-  --color-muted: #52607a;
-  --color-faint: #5f6d80;
-  /* 品牌蓝降一档饱和：原来的 #2563eb 在浅灰画布上偏「荧光」，
-     按钮、选中态、链接全是同一块高亮，整页显得吵。文字仍保持可读对比度。 */
-  --color-brand: #2d5aa9;
-  --color-brand-strong: #224a91;
-  --color-brand-soft: #e9f0f9;
-  /* 比 brand-soft 再深一档：「当前模型」那一行要压得住列表里的其它行，
-     只靠 #e9f0f9 跟纸白几乎分不出来 */
-  --color-brand-soft-strong: #cedff3;
-  --color-brand-line: #bccfe8;
-  /* 实色按钮与实色边框单独走一组：文字用的 brand 在深色下会被提亮，
-     直接拿它当按钮底色会在暗色主题里变成「浅蓝发白」 */
-  --color-brand-solid: #2d5aa9;
-  --color-brand-solid-hover: #224a91;
-  /* 品牌渐变的收尾色：品牌蓝往亮里走一档（145° 对角）。
-     侧栏品牌图标、提交按钮共用这一条渐变，界面上「这是同一个产品」的信号才连得上。 */
-  --color-brand-grad-end: #4d7fd6;
-  --color-brand-border: #2d5aa9;
+     与 canvas 同值：翻页时整扇窗口底色不变，层级靠面板描边与投影表达。 */
+  --color-shell: #e9eff8;
+  /* 「云岫」浅色：雾面冷光画布 + 近白玻璃面板，比旧纸灰更通透。 */
+  --color-surface: #f8fbff;
+  --color-surface-soft: #eef4fc;
+  --color-surface-sunken: #e3ecf8;
+  --color-surface-hover: #d9e5f5; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
+  --color-user-bubble: #e8effa;
+  --color-user-bubble-line: #c7d6ee;
+  --color-line: #c6d4e8;
+  --color-line-strong: #a6bacf;
+  --color-ink: #0b1b36;
+  --color-ink-soft: #2f4263;
+  --color-muted: #5c6f90;
+  --color-faint: #7c8da8;
+  --color-brand: #2f5bda;
+  --color-brand-strong: #2448b8;
+  --color-brand-soft: #e7eefd;
+  --color-brand-soft-strong: #cfe0fb;
+  --color-brand-line: #b9cdf1;
+  --color-brand-solid: #3159d8;
+  --color-brand-solid-hover: #294bc2;
+  /* 品牌渐变的收尾色：靛蓝 → 云青（原 #3159d8 → #2f8ecb → #2ba6c0） */
+  --color-brand-grad-end: #2ba6c0;
+  --color-brand-border: #3159d8;
   /* 气泡提示：浅色主题下不再是「一块纯黑」——白纸般的浮层 + 细描边，
      只靠投影和背景拉开层次。纯黑气泡在浅色界面里像贴了一块黑胶布，
      每次划过按钮都跳一下，反差过大。 */
-  --color-tooltip: #f7f9fb;
-  --color-tooltip-ink: #1f2937;
-  --color-ok: #067647;
-  --color-ok-soft: #ecfdf3;
-  --color-ok-line: #abefc6;
-  --color-warn: #b54708;
-  --color-warn-soft: #fffaeb;
-  --color-warn-line: #fedf89;
-  --color-danger: #b42318;
-  --color-danger-soft: #fef3f2;
-  --color-danger-line: #fecdca;
+  --color-tooltip: #fbfdff;
+  --color-tooltip-ink: #12213d;
+  --color-ok: #0f9d6b;
+  --color-ok-soft: #e6f7f1;
+  --color-ok-line: #a9e2cf;
+  --color-warn: #b26a12;
+  --color-warn-soft: #fdf3e5;
+  --color-warn-line: #f2d4a8;
+  --color-danger: #c0392b;
+  --color-danger-soft: #fdeceb;
+  --color-danger-line: #f5c2bc;
   --color-accent: #5c469f;
   --color-accent-soft: #f0edf9;
   --color-accent-line: #d5cfec;
@@ -101,16 +78,16 @@
   /* 文档预览的一对底色：doc-page = 纸，doc-backdrop = 纸后面的桌面。
      不能直接复用 surface/surface-soft —— 深色主题里 surface 比 surface-soft 更暗，
      套上去纸就成了「凹坑」。这两个值在深浅两套主题里都保持「纸比桌面亮一档」。 */
-  --color-doc-page: #f8fafc;
-  --color-doc-backdrop: #e4eaf1;
+  --color-doc-page: #ffffff;
+  --color-doc-backdrop: #e8eff8;
 
   /* AI 语义色：整套 AI 交互只认这两个名字，不再各写各的色值。
      ai = AI 产出的内容（回复/思考/推荐），用品牌蓝同族；
      tool = 工具调用这类中性过程，用 accent 紫同族——保持「一个主强调 + 一个副强调」。
      两组都是语义别名（值分别对齐 brand / accent），换皮时只改这里即可整体换调。 */
-  --color-ai: #2d5aa9;
-  --color-ai-soft: #e9f0f9;
-  --color-ai-line: #bccfe8;
+  --color-ai: #2f5bda;
+  --color-ai-soft: #e7eefd;
+  --color-ai-line: #b9cdf1;
   --color-tool: #5c469f;
   --color-tool-soft: #f0edf9;
   --color-tool-line: #d5cfec;
@@ -189,16 +166,14 @@
      比卡片的 14px 再大一档，浮在画布上才不像「切出来的方块」 */
   --radius-panel: 1rem; /* 16px */
   --shadow-card:
-    0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06),
-    0 6px 18px -12px rgba(16, 24, 40, 0.2);
-  /* 面板投影：卡片式布局里面板要「浮起来」一点，比卡片阴影更柔更淡 */
+    0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 12px 26px -18px rgba(24, 46, 92, 0.22);
+  /* 面板投影：双层玻璃卡片，内高光 + 冷色深投影 */
   --shadow-panel:
-    0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 14px -6px rgba(16, 24, 40, 0.1),
-    0 8px 24px -12px rgba(16, 24, 40, 0.16);
-  /* 悬停专用档：比静态卡片再抬高一档，投影更深更散。
-     卡片「缓缓浮起」靠的就是它——背景色不参与，只让阴影与描边说话。 */
-  --shadow-lift: 0 2px 4px rgba(16, 24, 40, 0.06), 0 18px 34px -16px rgba(16, 24, 40, 0.3);
-  --shadow-pop: 0 12px 32px -8px rgba(16, 24, 40, 0.18);
+    0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 20px 46px -30px rgba(24, 46, 92, 0.28),
+    0 2px 8px rgba(24, 46, 92, 0.05);
+  /* 悬停专用档：比静态卡片再抬高一档，投影更深更散。 */
+  --shadow-lift: 0 2px 4px rgba(24, 46, 92, 0.06), 0 18px 34px -16px rgba(24, 46, 92, 0.3);
+  --shadow-pop: 0 12px 32px -8px rgba(24, 46, 92, 0.18);
 
   /* 导航 / 侧栏 hover 的「薄边缘 + 贴地影」。
      底色仍然用 surface-hover，不做渐变、不做大面积高光；
@@ -229,79 +204,66 @@ html.dark {
      canvas < shell < surface < surface-soft < surface-sunken < surface-hover。
      外壳压到近黑、面板抬到 #1f232a，两者明度差翻倍，卡片才真的「浮」得起来；
      上一版 shell(#101317) 与 surface(#1b1e24) 挨得太近，三块面板糊成一片。 */
-  --color-canvas: #0e1218;
-  /* 与 canvas 同值：翻页时整扇窗口的底色不能变（见浅色主题同一行的说明）。
-     面板与外壳的层级改由 border-line + shadow-panel 承担。 */
-  --color-shell: #0e1218;
-  --color-surface: #1b2028;
-  --color-surface-soft: #232932;
-  --color-surface-sunken: #2b323c;
-  --color-surface-hover: #333b46;
-  /* 用户气泡（深色）：冷调石墨灰，明度压到接近画布，避免在暖屏上泛褐；
-     边框只比底色亮一档，既分得开，又不会变成一块发光的胶囊。 */
-  --color-user-bubble: #1c2128;
-  --color-user-bubble-line: #343b45;
-  --color-line: #333b47;
-  --color-line-strong: #46505e;
-  --color-ink: #eef1f6;
-  --color-ink-soft: #c9d0d9;
-  /* 同浅色主题：两档灰都提到「最亮的悬停底色 #2e343c 上仍 ≥4.5:1」，
-     原来的 faint #737b88 在悬停行上只有 3.9，读起来像禁用态。 */
-  --color-muted: #aab3c0;
-  --color-faint: #98a2b0;
-  /* 品牌蓝降一档饱和：上一版 #3b82f6 在近黑底上会「发光」，
-     图标、选中态、按钮全是同一种高饱和蓝，整页偏吵。文字用的 brand 更淡，
-     实心按钮单独走 brand-solid（保留饱和，按钮要压得住底）。 */
-  --color-brand: #4d8df6;
-  --color-brand-strong: #8dbcff;
-  --color-brand-soft: #16273f;
-  --color-brand-soft-strong: #1d3354;
-  --color-brand-line: #274165;
-  --color-brand-solid: #2f63c4;
-  --color-brand-solid-hover: #2a5cb8;
-  /* 深色下的渐变收尾色跟着提亮一档：暗底上再压深，渐变就看不出来是渐变了 */
-  --color-brand-grad-end: #4d8df6;
-  --color-brand-border: #3f6196;
-  --color-tooltip: #2f353f;
-  --color-tooltip-ink: #eef1f6;
-  /* 语义色统一压到同一明度带（都偏「柔和信号色」，不是霓虹）：
-     绿 #4ade80 → #4ecf9a、黄 #fbbf24 → #e2b04a、红 #f87171 → #f07b7b、
-     紫 #c4b5fd → #b8a4f5。五个颜色同时出现在一个界面时才不会打架。 */
-  --color-ok: #4ecf9a;
-  --color-ok-soft: #10261d;
-  --color-ok-line: #1f5340;
-  --color-warn: #e2b04a;
-  --color-warn-soft: #2a2312;
-  --color-warn-line: #55451d;
+  --color-canvas: #070c15;
+  /* 「夜航」深色：近黑藏青画布 + 蓝青极光，面板比画布亮一档。 */
+  --color-shell: #070c15;
+  --color-surface: #17243a;
+  --color-surface-soft: #1b2b43;
+  --color-surface-sunken: #101a2c;
+  --color-surface-hover: #22344f;
+  --color-user-bubble: #16233a;
+  --color-user-bubble-line: #2a3d5c;
+  --color-line: #24344e;
+  --color-line-strong: #34496a;
+  --color-ink: #ecf2fc;
+  --color-ink-soft: #bac8dd;
+  --color-muted: #8496b1;
+  --color-faint: #6f819c;
+  --color-brand: #6c9bff;
+  --color-brand-strong: #a3c2ff;
+  --color-brand-soft: #172946;
+  --color-brand-soft-strong: #1e365e;
+  --color-brand-line: #2b4674;
+  --color-brand-solid: #2e55d6;
+  --color-brand-solid-hover: #274bc4;
+  --color-brand-grad-end: #4fd1c5;
+  --color-brand-border: #3a5b97;
+  --color-tooltip: #1a2740;
+  --color-tooltip-ink: #ecf2fc;
+  --color-ok: #34d399;
+  --color-ok-soft: #10291f;
+  --color-ok-line: #1d5541;
+  --color-warn: #f5b565;
+  --color-warn-soft: #2d2414;
+  --color-warn-line: #5b4820;
   --color-danger: #f07b7b;
-  --color-danger-soft: #2b1719;
-  --color-danger-line: #5a2b2e;
+  --color-danger-soft: #2d171b;
+  --color-danger-line: #5e2c31;
   --color-accent: #b8a4f5;
-  --color-accent-soft: #221d33;
-  --color-accent-line: #3b3364;
-  /* 深色下「加深」等于提亮：静息提到 #66707f（对面板 #1b1e24 约 3.1:1），
-     悬停反而落回 #2e343c —— 和浅色一样是「深 → 柔」，只是亮暗翻了个面。 */
-  --color-send-face: #66707f;
+  --color-accent-soft: #211d35;
+  --color-accent-line: #3b3468;
+  /* 深色下「加深」等于提亮：静息蓝灰，悬停回落成深色凹槽。 */
+  --color-send-face: #5f7089;
   --color-send-ink: #f3f6fa;
-  --color-send-face-hover: #2e343c;
-  --color-send-ink-hover: #9aa2ae;
-  --color-send-face-active: #7b8593;
-  /* 深色下纸面抬到 #1f232a，桌面压到 #12151a：亮暗关系与浅色一致 */
-  --color-doc-page: #242931;
-  --color-doc-backdrop: #15191f;
-  --color-ai: #8dbcff;
-  --color-ai-soft: #16273f;
-  --color-ai-line: #274165;
+  --color-send-face-hover: #243550;
+  --color-send-ink-hover: #9aa9bf;
+  --color-send-face-active: #7b8ca5;
+  /* 深色纸面比桌面亮一档：文档预览与玻璃面板保持同一套明度关系 */
+  --color-doc-page: #1b2639;
+  --color-doc-backdrop: #101827;
+  --color-ai: #6c9bff;
+  --color-ai-soft: #172946;
+  --color-ai-line: #2b4674;
   --color-tool: #b8a4f5;
-  --color-tool-soft: #221d33;
-  --color-tool-line: #3b3364;
+  --color-tool-soft: #211d35;
+  --color-tool-line: #3b3468;
 
-  /* 面板阴影加深：近黑外壳上要靠投影才能读出层级，纯描边会显得「贴纸」 */
+  /* 深色面板阴影：内高光压到 7%，外投影接近纯黑 */
   --shadow-card:
-    0 1px 2px rgba(0, 0, 0, 0.55), 0 1px 3px rgba(0, 0, 0, 0.4), 0 6px 18px -12px rgba(0, 0, 0, 0.6);
+    0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 16px 34px -20px rgba(0, 0, 0, 0.8);
   --shadow-panel:
-    0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 28px -14px rgba(0, 0, 0, 0.85),
-    0 8px 24px -12px rgba(0, 0, 0, 0.7);
+    0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 34px 80px -30px rgba(0, 0, 0, 0.85),
+    0 4px 16px rgba(0, 0, 0, 0.4);
   --shadow-lift: 0 2px 4px rgba(0, 0, 0, 0.5), 0 18px 34px -16px rgba(0, 0, 0, 0.9);
   --shadow-pop: 0 16px 40px -12px rgba(0, 0, 0, 0.8);
 
@@ -2313,4 +2275,142 @@ a:focus:not(:focus-visible),
   .pager-sheen {
     animation: none;
   }
+}
+
+/* ------------------------------------------------------------------
+   云岫（浅色）/ 夜航（深色）主题层
+   只挂主题变量与少量外壳类，不改组件结构与交互逻辑。
+   ------------------------------------------------------------------ */
+:root {
+  --oa-glow-1: rgba(124, 164, 255, 0.22);
+  --oa-glow-2: rgba(86, 190, 216, 0.16);
+  --oa-glow-3: rgba(255, 255, 255, 0.55);
+  --oa-canvas-a: #eef3fb;
+  --oa-canvas-b: #e5ecf7;
+  --oa-panel-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.88), rgba(246, 250, 255, 0.8));
+  --oa-panel-border: rgba(120, 145, 190, 0.2);
+  --oa-panel-border-hover: rgba(47, 91, 218, 0.28);
+  --oa-panel-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 20px 46px -30px rgba(24, 46, 92, 0.28),
+    0 2px 8px rgba(24, 46, 92, 0.05);
+  --oa-topbar-bg: linear-gradient(180deg, rgba(250, 252, 255, 0.92), rgba(238, 244, 252, 0.86));
+  --oa-topbar-line: rgba(28, 54, 102, 0.08);
+  --oa-brand-mid: #2f8ecb;
+  --oa-brand-3: #2ba6c0;
+  --oa-logo-stop-1: #3159d8;
+  --oa-logo-stop-2: #2f8ecb;
+  --oa-logo-stop-3: #2ba6c0;
+  --oa-logo-glow-color: rgba(47, 91, 218, 0.22);
+  --oa-newchat-grad: linear-gradient(135deg, #3159d8 0%, #2f8ecb 58%, #2ba6c0 100%);
+  --oa-newchat-text: #ffffff;
+  --oa-newchat-glow: 0 10px 22px -8px rgba(47, 91, 218, 0.55);
+  --oa-nav-active-bg: rgba(47, 91, 218, 0.1);
+  --oa-nav-active-border: rgba(47, 91, 218, 0.22);
+}
+
+html.dark {
+  --oa-glow-1: rgba(74, 118, 255, 0.2);
+  --oa-glow-2: rgba(40, 168, 156, 0.12);
+  --oa-glow-3: rgba(30, 48, 84, 0.32);
+  --oa-canvas-a: #0a101c;
+  --oa-canvas-b: #070c15;
+  --oa-panel-bg: linear-gradient(180deg, rgba(15, 24, 40, 0.82), rgba(9, 15, 27, 0.76));
+  --oa-panel-border: rgba(158, 184, 228, 0.14);
+  --oa-panel-border-hover: rgba(108, 155, 255, 0.3);
+  --oa-panel-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 34px 80px -30px rgba(0, 0, 0, 0.85),
+    0 4px 16px rgba(0, 0, 0, 0.4);
+  --oa-topbar-bg: linear-gradient(180deg, rgba(15, 24, 40, 0.86), rgba(9, 15, 27, 0.72));
+  --oa-topbar-line: rgba(150, 175, 215, 0.11);
+  --oa-brand-mid: #4fb7e8;
+  --oa-brand-3: #4fd1c5;
+  --oa-logo-stop-1: #2b4796;
+  --oa-logo-stop-2: #2f73b4;
+  --oa-logo-stop-3: #3292a6;
+  --oa-logo-glow-color: rgba(40, 70, 150, 0.5);
+  --oa-newchat-grad: linear-gradient(135deg, #2e55d6 0%, #2b86c9 56%, #29a1bb 100%);
+  --oa-newchat-text: #ffffff;
+  --oa-newchat-glow: 0 12px 24px -10px rgba(47, 91, 218, 0.68);
+  --oa-nav-active-bg: rgba(108, 155, 255, 0.14);
+  --oa-nav-active-border: rgba(108, 155, 255, 0.3);
+}
+
+/* 整页底色：雾面冷光画布 + 两层柔光；/ 深色为近黑藏青 + 蓝青极光 */
+body {
+  background:
+    radial-gradient(900px 560px at 84% -10%, var(--oa-glow-1), transparent 62%),
+    radial-gradient(760px 520px at 4% 110%, var(--oa-glow-2), transparent 62%),
+    radial-gradient(600px 420px at 52% 46%, var(--oa-glow-3), transparent 70%),
+    linear-gradient(155deg, var(--oa-canvas-a), var(--oa-canvas-b));
+  background-attachment: fixed;
+}
+
+/* 外壳让出画布，让上面的柔光透出来 */
+.oa-canvas {
+  background: transparent;
+}
+.page-main {
+  background: transparent;
+}
+
+/* 主界面三块面板与分页面总概括框：半透明玻璃 + 内高光 + 深投影 */
+.oa-panel {
+  background: var(--oa-panel-bg);
+  border-color: var(--oa-panel-border);
+  box-shadow: var(--oa-panel-shadow);
+  backdrop-filter: blur(22px) saturate(140%);
+}
+.summary-frame {
+  background: var(--oa-panel-bg);
+  border-color: var(--oa-panel-border);
+  box-shadow: var(--oa-panel-shadow);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* 分页面顶部横栏：原布局不动，只换成玻璃顶栏 */
+.oa-topbar {
+  background: var(--oa-topbar-bg);
+  border-bottom-color: var(--oa-topbar-line);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* 顶栏当前页：品牌浅底 + 柔和描边，短下划线仍由 .nav-item.is-active::after 提供 */
+.nav-item.is-active {
+  background: var(--oa-nav-active-bg);
+  color: var(--color-brand-strong);
+  box-shadow: inset 0 0 0 1px var(--oa-nav-active-border);
+}
+
+/* 侧栏「新建会话」：品牌渐变实底 + 白字（深色压深一档，避免整块发亮） */
+.oa-new-chat {
+  background: var(--oa-newchat-grad);
+  color: var(--oa-newchat-text);
+  box-shadow:
+    var(--oa-newchat-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.oa-new-chat:hover {
+  box-shadow:
+    var(--oa-newchat-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  filter: brightness(1.05);
+}
+
+/* 品牌图标与首页 hero 图标：两档主题共用同一组 SVG，渐变色由变量切换 */
+.oa-logo {
+  filter: drop-shadow(0 6px 12px var(--oa-logo-glow-color));
+}
+.empty-hero__icon {
+  filter: drop-shadow(0 12px 22px var(--oa-logo-glow-color));
+}
+
+/* 发送按钮：三段品牌渐变（靛蓝 → 云青蓝 → 云青） */
+.send-gradient {
+  background-color: var(--color-brand-solid);
+  background-image: linear-gradient(
+    135deg,
+    var(--color-brand-solid) 0%,
+    var(--oa-brand-mid) 58%,
+    var(--oa-brand-3) 100%
+  );
 }

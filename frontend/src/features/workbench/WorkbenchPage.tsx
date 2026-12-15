@@ -313,7 +313,7 @@ export function WorkbenchPage() {
        独立窗口里：窗口按钮浮在右上角，面板不再整体往下挪（上一版在这里加
        标题栏高度 + 10px，标题栏下面就空出一条，左栏顶部像悬在半空），改成
        四边一样的 10px，把按钮那一条交给各面板内部的 `.window-inset-top`。 */
-    <div className="h-dvh overflow-hidden bg-shell" data-testid="workbench-viewport">
+    <div className="oa-canvas h-dvh overflow-hidden" data-testid="workbench-viewport">
       {/* 布板先按 1/scale 放大、再缩回 scale：视觉上始终铺满窗口，
           任何分辨率都不会露出画布外的灰边。 */}
       <div
@@ -327,7 +327,7 @@ export function WorkbenchPage() {
       >
         <div
           data-testid="workbench-shell"
-          className="flex h-full gap-[10px] overflow-hidden bg-shell p-[10px] text-ink"
+          className="oa-canvas flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
         >
           <div
             className="hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:flex"
@@ -385,7 +385,7 @@ export function WorkbenchPage() {
             className="relative min-w-0 flex-1 overflow-hidden"
             data-testid="workbench-main-frame"
           >
-            <main className="window-inset-top flex h-full min-w-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel">
+            <main className="oa-panel window-inset-top flex h-full min-w-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel">
               <StatusBar
                 health={state.health}
                 mode={state.mode}
@@ -528,7 +528,7 @@ export function WorkbenchPage() {
           </div>
 
           {rightOpen && isDesktop ? (
-            <aside className="window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel lg:flex">
+            <aside className="oa-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex">
               {rightPanel}
             </aside>
           ) : null}
@@ -547,7 +547,7 @@ export function WorkbenchPage() {
                 className="modal-backdrop absolute inset-0 cursor-default bg-[#101828]/35 backdrop-blur-[1px]"
                 onClick={() => setRightOpen(false)}
               />
-              <div className="modal-panel rise-in relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-pop">
+              <div className="oa-panel modal-panel rise-in relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line shadow-pop">
                 {rightPanel}
               </div>
             </div>

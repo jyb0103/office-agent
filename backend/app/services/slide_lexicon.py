@@ -219,22 +219,91 @@ MAX_TITLE_CHARS = 22
 # --------------------------------------------------------------------------- #
 # 四、配色
 # --------------------------------------------------------------------------- #
-#: 主题名 → 底/标题/正文/强调四个色值。四个都给全：只给强调色，其它三处就会
-#: 掉回 PowerPoint 默认的黑白，看着像没做。
-#:
-#: 选色原则：背景只用白/极浅灰/深色三种，标题与正文同色系但差一档亮度，
-#: 强调色全篇只表达一件事（通常是「结论」或「要他拍板」）。
+#: 主题名 → 一套完整色板。除老四色（bg/title/body/accent）外，多了做版式要用的
+#: surface（卡片底）/ accent2（渐变收尾与次强调）/ muted（注释）/ line（细描边）/
+#: grad_start + grad_end + grad_ang（封面色带的方向，OOXML 角度，2700000 = 右下 45°）。
+#: 配色思路参考渐变社区（uigradients / grabient / color5）里的常见组合：
+#: 深蓝→青、紫→薰衣草、橙粉→紫、墨绿→薄荷、藏蓝→米金，都是同色相渐变或近似色过渡，
+#: 不用三原色硬碰硬；深色主题统一把底色压到近黑、文字提亮，保证投影可读。
 THEMES: dict[str, dict[str, str]] = {
     # 商务蓝：最稳，不需要选的时候用它
-    "商务蓝": {"bg": "FFFFFF", "title": "1F3A5F", "body": "33383F", "accent": "2F80ED"},
+    "商务蓝": {
+        "bg": "F6F8FC", "title": "16294A", "body": "33415A", "accent": "2D5AA9",
+        "surface": "FFFFFF", "accent2": "4D7FD6", "muted": "5D6B82", "line": "D7DEEA",
+        "grad_start": "16294A", "grad_end": "2F5DA8", "grad_ang": "2700000", "dark": "0",
+    },
     # 极简黑白：报告、评审，不想让颜色抢话
-    "极简": {"bg": "FFFFFF", "title": "111418", "body": "3F444B", "accent": "6B7280"},
+    "极简": {
+        "bg": "FBFBFD", "title": "111418", "body": "3F444B", "accent": "1F2937",
+        "surface": "FFFFFF", "accent2": "6B7280", "muted": "6B7280", "line": "E3E6EB",
+        "grad_start": "1C2530", "grad_end": "475569", "grad_ang": "2700000", "dark": "0",
+    },
     # 科技深色：产品发布、技术分享
-    "深色": {"bg": "111827", "title": "F3F4F6", "body": "D1D5DB", "accent": "22D3EE"},
+    "深色": {
+        "bg": "0F1723", "title": "F3F6FB", "body": "D2D9E4", "accent": "22D3EE",
+        "surface": "1A2434", "accent2": "818CF8", "muted": "9AA7BA", "line": "2B384C",
+        "grad_start": "0B1320", "grad_end": "1E3A5F", "grad_ang": "2700000", "dark": "1",
+    },
     # 党政红：党建、政务汇报
-    "党政红": {"bg": "FFFFFF", "title": "9B1B1B", "body": "33383F", "accent": "C12B2B"},
+    "党政红": {
+        "bg": "FCF8F5", "title": "7A1616", "body": "3A2A26", "accent": "B3261E",
+        "surface": "FFFFFF", "accent2": "C99A3D", "muted": "7A6258", "line": "E8DAD0",
+        "grad_start": "6E1212", "grad_end": "B72A21", "grad_ang": "2700000", "dark": "0",
+    },
     # 学术灰绿：论文答辩、研究报告
-    "学术": {"bg": "FCFCFA", "title": "1F2933", "body": "3E4C59", "accent": "2F6F5E"},
+    "学术": {
+        "bg": "F7F9F7", "title": "1D2E28", "body": "394A43", "accent": "2F6F5E",
+        "surface": "FFFFFF", "accent2": "8A6A3C", "muted": "5F6F68", "line": "D9E2DD",
+        "grad_start": "1E4037", "grad_end": "3F7D6A", "grad_ang": "2700000", "dark": "0",
+    },
+    # 极光：藏蓝 → 靛蓝 → 青绿（color5 默认色的那类冷色渐变）
+    "极光": {
+        "bg": "F4F7FB", "title": "0E1B2E", "body": "31415A", "accent": "2F6FE4",
+        "surface": "FFFFFF", "accent2": "18A7A0", "muted": "5C6B83", "line": "D6DFEC",
+        "grad_start": "13276B", "grad_end": "2B8FA8", "grad_ang": "2700000", "dark": "0",
+    },
+    # 海盐：深海蓝 → 青蓝，清透，适合产品/技术方案
+    "海盐": {
+        "bg": "F3F9FB", "title": "0C2A36", "body": "2D4753", "accent": "0E7C99",
+        "surface": "FFFFFF", "accent2": "F2994A", "muted": "5A707C", "line": "D3E2E8",
+        "grad_start": "0E3F66", "grad_end": "2FA9BC", "grad_ang": "2700000", "dark": "0",
+    },
+    # 松林：墨绿 → 薄荷，off-white 底，配一点陶土橙做次强调
+    "松林": {
+        "bg": "F5F8F2", "title": "123026", "body": "32473C", "accent": "1F7A5C",
+        "surface": "FFFFFF", "accent2": "DE6E4B", "muted": "5E7167", "line": "D8E2D6",
+        "grad_start": "123F35", "grad_end": "2F8E6C", "grad_ang": "2700000", "dark": "0",
+    },
+    # 暮霞：橙红 → 紫（grabient 上的 vivid orange/pink/purple 组合），暖底
+    "暮霞": {
+        "bg": "FFF8F4", "title": "2B1B2F", "body": "4A3A44", "accent": "DE553D",
+        "surface": "FFFFFF", "accent2": "7C4DDC", "muted": "7A6A72", "line": "ECDCD4",
+        "grad_start": "E2553D", "grad_end": "6D42C7", "grad_ang": "2700000", "dark": "0",
+    },
+    # 莓紫：深紫 → 薰衣草，适合创意／营销／复盘
+    "莓紫": {
+        "bg": "F8F5FC", "title": "231733", "body": "413454", "accent": "6D3BB5",
+        "surface": "FFFFFF", "accent2": "C2559A", "muted": "6F6482", "line": "E2D8EE",
+        "grad_start": "2F1A63", "grad_end": "9B62DC", "grad_ang": "2700000", "dark": "0",
+    },
+    # 暖砂：藏蓝 + 米金，report 感强，适合总结汇报
+    "暖砂": {
+        "bg": "FAF6EF", "title": "1C2434", "body": "414A5A", "accent": "23406E",
+        "surface": "FFFFFF", "accent2": "C08A4B", "muted": "6F6A60", "line": "E6DDCE",
+        "grad_start": "1F3557", "grad_end": "B98A55", "grad_ang": "2700000", "dark": "0",
+    },
+    # 暗夜：深蓝黑 + 亮蓝，发布会/技术分享的深色版
+    "暗夜": {
+        "bg": "0D1320", "title": "EEF2FA", "body": "C7D0DF", "accent": "6EA8FF",
+        "surface": "182234", "accent2": "F5B565", "muted": "96A3B8", "line": "27344A",
+        "grad_start": "0A1120", "grad_end": "234A8E", "grad_ang": "2700000", "dark": "1",
+    },
+    # 赤金：深红 → 朱红，金色做次强调，比「党政红」更浓烈，适合年会/动员
+    "赤金": {
+        "bg": "FDF7F2", "title": "3A120E", "body": "4A2E28", "accent": "B3261E",
+        "surface": "FFFFFF", "accent2": "C99A3D", "muted": "7C655B", "line": "EBD9CD",
+        "grad_start": "7A1512", "grad_end": "D0452E", "grad_ang": "2700000", "dark": "0",
+    },
 }
 
 #: 主题的口语写法。
@@ -271,6 +340,26 @@ _THEME_ALIASES: dict[str, str] = {
     "学术风": "学术",
     "绿": "学术",
     "青色": "学术",
+    "aurora": "极光",
+    "极光蓝": "极光",
+    "ocean": "海盐",
+    "海蓝": "海盐",
+    "forest": "松林",
+    "森林": "松林",
+    "sunset": "暮霞",
+    "晚霞": "暮霞",
+    "berry": "莓紫",
+    "紫色": "莓紫",
+    "紫": "莓紫",
+    "lavender": "莓紫",
+    "sand": "暖砂",
+    "米色": "暖砂",
+    "藏蓝": "暖砂",
+    "midnight": "暗夜",
+    "暗夜蓝": "暗夜",
+    "黑金": "暗夜",
+    "crimson": "赤金",
+    "gold": "赤金",
 }
 
 

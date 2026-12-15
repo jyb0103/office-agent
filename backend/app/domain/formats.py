@@ -112,8 +112,8 @@ FORMATS: tuple[FormatSpec, ...] = (
         _XLSX_TYPE,
         "xlsx_utils",
         "read_report/sheet_records/write_grid/write_table/render_table/append_records/group_sum",
-        "表格体检、读写与分组汇总；课表/排班这类二维表用 write_grid（按行列摆格子），"
-        "不要现场拼 openpyxl 样式对象",
+        "表格体检、读写与分组汇总；课表/排班这类二维表用 write_grid（按行列摆格子）。"
+        "doc.generate_report 的 xlsx 走按内容分表的设计引擎：## 做工作表名、自动表头/状态色/数值格式/合计行，theme 选配色",
         ooxml_root="xl/",
         display="Excel 表格",
     ),
@@ -124,7 +124,8 @@ FORMATS: tuple[FormatSpec, ...] = (
         _PPTX_TYPE,
         "pptx_utils",
         "read_report/extract_slides/deck_text/write_deck/backup",
-        "按页读要点、按页生成幻灯片；一页最多六条要点，宁可多一页",
+        "按页读要点、按页生成幻灯片；write_deck 支持 cover/section/cards/kpi/two_col/table/quote/statement/toc/closing 多版式与 theme 配色"
+        "（新版：版式名放在每页 layout 字段）；纯表格页传 table（header+rows）出原生表格；一页最多六条要点或六行表",
         ooxml_root="ppt/",
         display="PPT 演示文稿",
     ),

@@ -40,8 +40,9 @@ export function IconLogo({ size = 20, ...props }: IconProps) {
     <svg width={size} height={size} viewBox="0 0 512 512" fill="none" aria-hidden {...props}>
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="0.85" y2="1">
-          <stop offset="0%" stopColor="#2d5aa9" />
-          <stop offset="100%" stopColor="#4d7fd6" />
+          <stop offset="0%" stopColor="var(--oa-logo-stop-1, #3159d8)" />
+          <stop offset="58%" stopColor="var(--oa-logo-stop-2, #2f8ecb)" />
+          <stop offset="100%" stopColor="var(--oa-logo-stop-3, #2ba6c0)" />
         </linearGradient>
       </defs>
       <rect width="512" height="512" rx="112" fill={`url(#${gradientId})`} />

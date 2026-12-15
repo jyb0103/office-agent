@@ -90,7 +90,7 @@ describe('IconLogo 品牌图形', () => {
     // 直接复用 512 的 viewBox，改图标时两边不会走偏
     expect(svg.getAttribute('viewBox')).toBe('0 0 512 512');
     expect(svg.getAttribute('stroke')).toBeNull();
-    // 底板是品牌渐变（品牌蓝 → 亮一档的蓝），星形是白色描边，不再是深墨文档
+    // 底板是品牌渐变（云岫靛蓝 → 云青蓝 → 云青；深色由 CSS 变量切换成压暗版）
     const rect = svg.querySelector('rect');
     const fill = rect?.getAttribute('fill') ?? '';
     expect(fill).toMatch(/^url\(#oa-logo-\w+\)$/);
@@ -99,7 +99,11 @@ describe('IconLogo 品牌图形', () => {
     const stops = [...(gradient?.querySelectorAll('stop') ?? [])].map((stop) =>
       stop.getAttribute('stop-color'),
     );
-    expect(stops).toEqual(['#2d5aa9', '#4d7fd6']);
+    expect(stops).toEqual([
+      'var(--oa-logo-stop-1, #3159d8)',
+      'var(--oa-logo-stop-2, #2f8ecb)',
+      'var(--oa-logo-stop-3, #2ba6c0)',
+    ]);
     const group = svg.querySelector('g');
     expect(group?.getAttribute('stroke')).toBe('#ffffff');
     expect(group?.querySelectorAll('path')).toHaveLength(2);

@@ -490,8 +490,12 @@ def _append_items_or_paragraphs(blocks: list[Block], items: list[str]) -> None:
     )
 
 
-def parse_markdown(text: str) -> list[Block]:
+def parse_markdown(text: str, *, keep_bullets: bool = False) -> list[Block]:
     """把 Markdown 切成块。
+
+    `keep_bullets=True` 时 `- ` 条目保留为 `bullet` 块（PPT / Excel 版式需要知道
+    「这是一组并列要点」才能排成卡片 / 条目）；默认 False 与 Word 口径一致——
+    无序列表落成普通段落，只有有序条目保留序号。
 
     只认「写文档真会用到的」那几样：标题、段落、有序/无序列表、表格、引用、
     分隔线、代码块。不追求完整 Markdown 兼容——多认一种就等于多一种模型能写、
@@ -584,7 +588,10 @@ def parse_markdown(text: str) -> list[Block]:
                 else:
                     break
                 index += 1
-            _append_items_or_paragraphs(blocks, items)
+            if keep_bullets:
+                blocks.append(Block("bullet", items=[_strip_bullet_prefix(i) for i in items if i.strip()]))
+            else:
+                _append_items_or_paragraphs(blocks, items)
             continue
 
         numbered = _NUMBER_LINE.match(line)

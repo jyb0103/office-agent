@@ -14,6 +14,14 @@ stars: 33844
 
 > 开源来源：iOfficeAI/OfficeCLI（Apache-2.0，★ 33,844）。正文来自上游 `skills/officecli-xlsx/SKILL.md`。
 > 本项目没有安装 `officecli` 时，不要停在“装不上”：改用现有 `doc.generate_report`、`code.run_python` + python-docx/openpyxl/python-pptx 走等价路径；缺 CLI 不能伪造成稿。
+>
+> **Office-Agent 当前引擎（做 Excel 优先按这段写，不要照搬下面的 officecli 安装步骤）**
+> `doc.generate_report(format="xlsx")` 会把 `body` 里每个 `##` 当成一份内容：带表格的小节生成一张以它命名的数据工作表
+> （小节标题做页头，表前说明留在同页表格上方）；纯文字小节收进「概览 / 报告」页；两张以上数据表自动生成「概览」页做本册导航。
+> `##` 就写成业务名（如「退款明细」「下周排期」「核心指标」），列名写成业务字段（金额 / 占比 / 状态 / 负责人 / 截止日期），
+> 数字写纯数值，状态写 已完成 / 进行中 / 阻塞 / 待办——引擎会自动转数值、套金额与百分比格式、状态上色、能求和列加 `=SUM()` 合计公式。
+> 配色用 `theme`（与 PPT 共用）：极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 商务蓝 / 极简 / 深色 / 党政红 / 赤金 / 学术。
+> 下面关于列宽、数字格式、冻结表头、打印版式的规范同样适用。
 
 # OfficeCLI XLSX Skill
 

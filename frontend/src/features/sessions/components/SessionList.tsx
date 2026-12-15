@@ -434,9 +434,9 @@ export function SessionList({
   /* ---------------------------------------------------------------- 收起态 */
   if (collapsed) {
     return (
-      <aside className="window-inset-top relative flex h-full w-[3.25rem] shrink-0 flex-col items-center gap-1 overflow-visible rounded-panel border border-line bg-surface pt-2 pb-2 shadow-panel">
+      <aside className="oa-panel window-inset-top relative flex h-full w-[3.25rem] shrink-0 flex-col items-center gap-1 overflow-visible rounded-panel border border-line pt-2 pb-2 shadow-panel">
         <div className="mb-1 flex h-8 w-8 items-center justify-center">
-          <IconLogo size={19} />
+          <IconLogo size={19} className="oa-logo" />
         </div>
 
         <RailItem icon={IconPlus} label="新建会话" onHover={setFlyout} onClick={onNew} />
@@ -495,7 +495,7 @@ export function SessionList({
    */
   return (
     <aside
-      className="rail-shell window-inset-top flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line bg-surface shadow-panel"
+      className="oa-panel rail-shell window-inset-top flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel"
       style={railMetricVars(railMetrics) as CSSProperties}
     >
       {/* 展开态也把身份卡固定在面板最底部，不跟着会话列表一起滚走。 */}
@@ -518,7 +518,7 @@ export function SessionList({
             className="flex items-center gap-2 px-[10px]"
             style={{ height: 'var(--rail-brand-h)' }}
           >
-            <IconLogo size={18} className="shrink-0" />
+            <IconLogo size={18} className="oa-logo shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="truncate text-mini leading-tight font-semibold text-ink">
                 Office Agent
@@ -539,10 +539,10 @@ export function SessionList({
             <button
               type="button"
               onClick={onNew}
-              className="hover-lift-rail flex w-full items-center gap-2 rounded-control px-2 text-left text-mini font-semibold text-ink transition-colors hover:bg-surface-hover"
+              className="oa-new-chat hover-lift-rail flex w-full items-center gap-2 rounded-control px-2 text-left text-mini font-semibold transition-colors"
               style={{ height: 'var(--rail-new-h)' }}
             >
-              <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-line-strong text-ink-soft">
+              <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-white/35 text-white/95">
                 <IconPlus size={11} />
               </span>
               新建会话

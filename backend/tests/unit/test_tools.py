@@ -422,6 +422,125 @@ def test_body_markdown_decides_the_structure(tmp_path: Path):
     assert not any("关键数据" in text for text in texts)
 
 
+def test_body_markdown_drives_every_output_format(tmp_path: Path):
+    """body 是同一份，txt/pdf/xlsx/pptx 不能各自退回素材骨架。
+
+    2026-12-15 的缺口：docx 认 body，其余格式只认素材抽出来的 sections，
+    模型写的正文和表格在 PDF / Excel / PPT / txt 里直接消失。
+    """
+    body = (
+        "## 一句话结论\n这周的活干完了。\n\n"
+        "## 进度\n\n| 事项 | 结果 |\n|---|---|\n| 联调 | 完成 |\n\n"
+        "## 风险与问题\n1. 接口总数未提供。\n"
+    )
+
+    ctx = _doc_context(tmp_path / "txt", ESSAY, ["随笔.docx"])
+    (tmp_path / "txt").mkdir(parents=True, exist_ok=True)
+    txt = generate_report(ctx, body=body, format="txt")
+    text = Path(txt["path"]).read_text(encoding="utf-8")
+    assert "【进度】" in text
+    assert "联调 | 完成" in text
+    assert "退款率复盘" not in text
+
+    from app.services import pdf_utils
+
+    ctx = _doc_context(tmp_path / "pdf", ESSAY, ["随笔.docx"])
+    (tmp_path / "pdf").mkdir(parents=True, exist_ok=True)
+    pdf = generate_report(ctx, body=body, format="pdf")
+    pages = pdf_utils.extract_pages(pdf["path"])
+    pdf_text = "\n".join(page["text"] for page in pages)
+    assert "进度" in pdf_text
+    assert "联调" in pdf_text and "完成" in pdf_text
+
+    from openpyxl import load_workbook
+
+    ctx = _doc_context(tmp_path / "xlsx", ESSAY, ["随笔.docx"])
+    (tmp_path / "xlsx").mkdir(parents=True, exist_ok=True)
+    xlsx = generate_report(ctx, body=body, format="xlsx")
+    workbook = load_workbook(xlsx["path"])
+    assert "概览" in workbook.sheetnames
+    assert "进度" in workbook.sheetnames
+    sheet = workbook["进度"]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows(min_row=1, max_row=14, max_col=2)]
+    assert ["事项", "结果"] in rows
+    assert ["联调", "完成"] in rows
+
+    from app.services import pptx_utils
+
+    ctx = _doc_context(tmp_path / "pptx", ESSAY, ["随笔.docx"])
+    (tmp_path / "pptx").mkdir(parents=True, exist_ok=True)
+    pptx = generate_report(ctx, body=body, format="pptx")
+    pages = pptx_utils.extract_slides(pptx["path"])
+    titles = [page["title"] for page in pages]
+    assert "进度" in titles
+    flat = " ".join(item for page in pages for item in page["bullets"])
+    assert "事项 | 结果" in flat and "联调 | 完成" in flat
+    assert "事项：联调" not in flat
+
+
+def test_pptx_can_be_made_from_prompt_only_with_layout_hints(tmp_path: Path):
+    """用户只给一段需求、没有上传素材时，也能按 body 的版式提示从零做一份 PPT。"""
+    from app.services import pptx_utils
+
+    ctx = _doc_context(tmp_path, "", [])
+    body = (
+        "## 本周三件事 {cards}\n"
+        "- **联调完成**：登录与订单接口通过回归\n"
+        "- **转化回升**：新客首单转化提升到 34%\n"
+        "- **风险收敛**：支付回调超时已进入灰度\n\n"
+        "## 核心数据 {kpi}\n- 87% 接口联调完成率\n- +12% 新客转化环比\n\n"
+        "## 当前进度\n| 事项 | 状态 |\n|---|---|\n| 登录联调 | 已完成 |\n"
+    )
+    res = generate_report(ctx, title="产品周会进展", subtitle="第 51 周", body=body, format="pptx", theme="极光")
+    pages = pptx_utils.extract_slides(res["path"])
+    titles = [page["title"] for page in pages]
+    assert titles[0] == "产品周会进展"
+    assert "本周三件事" in titles and "核心数据" in titles and "当前进度" in titles
+    flat = " ".join(item for page in pages for item in page["bullets"])
+    assert "87%" in flat and "登录联调 | 已完成" in flat
+    # 卡片页不会把「**短标题**：说明」原样留着 **
+    assert "**" not in flat
+
+
+def test_xlsx_from_prompt_splits_sheets_by_intent(tmp_path: Path):
+    """Excel 按 `##` 的业务名拆工作表：概览导航 + 排期 + 指标，并自动套格式。"""
+    from openpyxl import load_workbook
+
+    ctx = _doc_context(tmp_path, "", [])
+    body = (
+        "本周三条主线按期交付。\n"
+        "- **联调**：登录与订单接口通过回归\n\n"
+        "## 下周排期\n\n"
+        "| 事项 | 负责人 | 状态 | 截止日期 | 工作量 |\n"
+        "|---|---|---|---|---|\n"
+        "| 支付回调重试 | 敬一博 | 进行中 | 2026-12-21 | 2 |\n"
+        "| 灰度验收 | 王敏 | 待办 | 2026-12-23 | 1 |\n\n"
+        "## 核心指标\n\n"
+        "| 指标 | 本周 | 上周 | 环比 |\n"
+        "|---|---|---|---|\n"
+        "| 新客首单转化率 | 34.0% | 30.4% | 11.8% |\n"
+        "| 接口联调完成率 | 87.0% | 72.0% | 15.0% |\n"
+    )
+    res = generate_report(ctx, title="产品周会进展", subtitle="第 51 周", body=body, format="xlsx", theme="海盐")
+    workbook = load_workbook(res["path"])
+    assert workbook.sheetnames == ["概览", "下周排期", "核心指标"]
+
+    schedule = workbook["下周排期"]
+    rows = [[cell.value for cell in row] for row in schedule.iter_rows(min_row=1, max_row=16, max_col=5)]
+    assert ["事项", "负责人", "状态", "截止日期", "工作量"] in rows
+    assert ["支付回调重试", "敬一博", "进行中", "2026-12-21", 2] in rows
+    # 能求和的列有合计公式；状态列上了语义底色
+    assert any(isinstance(value, str) and value.startswith("=SUM(") for row in rows for value in row)
+    status_cells = [cell for row in schedule.iter_rows(max_col=5) for cell in row if cell.value == "待办"]
+    assert status_cells and status_cells[0].fill.fgColor.rgb.endswith("FFF4E2")
+
+    metrics = workbook["核心指标"]
+    cells = [cell for row in metrics.iter_rows(max_col=4) for cell in row if cell.value == "34.0%"]
+    assert cells or any(
+        cell.number_format.endswith("%") for row in metrics.iter_rows(max_col=4) for cell in row
+    )
+
+
 def test_artifact_filename_carries_source_name(tmp_path: Path):
     """文件名以素材名打头：同一天生成两份摘要，靠名字就能分清哪份对哪份。"""
     first = generate_report(_doc_context(tmp_path, ESSAY, ["随笔.docx"]), template="summary")

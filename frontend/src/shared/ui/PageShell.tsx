@@ -50,16 +50,16 @@ export function PageShell({
   return (
     /* 独立窗口里给窗口按钮让位：外壳底色顶到窗口最上沿，不留浏览器画的标题栏
        （网页态 --titlebar-h 是 0，样式与之前完全一致） */
-    <div className="flex h-dvh flex-col bg-canvas" style={{ paddingTop: 'var(--titlebar-h, 0px)' }}>
+    <div className="oa-canvas flex h-dvh flex-col" style={{ paddingTop: 'var(--titlebar-h, 0px)' }}>
       {/* 顶栏与页面同色（bg-canvas，不再铺一层 surface）：
           标题栏区、顶栏、内容区连成一片，翻页时窗口上方不会出现「亮一档的横条」。
           分隔交给下面这条 1px 描边，层级仍看得出来，但没有色块拼接的割裂感。
           高度 47px → 56px：页面标题从 12.6px 提到 16px 之后，47px 的顶栏
           装不下它，标题被挤得贴边；抬到 56px 才给得起标题的呼吸。 */}
-      <header className="relative flex h-14 shrink-0 items-center gap-2.5 border-b border-line bg-canvas px-5">
+      <header className="oa-topbar relative flex h-14 shrink-0 items-center gap-2.5 border-b border-line px-5">
         <Tooltip label="回到工作台" side="bottom">
           <Link to="/" viewTransition className="flex shrink-0 items-center gap-2">
-            <IconLogo size={21} />
+            <IconLogo size={21} className="oa-logo" />
             {/* 窄屏只留图标：品牌名 + 页面标题 + 右侧动作按钮在 390 下会把顶栏挤出屏幕 */}
             <span className="hidden text-regular font-semibold text-ink sm:inline">
               Office Agent
