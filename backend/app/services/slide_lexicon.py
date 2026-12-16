@@ -93,6 +93,10 @@ SLIDE_LAYOUTS: dict[str, dict[str, object]] = {
     "quote": {"bullets": 1, "align": "center", "hero": True},
     # 结论 / 收尾：一行结论 + 要他做的一件事
     "closing": {"bullets": 3, "align": "left", "hero": True},
+    # 图文页：一张实拍/截图 + 图注，可配 3–4 条解读；无文字时整页大图
+    "image": {"bullets": 4, "align": "left", "hero": False},
+    # 图表页：第一列是分类，其余数值列做原生柱/折线/饼图
+    "chart": {"bullets": 3, "align": "left", "hero": False},
 }
 
 #: 版式的口语写法。模型和用户会写「封面页」「目录页」「分节页」「对比页」。
@@ -176,6 +180,23 @@ SLIDE_TYPES: dict[str, str] = {
     "q&a": "closing",
     "thanks": "closing",
     "thankyou": "closing",
+    "image": "image",
+    "picture": "image",
+    "photo": "image",
+    "figure": "image",
+    "图片": "image",
+    "图片页": "image",
+    "图文": "image",
+    "图文页": "image",
+    "实拍": "image",
+    "chart": "chart",
+    "graph": "chart",
+    "图表": "chart",
+    "统计图": "chart",
+    "走势图": "chart",
+    "柱状图": "chart",
+    "折线图": "chart",
+    "饼图": "chart",
 }
 
 
@@ -228,81 +249,81 @@ MAX_TITLE_CHARS = 22
 THEMES: dict[str, dict[str, str]] = {
     # 商务蓝：最稳，不需要选的时候用它
     "商务蓝": {
-        "bg": "F6F8FC", "title": "16294A", "body": "33415A", "accent": "2D5AA9",
-        "surface": "FFFFFF", "accent2": "4D7FD6", "muted": "5D6B82", "line": "D7DEEA",
-        "grad_start": "16294A", "grad_end": "2F5DA8", "grad_ang": "2700000", "dark": "0",
+        "bg": "F7F9FC", "title": "13233F", "body": "33415A", "accent": "2B5CA8",
+        "surface": "FFFFFF", "tint": "EAF0F8", "accent2": "5C85C6", "muted": "5D6B82",
+        "line": "D8E0EC", "grad_start": "14294A", "grad_end": "2F5F9E", "grad_ang": "2700000", "dark": "0",
     },
     # 极简黑白：报告、评审，不想让颜色抢话
     "极简": {
         "bg": "FBFBFD", "title": "111418", "body": "3F444B", "accent": "1F2937",
-        "surface": "FFFFFF", "accent2": "6B7280", "muted": "6B7280", "line": "E3E6EB",
-        "grad_start": "1C2530", "grad_end": "475569", "grad_ang": "2700000", "dark": "0",
+        "surface": "FFFFFF", "tint": "F1F4F8", "accent2": "64748B", "muted": "6B7280",
+        "line": "E3E6EB", "grad_start": "1C2530", "grad_end": "475569", "grad_ang": "2700000", "dark": "0",
     },
     # 科技深色：产品发布、技术分享
     "深色": {
-        "bg": "0F1723", "title": "F3F6FB", "body": "D2D9E4", "accent": "22D3EE",
-        "surface": "1A2434", "accent2": "818CF8", "muted": "9AA7BA", "line": "2B384C",
-        "grad_start": "0B1320", "grad_end": "1E3A5F", "grad_ang": "2700000", "dark": "1",
+        "bg": "0B1220", "title": "F5F8FD", "body": "D2DBE8", "accent": "38BDF8",
+        "surface": "152033", "tint": "1B2A41", "accent2": "818CF8", "muted": "9AA8BD",
+        "line": "2A3850", "grad_start": "08101D", "grad_end": "1C3C62", "grad_ang": "2700000", "dark": "1",
     },
     # 党政红：党建、政务汇报
     "党政红": {
         "bg": "FCF8F5", "title": "7A1616", "body": "3A2A26", "accent": "B3261E",
-        "surface": "FFFFFF", "accent2": "C99A3D", "muted": "7A6258", "line": "E8DAD0",
-        "grad_start": "6E1212", "grad_end": "B72A21", "grad_ang": "2700000", "dark": "0",
+        "surface": "FFFFFF", "tint": "F8ECE8", "accent2": "C0953F", "muted": "7A6258",
+        "line": "E8DAD0", "grad_start": "6E1212", "grad_end": "B72A21", "grad_ang": "2700000", "dark": "0",
     },
     # 学术灰绿：论文答辩、研究报告
     "学术": {
-        "bg": "F7F9F7", "title": "1D2E28", "body": "394A43", "accent": "2F6F5E",
-        "surface": "FFFFFF", "accent2": "8A6A3C", "muted": "5F6F68", "line": "D9E2DD",
-        "grad_start": "1E4037", "grad_end": "3F7D6A", "grad_ang": "2700000", "dark": "0",
+        "bg": "F7F9F7", "title": "1D2E28", "body": "394A43", "accent": "2C6B5A",
+        "surface": "FFFFFF", "tint": "EAF2ED", "accent2": "87683C", "muted": "5F6F68",
+        "line": "D9E2DD", "grad_start": "1E4037", "grad_end": "3F7D6A", "grad_ang": "2700000", "dark": "0",
     },
     # 极光：藏蓝 → 靛蓝 → 青绿（color5 默认色的那类冷色渐变）
     "极光": {
-        "bg": "F4F7FB", "title": "0E1B2E", "body": "31415A", "accent": "2F6FE4",
-        "surface": "FFFFFF", "accent2": "18A7A0", "muted": "5C6B83", "line": "D6DFEC",
-        "grad_start": "13276B", "grad_end": "2B8FA8", "grad_ang": "2700000", "dark": "0",
+        "bg": "F4F7FC", "title": "0C1B31", "body": "30425B", "accent": "2D6BE0",
+        "surface": "FFFFFF", "tint": "E9F1FC", "accent2": "19A7A0", "muted": "5D6C84",
+        "line": "D7E0ED", "grad_start": "122766", "grad_end": "2B8FA8", "grad_ang": "2700000", "dark": "0",
     },
     # 海盐：深海蓝 → 青蓝，清透，适合产品/技术方案
     "海盐": {
-        "bg": "F3F9FB", "title": "0C2A36", "body": "2D4753", "accent": "0E7C99",
-        "surface": "FFFFFF", "accent2": "F2994A", "muted": "5A707C", "line": "D3E2E8",
-        "grad_start": "0E3F66", "grad_end": "2FA9BC", "grad_ang": "2700000", "dark": "0",
+        "bg": "F4FAFB", "title": "0B2835", "body": "2C4653", "accent": "0D7D9A",
+        "surface": "FFFFFF", "tint": "E5F3F6", "accent2": "E8954A", "muted": "5A707C",
+        "line": "D4E3E9", "grad_start": "0E3F66", "grad_end": "2FA9BC", "grad_ang": "2700000", "dark": "0",
     },
     # 松林：墨绿 → 薄荷，off-white 底，配一点陶土橙做次强调
     "松林": {
-        "bg": "F5F8F2", "title": "123026", "body": "32473C", "accent": "1F7A5C",
-        "surface": "FFFFFF", "accent2": "DE6E4B", "muted": "5E7167", "line": "D8E2D6",
-        "grad_start": "123F35", "grad_end": "2F8E6C", "grad_ang": "2700000", "dark": "0",
+        "bg": "F6F9F3", "title": "123026", "body": "31473C", "accent": "1F7A5C",
+        "surface": "FFFFFF", "tint": "EAF4EE", "accent2": "C96A45", "muted": "5E7167",
+        "line": "D8E3D8", "grad_start": "123F35", "grad_end": "2F8E6C", "grad_ang": "2700000", "dark": "0",
     },
     # 暮霞：橙红 → 紫（grabient 上的 vivid orange/pink/purple 组合），暖底
     "暮霞": {
-        "bg": "FFF8F4", "title": "2B1B2F", "body": "4A3A44", "accent": "DE553D",
-        "surface": "FFFFFF", "accent2": "7C4DDC", "muted": "7A6A72", "line": "ECDCD4",
-        "grad_start": "E2553D", "grad_end": "6D42C7", "grad_ang": "2700000", "dark": "0",
+        "bg": "FFF8F4", "title": "2B1B2F", "body": "4A3A44", "accent": "D9553D",
+        "surface": "FFFFFF", "tint": "FCECE5", "accent2": "7448CF", "muted": "7A6A72",
+        "line": "EDDDD5", "grad_start": "E2553D", "grad_end": "6D42C7", "grad_ang": "2700000", "dark": "0",
     },
     # 莓紫：深紫 → 薰衣草，适合创意／营销／复盘
     "莓紫": {
-        "bg": "F8F5FC", "title": "231733", "body": "413454", "accent": "6D3BB5",
-        "surface": "FFFFFF", "accent2": "C2559A", "muted": "6F6482", "line": "E2D8EE",
-        "grad_start": "2F1A63", "grad_end": "9B62DC", "grad_ang": "2700000", "dark": "0",
+        "bg": "F8F5FC", "title": "231733", "body": "413454", "accent": "6C3BB4",
+        "surface": "FFFFFF", "tint": "F1E9F9", "accent2": "BC5698", "muted": "6F6482",
+        "line": "E3D9EE", "grad_start": "2F1A63", "grad_end": "9B62DC", "grad_ang": "2700000", "dark": "0",
     },
     # 暖砂：藏蓝 + 米金，report 感强，适合总结汇报
     "暖砂": {
-        "bg": "FAF6EF", "title": "1C2434", "body": "414A5A", "accent": "23406E",
-        "surface": "FFFFFF", "accent2": "C08A4B", "muted": "6F6A60", "line": "E6DDCE",
-        "grad_start": "1F3557", "grad_end": "B98A55", "grad_ang": "2700000", "dark": "0",
+        "bg": "FAF6EF", "title": "1C2434", "body": "414A5A", "accent": "274470",
+        "surface": "FFFFFF", "tint": "F2ECE0", "accent2": "B98548", "muted": "6F6A60",
+        "line": "E7DED0", "grad_start": "1F3557", "grad_end": "B98A55", "grad_ang": "2700000", "dark": "0",
     },
     # 暗夜：深蓝黑 + 亮蓝，发布会/技术分享的深色版
     "暗夜": {
-        "bg": "0D1320", "title": "EEF2FA", "body": "C7D0DF", "accent": "6EA8FF",
-        "surface": "182234", "accent2": "F5B565", "muted": "96A3B8", "line": "27344A",
-        "grad_start": "0A1120", "grad_end": "234A8E", "grad_ang": "2700000", "dark": "1",
+        "bg": "0B111D", "title": "EFF3FA", "body": "C8D1E0", "accent": "67A6FF",
+        "surface": "141F31", "tint": "1A2A42", "accent2": "F0B264", "muted": "93A2B8",
+        "line": "26354C", "grad_start": "070D19", "grad_end": "203F79", "grad_ang": "2700000", "dark": "1",
     },
     # 赤金：深红 → 朱红，金色做次强调，比「党政红」更浓烈，适合年会/动员
     "赤金": {
         "bg": "FDF7F2", "title": "3A120E", "body": "4A2E28", "accent": "B3261E",
-        "surface": "FFFFFF", "accent2": "C99A3D", "muted": "7C655B", "line": "EBD9CD",
-        "grad_start": "7A1512", "grad_end": "D0452E", "grad_ang": "2700000", "dark": "0",
+        "surface": "FFFFFF", "tint": "F9ECE3", "accent2": "C0913C", "muted": "7C655B",
+        "line": "EBD9CD", "grad_start": "7A1512", "grad_end": "D0452E", "grad_ang": "2700000", "dark": "0",
     },
 }
 

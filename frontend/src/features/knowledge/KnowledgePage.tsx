@@ -102,33 +102,10 @@ function PackCard({
      优先展示国内来源；有国内来源时不必再提醒，反之才提示。 */
   const cnSource = pack.sources.find((item2) => item2.origin === 'cn');
   const showOriginHint = !cnSource && source?.origin === 'global';
-  /* 悬停时给一张「章节目录」浮层：卡片上只放得下摘要，读者想知道这份包讲几章、
-     从哪开始，不用先点开。气泡跟着光标落在右下方（不遮卡片本身的内容）。 */
-  const chapterHint = (
-    <span className="block">
-      <span className="block font-medium text-tooltip-ink">本包含 {pack.sections.length} 章</span>
-      <span className="mt-1 block space-y-0.5">
-        {pack.sections.slice(0, 4).map((section, index) => (
-          <span key={section.id} className="block">
-            {String(index + 1).padStart(2, '0')} {section.heading}
-          </span>
-        ))}
-        {pack.sections.length > 4 ? (
-          <span className="block text-faint">另有 {pack.sections.length - 4} 章，点开看全文</span>
-        ) : null}
-      </span>
-    </span>
-  );
+  /* R54：卡片 hover 的「本包含 N 章」章节浮层按用户要求去掉（不好看）。
+     卡片本身保留左侧领域色发光条 hover 效果。 */
   return (
-    <Tooltip
-      content={chapterHint}
-      delayMs={450}
-      radius="panel"
-      followPointer
-      suppressOn="a, button"
-      className="block"
-    >
-      <div
+    <div
       role="button"
       tabIndex={0}
       aria-label={`查看知识包 ${pack.title}`}
@@ -264,7 +241,6 @@ function PackCard({
         ) : null}
       </div>
     </div>
-    </Tooltip>
   );
 }
 
@@ -386,7 +362,7 @@ function DomainNav({
   return (
     <div
       ref={navRef}
-      className="rise-in flex max-h-[34rem] flex-col overflow-hidden rounded-card border border-line bg-surface px-4 py-3.5 shadow-card"
+      className="oa-glass rise-in flex max-h-[34rem] flex-col overflow-hidden rounded-card border border-line bg-surface px-4 py-3.5 shadow-card"
     >
       {showTitle ? <SectionLabel>按领域翻</SectionLabel> : null}
       <p className={`text-note text-faint ${showTitle ? 'mt-1' : ''}`}>选一个领域，再选细分类</p>
@@ -538,6 +514,7 @@ export function KnowledgePage() {
       title="知识库"
       description="面向企业文档办公与论文写作的专题知识库：搜一个词就能命中章节、来源与可下载清单。"
     >
+      <div className="kb-canvas">
       {/* 页面级总概括框：整页最顶上、铺满一整栏，描边走 summary-frame 的彩色渐变。
           原来那条 1px 顶边渐变线换掉了——它只在顶边有一道，浅色下几乎看不见。 */}
       <Card className="summary-frame mb-5 px-4 py-3.5">
@@ -703,6 +680,7 @@ export function KnowledgePage() {
           onClose={() => setSelected(null)}
         />
       ) : null}
+      </div>
     </PageShell>
   );
 }

@@ -22,6 +22,14 @@ def _grid() -> list[list[object]]:
     ]
 
 
+def test_sheet_default_style_centers_numbers_with_black_hair_borders() -> None:
+    """Excel 默认版式：数字居中，内外框线统一正常黑色细线。"""
+    assert sheet_lexicon.BORDERS["细"] == ("hair", "FF000000")
+    assert sheet_lexicon.BORDERS["中"] == ("thin", "FF000000")
+    assert sheet_render.preset_of("default").number_align == "center"
+    assert sheet_render.preset_of("compact").number_align == "center"
+
+
 def test_write_grid_keeps_every_cell_in_its_own_column(tmp_path: Path) -> None:
     """空格子必须占位：周三有课、周五没课，不能被挤到前一列。"""
     out = tmp_path / "课表.xlsx"
@@ -50,11 +58,11 @@ def test_write_grid_applies_grid_preset_style(tmp_path: Path) -> None:
     cell = sheet["C2"]
     assert cell.alignment.horizontal == preset.body_align == "center"
     assert cell.alignment.wrap_text is True
-    assert cell.border.left.style == "thin"
+    assert cell.border.left.style == "hair"
     assert cell.font.name == sheet_lexicon.SHEET_FONTS["正文"]
     assert cell.font.sz == sheet_lexicon.SHEET_SIZES["正文"]
     assert sheet["A1"].font.bold is True
-    assert sheet["A1"].fill.fgColor.rgb.endswith(sheet_lexicon.HEADER_FILL)
+    assert (sheet["A1"].fill.fill_type or "none") == "none"
     assert sheet.row_dimensions[1].height == sheet_lexicon.ROW_HEIGHTS["表头"]
 
 
@@ -72,10 +80,10 @@ def test_write_grid_merges_and_borders_the_whole_block(tmp_path: Path) -> None:
     sheet_render.write_grid(out, rows, sheet="课表", preset="课表", merges=["A2:A3"])
     sheet = load_workbook(str(out)).active
     assert "A2:A3" in {str(item) for item in sheet.merged_cells.ranges}
-    assert sheet["A2"].border.bottom.style == "thin"
+    assert sheet["A2"].border.bottom.style == "hair"
     # 合并块的下边框还在（少了它，Excel 里这一格下面是敞口的）
-    assert sheet["A3"].border.bottom.style == "thin"
-    assert sheet["A3"].border.left.style == "thin"
+    assert sheet["A3"].border.bottom.style == "hair"
+    assert sheet["A3"].border.left.style == "hair"
     assert sheet["A3"].border.top.style is None
 
 

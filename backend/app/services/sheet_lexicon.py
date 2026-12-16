@@ -217,8 +217,8 @@ _WIDTH_KEYWORDS: dict[str, str] = {
     "链接": "链接",
 }
 
-#: 表头底纹（浅灰）与默认字体。表头不填色，打印出来和正文混成一片。
-HEADER_FILL = "EEF1F6"
+#: 白底黑字：表头不填色，只用加粗和细边框区分（值保留兼容旧调用）。
+HEADER_FILL = "FFFFFF"
 
 #: 建议的规模上限：超过就别再单表硬塞，拆 sheet 或拆文件。
 MAX_ROWS_HINT = 200_000
@@ -405,8 +405,8 @@ SHEET_SIZES: dict[str, float] = {
 #: 只画表头下压线（三线表）那档没单列：Excel 里没有横向表格线，读者滚动时
 #: 会串行，所以正式表格一律给全框线细线。
 BORDERS: dict[str, tuple[str, str]] = {
-    "细": ("thin", "B9C0CC"),
-    "中": ("medium", "8C96A5"),
+    "细": ("hair", "FF000000"),
+    "中": ("thin", "FF000000"),
     "无": ("", ""),
 }
 
@@ -420,8 +420,8 @@ ROW_HEIGHTS: dict[str, float] = {
     "密排": 16.0,
 }
 
-#: 表头文字颜色（比纯黑浅一档，屏幕上不刺眼、打印仍然是黑的）。
-HEADER_COLOR = "1F2937"
+#: 所有文字统一纯黑。
+HEADER_COLOR = "000000"
 
 # --------------------------------------------------------------------------- #
 # 七、版式预设：三档，跟 Word 的 report / gongwen / compact 一一对应
@@ -429,9 +429,8 @@ HEADER_COLOR = "1F2937"
 #: 预设名 → 版式参数。值写语义名，不写数字：`"表头"` 指的是 SHEET_SIZES 里那一档，
 #: 想整体调大就改 SHEET_SIZES，不用在这里逐个替换。
 #:
-#: - `default`：通用数据表（台账 / 明细 / 汇总）。表头浅灰加粗居中，数据区分行靠
-#:   框线不靠斑马纹（斑马纹一打印就是一片灰），文本左对齐、数字右对齐——数字不右
-#:   对齐就没法按位数比大小，这是表格最基本的一条。
+#: - `default`：通用数据表（台账 / 明细 / 汇总）。表头加粗居中、不填底色，数据区分行靠
+#:   黑色细框线不靠斑马纹（斑马纹一打印就是一片灰），文本左对齐、数字居中。
 #: - `grid`：二维网格（课表 / 排班 / 值班表）。行和列都是「标签 + 格子」，
 #:   内容居中、自动换行、行高给足；左右两边都冻住，否则往右翻不知道是哪一天。
 #: - `compact`：密排（几百行的核对清单、日志类）。字小、行矮、不筛选。
@@ -446,7 +445,7 @@ SHEET_PRESETS: dict[str, dict[str, object]] = {
         "header_color": HEADER_COLOR,
         "header_align": "center",
         "body_align": "left",
-        "number_align": "right",
+        "number_align": "center",
         "wrap": False,
         "freeze": "header",
         "filter": True,
@@ -490,7 +489,7 @@ SHEET_PRESETS: dict[str, dict[str, object]] = {
         "header_color": HEADER_COLOR,
         "header_align": "center",
         "body_align": "left",
-        "number_align": "right",
+        "number_align": "center",
         "wrap": False,
         "freeze": "header",
         "filter": False,

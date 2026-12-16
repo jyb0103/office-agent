@@ -172,6 +172,47 @@ def test_pptx_read_report_accepts_bytes(tmp_path: Path):
     assert report["titles"] == ["四季度复盘", "关键结论"]
 
 
+def test_pptx_rich_deck_contains_chart_image_notes_and_transitions(tmp_path: Path):
+    """PPT 原生图表、图片、演讲备注与切换动画都能真正写进 pptx。"""
+    from PIL import Image
+
+    img = tmp_path / "shot.png"
+    Image.new("RGB", (640, 360), (40, 80, 120)).save(img)
+    pages = [
+        {"layout": "cover", "title": "经营复盘", "subtitle": "2026 年 12 月"},
+        {
+            "layout": "chart",
+            "title": "近两月收入增长趋势",
+            "chart_type": "line",
+            "table": {"header": ["月份", "收入(万元)"], "rows": [["11月", "120"], ["12月", "135"]]},
+        },
+        {
+            "layout": "image",
+            "title": "新版主界面",
+            "image": {"path": str(img), "caption": "图 1：新版主界面"},
+        },
+        {"layout": "closing", "title": "谢谢"},
+    ]
+    path = tmp_path / "rich.pptx"
+    pptx_utils.write_deck(path, pages, title="经营复盘", theme="极光")
+    with zipfile.ZipFile(path) as archive:
+        names = set(archive.namelist())
+        assert any(n.startswith("ppt/charts/chart") and n.endswith(".xml") for n in names)
+        assert any(n.startswith("ppt/embeddings/") and n.endswith(".xlsx") for n in names)
+        assert any(n.startswith("ppt/media/image") for n in names)
+        assert "ppt/notesMasters/notesMaster1.xml" in names
+        assert any(n.startswith("ppt/notesSlides/notesSlide") and n.endswith(".xml") for n in names)
+        for index in range(1, 5):
+            slide_xml = archive.read(f"ppt/slides/slide{index}.xml").decode("utf-8")
+            assert "<p:transition" in slide_xml
+            rels = archive.read(f"ppt/slides/_rels/slide{index}.xml.rels").decode("utf-8")
+            assert "notesSlide" in rels
+            notes_xml = archive.read(f"ppt/notesSlides/notesSlide{index}.xml").decode("utf-8")
+            assert "<a:t>" in notes_xml
+    slides = pptx_utils.extract_slides(path)
+    assert [slide["title"] for slide in slides] == ["经营复盘", "近两月收入增长趋势", "新版主界面", "谢谢"]
+
+
 class _ArtifactRepo:
     def __init__(self) -> None:
         self.items: list[Artifact] = []

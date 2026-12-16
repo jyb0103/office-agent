@@ -446,6 +446,9 @@ _CN_SUBHEADING = re.compile(r"^[（(][一二三四五六七八九十]{1,3}[)）]
 _BULLET_LINE = re.compile(r"^([-*·•●○])\s+(.*)$")
 _NUMBER_LINE = re.compile(r"^(?:\(?(\d{1,2})[.)）、]|([一二三四五六七八九十]{1,3})[、.])\s+(.*)$")
 _HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
+#: Markdown 图片：`![图注](图片路径)`，可选引号标题。正文渲染（docx/pdf）忽略无字节
+#: 的远程/占位图，PPT 引擎会按路径读取本地图片做成图文页。
+_IMAGE_LINE = re.compile(r"^!\[([^\]]*)\]\(([^)\s]+)(?:\s+[\"']([^\"']*)[\"'])?\)\s*$")
 
 #: 句子已经收尾的标点。上一条以它结尾 → 下一行是新的一段，不是折行。
 _SENTENCE_END = tuple("。！？；!?;…”』」）)")
@@ -546,6 +549,13 @@ def parse_markdown(text: str, *, keep_bullets: bool = False) -> list[Block]:
 
         if re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", line):
             blocks.append(Block("rule"))
+            index += 1
+            continue
+
+        image = _IMAGE_LINE.match(line)
+        if image:
+            caption = (image.group(1) or "").strip() or (image.group(3) or "").strip()
+            blocks.append(Block("figure", text=image.group(2).strip(), caption=caption))
             index += 1
             continue
 

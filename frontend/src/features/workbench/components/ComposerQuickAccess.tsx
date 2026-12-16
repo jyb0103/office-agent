@@ -58,7 +58,7 @@ export function ComposerQuickAccess({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className={`flex h-7 max-w-[10rem] items-center gap-1 rounded-full border px-2 text-caption transition-colors ${
+        className={`wb-model-chip flex h-7 max-w-[10rem] items-center gap-1 rounded-full border px-2 text-caption transition-colors ${
           blocked
             ? 'border-warn-line bg-warn-soft text-warn'
             : open

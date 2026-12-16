@@ -48,7 +48,7 @@ export function RunSummaryCard({
   }, [autoHideMs, usage]);
 
   const shell =
-    'flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 py-1.5 text-mini transition-opacity duration-200';
+    'wb-credit flex flex-wrap items-center gap-x-2 gap-y-1 px-1.5 py-1.5 text-mini transition-opacity duration-200';
 
   if (!usage) {
     if (!model || gone) return null;

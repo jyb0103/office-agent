@@ -73,6 +73,7 @@ import { SkillImportGuide } from './components/SkillImportGuide';
 import { toolLabel } from './toolLabels';
 import { usePlugins } from './usePlugins';
 import { useSkills } from './useSkills';
+import { PLUGIN_ICONS, SKILL_ICONS, UniqueGlyph } from './skillIcons';
 import type { CatalogSkill, PromptPack, SkillItem } from './api';
 import type { PluginInfo } from './usePlugins';
 import type { ReactNode } from 'react';
@@ -80,7 +81,8 @@ import type { ReactNode } from 'react';
 // 340px 起：1280 宽下排三列（和参考的商店列表一致），再窄自动降到两列/一列
 // auto-rows-fr：所有行统一成最高那一行的高度——之前只有「行内」等高，
 // 第一行 175、后面几行 183，一眼就看得出不齐（r47i 那张红蓝框指的就是这个）。
-const GRID_CLASS = 'grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-2.5';
+const GRID_CLASS =
+  'grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(340px,1fr))] gap-2.5 2xl:grid-cols-3';
 const PAGE_SIZE = 12;
 
 /** 星标只做量级展示：33,844 读成 33.8k，卡片上不铺一串数字。 */
@@ -145,17 +147,22 @@ type StoreTab = 'plugins' | 'skills';
 function Glyph({
   icon,
   skillName,
+  pluginId,
   category,
   tone,
   size = 'md',
 }: {
   icon: string;
   skillName?: string;
+  /** 插件分组 id：查 PLUGIN_ICONS 拿这一组独有的图标（R54 一物一图标） */
+  pluginId?: string;
   category?: string;
   /** 插件用分组语义色；不传就按分类取色 */
   tone?: AccentTone;
   size?: 'md' | 'lg';
 }) {
+  // R54：每个技能 / 每组插件各用自己的独立图标；未登记的新导入项才回落旧 GLYPHS。
+  const uniqueMarkup = pluginId ? PLUGIN_ICONS[pluginId] : skillName ? SKILL_ICONS[skillName] : undefined;
   const GlyphIcon = (skillName ? SKILL_GLYPHS[skillName] : undefined) ?? GLYPHS[icon] ?? IconSparkle;
   const box = size === 'lg' ? 'h-12 w-12' : 'h-10 w-10';
   const glyphSize = size === 'lg' ? 22 : 18;
@@ -164,7 +171,7 @@ function Glyph({
     <span
       className={`grid shrink-0 place-items-center rounded-[10px] border transition-transform duration-200 group-hover:scale-[1.04] motion-reduce:transform-none ${box} ${style.tile}`}
     >
-      <GlyphIcon size={glyphSize} />
+      {uniqueMarkup ? <UniqueGlyph markup={uniqueMarkup} size={glyphSize} /> : <GlyphIcon size={glyphSize} />}
     </span>
   );
 }
@@ -193,6 +200,7 @@ const CARD_TIP_GUARD = "button, a, [role='switch'], [data-tip]";
 function StoreRow({
   icon,
   skillName,
+  pluginId,
   category,
   tone,
   title,
@@ -204,6 +212,7 @@ function StoreRow({
 }: {
   icon: string;
   skillName?: string;
+  pluginId?: string;
   category?: string;
   tone?: AccentTone;
   title: string;
@@ -232,7 +241,7 @@ function StoreRow({
           aria-hidden="true"
           className={`pointer-events-none absolute inset-y-3 left-0 w-[2px] rounded-r-full opacity-0 transition-opacity duration-200 group-hover:opacity-100 ${style.bar}`}
         />
-        <Glyph icon={icon} skillName={skillName} category={category} tone={tone} />
+        <Glyph icon={icon} skillName={skillName} pluginId={pluginId} category={category} tone={tone} />
         <div className="flex min-w-0 flex-1 flex-col self-stretch">
           {/* 动作槽固定 28px 高：按钮 / 开关 / 状态字高度不一，不固定就会把标题顶得高低不齐 */}
           <div className="flex h-7 items-center gap-2">
@@ -457,6 +466,7 @@ function PluginRow({
   return (
     <StoreRow
       icon={plugin.icon}
+      pluginId={plugin.id}
       tone={plugin.tone}
       title={plugin.title}
       description={plugin.summary}
@@ -959,60 +969,37 @@ export function SkillsPage() {
         </span>
       }
     >
+      {/* R54：整页套一层 .sk-canvas，概要条 / tab 下划线 / 分类 chips 的参考图样式统一收在 tokens.css */}
+      <div className="sk-canvas">
       {skills.notice ? (
         <p className="mb-3 rounded-control border border-brand-line bg-brand-soft px-3 py-1.5 text-caption text-brand-strong">
           {skills.notice}
         </p>
       ) : null}
 
-      {/* 页头总览：技能看「生效多少 / 占多少提示词」，插件看「几组 / 几个要确认」 */}
-      <section className="relative mb-4 flex flex-wrap items-stretch overflow-hidden rounded-card border border-line bg-surface">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-[linear-gradient(90deg,transparent,var(--color-brand-line),var(--color-line-strong),transparent)]"
-        />
-        {summaryStats.map((stat, index) => (
-          <div
-            key={stat.key}
-            className={`flex min-w-[9.5rem] flex-1 flex-col px-4 py-3 ${
-              index < summaryStats.length - 1 ? 'border-r border-line' : ''
-            }`}
-          >
-            <span className="flex items-center gap-1.5 text-[calc(10px*var(--font-scale))] font-medium tracking-wide text-faint">
-              <span
-                aria-hidden="true"
-                className={`h-1.5 w-1.5 rounded-full ${
-                  TONE_STYLES[stat.accent as keyof typeof TONE_STYLES].bar
-                }`}
-              />
+      {/* 页头总览：照搬 R43 参考稿——四列等分（末列 1.2 倍）、竖分隔线、蓝点小标签 + 大数字 + 灰色说明；
+          末列「内置规范包 9 段」与其它列同一基线，不再挂图标、不抢宽度 */}
+      <section className="sk-summary oa-glass mb-4">
+        {summaryStats.map((stat) => (
+          <div key={stat.key} className="sk-sum">
+            <span className="sk-sum-k">
+              <i aria-hidden="true" className="sk-dot" />
               {stat.key}
             </span>
-            <span className="mt-0.5 text-[calc(19px*var(--font-scale))] font-semibold tabular-nums text-ink">
+            <span className="sk-sum-v tabular-nums">
               <KpiNumber value={stat.raw} />
-              <span className="ml-1 text-[calc(10px*var(--font-scale))] font-normal text-muted">
-                {stat.unit}
-              </span>
+              <small>{stat.unit}</small>
             </span>
-            <span className="mt-0.5 text-[calc(10.5px*var(--font-scale))] text-faint">
-              {stat.note}
-            </span>
+            <span className="sk-sum-d">{stat.note}</span>
           </div>
         ))}
-        <div className="ml-auto flex min-w-[15rem] items-center gap-2 border-l border-line px-4 py-3">
-          <button
-            type="button"
-            onClick={() => setPacksOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-control text-mini font-medium text-ink-soft transition-colors hover:text-brand"
-          >
-            <IconBook size={14} className="text-brand" />
+        <div className="sk-sum sk-sum-pack">
+          <button type="button" onClick={() => setPacksOpen(true)} className="sk-sum-k sk-sum-packbtn">
+            <i aria-hidden="true" className="sk-dot" />
             内置规范包
-            <span className="rounded-full bg-brand-soft px-1.5 py-px text-[calc(10px*var(--font-scale))] tabular-nums text-brand">
-              {packs.length} 段
-            </span>
+            <span className="sk-sum-seg tabular-nums">{packs.length} 段</span>
           </button>
-          <span className="hidden text-[calc(10.5px*var(--font-scale))] text-faint xl:inline">
-            每轮按需取 1–2 段
-          </span>
+          <span className="sk-sum-d sk-sum-packd">每轮按需取 1–2 段</span>
         </div>
       </section>
 
@@ -1033,8 +1020,9 @@ export function SkillsPage() {
                 role="tab"
                 aria-selected={on}
                 onClick={() => switchTab(entry.key)}
-                className={`border-b-2 px-0.5 pb-2 text-regular font-semibold transition-colors ${
-                  on ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
+                data-on={on ? '1' : undefined}
+                className={`sk-tab relative border-b-2 border-transparent px-0.5 pb-2 text-regular transition-colors ${
+                  on ? 'font-bold text-ink' : 'font-medium text-muted hover:text-ink'
                 }`}
               >
                 {entry.label}
@@ -1051,7 +1039,7 @@ export function SkillsPage() {
         </div>
 
         <div className="mb-1.5 ml-auto flex items-center gap-2">
-          <label className="flex h-8 w-full items-center gap-1.5 rounded-control border border-line bg-surface px-2 sm:w-52">
+          <label className="sk-search flex h-[30px] w-full items-center gap-1.5 rounded-[10px] border border-line px-2.5 sm:w-[200px]">
             <IconSearch size={13} className="shrink-0 text-faint" />
             <input
               value={keyword}
@@ -1085,12 +1073,8 @@ export function SkillsPage() {
         技能多一排分类 chip（插件只有 5 个，筛起来反而碍事），除此之外不另起结构。
       */}
       {tab === 'skills' ? (
-        <div className="mb-1.5 flex flex-wrap items-center gap-1">
+        <div className="sk-chips mb-1.5 flex flex-wrap items-center gap-[7px]">
           {allCategories.map((name) => {
-            const tone =
-              name === ALL
-                ? { chip: 'border-ink bg-ink text-surface', bar: 'bg-surface/70' }
-                : TONE_STYLES[toneForCategory(name)];
             const on = category === name;
             return (
               <button
@@ -1101,19 +1085,15 @@ export function SkillsPage() {
                   setPage(1);
                 }}
                 aria-pressed={on}
+                data-cat={name}
                 data-on={on ? '1' : undefined}
-                className={`pill-surface inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-caption font-medium transition-colors ${
-                  on
-                    ? tone.chip
-                    : 'border-transparent text-muted hover:bg-surface-hover hover:text-ink'
+                className={`sk-chip inline-flex items-center gap-[5px] rounded-full border text-[calc(11px*var(--font-scale))] transition-colors ${
+                  on ? 'is-on font-semibold' : ''
                 }`}
               >
-                <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tone.bar}`} />
+                <span aria-hidden="true" className="sk-chip-dot" />
                 {name}
-                <span
-                  aria-hidden="true"
-                  className={`tabular-nums ${on ? 'opacity-70' : 'text-faint'}`}
-                >
+                <span aria-hidden="true" className="sk-chip-n tabular-nums">
                   {name === ALL ? rows.length : (categoryCounts.get(name) ?? 0)}
                 </span>
               </button>
@@ -1257,6 +1237,7 @@ export function SkillsPage() {
           }}
         />
       ) : null}
+      </div>
     </PageShell>
   );
 }

@@ -108,7 +108,7 @@ function KpiCard({
   children?: React.ReactNode;
 }) {
   return (
-    <Card className="stat-card-hover group min-w-0 px-4 py-3">
+    <Card className="stat-card-hover oa-glass group min-w-0 px-4 py-3">
       <div className="flex items-baseline gap-2">
         <div className="min-w-0 truncate text-caption text-faint">{label}</div>
         {onDetail ? (
@@ -367,7 +367,7 @@ function QualityCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: strin
   ];
 
   return (
-    <Card className="flex h-full min-w-0 flex-col overflow-hidden">
+    <Card className="oa-glass flex h-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-[44px] items-center gap-2 border-b border-line px-4 py-2.5">
         <span className="text-regular font-semibold text-ink">运行质量</span>
         <span className="ml-auto text-caption text-faint">{rangeLabel}</span>
@@ -468,7 +468,7 @@ function SourceCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: string
         : `${rangeLabel}有 ${models.length} 个计费模型，按 token 占比展示。`;
 
   return (
-    <Card className="flex h-full min-w-0 flex-col overflow-hidden">
+    <Card className="oa-glass flex h-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-[44px] items-center gap-2 border-b border-line px-4 py-2.5">
         <span className="text-regular font-semibold text-ink">用量来源</span>
         <span className="ml-auto text-caption text-faint">价格按模型独立估算</span>
@@ -606,7 +606,7 @@ function TopDaysCard({ usage }: { usage: UsageOut }) {
   const scrollable = days.length > 4;
 
   return (
-    <Card className="flex h-full max-h-[25.5rem] min-w-0 flex-col overflow-hidden">
+    <Card className="oa-glass flex h-full max-h-[25.5rem] min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-[44px] items-center gap-2 border-b border-line px-4 py-2.5">
         <span className="text-regular font-semibold text-ink">花费最高的日期</span>
         <span className="ml-auto text-caption text-faint">
@@ -912,6 +912,8 @@ export function AuditPage() {
         </div>
       }
     >
+      {/* R54：审计页照搬预览稿质感的作用域（.au-canvas 规则在 tokens.css，不影响其它页面） */}
+      <div className="au-canvas">
       {loading ? (
         <Card>
           <CardLoading label="正在汇总用量…" rows={4} />
@@ -1023,7 +1025,7 @@ export function AuditPage() {
 
               {/* 每日趋势 + 运行质量 */}
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(300px,1fr)]">
-                <Card className="flex h-full min-w-0 flex-col">
+                <Card className="oa-glass flex h-full min-w-0 flex-col">
                   <div className="border-b border-line px-4 pt-2.5 pb-1.5">
                     <div className="flex min-h-[22px] items-center gap-2">
                       <span className="text-regular font-semibold text-ink">每日消费金额（CNY）</span>
@@ -1191,6 +1193,7 @@ export function AuditPage() {
           ) : null}
         </div>
       )}
+      </div>
 
       {detail && usage ? (
         <UsageDetailDialog

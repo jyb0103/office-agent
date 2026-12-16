@@ -222,15 +222,15 @@ describe('最近会话：批量清理', () => {
 /* ------------------------------------------------------------------ */
 
 describe('左栏高度分配', () => {
-  it('把视口高度换算成 CSS 变量：jsdom 默认 768 → 导航 280 / 会话 400', () => {
+  it('把视口高度换算成 CSS 变量：jsdom 默认 768 → 导航 371 / 会话 312', () => {
     renderList();
 
     const navigation = screen.getByTestId('rail-navigation');
     const aside = navigation.closest('aside') as HTMLElement;
 
     expect(aside).toHaveClass('rail-shell');
-    expect(aside.style.getPropertyValue('--rail-nav-h')).toBe('280px');
-    expect(aside.style.getPropertyValue('--rail-session-h')).toBe('400px');
+    expect(aside.style.getPropertyValue('--rail-nav-h')).toBe('371px');
+    expect(aside.style.getPropertyValue('--rail-session-h')).toBe('312px');
     expect(navigation.style.height).toBe('var(--rail-nav-h)');
     expect(navigation.style.flexBasis).toBe('var(--rail-nav-h)');
     expect(navigation.className).toContain('shrink-0');

@@ -1456,18 +1456,24 @@ def test_kernel_plan_appears_when_model_skips_todo_write() -> None:
 
     plans = [item for item in events if item.event == "plan.updated"]
     kernel = [item for item in plans if item.data.get("source") == "kernel"]
-    assert kernel, "两次工具调用后应补出内核兜底计划"
-    contents = [todo["content"] for todo in kernel[0].data["todos"]]
-    assert "读素材" in contents
-    assert "生成文件" in contents
+    assert kernel, "第一次工具调用后应开始露出内核兜底进度"
+    assert [todo["content"] for todo in kernel[0].data["todos"]] == ["读素材", "整理结论并作答"]
+    assert any(
+        todo["content"] == "生成文件" for item in kernel for todo in item.data["todos"]
+    ), "第二个动作完成后进度应推进到含「生成文件」"
 
     # 收尾那一版里不该留一个永远转圈的步骤。
     final_todos = plans[-1].data["todos"]
     assert all(todo["status"] == "completed" for todo in final_todos)
 
+    # R55：内核兜底进度改为「每完成一个动作发一版」，不再等第二个动作才整块弹出。
+    assert kernel[0].data["todos"][-1]["content"] == "整理结论并作答"
+    assert [todo["content"] for todo in kernel[0].data["todos"][:-1]] == ["读素材"]
+    assert len(kernel) >= 3, "每完成一个动作都应推进一版进度"
 
-def test_kernel_plan_stays_quiet_for_single_action() -> None:
-    """只做成一件（哪怕重复几次）不给计划条：那张表只会让主对话更吵。"""
+
+def test_kernel_plan_grows_progressively_for_single_action() -> None:
+    """只做成一件也先露出「这一步已完成 + 正在整理结论」，不再整块延迟出现。"""
     script = [
         chat_result("", [ToolCall(id="c1", name="file.read", arguments={})]),
         chat_result("材料看过了，本周重点是登录联调。"),
@@ -1475,7 +1481,12 @@ def test_kernel_plan_stays_quiet_for_single_action() -> None:
     engine, _router, gate, ctx = build_engine_and_ctx(script, message="这份材料讲了什么")
     events = collect_events(engine, ctx, gate)
 
-    assert not [item for item in events if item.event == "plan.updated"]
+    plans = [item for item in events if item.event == "plan.updated"]
+    kernel = [item for item in plans if item.data.get("source") == "kernel"]
+    assert kernel, "第一次动作完成就该出现内核兜底进度"
+    assert [todo["content"] for todo in kernel[0].data["todos"]] == ["读素材", "整理结论并作答"]
+    assert kernel[0].data["todos"][0]["status"] == "completed"
+    assert kernel[0].data["todos"][-1]["status"] == "in_progress"
 
 
 def test_second_deliverable_is_blocked_in_same_run() -> None:

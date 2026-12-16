@@ -15,13 +15,13 @@ import {
   IconTrash,
 } from '../../shared/ui/Icons';
 import { PageShell } from '../../shared/ui/PageShell';
-import { Badge, Button, Card, CardEmpty, CardError, CardLoading } from '../../shared/ui/primitives';
+import { Button, Card, CardEmpty, CardError, CardLoading } from '../../shared/ui/primitives';
 import { Select } from '../../shared/ui/Select';
 import { useSlidingIndicator } from '../../shared/ui/useSlidingIndicator';
 import { sessionsApi } from '../sessions';
 import { skillsApi } from '../skills';
 import { usePlugins } from '../skills/usePlugins';
-import { ARTIFACT_TYPES, ARTIFACT_TYPE_LABELS, artifactTypeTone, artifactsApi } from './api';
+import { ARTIFACT_TYPES, ARTIFACT_TYPE_LABELS, artifactsApi } from './api';
 import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 import { ExtensionTrash } from './components/ExtensionTrash';
 import { RecycleEmpty } from './components/RecycleEmpty';
@@ -497,6 +497,7 @@ export function ArtifactsPage() {
         <Button
           variant="secondary"
           size="sm"
+          className="oa-btn-soft"
           onClick={() => void refreshAll()}
           leading={<IconRefresh size={13} />}
           loading={loading}
@@ -505,18 +506,21 @@ export function ArtifactsPage() {
         </Button>
       }
     >
+      {/* R51：照搬预览稿 .content —— 纵向排列、块间距 14 */}
+      <div className="flex flex-col gap-[14px]">
       {notice ? (
-        <div className="mb-3 rounded-control border border-brand-line bg-brand-soft px-3 py-2 text-caption text-brand-strong">
+        <div className="rounded-[10px] border border-brand-line bg-brand-soft px-3 py-2 text-[11.5px] text-brand-strong">
           {notice}
         </div>
       ) : null}
 
-      {/* 页面级总概括框：整页最顶上、铺满一整栏的筛选条，描边走 summary-frame 的彩色渐变 */}
-      <Card className="summary-frame mb-5">
+      {/* 页面级总概括框（R51 照搬预览稿 .panel.filter-panel）：
+          18px 玻璃大面板，padding 12/14，两行间距 10，行间分隔用 line-soft。 */}
+      <div className="oa-panel-lg flex flex-col gap-[10px] px-[14px] py-[12px]">
         {/* 两个分类维度收成胶囊：一行、只占左侧一小块，点开才浮出选项面板。
             它们能叠着用（会话 × 类型），所以是两个独立的下拉，不是二选一的开关。 */}
         {view === 'active' ? (
-          <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <div className="flex flex-wrap items-center gap-2">
             <ArtifactTypeMenu
               label="类型"
               value={typeLabel}
@@ -572,8 +576,8 @@ export function ArtifactsPage() {
         {/* 主视图切换：全部产物 / 回收站（回收站带条数）。这一行仍独占整宽——
             它是主视图而不是细分类，位置放在两个维度下面，和改造前一样。 */}
         <div
-          className={`flex flex-wrap items-center gap-2 px-4 py-2.5 ${
-            view === 'active' ? 'border-t border-line' : ''
+          className={`flex flex-wrap items-center gap-2 ${
+            view === 'active' ? 'border-t border-line-soft pt-[10px]' : ''
           }`}
         >
            {/* 视图切换：全部产物 / 回收站（回收站带条数）。
@@ -581,11 +585,11 @@ export function ArtifactsPage() {
                切换时滑块左右平移过去，而不是「这块灭、那块亮」的硬跳。 */}
           <div
             ref={viewSlide.containerRef}
-            className="pill-slot relative flex items-center gap-1 rounded-full border border-line bg-surface-sunken p-0.5"
+            className="pill-slot relative flex items-center gap-0.5 rounded-[10px] border border-line bg-surface-sunken p-[3px]"
           >
             <span
               aria-hidden
-              className={`pill-knob pointer-events-none absolute top-0.5 bottom-0.5 rounded-full bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
+              className={`pill-knob pointer-events-none absolute top-[3px] bottom-[3px] rounded-[7px] bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
                 viewSlide.box.ready ? 'opacity-100' : 'opacity-0'
               }`}
               style={{ left: viewSlide.box.left, width: viewSlide.box.width }}
@@ -606,12 +610,12 @@ export function ArtifactsPage() {
                   }}
                   aria-pressed={active}
                   data-active={active ? 'true' : 'false'}
-                  className={`relative z-[1] inline-flex h-7 items-center gap-1 rounded-full px-3 text-caption transition-colors ${
-                    active ? 'font-medium text-ink' : 'text-muted hover:text-ink'
+                  className={`relative z-[1] inline-flex items-center gap-1 rounded-[7px] px-[11px] py-[4px] text-[11.5px] leading-[1.32] transition-colors ${
+                    active ? 'font-semibold text-ink' : 'text-muted hover:text-ink'
                   }`}
                 >
                   {tab.label}
-                  {tab.count > 0 ? <span className="text-faint">{tab.count}</span> : null}
+                  {tab.count > 0 ? <span className="px-[11px]">{tab.count}</span> : null}
                 </button>
               );
             })}
@@ -623,11 +627,11 @@ export function ArtifactsPage() {
                   不再一块白底里塞一块淡蓝，两个分段叠在一起时层级才分得清。 */}
               <div
                 ref={trashSlide.containerRef}
-                className="pill-slot relative flex items-center gap-0.5 rounded-full border border-line bg-surface-sunken p-0.5"
+                className="pill-slot relative flex items-center gap-0.5 rounded-[10px] border border-line bg-surface-sunken p-[3px]"
               >
                 <span
                   aria-hidden
-                  className={`pill-knob pointer-events-none absolute top-0.5 bottom-0.5 rounded-full bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
+                  className={`pill-knob pointer-events-none absolute top-[3px] bottom-[3px] rounded-[7px] bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
                     trashSlide.box.ready ? 'opacity-100' : 'opacity-0'
                   }`}
                   style={{ left: trashSlide.box.left, width: trashSlide.box.width }}
@@ -646,21 +650,15 @@ export function ArtifactsPage() {
                       clearSelection();
                       setMenu(null);
                     }}
-                    className={`relative z-[1] inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-caption transition-colors ${
+                    className={`relative z-[1] inline-flex items-center gap-1 rounded-[7px] px-[11px] py-[4px] text-[11.5px] leading-[1.32] transition-colors ${
                       recycleMode === item.key
-                        ? 'font-medium text-brand-strong'
+                        ? 'font-semibold text-ink'
                         : 'text-muted hover:text-ink'
                     }`}
                   >
                     {item.label}
                     {item.count > 0 ? (
-                      <span
-                        className={`tabular-nums ${
-                          recycleMode === item.key ? 'text-brand' : 'text-faint'
-                        }`}
-                      >
-                        {item.count}
-                      </span>
+                      <span className="px-[11px] tabular-nums">{item.count}</span>
                     ) : null}
                   </button>
                 ))}
@@ -677,7 +675,7 @@ export function ArtifactsPage() {
             {currentIds.length > 0 ? (
               <label
                 htmlFor="artifacts-select-all"
-                className="flex cursor-pointer select-none items-center gap-1.5 text-caption text-muted"
+                className="flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-faint"
               >
                 <Checkbox
                   id="artifacts-select-all"
@@ -732,10 +730,15 @@ export function ArtifactsPage() {
                 </Button>
               </>
             ) : null}
-            <span className="text-caption text-faint">共 {activeCount} 个</span>
+            {currentIds.length > 0 ? (
+              <span aria-hidden className="text-[11px] text-faint opacity-60">
+                ·
+              </span>
+            ) : null}
+            <span className="text-[11px] text-faint">共 {activeCount} 个</span>
           </div>
         </div>
-      </Card>
+      </div>
 
       {loading ? (
         <Card>
@@ -765,7 +768,7 @@ export function ArtifactsPage() {
             hint="删除产物后会先放进这里，确认不需要再彻底删除。"
           />
         ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-[13px] sm:grid-cols-2 lg:grid-cols-3">
             {trash.map((item) => {
               const isSelected = selected.has(item.artifact_id);
               const style = artifactTypeStyle(item.type);
@@ -774,7 +777,7 @@ export function ArtifactsPage() {
               return (
                 <Card
                   key={item.artifact_id}
-                  className={`trash-artifact-card card-lift group relative flex h-full flex-col overflow-hidden p-0 ${
+                  className={`trash-artifact-card oa-art-card card-lift group relative flex h-full flex-col gap-[9px] overflow-hidden px-[14px] py-[12px] ${
                     isSelected ? 'ring-1 ring-brand-line' : ''
                   }`}
                 >
@@ -783,29 +786,30 @@ export function ArtifactsPage() {
                     aria-hidden
                     className="pointer-events-none absolute inset-y-2.5 left-0 w-[2px] rounded-full bg-brand opacity-0 transition-opacity duration-150 group-hover:opacity-100"
                   />
-                  <div className="flex items-start gap-2.5 px-3.5 pt-3.5">
+                  <div className="flex items-start gap-[9px]">
                     <Checkbox
                       checked={isSelected}
                       onChange={() => toggleOne(item.artifact_id)}
                       label={`选择 ${item.filename}`}
-                      className="mt-2"
+                      size="sm"
+                      className="mt-[2px]"
                     />
                     <span
-                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[9px] ${style.tile}`}
+                      className={`grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] ${style.tile}`}
                     >
-                      <TypeIcon size={16} />
+                      <TypeIcon size={15} />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div
-                        className="line-clamp-2 text-regular font-medium text-ink break-all"
+                        className="truncate text-[12.5px] leading-[1.28] font-semibold text-ink"
                         title={item.filename}
                       >
                         {item.filename}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-faint">
-                        <Badge tone={artifactTypeTone(item.type)}>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-[6px] gap-y-1 text-[10.5px] leading-[1.3] text-faint">
+                        <span className="inline-flex items-center rounded-[6px] border border-brand-line bg-brand-soft px-[7px] py-[2px] text-[10px] leading-[1.3] font-medium whitespace-nowrap text-brand">
                           {ARTIFACT_TYPE_LABELS[item.type] ?? item.type}
-                        </Badge>
+                        </span>
                         <span className="tabular-nums">{formatBytes(item.size)}</span>
                         <span aria-hidden>·</span>
                         <span>
@@ -814,15 +818,15 @@ export function ArtifactsPage() {
                       </div>
                     </div>
                   </div>
-                  <div className="mt-auto flex items-center justify-end gap-1.5 border-t border-line/55 px-3.5 py-2.5">
+                  <div className="mt-auto flex items-center justify-end gap-[6px]">
                     <Button
                       variant="secondary"
                       size="sm"
-                      className="hover-lift-pill active:scale-[0.97] hover:border-brand-line hover:bg-brand-soft hover:text-brand-strong"
+                      className="oa-mini-btn oa-mini-btn-soft hover-lift-pill active:scale-[0.97]"
                       loading={busyHere && busyKind === 'restore'}
                       disabled={busyHere && busyKind !== 'restore'}
                       onClick={() => void restore(item)}
-                      leading={<IconRotate size={13} />}
+                      leading={<IconRotate size={11} />}
                       title="恢复到全部产物"
                     >
                       恢复
@@ -830,11 +834,11 @@ export function ArtifactsPage() {
                     <Button
                       variant="danger"
                       size="sm"
-                      className="active:scale-[0.97]"
+                      className="oa-mini-btn active:scale-[0.97]"
                       loading={busyHere && busyKind === 'purge'}
                       disabled={busyHere && busyKind !== 'purge'}
                       onClick={() => void purge(item)}
-                      leading={<IconTrash size={13} />}
+                      leading={<IconTrash size={11} />}
                       title="永久删除，不可恢复"
                     >
                       彻底删除
@@ -864,7 +868,7 @@ export function ArtifactsPage() {
         </Card>
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-[13px] sm:grid-cols-2 lg:grid-cols-3">
             {artifacts.map((artifact) => {
               const isSelected = selected.has(artifact.artifact_id);
               // 类型色不是装饰：Word 蓝 / Excel 绿 / PDF 红 / PPT 橙 / MD 紫，
@@ -877,62 +881,66 @@ export function ArtifactsPage() {
                   // hover 要一眼看出来：边框变品牌色 + 阴影加深 + 轻微上浮（见 tokens.css .card-lift）
                   // h-full + flex-col：同一排卡片文件名长短不同，操作行不在一条水平线上，
                   // 眼睛扫过去会以为按钮对不上号。mt-auto 把操作行压到卡底对齐。
-                  className={`card-lift flex h-full flex-col p-3.5 ${isSelected ? 'ring-1 ring-brand-line' : ''}`}
+                  // R51 照搬预览稿 .card.art-card：padding 12/14，纵向 gap 9。
+                  className={`oa-art-card card-lift flex h-full flex-col gap-[9px] px-[14px] py-[12px] ${isSelected ? 'ring-1 ring-brand-line' : ''}`}
                 >
-                  <div className="flex items-start gap-2.5">
+                  <div className="flex items-start gap-[9px]">
                     <Checkbox
                       checked={isSelected}
                       onChange={() => toggleOne(artifact.artifact_id)}
                       label={`选择 ${artifact.filename}`}
-                      className="mt-2"
+                      size="sm"
+                      className="mt-[2px]"
                     />
                     <span
-                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-[9px] ${style.tile}`}
+                      className={`grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] ${style.tile}`}
                     >
-                      <TypeIcon size={16} />
+                      <TypeIcon size={15} />
                     </span>
                     <div className="min-w-0 flex-1">
                       {/* 文件名可点开预览：右栏产物行就是点名字看内容，
-                          产物页这边点了没反应，两处手感对不上。 */}
+                          产物页这边点了没反应，两处手感对不上。
+                          R51：单行省略（预览稿 .art-name nowrap ellipsis），完整名走 title。 */}
                       <button
                         type="button"
                         onClick={() => setPreview(artifact)}
-                        className="block w-full rounded-control text-left text-regular font-medium break-all text-ink transition-colors hover:text-brand-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-line"
+                        title={artifact.filename}
+                        className="block w-full truncate rounded-[4px] text-left text-[12.5px] leading-[1.28] font-semibold whitespace-nowrap text-ink transition-colors hover:text-brand-strong focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand-line"
                       >
                         {artifact.filename}
                       </button>
                       {/* 4 列之后卡片只有 297px：把「大小 · 时间」锁成一块，
                           换行就整块下去，不会把「·」单吊在行尾 */}
-                      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-caption text-faint">
-                        <Badge tone={artifactTypeTone(artifact.type)}>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-[6px] gap-y-1 text-[10.5px] leading-[1.3] text-faint">
+                        <span className="inline-flex items-center rounded-[6px] border border-brand-line bg-brand-soft px-[7px] py-[2px] text-[10px] leading-[1.3] font-medium whitespace-nowrap text-brand">
                           {type === 'recording'
                             ? '录音'
                             : type === 'meeting'
                               ? '会议摘要'
                               : (ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type)}
-                        </Badge>
+                        </span>
                         <span className="whitespace-nowrap tabular-nums">
                           {formatBytes(artifact.size)} · 创建于 {formatDateTime(artifact.created_at)}
                         </span>
                       </div>
                     </div>
                   </div>
-                  <div className="mt-auto flex items-center gap-1.5 pt-2.5">
+                  <div className="mt-auto flex items-center gap-[6px]">
                     <Button
                       variant="secondary"
                       size="sm"
-                      className="oa-hover-layer"
+                      className="oa-mini-btn oa-mini-btn-soft oa-hover-layer"
                       onClick={() => void downloadArtifact(artifact.artifact_id, artifact.filename)}
-                      leading={<IconDownload size={13} />}
+                      leading={<IconDownload size={11} />}
                     >
                       下载
                     </Button>
                     <Button
-                      variant="ghost"
+                      variant="secondary"
                       size="sm"
-                      className="oa-hover-layer"
+                      className="oa-mini-btn oa-mini-btn-soft oa-hover-layer"
                       onClick={() => setPreview(artifact)}
-                      leading={<IconExternal size={13} />}
+                      leading={<IconExternal size={11} />}
                     >
                       预览
                     </Button>
@@ -943,11 +951,11 @@ export function ArtifactsPage() {
           </div>
 
           {totalPages > 1 ? (
-            <div className="mt-3 flex flex-wrap items-center justify-end gap-2 text-caption text-muted">
+            <div className="mt-[1px] flex flex-wrap items-center justify-end gap-2 text-[11px] text-muted">
               <Button
                 variant="secondary"
                 size="sm"
-                className="hover-lift-pill"
+                className="oa-mini-btn oa-mini-btn-soft hover-lift-pill"
                 disabled={page <= 1}
                 onClick={() => {
                   setPage((value) => Math.max(1, value - 1));
@@ -968,14 +976,14 @@ export function ArtifactsPage() {
                     clearSelection();
                   }}
                   ariaLabel="选择页码"
-                  className="w-[8.5rem]"
+                  className="oa-select-sm w-[8.5rem]"
                   minWidth={130}
                 />
               </div>
               <Button
                 variant="secondary"
                 size="sm"
-                className="hover-lift-pill"
+                className="oa-mini-btn oa-mini-btn-soft hover-lift-pill"
                 disabled={page >= totalPages}
                 onClick={() => {
                   setPage((value) => Math.min(totalPages, value + 1));
@@ -992,6 +1000,7 @@ export function ArtifactsPage() {
       {preview ? (
         <ArtifactPreviewModal artifact={preview} onClose={() => setPreview(null)} />
       ) : null}
+      </div>
     </PageShell>
   );
 }
@@ -1094,18 +1103,18 @@ function ArtifactTypeMenu({
         aria-haspopup="true"
         aria-expanded={open}
         onClick={onToggle}
-        className={`inline-flex h-8 max-w-[18rem] items-center gap-1.5 rounded-full border px-3 text-caption transition-colors ${
+        className={`inline-flex h-[30px] max-w-[18rem] items-center gap-[7px] rounded-[9px] border px-[11px] text-[11.5px] transition-colors ${
           open
             ? 'border-brand-line bg-brand-soft text-brand-strong'
             : active
               ? 'border-brand-line bg-surface text-ink hover:bg-brand-soft'
-              : 'oa-hover-layer border-line bg-surface text-ink-soft hover:border-line-strong hover:bg-surface-hover hover:text-ink'
+              : 'oa-hover-layer border-line bg-surface-soft text-ink-soft hover:border-line-strong hover:bg-surface-hover hover:text-ink'
         }`}
       >
-        <span className="shrink-0 text-faint">{label}</span>
+        <span className="mr-[4px] shrink-0 text-faint">{label}</span>
         <span className="min-w-0 truncate font-medium">{value}</span>
         <IconChevronDown
-          size={12}
+          size={11}
           className={`shrink-0 text-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
         />
       </button>
@@ -1315,18 +1324,18 @@ function FilterMenu({
         aria-haspopup="true"
         aria-expanded={open}
         onClick={onToggle}
-        className={`inline-flex h-8 max-w-[18rem] items-center gap-1.5 rounded-full border px-3 text-caption transition-colors ${
+        className={`inline-flex h-[30px] max-w-[18rem] items-center gap-[7px] rounded-[9px] border px-[11px] text-[11.5px] transition-colors ${
           open
             ? 'border-brand-line bg-brand-soft text-brand-strong'
             : active
               ? 'border-brand-line bg-surface text-ink hover:bg-brand-soft'
-              : 'oa-hover-layer border-line bg-surface text-ink-soft hover:border-line-strong hover:bg-surface-hover hover:text-ink'
+              : 'oa-hover-layer border-line bg-surface-soft text-ink-soft hover:border-line-strong hover:bg-surface-hover hover:text-ink'
         }`}
       >
-        <span className="shrink-0 text-faint">{label}</span>
+        <span className="mr-[4px] shrink-0 text-faint">{label}</span>
         <span className="min-w-0 truncate font-medium">{value}</span>
         <IconChevronDown
-          size={12}
+          size={11}
           className={`shrink-0 text-muted transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
         />
       </button>

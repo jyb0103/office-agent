@@ -8,6 +8,7 @@ import {
   IconCheck,
   IconDots,
   IconFile,
+  IconFolder,
   IconList,
   IconLogo,
   IconPanelLeft,
@@ -47,7 +48,7 @@ const NAV_ICON = {
   settings: IconSettings,
   knowledge: IconBook,
   skills: IconSparkle,
-  artifacts: IconFile,
+  artifacts: IconFolder,
   audit: IconList,
 } as const;
 
@@ -495,13 +496,15 @@ export function SessionList({
    */
   return (
     <aside
-      className="oa-panel rail-shell window-inset-top flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel"
+      className="oa-panel rail-shell wb-rail window-inset-top flex h-full w-rail shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel"
       style={railMetricVars(railMetrics) as CSSProperties}
     >
-      {/* 展开态也把身份卡固定在面板最底部，不跟着会话列表一起滚走。 */}
+      {/* 展开态也把身份卡固定在面板最底部，不跟着会话列表一起滚走。
+          R54：整栏固定，外层不再滚动（原先的 overflow-y-auto 让整根侧栏在 hover 时
+          浮出一条贯穿全高的滚动条，像把侧栏切开）；只有下面蓝框里的会话列表自己滚。 */}
       <div
         data-testid="rail-scroll"
-        className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
         {/* 红框：品牌 + 新建/搜索 + 五项导航 + 项目。高度由窗口高度插值：
             1366×768 为 280px，1366×960 为 368px，1920×1080 为 392px。 */}
@@ -515,31 +518,31 @@ export function SessionList({
         >
           {/* 品牌区：名称 + 版本 + 收起。高度由窗口高度插值，矮屏收到 32px。 */}
           <div
-            className="flex items-center gap-2 px-[10px]"
+            className="wb-brand flex items-center gap-2 px-[10px]"
             style={{ height: 'var(--rail-brand-h)' }}
           >
             <IconLogo size={18} className="oa-logo shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="truncate text-mini leading-tight font-semibold text-ink">
+              <div className="wb-brand-name truncate text-mini leading-tight font-semibold text-ink">
                 Office Agent
               </div>
-              <div className="mt-0.5 text-[calc(10px*0.9*var(--font-scale))] leading-tight text-faint">
+              <div className="wb-brand-sub mt-0.5 text-[calc(10px*0.9*var(--font-scale))] leading-tight text-faint">
                 {version ? `V${version} · 本地` : '本地'}
               </div>
             </div>
             <Tooltip label="收起侧边栏" side="bottom">
-              <IconButton label="收起侧边栏" className="h-6 w-6" onClick={onToggleCollapsed}>
+              <IconButton label="收起侧边栏" className="wb-rail-icon h-6 w-6" onClick={onToggleCollapsed}>
                 <IconPanelLeft size={14} />
               </IconButton>
             </Tooltip>
           </div>
 
           {/* 新建 + 搜索 */}
-          <div className="px-2">
+          <div className="wb-new-search px-2">
             <button
               type="button"
               onClick={onNew}
-              className="oa-new-chat hover-lift-rail flex w-full items-center gap-2 rounded-control px-2 text-left text-mini font-semibold transition-colors"
+              className="oa-new-chat wb-new hover-lift-rail flex w-full items-center gap-2 rounded-control px-2 text-left text-mini font-semibold transition-colors"
               style={{ height: 'var(--rail-new-h)' }}
             >
               <span className="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-white/35 text-white/95">
@@ -549,7 +552,7 @@ export function SessionList({
             </button>
 
             <label
-              className="mt-0.5 flex items-center gap-1.5 rounded-control bg-surface-soft px-2 focus-within:bg-surface-sunken"
+              className="wb-search mt-0.5 flex items-center gap-1.5 rounded-control bg-surface-soft px-2 focus-within:bg-surface-sunken"
               style={{ height: 'var(--rail-search-h)' }}
             >
               <IconSearch size={13} className="shrink-0 text-faint" />
@@ -575,7 +578,7 @@ export function SessionList({
 
           {/* 导航：图标 + 文字行。行高随窗口高度在 27 / 30 / 34 之间过渡。 */}
           <nav
-            className="flex flex-col gap-[1px] px-2"
+            className="wb-nav flex flex-col gap-[1px] px-2"
             style={{ marginTop: 'var(--rail-nav-mt)' }}
             aria-label="功能导航"
           >
@@ -588,7 +591,7 @@ export function SessionList({
                   viewTransition
                   style={{ height: 'var(--rail-nav-row-h)' }}
                   className={({ isActive }) =>
-                    `hover-lift-rail flex items-center gap-2 rounded-control px-2 text-mini font-medium transition-colors ${
+                    `wb-nav-item hover-lift-rail flex items-center gap-2 rounded-control px-2 text-mini font-medium transition-colors ${
                       isActive
                         ? 'bg-surface-hover text-ink'
                         : item.real
@@ -615,7 +618,7 @@ export function SessionList({
               右侧两个操作常显（用户要求固定）；会滚的那条轨道改成
               「指针进入才浮出」，滚动条不再常挂一条灰线在列表边上。 */}
           <div
-            className="group/sess-head mt-auto flex items-center justify-between px-3"
+            className="wb-sess-head group/sess-head mt-auto flex items-center justify-between px-3"
             style={{ height: 'var(--rail-header-h)' }}
           >
             {selecting ? (
@@ -800,13 +803,13 @@ export function SessionList({
                               ? toggleSelected(session.thread_id)
                               : onSelect(session.thread_id)
                           }
-                          className={`hover-lift-row flex h-[32px] w-full items-center gap-1.5 rounded-control px-2.5 text-left transition-colors ${
+                          className={`wb-session-row hover-lift-row flex h-[32px] w-full items-center gap-1.5 rounded-control px-2.5 text-left transition-colors ${
                             selecting
                               ? checked
                                 ? 'bg-brand-soft text-brand-strong'
                                 : 'hover:bg-surface-hover'
                               : active
-                                ? 'bg-surface-hover'
+                                ? 'wb-session-active'
                                 : 'hover:bg-surface-hover'
                           }`}
                         >
@@ -826,7 +829,7 @@ export function SessionList({
                             <IconPin size={11} className="shrink-0 text-warn" />
                           ) : null}
                           <span
-                            className={`min-w-0 flex-1 truncate text-mini ${
+                            className={`wb-session-title min-w-0 flex-1 truncate text-mini ${
                               active
                                 ? 'font-semibold text-ink'
                                 : 'text-ink-soft group-hover:text-ink'
@@ -841,9 +844,11 @@ export function SessionList({
                           {selecting ? null : (
                             <span className="flex min-w-[3.75rem] shrink-0 items-center justify-end gap-1.5 transition-opacity group-hover:opacity-0 group-has-[:focus-visible]:opacity-0">
                               {session.artifact_count ? (
-                                <Badge tone="neutral">{session.artifact_count} 产物</Badge>
+                                <Badge tone="neutral" className="wb-pill">
+                                  {session.artifact_count} 产物
+                                </Badge>
                               ) : null}
-                              <span className="shrink-0 text-caption text-faint">
+                              <span className="wb-session-time shrink-0 text-caption text-faint">
                                 {timeAgo(session.updated_at)}
                               </span>
                             </span>

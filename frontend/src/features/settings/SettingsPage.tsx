@@ -555,6 +555,7 @@ export function SettingsPage() {
     <PageShell
       title="设置"
       description="模型与外观；保存后立即生效。"
+      className="st-canvas"
       actions={
         <>
           <Button
@@ -636,7 +637,7 @@ export function SettingsPage() {
             {statusBanner}
 
             {section === 'model' ? (
-              <div className="overflow-hidden rounded-panel border border-line/60 bg-surface shadow-card">
+              <div className="oa-glass overflow-hidden rounded-panel border border-line/60 bg-surface shadow-card">
                 <SettingSection
                   flush
                   title="模型与运行"

@@ -313,7 +313,7 @@ export function WorkbenchPage() {
        独立窗口里：窗口按钮浮在右上角，面板不再整体往下挪（上一版在这里加
        标题栏高度 + 10px，标题栏下面就空出一条，左栏顶部像悬在半空），改成
        四边一样的 10px，把按钮那一条交给各面板内部的 `.window-inset-top`。 */
-    <div className="oa-canvas h-dvh overflow-hidden" data-testid="workbench-viewport">
+    <div className="oa-canvas wb-canvas h-dvh overflow-hidden" data-testid="workbench-viewport">
       {/* 布板先按 1/scale 放大、再缩回 scale：视觉上始终铺满窗口，
           任何分辨率都不会露出画布外的灰边。 */}
       <div
@@ -327,11 +327,11 @@ export function WorkbenchPage() {
       >
         <div
           data-testid="workbench-shell"
-          className="oa-canvas flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
+          className="oa-canvas wb-shell flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
         >
           <div
             className="hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:flex"
-            style={{ width: leftOpen ? 'var(--spacing-rail)' : '52px' }}
+            style={{ width: leftOpen ? 'var(--wb-rail-w)' : '52px' }}
           >
             <SessionList
               sessions={state.sessions}
@@ -385,7 +385,7 @@ export function WorkbenchPage() {
             className="relative min-w-0 flex-1 overflow-hidden"
             data-testid="workbench-main-frame"
           >
-            <main className="oa-panel window-inset-top flex h-full min-w-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel">
+            <main className="oa-panel wb-panel window-inset-top flex h-full min-w-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel">
               <StatusBar
                 health={state.health}
                 mode={state.mode}
@@ -426,7 +426,7 @@ export function WorkbenchPage() {
               {/* 余额常驻：跑没跑过都在这一行里，跑完了再把「运行完成 · 产物 N 个」
                   接在它前面。没账户可查（mock / 没配 Key）时整块不占位。 */}
               {state.usage || accountModel ? (
-                <div className="mx-auto w-full max-w-[54.5rem] shrink-0 px-gutter pt-1">
+                <div className="wb-credit-wrap mx-auto w-full max-w-[54.5rem] shrink-0 px-gutter pt-1">
                   <RunSummaryCard
                     key={state.threadId ?? 'new'}
                     usage={state.usage}
@@ -528,7 +528,7 @@ export function WorkbenchPage() {
           </div>
 
           {rightOpen && isDesktop ? (
-            <aside className="oa-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex">
+            <aside className="oa-panel wb-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex">
               {rightPanel}
             </aside>
           ) : null}

@@ -28,7 +28,9 @@ zip 包，里面若干 XML part 用 rels 串起来。生成端只做「标题 + 
 
 from __future__ import annotations
 
+import hashlib
 import io
+import math
 import re
 import shutil
 import zipfile
@@ -246,7 +248,7 @@ def backup(path: str | Path, suffix: str = ".bak") -> Path:
 # ---------------------------------------------------------------- 生成
 
 _PRESENTATION = """{decl}<p:presentation xmlns:a="{a}" xmlns:r="{r}" xmlns:p="{p}" saveSubsetFonts="1">
-<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>
+<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>{notes_master_id}
 <p:sldIdLst>{slide_ids}</p:sldIdLst>
 <p:sldSz cx="{cx}" cy="{cy}"/>
 <p:notesSz cx="6858000" cy="9144000"/>
@@ -338,8 +340,45 @@ _TREE_HEAD = (
 _SLIDE = """{decl}<p:sld xmlns:a="{a}" xmlns:r="{r}" xmlns:p="{p}">
 <p:cSld><p:spTree>{tree_head}{shapes}</p:spTree></p:cSld>
 <p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>
+<p:transition spd="med"><p:fade/></p:transition>
 </p:sld>
 """
+
+_PIC = """<p:pic>
+<p:nvPicPr><p:cNvPr id="{sid}" name="Picture{sid}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>
+<p:blipFill><a:blip r:embed="{rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>
+<p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm>
+<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+<a:ln w="6350"><a:solidFill><a:srgbClr val="{line}"/></a:solidFill></a:ln>
+{shadow}</p:spPr>
+</p:pic>
+"""
+
+_CHART_FRAME = """<p:graphicFrame>
+<p:nvGraphicFramePr><p:cNvPr id="{sid}" name="Chart{sid}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>
+<p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></p:xfrm>
+<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="{rid}"/>
+</a:graphicData></a:graphic>
+</p:graphicFrame>
+"""
+
+_NOTES_MASTER = """{decl}<p:notesMaster xmlns:a="{a}" xmlns:r="{r}" xmlns:p="{p}">
+<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>
+<p:spTree>{tree_head}</p:spTree></p:cSld>
+<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/>
+<p:notesStyle><a:lvl1pPr marL="0" algn="l"><a:defRPr sz="1200"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill><a:latin typeface="+mn-lt"/><a:ea typeface="+mn-ea"/></a:defRPr></a:lvl1pPr></p:notesStyle>
+</p:notesMaster>
+"""
+
+_NOTES_MASTER_RELS = """{decl}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme" Target="../theme/theme1.xml"/>
+</Relationships>
+"""
+
+_NOTES_MASTER_CONTENT = 'application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml'
+_NOTES_SLIDE_CONTENT = 'application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml'
+_CHART_CONTENT = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml'
 
 _SHAPE = """<p:sp>
 <p:nvSpPr><p:cNvPr id="{sid}" name="Shape{sid}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr>
@@ -354,7 +393,7 @@ _TABLE = """<p:graphicFrame>
 <p:nvGraphicFramePr><p:cNvPr id="{sid}" name="Table{sid}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>
 <p:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></p:xfrm>
 <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table">
-<a:tbl><a:tblPr firstRow="1" bandRow="1"/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl>
+<a:tbl><a:tblPr firstRow="1" bandRow="0"/><a:tblGrid>{grid}</a:tblGrid>{rows}</a:tbl>
 </a:graphicData></a:graphic>
 </p:graphicFrame>
 """
@@ -380,11 +419,16 @@ _PARAGRAPH = """<a:p><a:pPr marL="{mar_l}" indent="{indent}" algn="l">
 _CONTENT_TYPES = """{decl}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
+<Default Extension="jpg" ContentType="image/jpeg"/>
+<Default Extension="jpeg" ContentType="image/jpeg"/>
+<Default Extension="png" ContentType="image/png"/>
+<Default Extension="xlsx" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>
 <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
 <Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>
 <Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>
 <Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>
-{slide_overrides}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
+<Override PartName="/ppt/notesMasters/notesMaster1.xml" ContentType="{notes_master_content}"/>
+{slide_overrides}{extra_overrides}<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>
 <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
 </Types>
 """
@@ -434,14 +478,33 @@ def _solid(color: str, alpha: int | None = None) -> str:
     return f'<a:solidFill><a:srgbClr val="{color}">{a}</a:srgbClr></a:solidFill>'
 
 
+def _hex_rgb(color: str) -> tuple[int, int, int]:
+    raw = re.sub(r"[^0-9A-Fa-f]", "", str(color or ""))[:6]
+    if len(raw) != 6:
+        raw = "64748B"
+    return int(raw[0:2], 16), int(raw[2:4], 16), int(raw[4:6], 16)
+
+
+def _mix_hex(c1: str, c2: str, ratio: float) -> str:
+    """把 c1 按 ratio（0–1）混向 c2，返回 6 位十六进制色值。"""
+    ratio = max(0.0, min(1.0, float(ratio)))
+    r1, g1, b1 = _hex_rgb(c1)
+    r2, g2, b2 = _hex_rgb(c2)
+    return f"{round(r1 + (r2 - r1) * ratio):02X}{round(g1 + (g2 - g1) * ratio):02X}{round(b1 + (b2 - b1) * ratio):02X}"
+
+
+def _grad_stops(stops: Sequence[tuple[int, str, int | None]], ang: int) -> str:
+    """多段线性渐变；stops = [(位置0–100000, 颜色, 透明度0–100000|None), ...]。"""
+    parts: list[str] = []
+    for pos, color, alpha in stops:
+        a = f'<a:alpha val="{int(alpha)}"/>' if alpha is not None else ""
+        parts.append(f'<a:gs pos="{int(pos)}"><a:srgbClr val="{color}">{a}</a:srgbClr></a:gs>')
+    return f'<a:gradFill rotWithShape="1"><a:gsLst>{"".join(parts)}</a:gsLst><a:lin ang="{int(ang)}" scaled="1"/></a:gradFill>'
+
+
 def _grad(c1: str, c2: str, ang: int) -> str:
     """两段线性渐变。ang 用 OOXML 的 1/60000 度：0 = 从左到右，2700000 = 左上到右下。"""
-    return (
-        '<a:gradFill rotWithShape="1"><a:gsLst>'
-        f'<a:gs pos="0"><a:srgbClr val="{c1}"/></a:gs>'
-        f'<a:gs pos="100000"><a:srgbClr val="{c2}"/></a:gs>'
-        f'</a:gsLst><a:lin ang="{int(ang)}" scaled="1"/></a:gradFill>'
-    )
+    return _grad_stops([(0, c1, None), (100000, c2, None)], ang)
 
 
 def _soft_shadow(color: str = "0F172A", alpha: int = 12000) -> str:
@@ -466,6 +529,7 @@ def _sp_xml(
     fill: str = "",
     line: str = "",
     line_w: int = 12700,
+    line_alpha: int | None = None,
     shadow: str = "",
     txbody: str = "",
     deco: bool = False,
@@ -476,11 +540,7 @@ def _sp_xml(
     （extract_slides / 预览）按 cNvPr 名字里的 Deco 前缀跳过，不把「01」当要点。
     """
     av = f'<a:gd name="adj" fmla="val {adj}"/>' if adj is not None else ""
-    ln = (
-        f'<a:ln w="{line_w}"><a:solidFill><a:srgbClr val="{line}"/></a:solidFill></a:ln>'
-        if line
-        else ""
-    )
+    ln = f'<a:ln w="{line_w}">{_solid(line, line_alpha)}</a:ln>' if line else ""
     return (
         "<p:sp>"
         f'<p:nvSpPr><p:cNvPr id="{sid}" name="{"Deco" if deco else "Shape"}{sid}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr/></p:nvSpPr>'
@@ -581,8 +641,10 @@ def _text_box(
 
 
 def _shape(sid: int, x: int, y: int, cx: int, cy: int, *, geom: str = "rect", adj: int | None = None,
-           fill: str = "", line: str = "") -> str:
-    return _sp_xml(sid, x, y, cx, cy, geom=geom, adj=adj, fill=fill, line=line)
+           fill: str = "", line: str = "", line_w: int = 12700, line_alpha: int | None = None,
+           shadow: str = "") -> str:
+    return _sp_xml(sid, x, y, cx, cy, geom=geom, adj=adj, fill=fill, line=line,
+                   line_w=line_w, line_alpha=line_alpha, shadow=shadow)
 
 
 def _palette(theme: str) -> dict[str, str]:
@@ -591,6 +653,7 @@ def _palette(theme: str) -> dict[str, str]:
     raw = resolve_theme(theme)
     defaults = {
         "surface": raw.get("bg", "FFFFFF"),
+        "tint": raw.get("bg", "F1F4F8"),
         "accent2": raw.get("accent", "2D5AA9"),
         "muted": raw.get("body", "333333"),
         "line": "D9DEE6",
@@ -624,7 +687,7 @@ def _metric_parts(text: str) -> tuple[str, str]:
     """`87% 退款率降到 1.2%` → ('87%', '退款率降到 1.2%')。认不出就返回 ('', 原文)。"""
     value = str(text or "").strip().replace("**", "")
     match = re.match(
-        r"^([+\-¥￥$]?\d[\d,.]*\s*(?:%|‰|万|亿|元|万元|单|人|天|小时|h|分|项|次|倍|x|X|pt|ms|s)?)\s*[，,：:\-—·]?\s*(.+)$",
+        r"^([+\-¥￥$]?\d[\d,.]*\s*(?:个百分点|万元|亿元|%|‰|万|亿|元|个|家|套|台|条|篇|张|份|场|位|名|款|组|轮|周|月|年|日|单|人|天|小时|h|分|项|次|倍|x|X|pt|ms|s)?)\s*[，,：:\-—·]?\s*(.+)$",
         value,
     )
     if match:
@@ -635,29 +698,345 @@ def _metric_parts(text: str) -> tuple[str, str]:
 def _chrome_background(
     sid: int, pal: dict[str, str], width: int, height: int
 ) -> tuple[list[str], int]:
-    """内容页统一底：底色 + 左上角一条品牌渐变 + 右下角淡色圆。返回 (形状, 下一个 id)。"""
-    shapes = [_shape(sid, 0, 0, width, height, fill=_solid(pal["bg"]))]
-    sid += 1
-    shapes.append(
+    """内容页统一底：主题色调三停渐变 + 低饱和光晕/圆环/点阵，保证所有内容页同一套视觉气质。"""
+    dark = str(pal.get("dark") or "0") == "1"
+    accent = pal["accent"]
+    accent2 = pal.get("accent2") or accent
+    tint = pal.get("tint") or pal["bg"]
+    c_tl = _mix_hex(pal["bg"], "FFFFFF", 0.30) if not dark else _mix_hex(pal["bg"], pal.get("surface", pal["bg"]), 0.40)
+    c_mid = _mix_hex(tint, accent2, 0.16 if dark else 0.09)
+    c_br = _mix_hex(tint, accent, 0.24 if dark else 0.10)
+
+    shapes = [
         _shape(
             sid,
             0,
             0,
-            int(width * 0.022),
+            width,
             height,
-            fill=_grad(pal["grad_start"], pal["grad_end"], 5400000),
+            fill=_grad_stops([(0, c_tl, None), (54000, c_mid, None), (100000, c_br, None)], int(pal.get("grad_ang") or 2700000)),
+        )
+    ]
+    sid += 1
+    shapes.append(
+        _shape(
+            sid,
+            width - int(width * 0.34),
+            -int(height * 0.2),
+            int(width * 0.46),
+            int(width * 0.46),
+            geom="ellipse",
+            fill=_solid(accent2, 15000 if dark else 7000),
         )
     )
     sid += 1
     shapes.append(
         _shape(
             sid,
-            width - int(width * 0.24),
-            height - int(height * 0.3),
-            int(width * 0.3),
-            int(height * 0.42),
+            width - int(width * 0.27),
+            -int(height * 0.26),
+            int(width * 0.39),
+            int(width * 0.39),
             geom="ellipse",
-            fill=_solid(pal["accent2"], 5000),
+            fill="",
+            line=accent2,
+            line_w=16000,
+            line_alpha=28000 if dark else 16000,
+        )
+    )
+    sid += 1
+    shapes.append(
+        _shape(
+            sid,
+            -int(width * 0.12),
+            height - int(height * 0.32),
+            int(width * 0.36),
+            int(width * 0.36),
+            geom="ellipse",
+            fill=_solid(accent, 12000 if dark else 4500),
+        )
+    )
+    sid += 1
+    # 右下角 2×3 点阵：很淡，只负责打破纯色底，不抢正文
+    dot = max(56000, int(width * 0.0085))
+    dot_alpha = 42000 if dark else 24000
+    for col in range(2):
+        for row in range(3):
+            shapes.append(
+                _shape(
+                    sid,
+                    width - int(width * 0.108) + col * int(width * 0.024),
+                    height - int(height * 0.235) + row * int(height * 0.038),
+                    dot,
+                    dot,
+                    geom="ellipse",
+                    fill=_solid(accent2, dot_alpha),
+                )
+            )
+            sid += 1
+    shapes.append(
+        _shape(
+            sid,
+            0,
+            0,
+            int(width * 0.011),
+            height,
+            fill=_grad(pal["grad_start"], pal["grad_end"], 5400000),
+        )
+    )
+    sid += 1
+    return shapes, sid
+
+
+def _cover_motif(
+    sid: int, pal: dict[str, str], width: int, height: int, *, style: str = "dashboard", scale: float = 1.0
+) -> tuple[list[str], int]:
+    """封面/分节页右侧的主题装饰画：抽象数据面板或圆环构图，全部矢量不依赖外部图片。"""
+    accent2 = pal.get("accent2") or pal["accent"]
+    shapes: list[str] = []
+
+    def alpha(value: int) -> int:
+        return max(0, int(value * scale))
+
+    shapes.append(
+        _shape(sid, int(width * 0.655), -int(height * 0.40), int(width * 0.62), int(width * 0.62),
+               geom="ellipse", fill="", line="FFFFFF", line_w=22000, line_alpha=alpha(15000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.81), int(height * 0.09), int(width * 0.34), int(width * 0.34),
+               geom="ellipse", fill="", line=accent2, line_w=18000, line_alpha=alpha(50000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.79), int(height * 0.52), int(width * 0.27), int(width * 0.27),
+               geom="ellipse", fill=_solid(accent2, alpha(22000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, -int(width * 0.08), int(height * 0.55), int(width * 0.46), int(width * 0.46),
+               geom="ellipse", fill=_solid(pal["accent"], alpha(15000)))
+    )
+    sid += 1
+
+    if style != "dashboard":
+        # 分节页：右侧只留圆环 + 三条悬浮光带，给巨大序号让位
+        for index, frac in enumerate((0.62, 0.56, 0.48)):
+            shapes.append(
+                _shape(
+                    sid,
+                    int(width * (0.60 + frac * 0.28)),
+                    int(height * (0.68 + index * 0.055)),
+                    int(width * 0.24),
+                    max(52000, int(height * 0.016)),
+                    geom="roundRect",
+                    adj=50000,
+                    fill=_solid("FFFFFF", alpha(22000 - index * 5000)),
+                )
+            )
+            sid += 1
+        return shapes, sid
+
+    px, py = int(width * 0.605), int(height * 0.155)
+    pw, ph = int(width * 0.315), int(height * 0.61)
+    shapes.append(
+        _shape(
+            sid,
+            px,
+            py,
+            pw,
+            ph,
+            geom="roundRect",
+            adj=4200,
+            fill=_solid("FFFFFF", alpha(8000)),
+            line="FFFFFF",
+            line_w=12700,
+            line_alpha=alpha(30000),
+            shadow=_soft_shadow("000000", alpha(20000)),
+        )
+    )
+    sid += 1
+    # 面板顶栏
+    shapes.append(
+        _shape(sid, px + int(pw * 0.075), py + int(ph * 0.075), int(pw * 0.34), max(52000, int(ph * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(28000)))
+    )
+    sid += 1
+    dot = max(46000, int(pw * 0.032))
+    for index in range(3):
+        shapes.append(
+            _shape(
+                sid,
+                px + int(pw * 0.76) + index * int(pw * 0.068),
+                py + int(ph * 0.072),
+                dot,
+                dot,
+                geom="ellipse",
+                fill=_solid(accent2 if index == 0 else "FFFFFF", alpha(76000 if index == 0 else 26000)),
+            )
+        )
+        sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.075), py + int(ph * 0.155), int(pw * 0.85), max(7000, int(ph * 0.008)),
+               fill=_solid("FFFFFF", alpha(18000)))
+    )
+    sid += 1
+    # 三个指标骨架块
+    for index in range(3):
+        bx = px + int(pw * (0.075 + index * 0.285))
+        by = py + int(ph * 0.205)
+        bw, bh = int(pw * 0.245), int(ph * 0.15)
+        shapes.append(
+            _shape(sid, bx, by, bw, bh, geom="roundRect", adj=9000,
+                   fill=_solid("FFFFFF", alpha(13000)), line="FFFFFF", line_w=6350, line_alpha=alpha(18000))
+        )
+        sid += 1
+        shapes.append(
+            _shape(sid, bx + int(bw * 0.16), by + int(bh * 0.22), int(bw * 0.42), max(36000, int(bh * 0.16)),
+                   geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(28000)))
+        )
+        sid += 1
+        shapes.append(
+            _shape(sid, bx + int(bw * 0.16), by + int(bh * 0.55), int(bw * 0.60), max(30000, int(bh * 0.12)),
+                   geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(15000)))
+        )
+        sid += 1
+    # 柱状图
+    base_y = py + int(ph * 0.87)
+    max_h = int(ph * 0.44)
+    bar_w = int(pw * 0.085)
+    for index, ratio in enumerate((0.38, 0.52, 0.45, 0.72, 0.90)):
+        bx = px + int(pw * 0.085) + index * int(pw * 0.175)
+        bh = max(int(max_h * ratio), 90000)
+        shapes.append(
+            _shape(sid, bx, base_y - bh, bar_w, bh, geom="roundRect", adj=35000,
+                   fill=_solid(accent2 if index == 4 else "FFFFFF", alpha(65000 if index == 4 else 21000)))
+        )
+        sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.075), base_y, int(pw * 0.85), max(7000, int(ph * 0.008)),
+               fill=_solid("FFFFFF", alpha(21000)))
+    )
+    sid += 1
+    # 左下悬浮小卡，增加层次
+    fx, fy = int(width * 0.545), int(height * 0.565)
+    fw, fh = int(width * 0.175), int(height * 0.16)
+    shapes.append(
+        _shape(sid, fx, fy, fw, fh, geom="roundRect", adj=6500,
+               fill=_solid("FFFFFF", alpha(15000)), line="FFFFFF", line_w=12700,
+               line_alpha=alpha(32000), shadow=_soft_shadow("000000", alpha(16000)))
+    )
+    sid += 1
+    d = max(56000, int(fw * 0.14))
+    shapes.append(
+        _shape(sid, fx + int(fw * 0.12), fy + int(fh * 0.24), d, d, geom="ellipse",
+               fill=_solid(accent2, alpha(80000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, fx + int(fw * 0.32), fy + int(fh * 0.30), int(fw * 0.50), max(42000, int(fh * 0.10)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(28000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, fx + int(fw * 0.32), fy + int(fh * 0.56), int(fw * 0.38), max(34000, int(fh * 0.085)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(16000)))
+    )
+    sid += 1
+    # 点阵
+    dd = max(36000, int(width * 0.0075))
+    for col in range(2):
+        for row in range(3):
+            shapes.append(
+                _shape(sid, int(width * 0.59) + col * int(width * 0.023), int(height * 0.80) + row * int(height * 0.034),
+                       dd, dd, geom="ellipse", fill=_solid("FFFFFF", alpha(26000)))
+            )
+            sid += 1
+    return shapes, sid
+
+
+def _cover_backdrop(
+    sid: int, pal: dict[str, str], width: int, height: int, *, image_rel: str = "", motif: str = "dashboard"
+) -> tuple[list[str], int]:
+    """封面/分节/结束页共用底：主题渐变 + 可选素材图 + 渐变压暗蒙版 + 右半主题装饰画。"""
+    style = motif if motif in ("dashboard", "rings") else "dashboard"
+    grad_start, grad_end = pal["grad_start"], pal["grad_end"]
+    shapes: list[str] = [
+        _shape(
+            sid,
+            0,
+            0,
+            width,
+            height,
+            fill=_grad_stops(
+                [(0, grad_start, None), (100000, _mix_hex(grad_start, grad_end, 0.82), None)],
+                int(pal.get("grad_ang") or 2700000),
+            ),
+        )
+    ]
+    sid += 1
+    if image_rel:
+        shapes.append(
+            _PIC.format(sid=sid, rid=image_rel, x=0, y=0, cx=width, cy=height,
+                        line=grad_start, shadow="")
+        )
+        sid += 1
+        shapes.append(
+            _shape(
+                sid,
+                0,
+                0,
+                width,
+                height,
+                fill=_grad_stops(
+                    [
+                        (0, grad_start, 94000),
+                        (14000, grad_start, 89000),
+                        (28000, grad_start, 81000),
+                        (42000, grad_start, 70000),
+                        (56000, grad_start, 58000),
+                        (70000, grad_start, 46000),
+                        (84000, grad_start, 35000),
+                        (100000, grad_start, 27000),
+                    ],
+                    0,
+                ),
+            )
+        )
+        sid += 1
+        vignette_h = int(height * 0.56)
+        shapes.append(
+            _shape(
+                sid,
+                0,
+                height - vignette_h,
+                width,
+                vignette_h,
+                fill=_grad_stops(
+                    [(0, grad_start, 0), (32000, grad_start, 11000), (66000, grad_start, 28000), (100000, grad_start, 50000)],
+                    5400000,
+                ),
+            )
+        )
+        sid += 1
+        shapes.append(
+            _shape(sid, int(width * 0.66), -int(height * 0.34), int(width * 0.52), int(width * 0.52),
+                   geom="ellipse", fill="", line="FFFFFF", line_w=18000, line_alpha=13000)
+        )
+        sid += 1
+        return shapes, sid
+
+    motif_shapes, sid = _cover_motif(sid, pal, width, height, style=style)
+    shapes.extend(motif_shapes)
+    mask_w = int(width * 0.68)
+    shapes.append(
+        _shape(
+            sid,
+            0,
+            0,
+            mask_w,
+            height,
+            fill=_grad_stops([(0, grad_start, 76000), (100000, grad_start, 0)], 0),
         )
     )
     sid += 1
@@ -677,32 +1056,36 @@ def _header(
     margin_x = _MARGIN_X
     content_w = width - margin_x * 2
     shapes: list[str] = []
-    title_size = 3000 if len(title) <= 18 else 2600
+    if len(title) <= 16:
+        title_size = 3400
+    elif len(title) <= 24:
+        title_size = 3000
+    else:
+        title_size = 2700
     kicker_txt = kicker.strip()
     # 标题永远先写：读取端按第一段带字形状认标题，页眉序号只是装饰，不能抢在标题前。
-    title_y = int(_TITLE_TOP * 0.96) + (420000 if kicker_txt else 110000)
+    title_y = int(_TITLE_TOP * 0.92) + (440000 if kicker_txt else 120000)
     shapes.append(
         _text_box(
             sid,
             margin_x,
             title_y,
             content_w,
-            760000,
+            780000,
             _para(title, title_size, pal["title"], bold=True, line_pct=98000),
             anchor="t",
         )
     )
     sid += 1
     if kicker_txt:
-        # 只画一根短强调条，不印「01」这类序号字：读取端把每段文字都当要点，序号会混进正文
         shapes.append(
-            _shape(sid, margin_x, int(_TITLE_TOP * 0.76) + 310000, 470000, 46000,
+            _shape(sid, margin_x, int(_TITLE_TOP * 0.72) + 300000, 520000, 50000,
                    fill=_solid(pal["accent"]))
         )
         sid += 1
     else:
         shapes.append(
-            _shape(sid, margin_x, int(_TITLE_TOP * 0.86), 470000, 46000, fill=_solid(pal["accent"]))
+            _shape(sid, margin_x, int(_TITLE_TOP * 0.84), 520000, 50000, fill=_solid(pal["accent"]))
         )
         sid += 1
     if subtitle:
@@ -710,10 +1093,10 @@ def _header(
             _text_box(
                 sid,
                 margin_x,
-                title_y + 800000,
+                title_y + 690000,
                 content_w,
-                360000,
-                _para(_clip(subtitle, 60), 1250, pal["muted"]),
+                400000,
+                _para(_clip(subtitle, 72), 1350, pal["muted"], line_pct=112000),
                 anchor="t",
             )
         )
@@ -767,46 +1150,52 @@ def _cover_slide(
 ) -> str:
     margin_x = _MARGIN_X
     content_w = width - margin_x * 2
-    shapes: list[str] = []
-    shapes.append(_shape(2, 0, 0, width, height, fill=_grad(pal["grad_start"], pal["grad_end"], int(pal["grad_ang"]))))
-    shapes.append(_shape(3, width - int(width * 0.3), -int(height * 0.26), int(width * 0.4), int(width * 0.4),
-                         geom="ellipse", fill=_solid("FFFFFF", 11000)))
-    shapes.append(_shape(4, width - int(width * 0.12), height - int(height * 0.2), int(width * 0.24), int(width * 0.24),
-                         geom="ellipse", fill=_solid(pal["accent2"], 30000)))
-    shapes.append(_shape(5, margin_x, int(height * 0.2), 620000, 62000, geom="roundRect", adj=50000,
-                         fill=_solid("FFFFFF", 80000)))
+    image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
+    shapes, sid = _cover_backdrop(2, pal, width, height, image_rel=image_rel, motif="dashboard")
+    shapes.append(
+        _shape(sid, margin_x, int(height * 0.225), 620000, 62000, geom="roundRect", adj=50000,
+               fill=_solid("FFFFFF", 82000))
+    )
+    sid += 1
     title = str(page.get("title") or deck_title or "演示文稿").strip()
-    title_size = 4400 if len(title) <= 14 else (3800 if len(title) <= 22 else 3200)
+    title_size = 4600 if len(title) <= 12 else (4100 if len(title) <= 18 else (3600 if len(title) <= 26 else 3200))
+    text_w = int(content_w * (0.56 if image_rel else 0.57))
+    if not image_rel and len(title) <= 12:
+        # 无封面图时右侧留给矢量数据面板，标题按可用宽度收一档，避免末字单独换行
+        title_size = min(title_size, int(5.7 * 72 / max(len(title), 1) * 100))
     shapes.append(
         _text_box(
-            6,
+            sid,
             margin_x,
-            int(height * 0.26),
-            int(content_w * 0.82),
-            int(height * 0.3),
+            int(height * 0.295),
+            text_w,
+            int(height * 0.29),
             _para(title, title_size, "FFFFFF", bold=True, line_pct=96000),
             anchor="b",
         )
     )
+    sid += 1
     subtitle = str(page.get("subtitle") or "").strip()
     if subtitle:
         shapes.append(
             _text_box(
-                7,
+                sid,
                 margin_x,
-                int(height * 0.62),
-                int(content_w * 0.72),
-                620000,
-                _para(_clip(subtitle, 60), 1800, "FFFFFF").replace('<a:rPr lang="zh-CN"', '<a:rPr lang="zh-CN"'),
+                int(height * 0.635),
+                int(text_w * 1.04),
+                int(height * 0.12),
+                _para(_clip(subtitle, 60), 1800, "EAF2FF", line_pct=112000),
                 anchor="t",
             )
         )
+        sid += 1
     meta = str(page.get("meta") or "").strip()
     if meta:
         shapes.append(
-            _text_box(8, margin_x, height - 430000, int(content_w * 0.72), 260000,
-                      _para(_clip(meta, 60), 1000, "D5E2F5"), anchor="ctr")
+            _text_box(sid, margin_x, height - 430000, int(content_w * 0.65), 260000,
+                      _para(_clip(meta, 60), 1000, "D9E6F8"), anchor="ctr")
         )
+        sid += 1
     return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
                          shapes="".join(shapes))
 
@@ -816,36 +1205,38 @@ def _section_slide(
     ordinal: str, total: str, deck_title: str
 ) -> str:
     margin_x = _MARGIN_X
-    shapes: list[str] = []
-    shapes.append(_shape(2, 0, 0, width, height, fill=_grad(pal["grad_start"], pal["grad_end"], int(pal["grad_ang"]))))
-    shapes.append(_shape(3, width - int(width * 0.36), -int(height * 0.2), int(width * 0.46), int(width * 0.46),
-                         geom="ellipse", fill=_solid("FFFFFF", 7000)))
-    shapes.append(_shape(4, width - int(width * 0.15), height - int(height * 0.32), 260000, 62000,
-                         geom="roundRect", adj=50000, fill=_solid(pal["accent2"], 80000)))
+    shapes, sid = _cover_backdrop(2, pal, width, height, motif="rings")
+    shapes.append(
+        _shape(sid, margin_x, int(height * 0.285), 560000, 58000, geom="roundRect", adj=50000,
+               fill=_solid(pal["accent2"], 85000))
+    )
+    sid += 1
     title = str(page.get("title") or "").strip()
     shapes.append(
         _text_box(
-            5,
+            sid,
             margin_x,
-            int(height * 0.34),
-            int(width * 0.66),
+            int(height * 0.345),
+            int(width * 0.64),
             int(height * 0.2),
             _para(_clip(title, 26), 3800, "FFFFFF", bold=True, line_pct=98000),
             anchor="b",
         )
     )
+    sid += 1
     subtitle = str(page.get("subtitle") or "").strip()
     if subtitle:
         shapes.append(
-            _text_box(6, margin_x, int(height * 0.56), int(width * 0.6), 480000,
+            _text_box(sid, margin_x, int(height * 0.57), int(width * 0.56), 480000,
                       _para(_clip(subtitle, 40), 1500, "E6EEFA"), anchor="t")
         )
+        sid += 1
     number = ordinal or "01"
     shapes.append(
-        _text_box(7, width - int(width * 0.3) - margin_x, int(height * 0.18), int(width * 0.3), int(height * 0.42),
+        _text_box(sid, width - int(width * 0.3) - margin_x, int(height * 0.19), int(width * 0.3), int(height * 0.42),
                   _para(number, 10800, "FFFFFF", bold=True, align="r"), anchor="ctr", deco=True).replace(
             '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>',
-            '<a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="14000"/></a:srgbClr></a:solidFill>',
+            '<a:solidFill><a:srgbClr val="FFFFFF"><a:alpha val="15000"/></a:srgbClr></a:solidFill>',
         )
     )
     return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
@@ -919,33 +1310,38 @@ def _bullets_slide(
     shapes, sid = _content_frame(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     bullets = [str(item).strip() for item in page.get("bullets") or [] if str(item).strip()]
     n = max(len(bullets), 1)
-    top = 2180000
+    top = 2320000 if page.get("subtitle") else 2120000
     bottom = height - 620000
-    row_h = min(800000, (bottom - top) // n)
-    text_size = 1650 if n <= 4 else (1500 if n <= 6 else 1300)
+    avail = bottom - top
+    row_h = min(1200000, max(520000, avail // n))
+    start_y = top + (max(0, (avail - row_h * n) // 3) if row_h * n < avail else 0)
     for i, item in enumerate(bullets):
-        y = top + i * row_h
-        cy = row_h - 140000
+        y = start_y + i * row_h
+        cy = row_h - 120000
+        label, desc = _split_label(item)
+        base_size = 2100 if n <= 3 else (1900 if n <= 5 else 1750)
+        if not label and len(item) > 70:
+            base_size = max(1600, base_size - 200)
         shapes.append(
-            _shape(sid, margin_x, y + 150000, 130000, 130000, geom="ellipse",
+            _shape(sid, margin_x, y + 155000, 120000, 120000, geom="ellipse",
                    fill=_solid(pal["accent"]))
         )
         sid += 1
-        label, desc = _split_label(item)
         if label:
+            desc_size = 1600 if n <= 4 else 1450
             paras = (
-                _para(label, text_size, pal["title"], bold=True, line_pct=105000)
-                + _para(_clip(desc, 96), int(text_size * 0.82), pal["body"], line_pct=115000, space_before=200)
+                _para(_clip(label, 22), base_size, pal["title"], bold=True, line_pct=105000)
+                + _para(_clip(desc, 118), desc_size, pal["body"], line_pct=118000, space_before=260)
             )
         else:
-            paras = _para(_clip(item, 84), text_size, pal["body"], line_pct=112000)
+            paras = _para(_clip(item, 126), base_size, pal["body"], line_pct=116000)
         shapes.append(
-            _text_box(sid, margin_x + 640000, y - 20000, content_w - 640000, cy, paras, anchor="ctr")
+            _text_box(sid, margin_x + 600000, y - 20000, content_w - 600000, cy, paras, anchor="ctr")
         )
         sid += 1
         if i < n - 1:
             shapes.append(
-                _shape(sid, margin_x + 640000, y + row_h - 36000, content_w - 640000, 9000,
+                _shape(sid, margin_x + 600000, y + row_h - 34000, content_w - 600000, 9000,
                        fill=_solid(pal["line"]))
             )
             sid += 1
@@ -972,13 +1368,12 @@ def _cards_slide(
     cols = 1 if n == 1 else (2 if n in (2, 4) else 3)
     rows = (n + cols - 1) // cols
     gap = 260000
-    top = 2100000
-    bottom = height - 700000
+    top = 2320000 if page.get("subtitle") else 2140000
+    bottom = height - 660000
     card_w = (content_w - (cols - 1) * gap) // cols
-    card_h = (bottom - top - (rows - 1) * gap) // rows
-    card_h = min(card_h, 2850000 if rows == 1 else 3300000)
-    label_size = 1750 if n <= 4 else 1500
-    desc_size = 1150 if n <= 4 else 1050
+    card_h = max(1300000, (bottom - top - (rows - 1) * gap) // rows)
+    label_size = 2000 if n <= 4 else 1700
+    desc_size = 1520 if n <= 4 else 1300
     for i, item in enumerate(items):
         r, c = divmod(i, cols)
         x = margin_x + c * (card_w + gap)
@@ -992,9 +1387,13 @@ def _cards_slide(
             )
         )
         sid += 1
+        # 左侧细强调条：比整块色卡更克制，多张卡并排仍能点出节奏
+        shapes.append(_shape(sid, x + 1, y + 300000, 52000, min(card_h - 600000, 900000),
+                             fill=_solid(pal["accent"])))
+        sid += 1
         shapes.append(
             _sp_xml(
-                sid, x + 270000, y + 250000, 430000, 430000, geom="ellipse",
+                sid, x + 300000, y + 260000, 420000, 420000, geom="ellipse",
                 fill=_solid(pal["accent"], 16000), deco=True,
                 txbody=_txbody(_para(f"{i + 1:02d}", 1000, pal["accent"], bold=True, align="ctr"), anchor="ctr"),
             )
@@ -1006,11 +1405,14 @@ def _cards_slide(
         label = label or _clip(desc, 16)
         if not label:
             continue
-        body = _para(_clip(label, 18), label_size, pal["title"], bold=True, line_pct=108000)
+        body = _para(_clip(label, 20), label_size, pal["title"], bold=True, line_pct=108000)
         if desc and desc != label:
-            body += _para(_clip(desc, 64), desc_size, pal["body"], line_pct=122000, space_before=600)
+            body += _para(_clip(desc, 96 if n <= 4 else 78), desc_size, pal["body"], line_pct=120000, space_before=560)
         shapes.append(
-            _text_box(sid, x + 270000, y + 820000, card_w - 540000, card_h - 980000, body, anchor="t")
+            _text_box(
+                sid, x + 300000, y + 780000, card_w - 580000, max(500000, card_h - 940000),
+                body, anchor="ctr" if card_h >= 2400000 else "t",
+            )
         )
         sid += 1
     foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
@@ -1036,9 +1438,14 @@ def _kpi_slide(
         metrics = [("", item) for item in raw_items]
     n = max(len(metrics), 1)
     gap = 260000
-    top = 2280000
-    card_h = min(2900000, height - top - 800000)
+    top = 2360000 if page.get("subtitle") else 2140000
+    card_h = max(1800000, height - top - 720000)
     card_w = (content_w - (n - 1) * gap) // n
+    max_len = max((len(value) for value, _ in metrics if value), default=4)
+    if n <= 3:
+        value_size = 5600 if max_len <= 4 else (4600 if max_len <= 6 else 4000)
+    else:
+        value_size = 4400 if max_len <= 4 else (3700 if max_len <= 6 else 3300)
     for i, (value, label) in enumerate(metrics):
         x = margin_x + i * (card_w + gap)
         shapes.append(
@@ -1050,30 +1457,22 @@ def _kpi_slide(
             )
         )
         sid += 1
-        shapes.append(_shape(sid, x + 300000, top + 300000, 520000, 58000, geom="roundRect", adj=50000,
+        shapes.append(_shape(sid, x + 300000, top + 280000, 620000, 62000, geom="roundRect", adj=50000,
                              fill=_solid(pal["accent"])))
         sid += 1
         head_label, note = _split_label(label)
-        paras = ""
         if value:
-            paras += _para(_clip(value, 10), 4400 if n <= 3 else 3400, pal["accent"], bold=True, line_pct=96000)
-            paras += _para(_clip(head_label or label, 26), 1400 if n <= 3 else 1200, pal["title"], bold=True,
-                           line_pct=115000, space_before=1200)
+            paras = _para(_clip(value, 12), value_size, pal["accent"], bold=True, line_pct=96000)
+            paras += _para(_clip(head_label or label, 30), 1800 if n <= 3 else 1550, pal["title"], bold=True,
+                           line_pct=115000, space_before=1600)
             if head_label and note:
-                paras += _para(_clip(note, 48), 1050, pal["muted"], line_pct=118000, space_before=500)
+                note_size = 1250 if n <= 3 else 1050
+                paras += _para(_clip(note, 62), note_size, pal["muted"], line_pct=120000, space_before=600)
         else:
-            paras += _para(_clip(label, 70), 1400, pal["title"], bold=True, line_pct=122000)
+            paras = _para(_clip(label, 84), 1750, pal["title"], bold=True, line_pct=122000)
         shapes.append(
-            _text_box(sid, x + 300000, top + 420000, card_w - 600000, card_h - 560000,
-                      _para(_clip(value, 10), 4400 if n <= 3 else 3400, pal["accent"], bold=True, line_pct=96000)
-                      + _para(_clip(head_label or label, 26), 1400 if n <= 3 else 1200, pal["title"], bold=True,
-                              line_pct=115000, space_before=1200)
-                      + (
-                          _para(_clip(note, 48), 1050, pal["muted"], line_pct=118000, space_before=500)
-                          if head_label and note
-                          else ""
-                      ) if value else _para(_clip(label, 70), 1400, pal["title"], bold=True, line_pct=122000),
-                      anchor="ctr")
+            _text_box(sid, x + 300000, top + 460000, card_w - 600000, card_h - 600000,
+                      paras, anchor="ctr")
         )
         sid += 1
     foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
@@ -1095,8 +1494,8 @@ def _two_col_slide(
         return _bullets_slide(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     cols = cols[:2]
     gap = 300000
-    top = 2120000
-    panel_h = height - top - 720000
+    top = 2320000 if page.get("subtitle") else 2120000
+    panel_h = height - top - 700000
     panel_w = (content_w - gap) // 2
     for i, col in enumerate(cols):
         x = margin_x + i * (panel_w + gap)
@@ -1109,29 +1508,39 @@ def _two_col_slide(
             )
         )
         sid += 1
-        ctitle = str(col.get("title") or "").strip() or ("要点一" if i == 0 else "要点二")
-        shapes.append(
-            _text_box(sid, x + 320000, top + 250000, panel_w - 640000, 430000,
-                      _para(_clip(ctitle, 18), 1650, pal["title"], bold=True), anchor="ctr")
-        )
-        sid += 1
-        shapes.append(_shape(sid, x + 320000, top + 760000, panel_w - 640000, 12000, fill=_solid(pal["line"])))
-        sid += 1
+        ctitle = str(col.get("title") or "").strip()
         items = [str(item).strip() for item in col.get("items") or [] if str(item).strip()][:5]
+        if not items and not ctitle:
+            continue
+        if ctitle:
+            shapes.append(_shape(sid, x + 300000, top + 280000, 48000, 400000, fill=_solid(pal["accent"])))
+            sid += 1
+            shapes.append(
+                _text_box(sid, x + 430000, top + 220000, panel_w - 760000, 500000,
+                          _para(_clip(ctitle, 20), 1900, pal["title"], bold=True), anchor="ctr")
+            )
+            sid += 1
+            shapes.append(_shape(sid, x + 320000, top + 800000, panel_w - 640000, 12000, fill=_solid(pal["line"])))
+            sid += 1
         if not items:
             continue
-        row_h = min(680000, (panel_h - 980000) // max(len(items), 1))
+        content_top = top + 900000 if ctitle else top + 280000
+        content_h = max(400000, panel_h - (1080000 if ctitle else 460000))
+        row_h = min(1080000, max(440000, content_h // max(len(items), 1)))
+        start_y = content_top + max(0, (content_h - row_h * len(items)) // 2)
         for j, item in enumerate(items):
-            y = top + 900000 + j * row_h
-            shapes.append(_shape(sid, x + 330000, y + 165000, 110000, 110000, geom="ellipse",
+            y = start_y + j * row_h
+            shapes.append(_shape(sid, x + 330000, y + (row_h - 100000) // 2, 100000, 100000, geom="ellipse",
                                  fill=_solid(pal["accent"])))
             sid += 1
             label, desc = _split_label(item)
-            paras = _para(_clip(label or item, 24), 1250, pal["body"], bold=bool(label), line_pct=118000)
-            if label and desc:
-                paras += _para(_clip(desc, 44), 1080, pal["muted"], line_pct=118000, space_before=200)
+            if label:
+                paras = _para(_clip(label, 24), 1600, pal["title"], bold=True, line_pct=115000)
+                paras += _para(_clip(desc, 68), 1320, pal["body"], line_pct=118000, space_before=260)
+            else:
+                paras = _para(_clip(item, 78), 1520, pal["body"], line_pct=118000)
             shapes.append(
-                _text_box(sid, x + 560000, y, panel_w - 880000, row_h - 40000, paras, anchor="t")
+                _text_box(sid, x + 540000, y, panel_w - 840000, row_h - 26000, paras, anchor="ctr")
             )
             sid += 1
     foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
@@ -1149,23 +1558,40 @@ def _quote_slide(
     shapes, sid = _content_frame(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     quote = str(page.get("quote") or (page.get("bullets") or [""])[0] or "").strip()
     attribution = str(page.get("attribution") or "").strip()
-    shapes.append(_shape(sid, margin_x, 2400000, 90000, 1750000,
-                         fill=_grad(pal["grad_start"], pal["grad_end"], 5400000)))
-    sid += 1
+    top = 2320000 if page.get("subtitle") else 2140000
+    card_h = max(2400000, height - top - 680000)
     shapes.append(
-        _text_box(sid, margin_x + 430000, 1980000, 1300000, 900000,
-                  _para("“", 7200, pal["accent"], bold=True), anchor="t", deco=True)
+        _sp_xml(
+            sid, margin_x, top, content_w, card_h, geom="roundRect", adj=5200,
+            fill=_solid(pal["surface"]), line=pal["line"],
+            shadow=_soft_shadow("000000" if pal["dark"] == "1" else "0F172A",
+                                16000 if pal["dark"] == "1" else 8000),
+        )
     )
     sid += 1
-    qsize = 2800 if len(quote) <= 40 else (2200 if len(quote) <= 80 else 1800)
     shapes.append(
-        _text_box(sid, margin_x + 430000, 2700000, content_w - 800000, 1900000,
-                  _para(_clip(quote, 130), qsize, pal["title"], bold=True, line_pct=135000), anchor="t")
+        _shape(sid, margin_x, top + 420000, 90000, max(900000, card_h - 840000),
+               fill=_grad(pal["grad_start"], pal["grad_end"], 5400000))
+    )
+    sid += 1
+    shapes.append(
+        _text_box(sid, margin_x + 440000, top + 250000, 1300000, 760000,
+                  _para("“", 7000, pal["accent"], bold=True), anchor="t", deco=True)
+    )
+    sid += 1
+    qsize = 3000 if len(quote) <= 40 else (2300 if len(quote) <= 80 else 1850)
+    attr_h = 420000 if attribution else 0
+    shapes.append(
+        _text_box(
+            sid, margin_x + 460000, top + 920000, content_w - 960000,
+            max(1000000, card_h - 1180000 - attr_h),
+            _para(_clip(quote, 130), qsize, pal["title"], bold=True, line_pct=132000), anchor="ctr",
+        )
     )
     sid += 1
     if attribution:
         shapes.append(
-            _text_box(sid, margin_x + 430000, 4680000, content_w - 800000, 420000,
+            _text_box(sid, margin_x + 500000, top + card_h - 560000, content_w - 960000, 360000,
                       _para(_clip(attribution, 46), 1250, pal["muted"]), anchor="ctr")
         )
         sid += 1
@@ -1183,19 +1609,36 @@ def _statement_slide(
     content_w = width - margin_x * 2
     shapes, sid = _content_frame(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     text = str(page.get("statement") or (page.get("bullets") or [""])[0] or "").strip()
-    size = 3000 if len(text) <= 28 else (2400 if len(text) <= 52 else 1900)
+    size = 3200 if len(text) <= 28 else (2500 if len(text) <= 52 else 1950)
+    top = 2320000 if page.get("subtitle") else 2140000
+    card_h = max(2200000, height - top - 680000)
     shapes.append(
-        _text_box(
-            sid, margin_x, 2400000, int(content_w * 0.86), 2100000,
-            _para(_clip(text, 110), size, pal["title"], bold=True, line_pct=132000), anchor="t",
+        _sp_xml(
+            sid, margin_x, top, content_w, card_h, geom="roundRect", adj=5200,
+            fill=_solid(pal["surface"]), line=pal["line"],
+            shadow=_soft_shadow("000000" if pal["dark"] == "1" else "0F172A",
+                                16000 if pal["dark"] == "1" else 8000),
         )
     )
     sid += 1
+    shapes.append(
+        _shape(sid, margin_x, top + 460000, 90000, max(800000, card_h - 920000),
+               fill=_grad(pal["grad_start"], pal["grad_end"], 5400000))
+    )
+    sid += 1
     extra = str(page.get("subtitle") or "").strip()
+    body_h = card_h - 620000 - (520000 if extra else 0)
+    shapes.append(
+        _text_box(
+            sid, margin_x + 520000, top + 260000, content_w - 1040000, max(1000000, body_h),
+            _para(_clip(text, 110), size, pal["title"], bold=True, line_pct=132000), anchor="ctr",
+        )
+    )
+    sid += 1
     if extra:
         shapes.append(
-            _text_box(sid, margin_x, 4700000, int(content_w * 0.78), 560000,
-                      _para(_clip(extra, 70), 1350, pal["muted"], line_pct=125000), anchor="t")
+            _text_box(sid, margin_x + 520000, top + card_h - 620000, content_w - 1040000, 420000,
+                      _para(_clip(extra, 70), 1350, pal["muted"], line_pct=125000), anchor="ctr")
         )
         sid += 1
     foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
@@ -1209,27 +1652,71 @@ def _closing_slide(
 ) -> str:
     margin_x = _MARGIN_X
     content_w = width - margin_x * 2
-    shapes: list[str] = []
-    shapes.append(_shape(2, 0, 0, width, height, fill=_grad(pal["grad_start"], pal["grad_end"], int(pal["grad_ang"]))))
-    shapes.append(_shape(3, -int(width * 0.14), height - int(height * 0.36), int(width * 0.38), int(width * 0.38),
-                         geom="ellipse", fill=_solid("FFFFFF", 9000)))
-    shapes.append(_shape(4, width - int(width * 0.22), -int(height * 0.2), int(width * 0.34), int(width * 0.34),
-                         geom="ellipse", fill=_solid(pal["accent2"], 28000)))
-    shapes.append(_shape(5, margin_x, int(height * 0.24), 620000, 62000, geom="roundRect", adj=50000,
-                         fill=_solid("FFFFFF", 80000)))
+    shapes, sid = _cover_backdrop(2, pal, width, height, motif="dashboard")
+    shapes.append(_shape(sid, margin_x, int(height * 0.24), 620000, 62000, geom="roundRect", adj=50000,
+                         fill=_solid("FFFFFF", 82000)))
+    sid += 1
     title = str(page.get("title") or "谢谢").strip()
     shapes.append(
-        _text_box(6, margin_x, int(height * 0.33), int(content_w * 0.84), int(height * 0.22),
+        _text_box(sid, margin_x, int(height * 0.33), int(content_w * 0.56), int(height * 0.22),
                   _para(_clip(title, 24), 4200, "FFFFFF", bold=True, line_pct=98000), anchor="b")
     )
+    sid += 1
     subtitle = str(page.get("subtitle") or "").strip()
     if subtitle:
         shapes.append(
-            _text_box(7, margin_x, int(height * 0.58), int(content_w * 0.74), 560000,
-                      _para(_clip(subtitle, 56), 1600, "E6EEFA", line_pct=125000), anchor="t")
+            _text_box(sid, margin_x, int(height * 0.59), int(content_w * 0.52), 560000,
+                      _para(_clip(subtitle, 56), 1600, "EAF2FF", line_pct=125000), anchor="t")
         )
+        sid += 1
     return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
                          shapes="".join(shapes))
+
+
+def _text_units(text: str) -> float:
+    """估算文字宽度：中文按 1，英文数字按 0.56。"""
+    total = 0.0
+    for ch in str(text or ""):
+        total += 1.0 if ord(ch) > 0x2E80 else 0.56
+    return max(total, 0.1)
+
+
+def _wrapped_lines(text: str, chars_per_line: float) -> int:
+    lines = 0
+    for part in str(text or "").splitlines() or [""]:
+        lines += max(1, math.ceil(_text_units(part) / max(chars_per_line, 2.0)))
+    return max(lines, 1)
+
+
+_NUMERIC_CELL_RE = re.compile(
+    r"^[+\-¥￥$]?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|‰|万|亿|元|万元|人|项|天|小时|h|次|单|pt|ms|s)?$"
+)
+
+
+def _cell_xml(
+    text: str,
+    *,
+    size: int,
+    bold: bool,
+    color: str,
+    fill: str,
+    border: str,
+    align: str = "l",
+    font: str = _FONT,
+) -> str:
+    return (
+        '<a:tc><a:txBody><a:bodyPr wrap="square" lIns="108000" tIns="54000" rIns="108000" bIns="54000" anchor="ctr">'
+        "<a:normAutofit/></a:bodyPr><a:lstStyle/>"
+        f'<a:p><a:pPr algn="{align}"/><a:r><a:rPr lang="zh-CN" sz="{size}" b="{"1" if bold else "0"}" dirty="0">'
+        f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:latin typeface="{font}"/><a:ea typeface="{font}"/></a:rPr>'
+        f"<a:t>{escape(str(text or ''))}</a:t></a:r></a:p></a:txBody>"
+        f'<a:tcPr marL="108000" marR="108000" marT="54000" marB="54000" anchor="ctr">'
+        f'<a:lnL w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="{border}"/></a:solidFill><a:prstDash val="solid"/></a:lnL>'
+        f'<a:lnR w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="{border}"/></a:solidFill><a:prstDash val="solid"/></a:lnR>'
+        f'<a:lnT w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="{border}"/></a:solidFill><a:prstDash val="solid"/></a:lnT>'
+        f'<a:lnB w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="{border}"/></a:solidFill><a:prstDash val="solid"/></a:lnB>'
+        f'<a:solidFill><a:srgbClr val="{fill}"/></a:solidFill></a:tcPr></a:tc>'
+    )
 
 
 def _table_xml(
@@ -1243,62 +1730,106 @@ def _table_xml(
     cy: int,
     pal: dict[str, str] | None = None,
 ) -> str:
-    """一张原生表格：主题色表头、隔行底色、按内容长度分列宽。"""
+    """原生表格：按字宽分列、按内容折行算行高，数字右对齐、表头主题色。"""
     theme = pal or _palette("商务蓝")
     cols = max(len(header), 1)
     total_rows = len(rows) + 1
-    row_h = max(300000, min(500000, cy // max(total_rows, 1)))
-    weights: list[int] = []
+    header_size = 1400 if cols <= 5 else 1250
+    body_size = 1300 if cols <= 5 else 1200
+
+    # 列宽按「这一列最长文字」的视觉宽度分，别让 4 个字的列和 30 个字的列一样宽
+    weights: list[float] = []
     for col in range(cols):
         texts = [str(header[col]) if col < len(header) else ""]
         texts.extend(str(row[col]) if col < len(row) else "" for row in rows)
-        weights.append(max(4, min(22, max(len(item) for item in texts))))
-    total_w = sum(weights) or 1
-    grid = [max(720000, int(cx * weight / total_w)) for weight in weights]
-    # 缩放/补齐到精确总宽
+        longest = max((_text_units(item) for item in texts), default=4.0)
+        weights.append(min(24.0, max(4.2, longest)))
+    total_w = sum(weights) or 1.0
+    min_col = 780000
+    grid = [max(min_col, int(cx * weight / total_w)) for weight in weights]
+    if sum(grid) > cx:
+        scale = cx / sum(grid)
+        grid = [int(item * scale) for item in grid]
     diff = cx - sum(grid)
     grid[max(range(cols), key=lambda idx: grid[idx])] += diff
-    alt = "F7F9FC" if theme["dark"] != "1" else "1E293B"
-    body_rows: list[str] = []
-    header_cells: list[str] = []
+
+    # 每列对齐：数字列右对齐，短枚举值居中，其余左对齐
+    aligns: list[str] = []
     for col in range(cols):
-        value = str(header[col]) if col < len(header) else ""
-        header_cells.append(
-            _TABLE_CELL.format(
-                size=1250, bold="1", color="FFFFFF", font=_FONT, text=escape(value),
-                fill=theme["accent"],
-            )
+        samples = [str(row[col]).strip() for row in rows if col < len(row) and str(row[col]).strip()]
+        numeric = sum(1 for item in samples if _NUMERIC_CELL_RE.match(item))
+        if samples and numeric >= max(1, len(samples) * 0.6):
+            aligns.append("r")
+        elif samples and max(len(item) for item in samples) <= 6:
+            aligns.append("ctr")
+        else:
+            aligns.append("l")
+
+    def row_height(values: Sequence[str], size: int) -> int:
+        lines = 1
+        for col in range(cols):
+            value = str(values[col]) if col < len(values) else ""
+            avail = max(2.0, grid[col] / (size * 12700 * 1.08))
+            lines = max(lines, _wrapped_lines(value, avail))
+        return int(min(650000, max(330000, lines * size * 12700 * 1.45 + 150000)))
+
+    heights = [max(400000, row_height(header, header_size))] + [row_height(row, body_size) for row in rows]
+    total_h = sum(heights)
+    if total_h > cy and total_h > 0:
+        floor_h = 280000 * total_rows
+        if cy <= floor_h:
+            heights = [cy // total_rows] * total_rows
+        else:
+            factor = (cy - floor_h) / max(1, total_h - floor_h)
+            heights = [int(floor_h / total_rows + max(0, h - 280000) * factor) for h in heights]
+        total_h = sum(heights)
+    elif 0 < total_h < cy:
+        # 行数不多时把可用高度撑满到 94%，避免表格缩在页面上半部留下大片空白
+        target_h = int(cy * 0.94)
+        extra = target_h - total_h
+        if extra > 0:
+            weight_sum = sum(heights) or 1
+            add = [int(extra * item / weight_sum) for item in heights]
+            add[-1] += extra - sum(add)
+            heights = [min(1150000, item + inc) for item, inc in zip(heights, add, strict=True)]
+            total_h = sum(heights)
+
+    header_cells = [
+        _cell_xml(
+            str(header[col]) if col < len(header) else "",
+            size=header_size,
+            bold=True,
+            color="FFFFFF",
+            fill=theme["accent"],
+            border=theme["accent"],
+            align="ctr" if aligns[col] != "r" else "r",
         )
-    body_rows.append(
-        f'<a:tr h="{row_h}">{"".join(header_cells)}</a:tr>'.replace(
-            'w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="D9D9D9"/>',
-            f'w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="{theme["line"]}"/>',
-        )
-    )
+        for col in range(cols)
+    ]
+    body_rows = [f'<a:tr h="{heights[0]}">{"".join(header_cells)}</a:tr>']
     for index, row in enumerate(rows):
+        fill = theme["surface"] if index % 2 == 0 else theme["tint"]
         cells: list[str] = []
         for col in range(cols):
             value = str(row[col]) if col < len(row) else ""
             cells.append(
-                _TABLE_CELL.format(
-                    size=1150,
-                    bold="1" if col == 0 else "0",
+                _cell_xml(
+                    value,
+                    size=body_size,
+                    bold=(col == 0),
                     color=theme["title"] if col == 0 else theme["body"],
-                    font=_FONT,
-                    text=escape(value),
-                    fill=theme["surface"] if index % 2 else alt,
-                ).replace(
-                    'w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="D9D9D9"/>',
-                    f'w="6350" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:srgbClr val="{theme["line"]}"/>',
+                    fill=fill,
+                    border=theme["line"],
+                    align=aligns[col],
                 )
             )
-        body_rows.append(f'<a:tr h="{row_h}">{"".join(cells)}</a:tr>')
+        body_rows.append(f'<a:tr h="{heights[index + 1]}">{"".join(cells)}</a:tr>')
     return _TABLE.format(
         sid=sid,
         x=x,
         y=y,
         cx=cx,
-        cy=row_h * total_rows,
+        cy=total_h,
         grid="".join(f'<a:gridCol w="{width}"/>' for width in grid),
         rows="".join(body_rows),
     )
@@ -1312,8 +1843,8 @@ def _table_slide(
     content_w = width - margin_x * 2
     shapes, sid = _content_frame(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     table = _table_payload(page.get("table")) or {"header": [], "rows": []}
-    top = 2220000 if page.get("subtitle") else 2080000
-    avail = max(height - top - 680000, 900000)
+    top = 2360000 if page.get("subtitle") else 2140000
+    avail = max(height - top - 700000, 900000)
     shapes.append(
         _table_xml(
             sid,
@@ -1331,6 +1862,704 @@ def _table_slide(
     shapes.extend(foot)
     return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
                          shapes="".join(shapes))
+
+
+def _image_bytes(value: Any) -> bytes | None:
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    if isinstance(value, str) and value.strip():
+        path = Path(value.strip())
+        if path.is_file():
+            try:
+                return path.read_bytes()
+            except OSError:
+                return None
+    return None
+
+
+def _normalize_image(data: bytes) -> tuple[bytes, str, int, int] | None:
+    """把任意图片统一转成 JPEG（保留比例、限长边 1800），返回 (bytes, ext, w, h)。"""
+    try:
+        from PIL import Image, ImageOps
+
+        img = Image.open(io.BytesIO(data))
+        img.load()
+        img = ImageOps.exif_transpose(img)
+        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+            rgba = img.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            img = bg
+        else:
+            img = img.convert("RGB")
+        if max(img.size) > 1800:
+            ratio = 1800 / max(img.size)
+            img = img.resize((max(1, int(img.width * ratio)), max(1, int(img.height * ratio))), Image.LANCZOS)
+        out = io.BytesIO()
+        img.save(out, format="JPEG", quality=88, optimize=True)
+        return out.getvalue(), "jpg", img.width, img.height
+    except Exception:
+        return None
+
+
+def _fit_box(iw: int, ih: int, x: int, y: int, bw: int, bh: int) -> tuple[int, int, int, int]:
+    iw = max(int(iw), 1)
+    ih = max(int(ih), 1)
+    ratio = min(bw / iw, bh / ih)
+    cx = max(1, int(iw * ratio))
+    cy = max(1, int(ih * ratio))
+    return x + (bw - cx) // 2, y + (bh - cy) // 2, cx, cy
+
+
+def _image_slide(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *,
+    page_no: str, deck_title: str
+) -> str:
+    image = page.get("image") or {}
+    rel = str(page.get("_image_rel") or "")
+    iw = int(image.get("width") or 1600)
+    ih = int(image.get("height") or 900)
+    if not rel:
+        fallback = {**page, "layout": "bullets"}
+        if not fallback.get("bullets") and page.get("subtitle"):
+            fallback["bullets"] = [page["subtitle"]]
+        return _bullets_slide(fallback, pal, width, height, page_no=page_no, deck_title=deck_title)
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    shapes, sid = _content_frame(page, pal, width, height, page_no=page_no, deck_title=deck_title)
+    top = 2320000 if page.get("subtitle") else 2120000
+    bottom = height - 650000
+    card_h = bottom - top
+    bullets = [str(item).strip() for item in page.get("bullets") or [] if str(item).strip()]
+    caption = str(image.get("caption") or page.get("caption") or "").strip()
+    if caption and caption == str(page.get("title") or "").strip():
+        caption = ""
+    frame_line = pal.get("line", "D9DEE6")
+    shadow = _soft_shadow("000000" if pal["dark"] == "1" else "0F172A",
+                          22000 if pal["dark"] == "1" else 11000)
+    gap = 280000
+
+    def card_rect(x: int, y: int, cx: int, cy: int, *, tint: bool = False) -> None:
+        nonlocal sid
+        shapes.append(
+            _sp_xml(
+                sid, x, y, cx, cy, geom="roundRect", adj=5200,
+                fill=_solid(pal["tint"] if tint else pal["surface"]), line=pal["line"], shadow=shadow,
+            )
+        )
+        sid += 1
+
+    if bullets:
+        panel_w = int(content_w * 0.34)
+        card_w = content_w - panel_w - gap
+        panel_x = margin_x + card_w + gap
+        card_rect(margin_x, top, card_w, card_h)
+        card_rect(panel_x, top, panel_w, card_h, tint=True)
+        items = bullets[:5]
+        inner_x = panel_x + 270000
+        inner_w = panel_w - 520000
+        content_h = max(500000, card_h - 300000)
+        row_h = min(920000, max(420000, content_h // max(len(items), 1)))
+        start_y = top + 150000 + max(0, (content_h - row_h * len(items)) // 2)
+        for i, item in enumerate(items):
+            y = start_y + i * row_h
+            shapes.append(_shape(sid, inner_x, y + (row_h - 96000) // 2, 96000, 96000, geom="ellipse",
+                                 fill=_solid(pal["accent"])))
+            sid += 1
+            label, desc = _split_label(item)
+            if label:
+                paras = _para(_clip(label, 26), 1550, pal["title"], bold=True, line_pct=115000)
+                if desc:
+                    paras += _para(_clip(desc, 64), 1280, pal["body"], line_pct=118000, space_before=240)
+            else:
+                paras = _para(_clip(item, 56), 1400, pal["body"], line_pct=118000)
+            shapes.append(_text_box(sid, inner_x + 210000, y, inner_w - 210000, row_h - 30000, paras, anchor="ctr"))
+            sid += 1
+        pad = 180000
+        cap_h = 300000 if caption else 0
+        px, py, pcx, pcy = _fit_box(
+            iw, ih, margin_x + pad, top + pad, card_w - pad * 2, card_h - pad * 2 - cap_h
+        )
+        shapes.append(
+            _PIC.format(sid=sid, rid=rel, x=px, y=py, cx=pcx, cy=pcy, line=frame_line, shadow="")
+        )
+        sid += 1
+        if caption:
+            shapes.append(
+                _text_box(sid, margin_x + pad, bottom - 330000, card_w - pad * 2, 240000,
+                          _para(_clip(caption, 72), 1100, pal["muted"], align="ctr"), anchor="ctr")
+            )
+            sid += 1
+    else:
+        side_text = caption or str(page.get("subtitle") or "").strip()
+        title_text = str(page.get("title") or "").strip()
+        if side_text == title_text:
+            side_text = ""
+        if side_text:
+            side_w = int(content_w * 0.285)
+            card_w = content_w - side_w - gap
+            side_x = margin_x + card_w + gap
+            card_rect(margin_x, top, card_w, card_h)
+            card_rect(side_x, top, side_w, card_h, tint=True)
+            pad = 190000
+            px, py, pcx, pcy = _fit_box(iw, ih, margin_x + pad, top + pad, card_w - pad * 2, card_h - pad * 2)
+            shapes.append(
+                _PIC.format(sid=sid, rid=rel, x=px, y=py, cx=pcx, cy=pcy, line=frame_line, shadow="")
+            )
+            sid += 1
+            side_label = str(image.get("label") or page.get("image_label") or "").strip()
+            shapes.append(_shape(sid, side_x + 300000, top + 300000, 480000, 48000, geom="roundRect",
+                                 adj=50000, fill=_solid(pal["accent"])))
+            sid += 1
+            if side_label:
+                shapes.append(
+                    _text_box(sid, side_x + 300000, top + 430000, side_w - 600000, 280000,
+                              _para(_clip(side_label, 16), 1050, pal["accent"], bold=True), anchor="t")
+                )
+                sid += 1
+                cap_top, cap_h = top + 760000, card_h - 1040000
+            else:
+                cap_top, cap_h = top + 500000, card_h - 740000
+            cap_size = 1650 if len(side_text) <= 28 else (1450 if len(side_text) <= 56 else 1300)
+            shapes.append(
+                _text_box(sid, side_x + 300000, cap_top, side_w - 600000, cap_h,
+                          _para(_clip(side_text, 96), cap_size, pal["title"], bold=True, line_pct=128000), anchor="ctr")
+            )
+            sid += 1
+        else:
+            card_rect(margin_x, top, content_w, card_h)
+            pad = 220000
+            px, py, pcx, pcy = _fit_box(
+                iw, ih, margin_x + pad, top + pad, content_w - pad * 2, card_h - pad * 2
+            )
+            shapes.append(
+                _PIC.format(sid=sid, rid=rel, x=px, y=py, cx=pcx, cy=pcy, line=frame_line, shadow="")
+            )
+            sid += 1
+    foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+    shapes.extend(foot)
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _chart_num(raw: Any) -> tuple[float | None, bool]:
+    text = str(raw or "").strip().replace(",", "").replace("，", "")
+    if not text or text in {"-", "—", "--", "/", "N/A", "n/a", "无"}:
+        return None, False
+    pct = text.endswith("%") or text.endswith("％")
+    if pct:
+        text = text[:-1].strip()
+    mult = 1.0
+    if text.endswith("万"):
+        mult, text = 10000.0, text[:-1].strip()
+    elif text.endswith("亿"):
+        mult, text = 100000000.0, text[:-1].strip()
+    for sym in "¥￥$元":
+        text = text.replace(sym, "")
+    text = text.strip()
+    if not re.match(r"^[+\-]?\d+(?:\.\d+)?$", text):
+        return None, pct
+    value = float(text) * mult
+    if pct:
+        value /= 100.0
+    return value, pct
+
+
+def _chart_spec(page: dict[str, Any]) -> dict[str, Any] | None:
+    """从 table + 页标题推导图表规格：第一列分类，其余数值列作系列。"""
+    table = _table_payload(page.get("table"))
+    if not table:
+        return None
+    header = table["header"]
+    rows = table["rows"][:12]
+    if len(header) < 2 or len(rows) < 2:
+        return None
+    categories: list[str] = []
+    for row in rows:
+        label = str(row[0]).strip() if row else ""
+        if not label:
+            return None
+        categories.append(label)
+    series: list[dict[str, Any]] = []
+    for col in range(1, min(len(header), 4)):
+        parsed = [_chart_num(row[col]) if col < len(row) else (None, False) for row in rows]
+        if any(value is None for value, _ in parsed):
+            continue
+        pct = sum(1 for _, flag in parsed if flag) >= len(parsed) * 0.6
+        values = [float(value or 0.0) for value, _ in parsed]
+        name = str(header[col]).strip() or f"系列{len(series) + 1}"
+        series.append({"name": name, "values": values, "percent": pct})
+    if not series:
+        return None
+    title_text = f"{page.get('title') or ''} {page.get('subtitle') or ''}"
+    explicit = str(page.get("chart_type") or "").strip().lower()
+    if explicit in ("line", "折线", "折线图", "趋势"):
+        chart_type = "line"
+    elif explicit in ("pie", "饼", "饼图", "占比"):
+        chart_type = "pie"
+    elif explicit in ("bar", "column", "柱状", "柱状图", "条形"):
+        chart_type = "bar"
+    elif any(key in title_text for key in ("趋势", "走势", "变化", "增长", "月度", "每周", "每日")):
+        chart_type = "line"
+    elif any(key in title_text for key in ("占比", "构成", "分布", "结构", "比例", "份额")):
+        chart_type = "pie"
+    else:
+        chart_type = "bar"
+    if chart_type == "pie":
+        series = [{**series[0], "values": [max(0.0, value) for value in series[0]["values"]]}]
+    return {"categories": categories, "series": series, "type": chart_type}
+
+
+def _chart_colors(pal: dict[str, str]) -> list[str]:
+    raw = [pal["accent"], pal.get("accent2", pal["accent"]), pal.get("grad_end", pal["accent"]),
+           pal.get("grad_start", pal["accent"]), pal.get("accent", "2D5AA9"), pal.get("muted", "64748B")]
+    colors: list[str] = []
+    for color in raw:
+        color = re.sub(r"[^0-9A-Fa-f]", "", str(color))[:6].upper() or "2D5AA9"
+        if color not in colors:
+            colors.append(color)
+    extras = ["4C7DF0", "22A699", "F2A93B", "8B5CF6", "E05D6F", "64748B"]
+    for color in extras:
+        if len(colors) >= 6:
+            break
+        if color not in colors:
+            colors.append(color)
+    return colors
+
+
+def _chart_workbook(spec: dict[str, Any]) -> bytes:
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Sheet1"
+    ws.cell(row=1, column=1, value="类别")
+    for col, item in enumerate(spec["series"], start=2):
+        ws.cell(row=1, column=col, value=item["name"])
+    for row_idx, category in enumerate(spec["categories"], start=2):
+        ws.cell(row=row_idx, column=1, value=category)
+        for col_idx, item in enumerate(spec["series"], start=2):
+            cell = ws.cell(row=row_idx, column=col_idx, value=item["values"][row_idx - 2])
+            if item.get("percent"):
+                cell.number_format = "0.0%"
+    buffer = io.BytesIO()
+    wb.save(buffer)
+    return buffer.getvalue()
+
+
+def _chart_txpr(color: str, size: int = 1050) -> str:
+    return (
+        f'<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="{size}">'
+        f'<a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
+        f'<a:latin typeface="{_FONT}"/><a:ea typeface="{_FONT}"/></a:defRPr></a:pPr>'
+        '<a:endParaRPr lang="zh-CN"/></a:p></c:txPr>'
+    )
+
+
+def _chart_xml(spec: dict[str, Any], pal: dict[str, str]) -> str:
+    categories = spec["categories"]
+    series = spec["series"]
+    chart_type = spec["type"]
+    colors = _chart_colors(pal)
+    n = len(categories)
+    cat_cache = (
+        f'<c:strCache><c:ptCount val="{n}"/>'
+        + "".join(f'<c:pt idx="{i}"><c:v>{escape(str(cat))}</c:v></c:pt>' for i, cat in enumerate(categories))
+        + "</c:strCache>"
+    )
+    title_text_color = pal.get("muted", "64748B")
+    grid_color = pal.get("line", "D9DEE6")
+
+    def str_ref(name: str, col_idx: int = 0) -> str:
+        col_letter = chr(ord("B") + col_idx)
+        return (
+            f'<c:tx><c:strRef><c:f>Sheet1!${col_letter}$1</c:f><c:strCache><c:ptCount val="1"/>'
+            f'<c:pt idx="0"><c:v>{escape(name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>'
+        )
+
+    def value_block(col_idx: int, item: dict[str, Any]) -> str:
+        col_letter = chr(ord("B") + col_idx)
+        fmt = "0.0%" if item.get("percent") else "General"
+        pts = "".join(
+            f'<c:pt idx="{i}"><c:v>{value:.6g}</c:v></c:pt>' for i, value in enumerate(item["values"])
+        )
+        return (
+            f'<c:val><c:numRef><c:f>Sheet1!${col_letter}$2:${col_letter}${n + 1}</c:f>'
+            f'<c:numCache><c:formatCode>{fmt}</c:formatCode><c:ptCount val="{n}"/>{pts}</c:numCache>'
+            "</c:numRef></c:val>"
+        )
+
+    def cat_block() -> str:
+        return (
+            f'<c:cat><c:strRef><c:f>Sheet1!$A$2:$A${n + 1}</c:f>{cat_cache}</c:strRef></c:cat>'
+        )
+
+    ser_xml = ""
+    plot_xml = ""
+    val_fmt_early = "0.0%" if any(item.get("percent") for item in series) else "General"
+    if chart_type == "pie":
+        item = series[0]
+        dpts = "".join(
+            f'<c:dPt><c:idx val="{i}"/><c:bubble3D val="0"/><c:spPr><a:solidFill>'
+            f'<a:srgbClr val="{colors[i % len(colors)]}"/></a:solidFill>'
+            '<a:ln><a:noFill/></a:ln></c:spPr></c:dPt>'
+            for i in range(n)
+        )
+        pie_labels = (
+            '<c:dLbls><c:numFmt formatCode="0.0%" sourceLinked="0"/>'
+            '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+            '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1">'
+            '<a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>'
+            '<a:latin typeface="Microsoft YaHei"/></a:defRPr></a:pPr>'
+            '<a:endParaRPr lang="zh-CN"/></a:p></c:txPr>'
+            '<c:dLblPos val="bestFit"/>'
+            '<c:showLegendKey val="0"/><c:showVal val="0"/><c:showCatName val="0"/>'
+            '<c:showSerName val="0"/><c:showPercent val="1"/><c:showBubbleSize val="0"/>'
+            '</c:dLbls>'
+        )
+        ser_xml = (
+            f'<c:ser><c:idx val="0"/><c:order val="0"/>{str_ref(item["name"], 0)}{dpts}'
+            f'{pie_labels}{cat_block()}{value_block(0, item)}</c:ser>'
+        )
+        plot_xml = (
+            '<c:pieChart><c:varyColors val="1"/>'
+            f'{ser_xml}'
+            '<c:firstSliceAng val="0"/></c:pieChart>'
+        )
+    elif chart_type == "line":
+        parts: list[str] = []
+        for idx, item in enumerate(series):
+            color = colors[idx % len(colors)]
+            parts.append(
+                f'<c:ser><c:idx val="{idx}"/><c:order val="{idx}"/>{str_ref(item["name"], idx)}'
+                f'<c:spPr><a:ln w="28575" cap="rnd"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill>'
+                '<a:round/></a:ln></c:spPr>'
+                '<c:marker><c:symbol val="circle"/><c:size val="6"/><c:spPr><a:solidFill>'
+                f'<a:srgbClr val="{color}"/></a:solidFill><a:ln w="12700"><a:solidFill>'
+                f'<a:srgbClr val="{pal["surface"]}"/></a:solidFill></a:ln></c:spPr></c:marker>'
+                f'{cat_block()}{value_block(idx, item)}<c:smooth val="0"/></c:ser>'
+            )
+        plot_xml = (
+            '<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>'
+            + "".join(parts)
+            + '<c:marker val="1"/><c:axId val="1001"/><c:axId val="1002"/></c:lineChart>'
+        )
+    else:
+        parts = []
+        for idx, item in enumerate(series):
+            color = colors[idx % len(colors)]
+            parts.append(
+                f'<c:ser><c:idx val="{idx}"/><c:order val="{idx}"/>{str_ref(item["name"], idx)}'
+                '<c:spPr><a:solidFill>'
+                f'<a:srgbClr val="{color}"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>'
+                f'<c:invertIfNegative val="0"/>{cat_block()}{value_block(idx, item)}</c:ser>'
+            )
+        bar_labels = ""
+        if len(series) <= 2:
+            bar_labels = (
+                '<c:dLbls><c:numFmt formatCode="' + val_fmt_early + '" sourceLinked="0"/>'
+                '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+                '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1000">'
+                f'<a:solidFill><a:srgbClr val="{pal.get("title", "1F2937")}"/></a:solidFill>'
+                '</a:defRPr></a:pPr><a:endParaRPr lang="zh-CN"/></a:p></c:txPr>'
+                '<c:dLblPos val="outEnd"/><c:showLegendKey val="0"/><c:showVal val="1"/>'
+                '<c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/>'
+                '<c:showBubbleSize val="0"/></c:dLbls>'
+            )
+        plot_xml = (
+            '<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'
+            + "".join(parts)
+            + bar_labels
+            + '<c:gapWidth val="90"/><c:axId val="1001"/><c:axId val="1002"/></c:barChart>'
+        )
+
+    val_fmt = val_fmt_early
+    axes_xml = ""
+    if chart_type != "pie":
+        axes_xml = (
+            '<c:catAx><c:axId val="1001"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+            '<c:delete val="0"/><c:axPos val="b"/><c:numFmt formatCode="General" sourceLinked="0"/>'
+            '<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+            f'<c:spPr><a:ln w="9525"><a:solidFill><a:srgbClr val="{grid_color}"/></a:solidFill></a:ln></c:spPr>'
+            f'{_chart_txpr(title_text_color)}'
+            '<c:crossAx val="1002"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/>'
+            '<c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>'
+            '<c:valAx><c:axId val="1002"/><c:scaling><c:orientation val="minMax"/></c:scaling>'
+            '<c:delete val="0"/><c:axPos val="l"/>'
+            '<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill>'
+            f'<a:srgbClr val="{grid_color}"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>'
+            f'<c:numFmt formatCode="{val_fmt}" sourceLinked="0"/>'
+            '<c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>'
+            '<c:spPr><a:ln><a:noFill/></a:ln></c:spPr>'
+            f'{_chart_txpr(title_text_color)}'
+            '<c:crossAx val="1001"/><c:crosses val="autoZero"/><c:crossBetween val="between"/></c:valAx>'
+        )
+
+    return (
+        f'{_XML_DECL}<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+        f'xmlns:a="{_NS_A}" xmlns:r="{_NS_R}">'
+        '<c:date1904 val="0"/><c:lang val="zh-CN"/><c:roundedCorners val="0"/>'
+        '<c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:layout/>'
+        f'{plot_xml}{axes_xml}'
+        '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr></c:plotArea>'
+        '<c:legend><c:legendPos val="b"/><c:overlay val="0"/>'
+        f'{_chart_txpr(title_text_color)}</c:legend>'
+        '<c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart>'
+        '<c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr>'
+        f'{_chart_txpr(title_text_color, 1100)}'
+        '<c:externalData r:id="rId1"><c:autoUpdate val="0"/></c:externalData>'
+        '</c:chartSpace>'
+    )
+
+
+def _fmt_chart_value(value: float, percent: bool = False) -> str:
+    if percent:
+        return f"{value * 100:.1f}%"
+    if abs(value - round(value)) < 1e-9:
+        return f"{round(value):,}"
+    if abs(value) >= 1000:
+        return f"{value:,.0f}"
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def _chart_slide(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *,
+    page_no: str, deck_title: str
+) -> str:
+    spec = page.get("_chart") or _chart_spec(page)
+    rel = str(page.get("_chart_rel") or "")
+    if not spec or not rel:
+        fallback = {**page, "layout": "table" if page.get("table") else "bullets"}
+        return _slide_from_page(fallback, pal, width, height, index=int(page_no.split("/")[0]),
+                                total=int(page_no.split("/")[1]), deck_title=deck_title)
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    shapes, sid = _content_frame(page, pal, width, height, page_no=page_no, deck_title=deck_title)
+    top = 2320000 if page.get("subtitle") else 2120000
+    bottom = height - 650000
+    card_h = bottom - top
+    bullets = [str(item).strip() for item in page.get("bullets") or [] if str(item).strip()]
+    shadow = _soft_shadow("000000" if pal["dark"] == "1" else "0F172A",
+                          18000 if pal["dark"] == "1" else 9000)
+    gap = 280000
+
+    def card_rect(x: int, y: int, cx: int, cy: int, *, tint: bool = False) -> None:
+        nonlocal sid
+        shapes.append(
+            _sp_xml(
+                sid, x, y, cx, cy, geom="roundRect", adj=5200,
+                fill=_solid(pal["tint"] if tint else pal["surface"]), line=pal["line"], shadow=shadow,
+            )
+        )
+        sid += 1
+
+    if bullets:
+        panel_w = int(content_w * 0.32)
+        chart_w = content_w - panel_w - gap
+        panel_x = margin_x + chart_w + gap
+        card_rect(panel_x, top, panel_w, card_h, tint=True)
+        items = bullets[:5]
+        inner_x = panel_x + 260000
+        inner_w = panel_w - 500000
+        content_h = max(500000, card_h - 300000)
+        row_h = min(900000, max(420000, content_h // max(len(items), 1)))
+        start_y = top + 150000 + max(0, (content_h - row_h * len(items)) // 2)
+        for i, item in enumerate(items):
+            y = start_y + i * row_h
+            shapes.append(_shape(sid, inner_x, y + (row_h - 96000) // 2, 96000, 96000, geom="ellipse",
+                                 fill=_solid(pal["accent"])))
+            sid += 1
+            label, desc = _split_label(item)
+            if label:
+                paras = _para(_clip(label, 24), 1500, pal["title"], bold=True, line_pct=115000)
+                if desc:
+                    paras += _para(_clip(desc, 58), 1250, pal["body"], line_pct=118000, space_before=240)
+            else:
+                paras = _para(_clip(item, 56), 1380, pal["body"], line_pct=118000)
+            shapes.append(_text_box(sid, inner_x + 200000, y, inner_w - 200000, row_h - 30000, paras, anchor="ctr"))
+            sid += 1
+    elif spec["type"] == "pie" and 2 <= len(spec["categories"]) <= 8:
+        series = spec["series"][0]
+        cats = spec["categories"]
+        series_name = str(series.get("name") or "").strip()
+        side_title = str(page.get("chart_side_title") or "").strip()
+        if not side_title:
+            if series_name and not re.fullmatch(r"系列\d+", series_name):
+                side_title = series_name if any(k in series_name for k in ("占比", "构成", "分布")) else f"{series_name}构成"
+            else:
+                side_title = "各类别占比"
+        side_w = int(content_w * 0.30)
+        chart_w = content_w - side_w - gap
+        side_x = margin_x + chart_w + gap
+        card_rect(side_x, top, side_w, card_h, tint=True)
+        shapes.append(_shape(sid, side_x + 280000, top + 280000, 440000, 46000, geom="roundRect", adj=50000,
+                             fill=_solid(pal["accent"])))
+        sid += 1
+        shapes.append(
+            _text_box(sid, side_x + 280000, top + 390000, side_w - 560000, 280000,
+                      _para(_clip(side_title, 14), 1100, pal["accent"], bold=True), anchor="t")
+        )
+        sid += 1
+        total = sum(max(0.0, float(v)) for v in series["values"]) or 1.0
+        colors = _chart_colors(pal)
+        n = len(cats)
+        list_top = top + 790000
+        avail = card_h - 1040000
+        row_h = min(600000, max(330000, avail // n))
+        start_y = list_top + max(0, (avail - row_h * n) // 2)
+        for i, cat in enumerate(cats):
+            raw_val = float(series["values"][i]) if i < len(series["values"]) else 0.0
+            ratio = raw_val if series.get("percent") else max(0.0, raw_val) / total
+            y = start_y + i * row_h
+            shapes.append(_shape(sid, side_x + 280000, y + (row_h - 90000) // 2, 90000, 90000,
+                                 geom="ellipse", fill=_solid(colors[i % len(colors)])))
+            sid += 1
+            shapes.append(
+                _text_box(sid, side_x + 450000, y, int(side_w * 0.45), row_h,
+                          _para(_clip(str(cat), 14), 1350, pal["title"], bold=True), anchor="ctr")
+            )
+            sid += 1
+            shapes.append(
+                _text_box(sid, side_x + int(side_w * 0.58), y, int(side_w * 0.34), row_h,
+                          _para(f"{ratio * 100:.1f}%", 1350, pal["accent"], bold=True, align="r"), anchor="ctr")
+            )
+            sid += 1
+            if not series.get("percent"):
+                shapes.append(
+                    _text_box(sid, side_x + int(side_w * 0.58), y + row_h - 170000, int(side_w * 0.34), 170000,
+                              _para(_fmt_chart_value(raw_val), 950, pal["muted"], align="r"), anchor="t", deco=True)
+                )
+                sid += 1
+    else:
+        chart_w = content_w
+
+    card_rect(margin_x, top, chart_w, card_h)
+    pad = 150000
+    shapes.append(
+        _CHART_FRAME.format(sid=sid, rid=rel, x=margin_x + pad, y=top + pad,
+                            cx=chart_w - pad * 2, cy=card_h - pad * 2)
+    )
+    sid += 1
+    foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+    shapes.extend(foot)
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _notes_for_page(page: dict[str, Any], *, index: int, total: int, deck_title: str) -> str:
+    """按页面实际内容生成演讲备注，不编造页面之外的事实。"""
+    layout = str(page.get("layout") or "bullets")
+    title = str(page.get("title") or "").strip()
+    subtitle = str(page.get("subtitle") or "").strip()
+    bullets = [str(item).strip() for item in page.get("bullets") or [] if str(item).strip()]
+    lines: list[str] = []
+    if layout == "cover":
+        lines.append(f"开场问好后介绍主题「{title or deck_title}」。")
+        if subtitle:
+            lines.append(subtitle)
+        meta = [part for part in str(page.get("meta") or "").split() if part]
+        if meta:
+            lines.append("落款信息：" + " ".join(meta))
+    elif layout == "section":
+        lines.append(f"下面进入「{title}」。" if title else "进入下一部分。")
+        if subtitle:
+            lines.append(subtitle)
+    elif layout == "toc":
+        items = [str(item).strip() for item in page.get("items") or [] if str(item).strip()]
+        lines.append(f"这份内容按 {len(items)} 个部分展开：")
+        lines.extend(f"{i}. {item}" for i, item in enumerate(items, start=1))
+    elif layout == "bullets":
+        lines.append(f"这一页要讲清楚的是：{title or deck_title}。")
+        if subtitle:
+            lines.append(subtitle)
+        lines.extend(f"{i}. {item}" for i, item in enumerate(bullets, start=1))
+    elif layout == "cards":
+        cards = [str(item).strip() for item in page.get("cards") or page.get("bullets") or [] if str(item).strip()]
+        lines.append(f"这一页从 {len(cards)} 个方面展开「{title}」。")
+        if subtitle:
+            lines.append(subtitle)
+        lines.extend(f"{i}. {item}" for i, item in enumerate(cards, start=1))
+    elif layout == "kpi":
+        kpis = [str(item).strip() for item in page.get("kpis") or page.get("bullets") or [] if str(item).strip()]
+        lines.append(f"这一页看 {len(kpis)} 个关键数据，对应结论是「{title}」。")
+        if subtitle:
+            lines.append(subtitle)
+        lines.extend(f"- {item}" for item in kpis)
+    elif layout == "two_col":
+        lines.append(f"这一页分两组对照「{title}」：")
+        for col in page.get("columns") or []:
+            ctitle = str(col.get("title") or "").strip()
+            items = [str(item).strip() for item in col.get("items") or [] if str(item).strip()]
+            if ctitle:
+                lines.append(f"{ctitle}：")
+            lines.extend(f"- {item}" for item in items)
+    elif layout == "table":
+        table = _table_payload(page.get("table"))
+        lines.append(f"这一页用表格说明「{title}」。")
+        if subtitle:
+            lines.append(subtitle)
+        if table:
+            lines.append(f"共 {len(table['rows'])} 行，字段包括：" + "、".join(table["header"]) + "。")
+            for row in table["rows"][:4]:
+                lines.append("；".join(str(cell) for cell in row))
+    elif layout == "chart":
+        spec = page.get("_chart") or _chart_spec(page)
+        lines.append(f"这一页图表围绕「{title}」展开。")
+        if subtitle:
+            lines.append(subtitle)
+        if spec:
+            lines.append("横轴为：" + "、".join(str(cat) for cat in spec["categories"]) + "。")
+            for item in spec["series"]:
+                if item.get("percent"):
+                    pairs = "，".join(
+                        f"{cat} {val * 100:.1f}%" for cat, val in zip(spec["categories"], item["values"], strict=False)
+                    )
+                else:
+                    pairs = "，".join(
+                        f"{cat} {val:.4g}" for cat, val in zip(spec["categories"], item["values"], strict=False)
+                    )
+                lines.append(f"{item['name']}：{pairs}")
+    elif layout in ("quote", "statement"):
+        text = str(page.get("quote") or page.get("statement") or "").strip() or subtitle
+        lines.append(f"这一页要强调的一句话，围绕「{title}」：" if title else "这一页要强调的一句话：")
+        if text:
+            lines.append(text)
+    elif layout == "closing":
+        lines.append(f"最后以「{title or deck_title}」收尾。" if (title or deck_title) else "收尾致谢。")
+        if subtitle:
+            lines.append(subtitle)
+    else:
+        lines.append(title or deck_title)
+    return "\n".join(line for line in lines if line)[:1600]
+
+
+def _notes_slide_xml(text: str) -> str:
+    paras = "".join(
+        _para(_clip(line, 240), 1200, "1F2937", line_pct=125000)
+        for line in (text or "").splitlines() or [""]
+    )
+    return (
+        f'{_XML_DECL}<p:notes xmlns:a="{_NS_A}" xmlns:r="{_NS_R}" xmlns:p="{_NS_P}">'
+        f'<p:cSld><p:spTree>{_TREE_HEAD}'
+        '<p:sp><p:nvSpPr><p:cNvPr id="3" name="Slide Image Placeholder"/><p:cNvSpPr>'
+        '<a:spLocks noGrp="1" noRot="1" noChangeAspect="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldImg"/></p:nvPr></p:nvSpPr><p:spPr/></p:sp>'
+        '<p:sp><p:nvSpPr><p:cNvPr id="4" name="Notes Placeholder"/><p:cNvSpPr>'
+        '<a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>'
+        f'<p:txBody><a:bodyPr/><a:lstStyle/>{paras}</p:txBody></p:sp>'
+        '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>'
+    )
+
+
+def _slide_rels_xml(index: int, extra: Sequence[tuple[str, str, str]]) -> str:
+    parts = [
+        f'{_XML_DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>',
+        f'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide{index}.xml"/>',
+    ]
+    for rid, rtype, target in extra:
+        parts.append(f'<Relationship Id="{rid}" Type="{rtype}" Target="{target}"/>')
+    parts.append("</Relationships>")
+    return "\n".join(parts)
 
 
 def _slide_from_page(
@@ -1365,6 +2594,10 @@ def _slide_from_page(
         return _two_col_slide(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     if layout == "table":
         return _table_slide(page, pal, width, height, page_no=page_no, deck_title=deck_title)
+    if layout == "image":
+        return _image_slide(page, pal, width, height, page_no=page_no, deck_title=deck_title)
+    if layout == "chart":
+        return _chart_slide(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     if layout == "quote":
         return _quote_slide(page, pal, width, height, page_no=page_no, deck_title=deck_title)
     if layout == "statement":
@@ -1395,6 +2628,33 @@ def _table_payload(value: Any) -> dict[str, Any] | None:
     return {"header": header, "rows": rows}
 
 
+def _cover_image_from_figures(figures: Sequence[Any]) -> dict[str, Any] | None:
+    """从素材图里挑第一张横向产品图/截图，裁成 16:9 作为封面底图；竖图或小图跳过。"""
+    for figure in figures:
+        raw_data = figure.get("data") or figure.get("path") if isinstance(figure, dict) else figure
+        data = _image_bytes(raw_data)
+        if not data:
+            continue
+        norm = _normalize_image(data)
+        if not norm:
+            continue
+        blob, _ext, w, h = norm
+        if w < 720 or w < h * 1.15 or w > h * 3.4:
+            continue
+        try:
+            from PIL import Image, ImageOps
+
+            img = Image.open(io.BytesIO(blob))
+            img.load()
+            img = ImageOps.fit(img.convert("RGB"), (1600, 900), method=Image.LANCZOS, centering=(0.5, 0.45))
+            out = io.BytesIO()
+            img.save(out, format="JPEG", quality=88, optimize=True)
+            return {"data": out.getvalue(), "width": 1600, "height": 900}
+        except Exception:
+            return None
+    return None
+
+
 def write_deck(
     path: str | Path,
     slides: Iterable[dict[str, Any]],
@@ -1402,15 +2662,19 @@ def write_deck(
     size: tuple[int, int] = SLIDE_16_9,
     title: str = "",
     theme: str = "",
+    figures: Iterable[Any] | None = None,
 ) -> Path:
     """写一份 .pptx。
 
     `slides` 每项一个 dict：`title` 是页标题，`layout` 是版式名——cover / section /
-    toc / bullets / cards / kpi / two_col / table / quote / statement / closing。
-    不同版式读不同的字段：`bullets`（要点）、`cards`（`标签：说明` 列表）、
-    `kpis`、`columns`（两栏，每栏 `{title, items}`）、`table={header, rows}`、
-    `quote`、`statement`、`subtitle`、`kicker`、`meta`、`items`（目录项）。
-    `theme` 是主题名（商务蓝 / 极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 极简 / 党政红 / 赤金 / 深色 / 学术）。
+    toc / bullets / cards / kpi / two_col / table / chart / image / quote /
+    statement / closing。不同版式读不同字段：`bullets`、`cards`、`kpis`、
+    `columns`、`table={header, rows}`、`chart_type`（bar/line/pie）、
+    `image={data|path, caption}`、`quote`、`statement`、`subtitle`、`kicker`、
+    `meta`、`items`。每页自动配演讲备注与淡入切换。
+    `theme` 是主题名（商务蓝 / 极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 极简 /
+    党政红 / 赤金 / 深色 / 学术）。
+    `figures`（`{data|path, caption}` 列表）在正文末尾、收尾页之前自动补成图文页。
     返回写好的路径。
     """
     path = Path(path)
@@ -1425,17 +2689,54 @@ def write_deck(
         raw["subtitle"] = str(raw.get("subtitle") or "").strip()
         raw["table"] = _table_payload(raw.get("table"))
         if not raw["layout"]:
-            # 老调用只传 {title, subtitle}：第一页没有正文就当封面，其余按要点页
             has_content = bool(
                 raw["bullets"] or raw["table"] or raw.get("cards") or raw.get("kpis") or raw.get("columns")
+                or raw.get("image")
             )
-            raw["layout"] = "cover" if (index == 0 and not has_content) else ("table" if raw["table"] else "bullets")
+            if raw.get("image"):
+                raw["layout"] = "image"
+            elif index == 0 and not has_content:
+                raw["layout"] = "cover"
+            else:
+                raw["layout"] = "table" if raw["table"] else "bullets"
         drafted.append(raw)
 
     pages: list[dict[str, Any]] = []
     for page in drafted:
         layout = page["layout"]
         table = page.get("table")
+        if layout == "image":
+            image = page.get("image") if isinstance(page.get("image"), dict) else None
+            raw_data = _image_bytes(image.get("data") or image.get("path")) if image else None
+            norm = _normalize_image(raw_data) if raw_data else None
+            if not norm:
+                page = {**page, "layout": "table" if table else "bullets"}
+                if page["layout"] == "bullets" and not page["bullets"]:
+                    page["bullets"] = [page["subtitle"] or page["title"] or "图片未能载入"]
+                layout = page["layout"]
+            else:
+                pages.append(
+                    {
+                        **page,
+                        "image": {
+                            **image,
+                            "data": norm[0],
+                            "width": norm[2],
+                            "height": norm[3],
+                            "ext": norm[1],
+                        },
+                    }
+                )
+                continue
+        if layout == "chart":
+            spec = _chart_spec(page)
+            if spec:
+                pages.append({**page, "_chart": spec})
+                continue
+            page = {**page, "layout": "table" if table else "bullets"}
+            if page["layout"] == "bullets" and not page["bullets"]:
+                page["bullets"] = [page["subtitle"] or page["title"] or "暂无图表数据"]
+            layout = page["layout"]
         if layout == "table" and table:
             rows = table["rows"]
             for start in range(0, len(rows), MAX_TABLE_ROWS_PER_SLIDE):
@@ -1454,10 +2755,15 @@ def write_deck(
                 )
             continue
         if layout in ("cards", "kpi"):
-            # 卡片 / 数据卡一页最多 6 张（KPI 4 张）；超出的部分拆成续页
             limit = 4 if layout == "kpi" else 6
             key = "kpis" if layout == "kpi" else "cards"
             items = [str(item).strip() for item in (page.get(key) or page["bullets"]) if str(item).strip()]
+            if not items:
+                page = {**page, "layout": "bullets"}
+                if not page["bullets"]:
+                    page["bullets"] = [page["subtitle"] or page["title"] or "暂无内容"]
+                pages.append(page)
+                continue
             if len(items) > limit:
                 for start in range(0, len(items), limit):
                     pages.append(
@@ -1498,6 +2804,56 @@ def write_deck(
     if not pages:
         raise ValueError("至少要有一页")
 
+    figure_list = list(figures or [])
+    # 素材图片：正文没有显式图片页时，在收尾页前补图文页
+    if figure_list:
+        figure_pages: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        has_image_page = any(item.get("layout") == "image" for item in pages)
+        if not has_image_page:
+            for figure in figure_list:
+                if isinstance(figure, dict):
+                    raw_data = figure.get("data") or figure.get("path")
+                    caption = str(figure.get("caption") or figure.get("title") or "").strip()
+                else:
+                    raw_data, caption = figure, ""
+                data = _image_bytes(raw_data)
+                norm = _normalize_image(data) if data else None
+                if not norm:
+                    continue
+                digest = hashlib.sha256(norm[0]).hexdigest()
+                if digest in seen:
+                    continue
+                seen.add(digest)
+                img_title = _clip(caption, 22) if caption else f"关键图表 {len(figure_pages) + 1}"
+                figure_pages.append(
+                    {
+                        "layout": "image",
+                        "title": img_title,
+                        "subtitle": "",
+                        "bullets": [],
+                        "kicker": "",
+                        "image": {
+                            "data": norm[0],
+                            "width": norm[2],
+                            "height": norm[3],
+                            "ext": norm[1],
+                            "caption": caption if caption != img_title else "",
+                        },
+                    }
+                )
+        if figure_pages:
+            insert_at = len(pages)
+            if pages and pages[-1].get("layout") == "closing":
+                insert_at -= 1
+            pages[insert_at:insert_at] = figure_pages
+
+    # 封面：有横向素材图时用作主题背景图（叠加渐变压暗蒙版）；没有则走主题矢量装饰画
+    if pages and pages[0].get("layout") == "cover" and figure_list:
+        cover_image = _cover_image_from_figures(figure_list)
+        if cover_image:
+            pages[0] = {**pages[0], "_cover_image": cover_image}
+
     # 封面页之后的内容页补齐序号（kicker），供页眉和分节页大数字用
     content_no = 0
     for page in pages:
@@ -1507,34 +2863,86 @@ def write_deck(
         if not page.get("kicker"):
             page["kicker"] = f"{content_no:02d}"
     deck_title = title or pages[0].get("title") or ""
-
     count = len(pages)
+
+    image_rel_type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"
+    chart_rel_type = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart"
+    media_parts: dict[str, bytes] = {}
+    charts: list[tuple[int, dict[str, Any]]] = []
+    media_count = 0
+    chart_count = 0
+    for page in pages:
+        extra: list[tuple[str, str, str]] = []
+        if page["layout"] == "cover" and page.get("_cover_image"):
+            cover_image = page["_cover_image"]
+            media_count += 1
+            media_name = f"image{media_count}.jpg"
+            media_parts[media_name] = cover_image["data"]
+            page["_cover_rel"] = "rId3"
+            extra.append(("rId3", image_rel_type, f"../media/{media_name}"))
+        elif page["layout"] == "image":
+            image = page.get("image") or {}
+            media_count += 1
+            media_name = f"image{media_count}.jpg"
+            media_parts[media_name] = image["data"]
+            page["_image_rel"] = "rId3"
+            extra.append(("rId3", image_rel_type, f"../media/{media_name}"))
+        elif page["layout"] == "chart":
+            spec = page.get("_chart") or _chart_spec(page)
+            if spec:
+                chart_count += 1
+                page["_chart"] = spec
+                page["_chart_rel"] = "rId3"
+                page["_chart_no"] = chart_count
+                charts.append((chart_count, spec))
+                extra.append(("rId3", chart_rel_type, f"../charts/chart{chart_count}.xml"))
+        page["_extra_rels"] = extra
+
     slide_overrides = "".join(
         f'<Override PartName="/ppt/slides/slide{index}.xml" '
         'ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>\n'
         for index in range(1, count + 1)
     )
+    extra_overrides = "".join(
+        f'<Override PartName="/ppt/notesSlides/notesSlide{index}.xml" ContentType="{_NOTES_SLIDE_CONTENT}"/>\n'
+        for index in range(1, count + 1)
+    ) + "".join(
+        f'<Override PartName="/ppt/charts/chart{chart_no}.xml" ContentType="{_CHART_CONTENT}"/>\n'
+        for chart_no, _ in charts
+    )
     slide_ids = "".join(
         f'<p:sldId id="{255 + index}" r:id="rId{2 + index}"/>' for index in range(1, count + 1)
     )
+    notes_master_rid = f"rId{count + 3}"
     slide_rels = "".join(
         f'<Relationship Id="rId{2 + index}" '
         'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" '
         f'Target="slides/slide{index}.xml"/>\n'
         for index in range(1, count + 1)
+    ) + (
+        f'<Relationship Id="{notes_master_rid}" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" '
+        'Target="notesMasters/notesMaster1.xml"/>\n'
     )
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(
             "[Content_Types].xml",
-            _CONTENT_TYPES.format(decl=_XML_DECL, slide_overrides=slide_overrides),
+            _CONTENT_TYPES.format(
+                decl=_XML_DECL,
+                notes_master_content=_NOTES_MASTER_CONTENT,
+                slide_overrides=slide_overrides,
+                extra_overrides=extra_overrides,
+            ),
         )
         archive.writestr("_rels/.rels", _ROOT_RELS.format(decl=_XML_DECL))
         archive.writestr(
             "ppt/presentation.xml",
             _PRESENTATION.format(
-                decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, slide_ids=slide_ids, cx=width, cy=height
+                decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, slide_ids=slide_ids,
+                notes_master_id=f'<p:notesMasterIdLst><p:notesMasterId r:id="{notes_master_rid}"/></p:notesMasterIdLst>',
+                cx=width, cy=height,
             ),
         )
         archive.writestr(
@@ -1557,9 +2965,16 @@ def write_deck(
         )
         archive.writestr(
             "ppt/theme/theme1.xml",
-            _THEME.format(decl=_XML_DECL, a=_NS_A, font=_FONT).replace(
-                'val="2563EB"', f'val="{pal["accent"]}"'
-            ),
+            _THEME.format(decl=_XML_DECL, a=_NS_A, font=_FONT)
+            .replace('val="2563EB"', f'val="{pal["accent"]}"')
+            .replace('val="0F766E"', f'val="{pal.get("accent2", pal["accent"])}"'),
+        )
+        archive.writestr(
+            "ppt/notesMasters/notesMaster1.xml",
+            _NOTES_MASTER.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD),
+        )
+        archive.writestr(
+            "ppt/notesMasters/_rels/notesMaster1.xml.rels", _NOTES_MASTER_RELS.format(decl=_XML_DECL)
         )
         for index, page in enumerate(pages, start=1):
             archive.writestr(
@@ -1568,7 +2983,33 @@ def write_deck(
                     page, pal, width, height, index=index, total=count, deck_title=deck_title
                 ),
             )
-            archive.writestr(f"ppt/slides/_rels/slide{index}.xml.rels", _SLIDE_RELS.format(decl=_XML_DECL))
+            archive.writestr(
+                f"ppt/slides/_rels/slide{index}.xml.rels",
+                _slide_rels_xml(index, page.get("_extra_rels") or []),
+            )
+            notes_text = _notes_for_page(page, index=index, total=count, deck_title=deck_title)
+            archive.writestr(f"ppt/notesSlides/notesSlide{index}.xml", _notes_slide_xml(notes_text))
+            archive.writestr(
+                f"ppt/notesSlides/_rels/notesSlide{index}.xml.rels",
+                f'{_XML_DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster" Target="../notesMasters/notesMaster1.xml"/>\n'
+                f'<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="../slides/slide{index}.xml"/>\n'
+                "</Relationships>",
+            )
+        for name, data in media_parts.items():
+            archive.writestr(f"ppt/media/{name}", data)
+        for chart_no, spec in charts:
+            archive.writestr(f"ppt/charts/chart{chart_no}.xml", _chart_xml(spec, pal))
+            archive.writestr(
+                f"ppt/charts/_rels/chart{chart_no}.xml.rels",
+                f'{_XML_DECL}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" '
+                f'Target="../embeddings/Microsoft_Excel_Sheet{chart_no}.xlsx"/>\n'
+                "</Relationships>",
+            )
+            archive.writestr(
+                f"ppt/embeddings/Microsoft_Excel_Sheet{chart_no}.xlsx", _chart_workbook(spec)
+            )
         archive.writestr(
             "docProps/core.xml",
             _CORE.format(

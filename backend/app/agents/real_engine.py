@@ -2909,10 +2909,8 @@ class RealEngine:
         """
         if not self._action_log:
             return []
-        # 只做成一件（哪怕重复几次也算一件）不值得单开一块计划：一次检索也能
-        # 合并成一行的活儿，多这张表反而让主对话变吵。
-        if sum(count for _name, count in self._action_log) < 2:
-            return []
+        # R55：每完成一个真动作就发一版（逐步长出来），不再攒够两件才整块出现；
+        # 任务进度从第一次动作完成起就跟着思路 / 执行明细一起推进。
         groups = list(self._action_log)
         todos: list[dict[str, Any]] = []
         prefix = ""
@@ -2945,7 +2943,7 @@ class RealEngine:
             return self._current_plan(tool_ctx), None
         if self._kernel_todos:
             self._mark_kernel_done()
-            return self._kernel_todos, "kernel"
+            return [dict(todo) for todo in self._kernel_todos], "kernel"
         return None, None
 
     # ---- 交付物数量：一轮只交一份 ----
@@ -3488,7 +3486,12 @@ class RealEngine:
             todos = self._kernel_plan_todos()
             if todos:
                 self._kernel_todos = todos
-                yield EngineEvent(PLAN_UPDATED, event(PLAN_UPDATED, todos=todos, source="kernel"))
+                # 发快照：收尾时 _mark_kernel_done 会改 self._kernel_todos 的状态，
+                # 不拷贝会把之前发出去的中间版本一起改掉，前端就看不出逐步推进。
+                yield EngineEvent(
+                    PLAN_UPDATED,
+                    event(PLAN_UPDATED, todos=[dict(todo) for todo in todos], source="kernel"),
+                )
 
     async def _reliability_fallback(
         self,

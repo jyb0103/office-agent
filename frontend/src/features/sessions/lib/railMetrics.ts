@@ -1,14 +1,15 @@
 /**
- * 左栏三段的纵向尺寸：用同一组锚点插值，避免在 768 / 960 / 1080 之间
- * 突然跳一档，也避免 280px 导航里塞不下原来的 323px 内容。
+ * 左栏的纵向尺寸（R53：照搬 R52 主页面改后预览稿）。
  *
- * 锚点来自已确认的预览：
- * 768  → 导航 280 / 会话 400 / 身份 64
- * 960  → 导航 368 / 会话 504 / 身份 64
- * 1080 → 导航 392 / 会话 600 / 身份 64
+ * 预览稿按 1280×720 视觉 1:1 绘制；工作台布板逻辑画布是 1280×800
+ * （整页 viewScale 0.9），所以布板值 = 稿值 × 10/9。窗口逻辑高度 ≥ 800 时
+ * 就吃这一套固定值——窗口再高，viewScale 会同步放大，逻辑高度仍是 800；
+ * 矮于 800 时整体按 height / 800 收紧（不低于 0.85），首屏不至于被裁掉。
  *
- * 会话高度由「视口高度 - 侧栏固定占用」反推，所以三个锚点能精确落位；
- * 更高的窗口导航封顶 392，多出的高度继续给会话列表。
+ * 各段稿值（1280×720 下的视觉 px）：
+ *   品牌 46.7 · 新建 36 + 8 · 搜索 30 + 8 · 导航 5×30 + 4×2 ·
+ *   分隔 9+1+7 · 项目行 21 · 间隔 2 · 会话标题行 21
+ * 导航区总高 = 以上之和（347.7 稿值），会话区高度由视口高度反推。
  */
 export interface RailMetrics {
   /** 红框导航区总高 */
@@ -23,11 +24,11 @@ export interface RailMetrics {
   searchHeight: number;
   /** 单项导航行高 */
   navRowHeight: number;
-  /** 项目区总高 */
+  /** 项目区总高（含顶部分隔线与上内边距） */
   projectHeight: number;
   /** 项目标题行高 */
   projectRowHeight: number;
-  /** “会话 N”标题行高 */
+  /** “会话 N”标题行高（含与项目行的间隔） */
   headerHeight: number;
   /** 导航列表上间距 */
   navMarginTop: number;
@@ -37,46 +38,69 @@ export interface RailMetrics {
   projectPaddingTop: number;
 }
 
-/** 侧栏扣除 10px 外边距、边框和底部 64px 身份区后的滚动高度。 */
-export const RAIL_SCROLL_INSET = 86;
+/**
+ * 侧栏扣除外边距、边框、内边距、身份行之后，留给「导航区 + 会话区」的高度：
+ * 边框 2 + 上内边距 15.56 + 下内边距 11.11 + 身份行（上距 8.89 + 边线 1 + 内边距 11.11
+ * + 按钮 37.03）+ 会话区上距 2.22 ≈ 88.9（布板值）
+ */
+export const RAIL_SCROLL_INSET = 88.9;
+
+/** 预览稿稿值（1280×720 视觉 px） */
+const DRAFT = {
+  brand: 46.7,
+  newButton: 36,
+  newGap: 8,
+  search: 30,
+  searchGap: 8,
+  navRow: 30,
+  navGap: 2,
+  navCount: 5,
+  dividerGap: 9,
+  divider: 1,
+  projectPadTop: 7,
+  row: 21,
+  rowsGap: 2,
+};
+
+/** 红框导航区总高（稿值） */
+const NAV_DRAFT =
+  DRAFT.brand +
+  DRAFT.newButton +
+  DRAFT.newGap +
+  DRAFT.search +
+  DRAFT.searchGap +
+  (DRAFT.navCount * DRAFT.navRow + (DRAFT.navCount - 1) * DRAFT.navGap) +
+  DRAFT.dividerGap +
+  DRAFT.divider +
+  DRAFT.projectPadTop +
+  DRAFT.row +
+  DRAFT.rowsGap +
+  DRAFT.row;
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
 
-function interpolate(height: number, at768: number, at960: number, at1080: number) {
-  if (height <= 960) {
-    const t = (clamp(height, 768, 960) - 768) / 192;
-    return at768 + (at960 - at768) * t;
-  }
-  const t = (clamp(height, 960, 1080) - 960) / 120;
-  return at960 + (at1080 - at960) * t;
-}
-
-function rounded(value: number) {
-  return Math.round(value);
-}
-
 export function railMetricsForHeight(viewportHeight: number): RailMetrics {
-  const height = Number.isFinite(viewportHeight) ? viewportHeight : 960;
-  const navHeight = rounded(clamp(interpolate(height, 280, 368, 392), 280, 392));
+  const height = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800;
+  const tighten = clamp(height / 800, 0.85, 1);
+  // 稿值 → 布板值：× 10/9（0.9 的整页缩放），矮窗口再乘 tighten
+  const k = (10 / 9) * tighten;
+  const r = (value: number) => Math.round(value * k * 100) / 100;
+  const navHeight = Math.round(NAV_DRAFT * k);
 
   return {
     navHeight,
-    // 682 - 280 - 2 = 400；874 - 368 - 2 = 504；994 - 392 - 2 = 600
-    sessionHeight: Math.max(
-      0,
-      rounded(height - RAIL_SCROLL_INSET - 2 - navHeight),
-    ),
-    brandHeight: rounded(interpolate(height, 32, 42, 48)),
-    newButtonHeight: rounded(interpolate(height, 30, 34, 40)),
-    searchHeight: rounded(interpolate(height, 24, 30, 32)),
-    navRowHeight: rounded(interpolate(height, 27, 30, 34)),
-    projectHeight: rounded(interpolate(height, 26, 33, 30)),
-    projectRowHeight: rounded(interpolate(height, 24, 30, 24)),
-    headerHeight: rounded(interpolate(height, 25, 30, 28)),
-    navMarginTop: rounded(interpolate(height, 0, 2, 2)),
-    projectMarginTop: rounded(interpolate(height, 0, 2, 2)),
-    projectPaddingTop: rounded(interpolate(height, 0, 2, 0)),
+    sessionHeight: Math.max(0, Math.round(height - RAIL_SCROLL_INSET * tighten - navHeight)),
+    brandHeight: r(DRAFT.brand),
+    newButtonHeight: r(DRAFT.newButton),
+    searchHeight: r(DRAFT.search),
+    navRowHeight: r(DRAFT.navRow),
+    projectHeight: r(DRAFT.divider + DRAFT.projectPadTop + DRAFT.row),
+    projectRowHeight: r(DRAFT.row),
+    headerHeight: r(DRAFT.rowsGap + DRAFT.row),
+    navMarginTop: 0,
+    projectMarginTop: r(DRAFT.dividerGap),
+    projectPaddingTop: r(DRAFT.projectPadTop),
   };
 }

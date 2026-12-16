@@ -2,7 +2,7 @@
 
 **为什么要有这一层。** Word / PDF 那边已经有 `doc_render` / `pdf_utils` 统一版式，
 表格却一直是「模型自己拼 openpyxl 样式」：表头有没有底纹、数据区有没有框线、
-数字右不右对齐、行高给多少，全看那一轮模型的心情。结果是同一个产品里，
+数字怎么对齐、行高给多少，全看那一轮模型的心情。结果是同一个产品里，
 Word 是排过版的，Excel 像随手另存的——`sheet_lexicon.py` 里已经写过这件事，
 这里补上落地的那一半。
 
@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.properties import PageSetupProperties
@@ -72,8 +72,8 @@ __all__ = [
     "write_grid",
 ]
 
-#: 数字右对齐、文本左对齐。判断依据是「值本身是不是数」而不是「列名叫什么」：
-#: 列名写成「备注」但填了 12 的，右对齐也不难看；反过来「金额」列里塞了
+#: 数字默认居中、文本左对齐。判断依据是「值本身是不是数」而不是「列名叫什么」：
+#: 列名写成「备注」但填了 12 的，居中也不难看；反过来「金额」列里塞了
 #: 「12 万元」这种文本，左对齐才对得上。
 _NUMERIC = (int, float)
 
@@ -187,7 +187,7 @@ def style_sheet(
 ) -> None:
     """给整块区域上样式：框线、字体、对齐。
 
-    `header_rows` 是表头的行号（1 起）：这些行加粗、浅灰底、居中。
+    `header_rows` 是表头的行号（1 起）：这些行只加粗、居中，不填底色。
     行高不在这里设——它按行号给，跟「哪一行是表头」是两件事，见 `_apply_heights`。
 
     **要在合并之前整块刷**：openpyxl 合并后只有左上角那一格能被样式命中，
@@ -211,8 +211,6 @@ def style_sheet(
             cell.alignment = _alignment(preset, header=is_head, value=cell.value)
             if box is not None:
                 cell.border = box
-            if is_head:
-                cell.fill = PatternFill("solid", fgColor=preset.header_fill)
 
 
 def _apply_heights(
@@ -433,14 +431,12 @@ def _paint_title(
         return
     box = style.box
     cell = worksheet.cell(row=title_row, column=1)
-    cell.font = Font(name=style.title_font, size=style.title_size, bold=True, color="1F2328")
+    cell.font = Font(name=style.title_font, size=style.title_size, bold=True, color="000000")
     cell.alignment = Alignment(horizontal="center", vertical="center")
     for index in range(1, columns + 1):
         target = worksheet.cell(row=title_row, column=index)
         if box is not None:
             target.border = box
-        if index > 1:
-            target.fill = PatternFill("solid", fgColor=style.header_fill)
     if columns > 1:
         worksheet.merge_cells(
             start_row=title_row, start_column=1, end_row=title_row, end_column=columns

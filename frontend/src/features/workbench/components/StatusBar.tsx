@@ -78,27 +78,27 @@ export function StatusBar({
   return (
     /* 顶栏与对话区同底（bg-surface）：主区是近白面板，顶栏必须跟着它，
        否则灰顶栏会在白面板上压出一道暗横条。 */
-    <header className="shrink-0 border-b border-line bg-surface">
+    <header className="wb-topbar shrink-0 border-b border-line bg-surface">
       {/*
         标题行：产品名 + 运行模式。
         以前这条横跨整个窗口，左栏被压到下面一截；现在它属于**对话区**，
         左栏从顶端直接开始（对齐参考软件的窗口结构）。
         右侧只放两枚图标：主题（太阳/月亮）+ 右栏开关——都是「切一下」的即时动作。
       */}
-      <div className="flex h-12 items-center gap-2.5 px-3">
+      <div className="wb-topbar-row flex h-12 items-center gap-2.5 px-3">
         <IconButton
           label={leftOpen ? '收起侧边栏' : '展开侧边栏'}
           onClick={onToggleLeftPanel}
-          className="hidden md:inline-flex"
+          className="wb-topbar-btn hidden md:inline-flex"
         >
           <IconPanelLeft size={16} />
         </IconButton>
-        <span className="truncate text-mini font-semibold tracking-tight text-ink">
+        <span className="wb-app-name truncate text-mini font-semibold tracking-tight text-ink">
           office agent
         </span>
 
         {isMockMode ? (
-          <Badge tone="brand" dot>
+          <Badge tone="brand" dot className="wb-model-pill">
             本地 mock 事件流
           </Badge>
         ) : effectiveMode === 'mock' ? (
@@ -106,16 +106,17 @@ export function StatusBar({
           <Badge
             tone="warn"
             dot
+            className="wb-model-pill"
             title={friendlyEngineReason(health.engineReason || degradedReason) || undefined}
           >
             mock 连接器
           </Badge>
         ) : effectiveMode === 'real' ? (
-          <Badge tone="ok" dot>
+          <Badge tone="ok" dot className="wb-model-pill">
             real 模型
           </Badge>
         ) : (
-          <Badge tone="neutral" dot>
+          <Badge tone="neutral" dot className="wb-model-pill">
             模式未知
           </Badge>
         )}
@@ -146,13 +147,13 @@ export function StatusBar({
         <div className="ml-auto flex items-center gap-1">
           {/* 主题：只留一枚太阳/月亮图标，跟右栏开关同排。
               不上文字标签——标题行是「静默」的一行，图标一眼够用。 */}
-          <IconButton label={themeLabel} onClick={toggleTheme}>
+          <IconButton label={themeLabel} onClick={toggleTheme} className="wb-topbar-btn">
             {theme === 'dark' ? <IconSun size={16} /> : <IconMoon size={16} />}
           </IconButton>
           <IconButton
             label={rightOpen ? '收起右栏' : '展开右栏'}
             onClick={onToggleRightPanel}
-            className={rightOpen ? 'bg-surface-sunken text-ink' : ''}
+            className={`wb-topbar-btn ${rightOpen ? 'bg-surface-sunken text-ink' : ''}`}
           >
             <IconPanelRight size={16} />
           </IconButton>

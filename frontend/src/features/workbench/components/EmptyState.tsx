@@ -90,39 +90,39 @@ export function EmptyState({
           onDragLeave={() => setDragging(false)}
           onDrop={onDrop}
           aria-label="上传素材"
-          className={`empty-hero__block flex min-h-[6.5rem] w-full flex-col items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-dashed px-4 py-4 text-center transition-colors duration-150 ${
+          className={`wb-drop empty-hero__block flex min-h-[6.5rem] w-full flex-col items-center justify-center gap-2 rounded-[14px] border-[1.5px] border-dashed px-4 py-4 text-center transition-colors duration-150 ${
             dragging
               ? 'border-brand bg-brand-soft'
               : 'border-brand-line bg-brand-soft/35 hover:border-brand hover:bg-brand-soft/70'
           }`}
         >
-          <span className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-brand">
+          <span className="wb-drop-row flex items-center gap-2.5">
+            <span className="wb-upload-ic flex h-8 w-8 items-center justify-center rounded-full bg-brand-soft text-brand">
               <IconUpload size={16} />
             </span>
-            <span className="text-mini font-semibold text-ink">
+            <span className="wb-drop-text text-mini font-semibold text-ink">
               拖入文件，或 <span className="text-brand">点击选择</span>
             </span>
           </span>
-          <span className="text-caption text-faint">
+          <span className="wb-drop-sub text-caption text-faint">
             Word · PDF · Excel · PPT · 图片 · 录音 | 文档 20 MB，图片与音视频 200 MB
           </span>
         </button>
 
         {/* 三张常用提示词卡：点卡片只填入输入框；右上角铅笔可替换成自己的常用任务。 */}
-        <div className="mt-3 grid w-full gap-2.5 sm:grid-cols-3">
+        <div className="wb-sug-grid mt-3 grid w-full gap-2.5 sm:grid-cols-3">
           {starters.map((starter, index) => (
             <div key={starter.id} className="group relative min-w-0">
               <button
                 type="button"
                 onClick={() => onPickStarter?.(starter.prompt)}
-                className="h-full w-full rounded-[12px] border border-line bg-surface py-2.5 pl-3 pr-8 text-left shadow-card transition-colors duration-150 hover:border-brand-line hover:bg-brand-soft/80"
+                className="wb-sug-card h-full w-full rounded-[12px] border border-line bg-surface py-2.5 pl-3 pr-8 text-left shadow-card transition-colors duration-150 hover:border-brand-line hover:bg-brand-soft/80"
               >
-                <span className="flex min-w-0 items-center gap-1.5 text-mini font-semibold text-ink">
+                <span className="wb-sug-st flex min-w-0 items-center gap-1.5 text-mini font-semibold text-ink">
                   <StarterIcon id={starter.id} />
                   <span className="min-w-0">{starter.title}</span>
                 </span>
-                <span className="mt-1 block text-caption leading-snug text-faint">
+                <span className="wb-sug-sd mt-1 block text-caption leading-snug text-faint">
                   {starter.desc}
                 </span>
               </button>
@@ -131,7 +131,7 @@ export function EmptyState({
                 aria-label={`编辑“${starter.title}”`}
                 title="编辑这张提示词卡"
                 onClick={() => setEditingIndex(index)}
-                className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-[6px] text-faint opacity-60 transition-colors hover:bg-surface-hover hover:text-brand focus-visible:opacity-100 group-hover:opacity-100"
+                className="wb-sug-edit absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-[6px] text-faint opacity-60 transition-colors hover:bg-surface-hover hover:text-brand focus-visible:opacity-100 group-hover:opacity-100"
               >
                 <IconPencil size={12} />
               </button>

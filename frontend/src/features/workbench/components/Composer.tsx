@@ -468,7 +468,7 @@ function ComposerPlusMenu({
       aria-haspopup="menu"
       disabled={disabled}
       onClick={() => setOpen((value) => !value)}
-      className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+      className={`wb-round-btn flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
         open
           ? 'bg-surface-hover text-ink'
           : 'bg-surface-sunken text-ink-soft hover:bg-surface-hover hover:text-ink'
@@ -643,7 +643,7 @@ function ComposerEnhance({
         aria-label="增强提示词"
         aria-busy={loading}
         onClick={run}
-        className={`relative flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
+        className={`wb-icon-btn relative flex h-7 w-7 items-center justify-center rounded-full transition-colors ${
           loading ? 'text-brand' : 'text-muted hover:bg-surface-hover hover:text-ink'
         } disabled:cursor-not-allowed disabled:opacity-45`}
       >
@@ -1121,7 +1121,7 @@ function ComposerMic({
         aria-pressed={listening}
         disabled={disabled}
         onClick={() => void toggle()}
-        className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-line focus-visible:ring-offset-1 focus-visible:ring-offset-surface ${
+        className={`wb-icon-btn flex h-7 w-7 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-line focus-visible:ring-offset-1 focus-visible:ring-offset-surface ${
           transcribing
             ? 'text-muted'
             : listening
@@ -1509,7 +1509,7 @@ export function Composer({
   return (
     /* 底部那行快捷键/引擎说明已删：输入卡片下面不再有文字，
        下沿留白随之收窄一档（2.2vh→1.2vh），整块输入区落得更贴近窗口底。 */
-    <div className="mx-auto w-full max-w-[54.5rem] px-gutter pt-1 pb-[clamp(0.5rem,1.2vh,1rem)]">
+    <div className="wb-composer-wrap mx-auto w-full max-w-[54.5rem] px-gutter pt-1 pb-[clamp(0.5rem,1.2vh,1rem)]">
       {/* 排队中的任务：上一个任务跑完后自动接着执行，先在这儿让用户看得见、改得动 */}
       <QueuedMessages
         items={queue}
@@ -1533,7 +1533,7 @@ export function Composer({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`relative rounded-panel border bg-surface px-3 pt-2.5 pb-2 shadow-card transition-all ${
+        className={`wb-composer relative rounded-panel border bg-surface px-3 pt-2.5 pb-2 shadow-card transition-all ${
           dragging
             ? 'composer-lit border-brand border-dashed'
             : voiceListening
@@ -1684,7 +1684,7 @@ export function Composer({
         ) : null}
 
         {/* 底部工具栏：左「+（含文件/产物格式/技能）/ 审批胶囊」，右「模型 / 语音 / 增强 / 发送」 */}
-        <div className="flex flex-wrap items-center gap-1.5 px-1 pb-0">
+        <div className="wb-composer-bottom flex flex-wrap items-center gap-1.5 px-1 pb-0">
           <input
             ref={fileInputRef}
             type="file"
@@ -1721,12 +1721,13 @@ export function Composer({
             onChange={(next) => onApprovalModeChange?.(next as ApprovalMode)}
             ariaLabel="信任档位"
             variant="pill"
+            className="wb-chip"
             minWidth={120}
             align="center"
             leading={<IconShield size={11} />}
           />
 
-          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <div className="wb-composer-actions ml-auto flex shrink-0 items-center gap-0.5">
             <ComposerQuickAccess
               model={model ?? null}
               isMock={Boolean(isMock)}
@@ -1767,7 +1768,7 @@ export function Composer({
               onClick={submit}
               disabled={disabled}
               aria-disabled={!canSend}
-              className={`ml-0.5 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
+              className={`wb-send ml-0.5 flex h-8 w-8 items-center justify-center rounded-full transition-all duration-150 ${
                 canSend
                   ? 'send-gradient text-white hover:brightness-110 active:brightness-95'
                   : 'send-gradient-idle text-send-ink hover:brightness-110 active:brightness-95'

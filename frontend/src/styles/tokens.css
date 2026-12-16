@@ -21,22 +21,23 @@
   --color-shell: #e9eff8;
   /* 「云岫」浅色：雾面冷光画布 + 近白玻璃面板，比旧纸灰更通透。 */
   --color-surface: #f8fbff;
-  --color-surface-soft: #eef4fc;
-  --color-surface-sunken: #e3ecf8;
+  --color-surface-soft: rgba(255, 255, 255, 0.8);
+  --color-surface-sunken: rgba(226, 235, 248, 0.7);
   --color-surface-hover: #d9e5f5; /* 交互行/按钮的 hover 底色：比 sunken 更深一档 */
   --color-user-bubble: #e8effa;
   --color-user-bubble-line: #c7d6ee;
-  --color-line: #c6d4e8;
-  --color-line-strong: #a6bacf;
+  --color-line: rgba(120, 145, 190, 0.2);
+  --color-line-soft: rgba(120, 145, 190, 0.13);
+  --color-line-strong: rgba(120, 145, 190, 0.34);
   --color-ink: #0b1b36;
   --color-ink-soft: #2f4263;
   --color-muted: #5c6f90;
-  --color-faint: #7c8da8;
+  --color-faint: #8796b0;
   --color-brand: #2f5bda;
   --color-brand-strong: #2448b8;
-  --color-brand-soft: #e7eefd;
+  --color-brand-soft: rgba(47, 91, 218, 0.09);
   --color-brand-soft-strong: #cfe0fb;
-  --color-brand-line: #b9cdf1;
+  --color-brand-line: rgba(47, 91, 218, 0.24);
   --color-brand-solid: #3159d8;
   --color-brand-solid-hover: #294bc2;
   /* 品牌渐变的收尾色：靛蓝 → 云青（原 #3159d8 → #2f8ecb → #2ba6c0） */
@@ -48,10 +49,10 @@
   --color-tooltip: #fbfdff;
   --color-tooltip-ink: #12213d;
   --color-ok: #0f9d6b;
-  --color-ok-soft: #e6f7f1;
+  --color-ok-soft: rgba(15, 157, 107, 0.12);
   --color-ok-line: #a9e2cf;
   --color-warn: #b26a12;
-  --color-warn-soft: #fdf3e5;
+  --color-warn-soft: rgba(178, 106, 18, 0.12);
   --color-warn-line: #f2d4a8;
   --color-danger: #c0392b;
   --color-danger-soft: #fdeceb;
@@ -208,22 +209,23 @@ html.dark {
   /* 「夜航」深色：近黑藏青画布 + 蓝青极光，面板比画布亮一档。 */
   --color-shell: #070c15;
   --color-surface: #17243a;
-  --color-surface-soft: #1b2b43;
-  --color-surface-sunken: #101a2c;
+  --color-surface-soft: rgba(24, 36, 57, 0.62);
+  --color-surface-sunken: rgba(11, 18, 31, 0.55);
   --color-surface-hover: #22344f;
   --color-user-bubble: #16233a;
   --color-user-bubble-line: #2a3d5c;
-  --color-line: #24344e;
-  --color-line-strong: #34496a;
+  --color-line: rgba(150, 175, 215, 0.13);
+  --color-line-soft: rgba(150, 175, 215, 0.08);
+  --color-line-strong: rgba(150, 175, 215, 0.24);
   --color-ink: #ecf2fc;
   --color-ink-soft: #bac8dd;
   --color-muted: #8496b1;
-  --color-faint: #6f819c;
+  --color-faint: #65768f;
   --color-brand: #6c9bff;
   --color-brand-strong: #a3c2ff;
-  --color-brand-soft: #172946;
+  --color-brand-soft: rgba(108, 155, 255, 0.14);
   --color-brand-soft-strong: #1e365e;
-  --color-brand-line: #2b4674;
+  --color-brand-line: rgba(108, 155, 255, 0.3);
   --color-brand-solid: #2e55d6;
   --color-brand-solid-hover: #274bc4;
   --color-brand-grad-end: #4fd1c5;
@@ -231,10 +233,10 @@ html.dark {
   --color-tooltip: #1a2740;
   --color-tooltip-ink: #ecf2fc;
   --color-ok: #34d399;
-  --color-ok-soft: #10291f;
+  --color-ok-soft: rgba(52, 211, 153, 0.12);
   --color-ok-line: #1d5541;
   --color-warn: #f5b565;
-  --color-warn-soft: #2d2414;
+  --color-warn-soft: rgba(245, 181, 101, 0.12);
   --color-warn-line: #5b4820;
   --color-danger: #f07b7b;
   --color-danger-soft: #2d171b;
@@ -1104,15 +1106,16 @@ html.dark .oa-route-progress__bar::after {
   }
 }
 
+/* R51 照搬预览稿 .tab.active::after：16×2，bottom -7，蓝→青渐变 */
 .nav-item::after {
   content: '';
   position: absolute;
   left: 50%;
-  bottom: -3px;
-  width: 18px;
+  bottom: -7px;
+  width: 16px;
   height: 2px;
-  border-radius: 999px;
-  background: var(--color-brand);
+  border-radius: 2px;
+  background: linear-gradient(90deg, #5b86e5, #3ca6ba);
   opacity: 0;
   transform: translateX(-50%) scaleX(0.4);
   transition:
@@ -2294,7 +2297,10 @@ a:focus:not(:focus-visible),
     0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 20px 46px -30px rgba(24, 46, 92, 0.28),
     0 2px 8px rgba(24, 46, 92, 0.05);
   --oa-topbar-bg: linear-gradient(180deg, rgba(250, 252, 255, 0.92), rgba(238, 244, 252, 0.86));
-  --oa-topbar-line: rgba(28, 54, 102, 0.08);
+  --oa-topbar-line: rgba(120, 145, 190, 0.2);
+  --oa-panel-highlight: rgba(255, 255, 255, 0.95);
+  /* 产物卡片的填充（R51 预览稿 .card 的 --surface 渐变）：比 --color-surface 更亮一档、带上下层次 */
+  --oa-card-bg: linear-gradient(180deg, #ffffff, #f8fbff);
   --oa-brand-mid: #2f8ecb;
   --oa-brand-3: #2ba6c0;
   --oa-logo-stop-1: #3159d8;
@@ -2304,8 +2310,8 @@ a:focus:not(:focus-visible),
   --oa-newchat-grad: linear-gradient(135deg, #3159d8 0%, #2f8ecb 58%, #2ba6c0 100%);
   --oa-newchat-text: #ffffff;
   --oa-newchat-glow: 0 10px 22px -8px rgba(47, 91, 218, 0.55);
-  --oa-nav-active-bg: rgba(47, 91, 218, 0.1);
-  --oa-nav-active-border: rgba(47, 91, 218, 0.22);
+  --oa-nav-active-bg: rgba(47, 91, 218, 0.09);
+  --oa-nav-active-border: rgba(47, 91, 218, 0.24);
 }
 
 html.dark {
@@ -2321,7 +2327,10 @@ html.dark {
     0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 34px 80px -30px rgba(0, 0, 0, 0.85),
     0 4px 16px rgba(0, 0, 0, 0.4);
   --oa-topbar-bg: linear-gradient(180deg, rgba(15, 24, 40, 0.86), rgba(9, 15, 27, 0.72));
-  --oa-topbar-line: rgba(150, 175, 215, 0.11);
+  --oa-topbar-line: rgba(150, 175, 215, 0.13);
+  --oa-panel-highlight: rgba(255, 255, 255, 0.9);
+  /* 产物卡片的填充（R51 预览稿 .card 的 --surface 渐变）：半透明上浅下深，压在深色画布上比纯色 #17243a 更沉 */
+  --oa-card-bg: linear-gradient(180deg, rgba(28, 41, 64, 0.82), rgba(19, 29, 48, 0.78));
   --oa-brand-mid: #4fb7e8;
   --oa-brand-3: #4fd1c5;
   --oa-logo-stop-1: #2b4796;
@@ -2367,6 +2376,27 @@ body {
   backdrop-filter: blur(18px) saturate(140%);
 }
 
+/* 大面板：审计 KPI / 图表卡、设置主面板、技能统计条、知识库右栏。
+   照搬预览稿 .panel / .stat / .summary-strip：玻璃底 + 细描边 + 深投影，
+   顶沿中间一道淡高光（预览稿 .panel::before）。 */
+.oa-glass {
+  position: relative;
+  background: var(--oa-panel-bg);
+  border-color: var(--oa-panel-border);
+  box-shadow: var(--oa-panel-shadow);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+.oa-glass::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 14px;
+  right: 14px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--oa-panel-highlight), transparent);
+  pointer-events: none;
+}
+
 /* 分页面顶部横栏：原布局不动，只换成玻璃顶栏 */
 .oa-topbar {
   background: var(--oa-topbar-bg);
@@ -2374,11 +2404,114 @@ body {
   backdrop-filter: blur(18px) saturate(140%);
 }
 
-/* 顶栏当前页：品牌浅底 + 柔和描边，短下划线仍由 .nav-item.is-active::after 提供 */
+/* R51 照搬预览稿：大号 18px 玻璃面板（产物页筛选总框等）——玻璃底 + 1px 细描边 + 深投影 + 整宽顶沿淡高光。
+   注意不设 overflow:hidden（面板里有下拉浮层，裁了会看不见）。 */
+.oa-panel-lg {
+  position: relative;
+  background: var(--oa-panel-bg);
+  border: 1px solid var(--oa-panel-border);
+  border-radius: 18px;
+  box-shadow: var(--oa-panel-shadow);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+.oa-panel-lg::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--oa-panel-highlight), transparent);
+  pointer-events: none;
+}
+
+/* R51 产物卡片填充：预览稿 .card 的 --surface 渐变（覆盖 Card 原语的 bg-surface 纯色） */
+.oa-art-card {
+  background: var(--oa-card-bg);
+}
+
+/* 顶栏当前页（R51 照搬预览稿 .tab.active）：品牌浅底 + 1px brand-ring 描边 + 600 + 投影。
+   （旧版是 inset 1px ring；现在是真 border，高 34 含边框。） */
 .nav-item.is-active {
   background: var(--oa-nav-active-bg);
-  color: var(--color-brand-strong);
-  box-shadow: inset 0 0 0 1px var(--oa-nav-active-border);
+  color: var(--color-ink);
+  border: 1px solid var(--oa-nav-active-border);
+  font-weight: 600;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 10px 24px -16px rgba(47, 91, 218, 0.6);
+}
+.nav-item.is-active:hover {
+  transform: none;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 10px 24px -16px rgba(47, 91, 218, 0.6);
+}
+
+/* 顶栏圆形图标按钮（主题切换）：预览稿 .circle-btn —— 1px line 边 + surface-2 底 + muted 图标 */
+.oa-topbar-actions .oa-topbar-icon {
+  border: 1px solid var(--color-line);
+  border-radius: 9999px;
+  background: var(--color-surface-soft);
+  color: var(--color-muted);
+}
+/* 顶栏「刷新」等次要按钮：预览稿 .btn —— 高 32 / r10 / padding 0 13 / 12px / gap 6 / surface-2 底 */
+.oa-topbar-actions .oa-btn-soft {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 10px;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  background: var(--color-surface-soft);
+  border-color: var(--color-line);
+  color: var(--color-ink-soft);
+}
+.oa-topbar-actions .oa-btn-soft svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* R51 产物卡 / 分页条的小按钮（预览稿 .mini-btn）：高 27 / r8 / padding 0 10 / 11px / gap 4，图标 11。
+   未分层规则优先于 Tailwind 工具类，用来盖住 Button 原语 size="sm" 的 h-8 / rounded-control / text-mini。 */
+.oa-mini-btn {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 8px;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 400;
+}
+.oa-mini-btn svg {
+  width: 11px;
+  height: 11px;
+  flex: none;
+}
+.oa-mini-btn-soft {
+  background: var(--color-surface-soft);
+  border-color: var(--color-line);
+  color: var(--color-ink-soft);
+}
+.oa-mini-btn-soft:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-line-strong);
+  color: var(--color-ink);
+}
+
+/* R51 分页页码下拉（预览稿 .select）：高 30 / r9 / padding 0 11 / 11.5px / gap 7 / surface-2 底 */
+.oa-select-sm {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
+  gap: 7px;
+  font-size: 11.5px;
+  background: var(--color-surface-soft);
+  border-color: var(--color-line);
+  color: var(--color-ink-soft);
+}
+.oa-select-sm:hover {
+  background: var(--color-surface-hover);
+  border-color: var(--color-line-strong);
 }
 
 /* 侧栏「新建会话」：品牌渐变实底 + 白字（深色压深一档，避免整块发亮） */
@@ -2413,4 +2546,1330 @@ body {
     var(--oa-brand-mid) 58%,
     var(--oa-brand-3) 100%
   );
+}
+
+/* ------------------------------------------------------------------
+   R53 主页面（/）照搬 R52 改后预览稿
+   —— 预览稿按 1280×720 视觉 1:1 绘制；工作台布板逻辑画布是 1280×800
+   （整页 viewScale 0.9），所以下面所有尺寸都写成「稿值 ÷ 0.9」，
+   经 0.9 缩放后与预览稿逐像素对齐。作用域：.wb-canvas（仅工作台根节点）。
+   ------------------------------------------------------------------ */
+:root {
+  --oa-wb-sidebar-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.84), rgba(248, 251, 255, 0.68));
+  --oa-wb-sidebar-border: rgba(255, 255, 255, 0.92);
+  --oa-wb-sidebar-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 22px 48px -24px rgba(30, 52, 96, 0.38),
+    0 2px 8px rgba(30, 52, 96, 0.06);
+  --oa-wb-panel-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(246, 249, 255, 0.64));
+  --oa-wb-panel-border: rgba(255, 255, 255, 0.92);
+  --oa-wb-panel-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 28px 64px -28px rgba(24, 46, 92, 0.42),
+    0 4px 14px rgba(24, 46, 92, 0.07);
+  --oa-wb-surface-2: rgba(255, 255, 255, 0.62);
+  --oa-wb-card-bg: rgba(255, 255, 255, 0.88);
+  --oa-wb-card-shadow: 0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 12px 26px -16px rgba(24, 46, 92, 0.3);
+  --oa-wb-drop-border: rgba(47, 91, 218, 0.3);
+  --oa-wb-drop-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.8), rgba(241, 246, 254, 0.62));
+  --oa-wb-composer-bg: rgba(255, 255, 255, 0.94);
+  --oa-wb-composer-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.95) inset, 0 18px 38px -20px rgba(24, 46, 92, 0.3);
+  --oa-wb-topbar-line: rgba(28, 54, 102, 0.08);
+  --oa-wb-highlight: rgba(255, 255, 255, 0.9);
+  --oa-wb-brand-grad: linear-gradient(135deg, #3159d8 0%, #2f8ecb 58%, #2ba6c0 100%);
+  --oa-wb-brand-glow: 0 10px 22px -8px rgba(47, 91, 218, 0.55);
+  --oa-wb-on-brand: #ffffff;
+}
+html.dark {
+  --oa-wb-sidebar-bg: linear-gradient(180deg, rgba(17, 26, 42, 0.82), rgba(11, 18, 31, 0.72));
+  --oa-wb-sidebar-border: rgba(158, 184, 228, 0.14);
+  --oa-wb-sidebar-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 26px 60px -26px rgba(0, 0, 0, 0.8),
+    0 2px 10px rgba(0, 0, 0, 0.35);
+  --oa-wb-panel-bg: linear-gradient(180deg, rgba(15, 24, 40, 0.8), rgba(9, 15, 27, 0.72));
+  --oa-wb-panel-border: rgba(158, 184, 228, 0.14);
+  --oa-wb-panel-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 34px 80px -30px rgba(0, 0, 0, 0.85),
+    0 4px 16px rgba(0, 0, 0, 0.4);
+  --oa-wb-surface-2: rgba(24, 36, 57, 0.62);
+  --oa-wb-card-bg: linear-gradient(180deg, rgba(28, 41, 64, 0.82), rgba(19, 29, 48, 0.78));
+  --oa-wb-card-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 16px 34px -20px rgba(0, 0, 0, 0.8);
+  --oa-wb-drop-border: rgba(108, 155, 255, 0.34);
+  --oa-wb-drop-bg: linear-gradient(180deg, rgba(24, 36, 58, 0.55), rgba(13, 21, 36, 0.45));
+  --oa-wb-composer-bg: linear-gradient(180deg, rgba(24, 36, 58, 0.92), rgba(17, 27, 45, 0.94));
+  --oa-wb-composer-shadow: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 22px 46px -22px rgba(0, 0, 0, 0.85);
+  --oa-wb-topbar-line: rgba(150, 175, 215, 0.11);
+  --oa-wb-highlight: rgba(255, 255, 255, 0.08);
+  --oa-wb-brand-grad: linear-gradient(135deg, #6c9bff 0%, #4fb7e8 55%, #4fd1c5 100%);
+  --oa-wb-brand-glow: 0 10px 26px -8px rgba(108, 155, 255, 0.55);
+  --oa-wb-on-brand: #061225;
+}
+
+/* —— 外壳：12px 留白 + 12px 间隙；左栏 232 宽；面板圆角 20 —— */
+.wb-canvas {
+  --wb-rail-w: calc(232px / 0.9);
+}
+.wb-canvas .wb-shell {
+  gap: calc(12px / 0.9);
+  padding: calc(12px / 0.9);
+}
+.wb-canvas .wb-panel {
+  position: relative;
+  border-radius: calc(20px / 0.9);
+  background: var(--oa-wb-panel-bg);
+  border-color: var(--oa-wb-panel-border);
+  box-shadow: var(--oa-wb-panel-shadow);
+  backdrop-filter: blur(24px) saturate(140%);
+}
+.wb-canvas .wb-panel::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 4%;
+  right: 4%;
+  height: 1px;
+  z-index: 5;
+  background: linear-gradient(90deg, transparent, var(--oa-wb-highlight), transparent);
+  pointer-events: none;
+}
+
+/* —— 主面板顶栏（StatusBar）：46 高 / 透明 / 一条 topbar-line —— */
+.wb-canvas .wb-topbar {
+  background: transparent;
+  border-bottom-color: var(--oa-wb-topbar-line);
+  backdrop-filter: none;
+}
+.wb-canvas .wb-topbar-row {
+  height: calc(46px / 0.9);
+  padding: 0 calc(14px / 0.9) 0 calc(12px / 0.9);
+  gap: calc(8px / 0.9);
+}
+.wb-canvas .wb-app-name {
+  font-size: calc(13px / 0.9);
+  font-weight: 700;
+  letter-spacing: 0.1px;
+}
+.wb-canvas .wb-topbar .wb-topbar-btn {
+  width: calc(28px / 0.9);
+  height: calc(28px / 0.9);
+  border-radius: calc(9px / 0.9);
+}
+.wb-canvas .wb-topbar .wb-topbar-btn:hover {
+  background: var(--color-surface-soft);
+  color: var(--color-ink);
+}
+.wb-canvas .wb-model-pill {
+  gap: calc(5px / 0.9);
+  padding: calc(3px / 0.9) calc(8px / 0.9);
+  border-radius: 999px;
+  font-size: calc(10px / 0.9);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.wb-canvas .wb-model-pill > span:first-child {
+  width: calc(5px / 0.9);
+  height: calc(5px / 0.9);
+  box-shadow: 0 0 8px var(--color-ok);
+}
+
+/* —— 左栏（SessionList 展开态）：玻璃侧栏 232 / r20 / padding 14 11 10 —— */
+.wb-canvas .rail-shell.wb-rail {
+  width: var(--wb-rail-w);
+  border-radius: calc(20px / 0.9);
+  padding: calc(14px / 0.9) calc(11px / 0.9) calc(10px / 0.9);
+  background: var(--oa-wb-sidebar-bg);
+  border-color: var(--oa-wb-sidebar-border);
+  box-shadow: var(--oa-wb-sidebar-shadow);
+  backdrop-filter: blur(22px) saturate(140%);
+  position: relative;
+}
+.wb-canvas .wb-rail.window-inset-top {
+  padding-top: calc(max(var(--titlebar-h, 0px) - 0.625rem, 0px) + 14px / 0.9);
+}
+.wb-canvas .wb-rail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  z-index: 2;
+  background: linear-gradient(90deg, transparent, var(--oa-wb-highlight), transparent);
+  opacity: 0.9;
+  pointer-events: none;
+}
+.wb-canvas .wb-brand {
+  padding: calc(4px / 0.9) calc(4px / 0.9) calc(10px / 0.9);
+  gap: calc(9px / 0.9);
+  align-items: center;
+}
+.wb-canvas .wb-brand .oa-logo {
+  width: calc(30px / 0.9);
+  height: calc(30px / 0.9);
+  border-radius: calc(10px / 0.9);
+}
+.wb-canvas .wb-brand-name {
+  font-size: calc(14.5px / 0.9);
+  font-weight: 700;
+  letter-spacing: 0.1px;
+  line-height: 1.15;
+}
+.wb-canvas .wb-brand-sub {
+  margin-top: calc(2px / 0.9);
+  font-size: calc(10px / 0.9);
+  line-height: 1.2;
+}
+.wb-canvas .wb-rail .wb-rail-icon {
+  width: calc(26px / 0.9);
+  height: calc(26px / 0.9);
+  border-radius: calc(8px / 0.9);
+}
+.wb-canvas .wb-new-search {
+  padding: 0;
+}
+.wb-canvas .wb-new {
+  margin-bottom: calc(8px / 0.9);
+  padding: 0 calc(12px / 0.9);
+  gap: calc(8px / 0.9);
+  border-radius: calc(12px / 0.9);
+  font-size: calc(13px / 0.9);
+}
+.wb-canvas .wb-new > span:first-child {
+  width: calc(15px / 0.9);
+  height: calc(15px / 0.9);
+  border: 0;
+  color: inherit;
+}
+.wb-canvas .wb-new > span:first-child svg {
+  width: 100%;
+  height: 100%;
+}
+.wb-canvas .wb-search {
+  margin: 0 0 calc(8px / 0.9);
+  padding: 0 calc(9px / 0.9);
+  gap: calc(6px / 0.9);
+  border-radius: calc(10px / 0.9);
+  background: var(--oa-wb-surface-2);
+  border: 1px solid var(--color-line);
+  font-size: calc(11.5px / 0.9);
+}
+.wb-canvas .wb-search svg {
+  width: calc(12px / 0.9);
+  height: calc(12px / 0.9);
+}
+.wb-canvas .wb-search input {
+  font-size: calc(11.5px / 0.9);
+  color: var(--color-ink);
+}
+.wb-canvas .wb-nav {
+  gap: calc(2px / 0.9);
+  padding: 0;
+  margin-top: 0;
+}
+.wb-canvas .wb-nav-item {
+  padding: 0 calc(9px / 0.9);
+  gap: calc(9px / 0.9);
+  border-radius: calc(9px / 0.9);
+  font-size: calc(12.5px / 0.9);
+  font-weight: 400;
+  letter-spacing: 0.05px;
+}
+.wb-canvas .wb-nav-item svg {
+  width: calc(15px / 0.9);
+  height: calc(15px / 0.9);
+  color: var(--color-muted);
+}
+.wb-canvas .wb-nav-item:hover {
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+.wb-canvas .wb-nav-item:hover svg {
+  color: var(--color-brand);
+}
+
+/* 左栏分区标题（项目 / 会话）：11.5px · 600 · muted，padding 2 6 4 */
+.wb-canvas .wb-rail section[aria-label='项目'] > div:first-child {
+  padding: calc(2px / 0.9) calc(6px / 0.9) calc(4px / 0.9);
+  height: var(--rail-project-row-h);
+}
+.wb-canvas .wb-rail section[aria-label='项目'] .text-block {
+  font-size: calc(11.5px / 0.9);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-muted);
+}
+.wb-canvas .wb-rail section[aria-label='项目'] .text-block span {
+  font-size: calc(11px / 0.9);
+  font-weight: 400;
+  color: var(--color-faint);
+  margin-left: calc(5px / 0.9);
+}
+.wb-canvas .wb-rail section[aria-label='项目'] > div:first-child svg {
+  width: calc(13px / 0.9);
+  height: calc(13px / 0.9);
+}
+.wb-canvas .wb-rail section[aria-label='项目'] > div:first-child button:last-child,
+.wb-canvas .wb-sess-head button {
+  width: calc(22px / 0.9);
+  height: calc(22px / 0.9);
+  border-radius: calc(7px / 0.9);
+}
+.wb-canvas .wb-rail section[aria-label='项目'] > div:first-child button:last-child svg {
+  width: calc(13px / 0.9);
+  height: calc(13px / 0.9);
+}
+.wb-canvas .wb-sess-head {
+  padding: calc(2px / 0.9) calc(6px / 0.9) calc(4px / 0.9);
+}
+.wb-canvas .wb-sess-head > span {
+  font-size: calc(11.5px / 0.9);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--color-muted);
+}
+.wb-canvas .wb-sess-head > span > span {
+  margin-left: calc(5px / 0.9);
+  font-size: calc(11px / 0.9);
+  font-weight: 400;
+  color: var(--color-faint);
+}
+.wb-canvas .wb-sess-head button svg {
+  width: calc(13px / 0.9);
+  height: calc(13px / 0.9);
+}
+.wb-canvas .wb-sess-head button {
+  color: var(--color-muted);
+}
+
+/* 会话列表：行高 31 · 圆角 9 · 选中态卡片 + 左侧 3px 渐变条 */
+.wb-canvas .wb-rail [data-testid='rail-sessions'] {
+  margin-top: calc(2px / 0.9);
+  padding-bottom: 0;
+}
+.wb-canvas .wb-rail [data-testid='session-list'] {
+  padding: 0;
+}
+.wb-canvas .wb-rail [data-testid='session-list'] ul > li + li {
+  margin-top: calc(1px / 0.9);
+}
+.wb-canvas .wb-session-row {
+  position: relative;
+  height: calc(31px / 0.9);
+  gap: calc(6px / 0.9);
+  padding: 0 calc(6px / 0.9) 0 calc(8px / 0.9);
+  border-radius: calc(9px / 0.9);
+}
+.wb-canvas .wb-session-title {
+  font-size: calc(12px / 0.9);
+}
+.wb-canvas .wb-session-time {
+  font-size: calc(10px / 0.9);
+}
+.wb-canvas .wb-session-active {
+  background: var(--oa-wb-card-bg);
+  border: 1px solid var(--color-line);
+  box-shadow: var(--oa-wb-card-shadow);
+}
+.wb-canvas .wb-session-active::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: calc(8px / 0.9);
+  bottom: calc(8px / 0.9);
+  width: calc(3px / 0.9);
+  border-radius: calc(3px / 0.9);
+  background: var(--oa-wb-brand-grad);
+}
+.wb-canvas .wb-pill {
+  gap: calc(3px / 0.9);
+  padding: calc(2px / 0.9) calc(5px / 0.9);
+  border-radius: calc(6px / 0.9);
+  border-color: var(--color-line);
+  background: var(--color-surface-soft);
+  color: var(--color-muted);
+  font-size: calc(9.5px / 0.9);
+  font-weight: 400;
+  line-height: 1.25;
+}
+
+/* 用户行（RailIdentity）：只留顶部分隔线，不再铺整条实底 */
+.wb-canvas .wb-user-row {
+  margin-top: calc(8px / 0.9);
+  padding: calc(8px / 0.9) calc(4px / 0.9) calc(2px / 0.9);
+  border-top: 1px solid var(--color-line);
+  background: transparent;
+  box-shadow: none;
+}
+.wb-canvas .wb-user-btn {
+  height: calc(33.33px / 0.9);
+  gap: calc(8px / 0.9);
+  padding: 0;
+  border-radius: calc(10px / 0.9);
+}
+.wb-canvas .wb-user-name {
+  font-size: calc(12px / 0.9);
+  line-height: 1.2;
+}
+.wb-canvas .wb-user-sub {
+  margin-top: calc(2px / 0.9);
+  font-size: calc(9.5px / 0.9);
+  line-height: 1.2;
+}
+.wb-canvas .wb-user-icons {
+  gap: calc(8px / 0.9);
+  color: var(--color-muted);
+}
+.wb-canvas .wb-user-icons svg {
+  width: calc(14px / 0.9);
+  height: calc(14px / 0.9);
+}
+
+/* —— 空态首屏（EmptyState）：顶对齐 margin-top 58；图标 54 / r17；标题 25 —— */
+.wb-canvas [data-testid='chat-stream']:has(.empty-hero) {
+  padding: 0;
+}
+.wb-canvas [data-testid='chat-stream']:has(.empty-hero) > div {
+  max-width: none;
+  gap: 0;
+}
+.wb-canvas .empty-hero {
+  margin-top: calc(58px / 0.9);
+  margin-bottom: 0;
+  padding: 0;
+}
+.wb-canvas .empty-hero > div {
+  max-width: none;
+  width: 100%;
+}
+.wb-canvas .empty-hero__icon {
+  width: calc(54px / 0.9);
+  height: calc(54px / 0.9);
+  border-radius: calc(17px / 0.9);
+}
+.wb-canvas .empty-hero__title {
+  margin-top: calc(16px / 0.9);
+  margin-bottom: calc(7px / 0.9);
+  font-size: calc(25px / 0.9);
+  line-height: 1.36;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.wb-canvas .empty-hero__lead {
+  margin-top: 0;
+  font-size: calc(12.5px / 0.9);
+  line-height: 1.3;
+  letter-spacing: 0.1px;
+}
+.wb-canvas .wb-drop {
+  width: calc(536px / 0.9);
+  max-width: 100%;
+  min-height: calc(94px / 0.9);
+  margin-top: calc(22px / 0.9);
+  padding: calc(19px / 0.9) calc(20px / 0.9) calc(17px / 0.9);
+  gap: calc(7px / 0.9);
+  border-radius: calc(18px / 0.9);
+  border-width: 1.5px;
+  border-style: dashed;
+  border-color: var(--oa-wb-drop-border);
+  background: var(--oa-wb-drop-bg);
+  box-shadow:
+    0 1px 0 var(--oa-wb-highlight) inset,
+    0 14px 34px -24px rgba(20, 40, 80, 0.35);
+}
+.wb-canvas .wb-drop:hover {
+  border-color: var(--color-brand);
+  background: var(--oa-wb-drop-bg);
+}
+.wb-canvas .wb-drop-row {
+  gap: calc(10px / 0.9);
+}
+.wb-canvas .wb-upload-ic {
+  width: calc(34px / 0.9);
+  height: calc(34px / 0.9);
+  border: 1px solid var(--color-brand-line);
+  background: var(--color-brand-soft);
+  color: var(--color-brand);
+}
+.wb-canvas .wb-upload-ic svg {
+  width: calc(16px / 0.9);
+  height: calc(16px / 0.9);
+}
+.wb-canvas .wb-drop-text {
+  font-size: calc(14px / 0.9);
+  font-weight: 600;
+}
+.wb-canvas .wb-drop-sub {
+  font-size: calc(11px / 0.9);
+  letter-spacing: 0.1px;
+}
+.wb-canvas .wb-sug-grid {
+  width: calc(592px / 0.9);
+  max-width: 100%;
+  margin-top: calc(14px / 0.9);
+  gap: calc(10px / 0.9);
+}
+.wb-canvas .wb-sug-card {
+  padding: calc(10px / 0.9) calc(11px / 0.9) calc(10px / 0.9) calc(12px / 0.9);
+  border-radius: calc(14px / 0.9);
+  background: var(--oa-wb-card-bg);
+  border-color: var(--color-line);
+  box-shadow: var(--oa-wb-card-shadow);
+}
+.wb-canvas .wb-sug-card:hover {
+  border-color: var(--color-brand-line);
+  background: var(--oa-wb-card-bg);
+}
+.wb-canvas .wb-sug-st {
+  gap: calc(8px / 0.9);
+  font-size: calc(12px / 0.9);
+  font-weight: 700;
+}
+.wb-canvas .wb-sug-st svg {
+  width: calc(14px / 0.9);
+  height: calc(14px / 0.9);
+  margin-top: calc(1px / 0.9);
+  color: var(--color-brand);
+}
+.wb-canvas .wb-sug-sd {
+  margin-top: calc(3px / 0.9);
+  font-size: calc(10.5px / 0.9);
+  line-height: 1.35;
+  color: var(--color-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-canvas .wb-sug-edit {
+  right: calc(7px / 0.9);
+  top: calc(8px / 0.9);
+  width: calc(20px / 0.9);
+  height: calc(20px / 0.9);
+  border-radius: calc(6px / 0.9);
+  color: var(--color-faint);
+  opacity: 1;
+}
+.wb-canvas .wb-sug-edit svg {
+  width: calc(12px / 0.9);
+  height: calc(12px / 0.9);
+}
+
+/* —— 余额行（RunSummaryCard）：10.5px，无上下内边距，压在输入框左上 —— */
+.wb-canvas .wb-credit-wrap {
+  max-width: calc(680px / 0.9);
+  padding: 0;
+}
+.wb-canvas .wb-credit {
+  gap: calc(6px / 0.9);
+  margin: 0 0 calc(7px / 0.9) calc(4px / 0.9);
+  padding: 0;
+  font-size: calc(10.5px / 0.9);
+  line-height: 1.35;
+  color: var(--color-muted);
+}
+.wb-canvas .wb-credit .tabular-nums {
+  font-weight: 600;
+}
+
+/* —— 输入区（Composer）：680 宽 / r20 / 玻璃底 + 外圈 4px 品牌光晕 —— */
+.wb-canvas .wb-composer-wrap {
+  max-width: calc(680px / 0.9);
+  padding: 0 0 calc(14px / 0.9);
+}
+.wb-canvas .wb-composer.composer-glow,
+.wb-canvas .wb-composer.composer-glow:hover,
+.wb-canvas .wb-composer.composer-glow:focus-within {
+  border-radius: calc(20px / 0.9);
+  border-color: var(--color-line-strong);
+  background: var(--oa-wb-composer-bg);
+  box-shadow:
+    var(--oa-wb-composer-shadow),
+    0 0 0 calc(4px / 0.9) var(--color-brand-soft);
+  padding: calc(13px / 0.9) calc(14px / 0.9) calc(10px / 0.9) calc(16px / 0.9);
+}
+.wb-canvas .wb-composer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  z-index: 1;
+  border-radius: calc(20px / 0.9) calc(20px / 0.9) 0 0;
+  background: linear-gradient(90deg, transparent, var(--oa-wb-highlight), transparent);
+  pointer-events: none;
+}
+.wb-canvas .wb-composer textarea {
+  min-height: calc(18px / 0.9);
+  padding: calc(1px / 0.9) 0 0;
+  font-size: calc(13px / 0.9);
+  line-height: 1.4;
+}
+.wb-canvas .wb-composer textarea::placeholder {
+  font-size: calc(13px / 0.9);
+  color: var(--color-muted);
+}
+.wb-canvas .wb-composer-bottom {
+  margin-top: calc(20px / 0.9);
+  gap: calc(7px / 0.9);
+  padding: 0;
+  flex-wrap: nowrap;
+}
+.wb-canvas .wb-composer-actions {
+  gap: calc(7px / 0.9);
+}
+.wb-canvas .wb-round-btn {
+  width: calc(28px / 0.9);
+  height: calc(28px / 0.9);
+  border: 1px solid var(--color-line);
+  background: var(--color-surface-soft);
+  color: var(--color-ink-soft);
+}
+.wb-canvas .wb-round-btn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+.wb-canvas .wb-round-btn svg,
+.wb-canvas .wb-icon-btn svg {
+  width: calc(15px / 0.9);
+  height: calc(15px / 0.9);
+}
+.wb-canvas .wb-icon-btn {
+  width: calc(28px / 0.9);
+  height: calc(28px / 0.9);
+  color: var(--color-muted);
+}
+.wb-canvas .wb-chip.pill-surface,
+.wb-canvas .wb-chip.pill-surface:hover {
+  height: calc(26px / 0.9);
+  padding: 0 calc(9px / 0.9);
+  gap: calc(5px / 0.9);
+  border-radius: 999px;
+  border-color: var(--color-line);
+  background: var(--color-surface-soft);
+  color: var(--color-ink-soft);
+  font-size: calc(10.5px / 0.9);
+  font-weight: 500;
+}
+.wb-canvas .wb-chip.pill-surface svg {
+  width: calc(12px / 0.9);
+  height: calc(12px / 0.9);
+}
+.wb-canvas .wb-model-chip {
+  height: calc(26px / 0.9);
+  padding: 0 calc(9px / 0.9);
+  gap: calc(5px / 0.9);
+  font-size: calc(10.5px / 0.9);
+  font-weight: 600;
+  color: var(--color-brand);
+  border-color: var(--color-brand-line);
+  background: var(--color-brand-soft);
+}
+.wb-canvas .wb-model-chip:hover,
+.wb-canvas .wb-model-chip[aria-expanded='true'] {
+  color: var(--color-brand);
+  border-color: var(--color-brand-line);
+  background: var(--color-brand-soft);
+}
+.wb-canvas .wb-model-chip svg {
+  width: calc(12px / 0.9);
+  height: calc(12px / 0.9);
+}
+.wb-canvas .wb-model-chip .font-medium {
+  font-weight: 600;
+}
+.wb-canvas .wb-send {
+  width: calc(32px / 0.9);
+  height: calc(32px / 0.9);
+  margin-left: calc(2px / 0.9);
+  background-color: transparent;
+  background-image: var(--oa-wb-brand-grad);
+  color: var(--oa-wb-on-brand);
+  box-shadow: var(--oa-wb-brand-glow);
+}
+.wb-canvas .wb-send.send-gradient-idle {
+  background-color: transparent;
+  background-image: var(--oa-wb-brand-grad);
+  color: var(--oa-wb-on-brand);
+  opacity: 0.92;
+}
+.wb-canvas .wb-send svg {
+  width: calc(15px / 0.9);
+  height: calc(15px / 0.9);
+}
+
+/* =====================================================================
+   R54 审计用量页照搬预览稿（pages/audit.png、pages_light/audit.png）质感
+   作用域：AuditPage 根节点 .au-canvas。仅覆盖尺寸 / 圆角 / 间距 / 字级，
+   不动功能（折线柱状切换、平均耗时、缓存进度条、用量来源、花费日期、
+   运行明细、审计日志全部保留）。
+   ===================================================================== */
+.au-canvas .space-y-4 {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+.au-canvas .space-y-4 > :not(:last-child) {
+  margin-block-start: 0;
+  margin-block-end: 0;
+}
+.au-canvas .grid.gap-4 {
+  gap: 13px;
+}
+.au-canvas div[class*='1.7fr'] {
+  grid-template-columns: minmax(0, 1.62fr) minmax(300px, 1fr);
+}
+
+/* 筛选总概括框：预览稿 .filter-panel（padding 12 14 / r18），下拉 .select（h30 r9 fs11.5） */
+.au-canvas section.summary-frame {
+  padding: 12px 14px;
+  border-radius: 18px;
+}
+.au-canvas section.summary-frame button[aria-haspopup='listbox'] {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
+  gap: 7px;
+  font-size: 11.5px;
+}
+.au-canvas section.summary-frame button[aria-haspopup='listbox'] svg {
+  width: 11px;
+  height: 11px;
+  color: var(--color-muted);
+}
+.au-canvas section.summary-frame .text-caption {
+  font-size: 11.5px;
+}
+.au-canvas section.summary-frame > div > span.ml-auto {
+  font-size: 10.5px;
+}
+
+/* 指标卡：预览稿 .stat（padding 13 16 / r16 / 值 24-700 / 说明 10.5 / 进度条 h4 mt9） */
+.au-canvas section.oa-glass {
+  border-radius: 18px;
+}
+.au-canvas .stat-card-hover {
+  padding: 13px 16px;
+  border-radius: 16px;
+}
+.au-canvas .stat-card-hover > div:first-child > div:first-child {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+.au-canvas .stat-card-hover > div:nth-child(2) {
+  margin-top: 5px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.au-canvas .stat-card-hover > div:nth-child(2) .text-caption {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-muted);
+}
+.au-canvas .stat-card-hover > div:nth-child(3) {
+  margin-top: 4px;
+  font-size: 10.5px;
+}
+.au-canvas .stat-card-hover .bar-grow {
+  height: 4px;
+  margin-top: 9px;
+  border-radius: 4px;
+}
+
+/* 面板标题：预览稿 .panel-card .h（13-700，无底部横线，右注 10.5） */
+.au-canvas section.oa-glass > div.border-b {
+  border-bottom-color: transparent;
+  padding: 14px 16px 0;
+  min-height: 0;
+}
+.au-canvas section.oa-glass > div.border-b .text-regular {
+  font-size: 13px;
+  font-weight: 700;
+}
+.au-canvas section.oa-glass > div.border-b .ml-auto {
+  font-size: 10.5px;
+}
+
+/* 每日消费折线：绘图区加高（预览稿图区约 230），脚注 10.5 + line-soft 分隔 */
+.au-canvas [data-chart-frame] {
+  height: 226px !important;
+}
+.au-canvas div.border-t.border-line.px-4.py-2.text-caption {
+  border-top-color: var(--color-line-soft);
+  padding: 9px 16px 12px;
+  font-size: 10.5px;
+}
+
+/* 运行质量：大数字 25-700、分布条 h5、分项数字 16、两行说明 10.5 muted */
+.au-canvas [class*='calc(26px'] {
+  font-size: 25px;
+  font-weight: 700;
+}
+.au-canvas [class*='calc(18px'] {
+  font-size: 16px;
+}
+.au-canvas .bar-grow {
+  height: 5px;
+}
+.au-canvas section.oa-glass > div.grid.grid-cols-2 {
+  border-top-color: var(--color-line-soft);
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+.au-canvas section.oa-glass > div.mt-2\.5.flex.items-center {
+  font-size: 10.5px;
+  color: var(--color-muted);
+}
+.au-canvas section.oa-glass > div.mt-2\.5.flex.items-center > b {
+  color: var(--color-ok);
+}
+.au-canvas section.oa-glass > div.mt-auto.border-t {
+  border-top-color: var(--color-line-soft);
+  font-size: 10.5px;
+}
+
+/* 底部两张卡：预览稿 .panel-card（padding 11 16） */
+.au-canvas section.oa-glass > div.px-4.py-3 {
+  padding: 11px 16px 12px;
+}
+
+/* ===================== R54 插件与技能页（/skills）：照搬 R43 参考稿 =====================
+   用户红框点名：概要条（4 列等分 + 竖分隔线 + 蓝点标签）与分类 chips 行采用参考图样式（深浅两套都要）。
+   全部规则限定在 .sk-canvas 内，不影响其它页面。 */
+.sk-canvas {
+  --sk-c-doc: var(--color-brand);
+  --sk-c-sheet: #24aeb8;
+  --sk-c-meet: var(--color-warn);
+  --sk-c-write: #7a5bd6;
+  --sk-c-file: #6b7f9e;
+  --sk-c-ext: #d9748f;
+  --sk-c-video: #22ac86;
+}
+html.dark .sk-canvas {
+  --sk-c-sheet: #4fd1c5;
+  --sk-c-write: #bda8ff;
+  --sk-c-file: #8496b1;
+  --sk-c-ext: #f08fa8;
+  --sk-c-video: #5fd3a8;
+}
+
+/* 概要条：grid 1fr 1fr 1fr 1.2fr，玻璃面板圆角 18，cell 内边距 13/18 */
+.sk-canvas .sk-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1.2fr;
+  border: 1px solid var(--oa-panel-border, var(--color-line));
+  border-radius: 18px;
+  overflow: hidden;
+}
+.sk-canvas .sk-sum {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 13px 18px;
+  border-left: 1px solid var(--color-line-soft);
+}
+.sk-canvas .sk-sum:first-child {
+  border-left: 0;
+}
+.sk-canvas .sk-sum-k {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--color-muted);
+}
+.sk-canvas .sk-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-brand);
+}
+.sk-canvas .sk-sum-v {
+  margin-top: 4px;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.1px;
+  color: var(--color-ink);
+}
+.sk-canvas .sk-sum-v small {
+  margin-left: 3px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--color-muted);
+}
+.sk-canvas .sk-sum-d {
+  margin-top: 3px;
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--color-faint);
+}
+.sk-canvas .sk-sum-packbtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.15s ease;
+}
+.sk-canvas .sk-sum-packbtn:hover {
+  color: var(--color-ink);
+}
+.sk-canvas .sk-sum-seg {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-brand);
+}
+.sk-canvas .sk-sum-packd {
+  margin-top: 9px;
+}
+
+/* 一级 tab：选中态 2px 蓝→青渐变下划线（参考稿），未选中 muted */
+.sk-canvas .sk-tab[data-on='1']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #5b86e5, #3ca6ba);
+}
+
+/* 搜索框：200×30、圆角 10、surface-2 底 */
+.sk-canvas .sk-search {
+  background: var(--color-surface-soft);
+  color: var(--color-faint);
+}
+
+/* 分类 chips：h26 / 圆角 20 / 描边胶囊 + 彩色圆点；选中 = brand-soft 底 + brand-line 描边 + ink 粗体 */
+.sk-canvas .sk-chip {
+  height: 26px;
+  padding: 0 10px;
+  background: var(--color-surface-soft);
+  border-color: var(--color-line);
+  color: var(--color-ink-soft);
+}
+.sk-canvas .sk-chip:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-ink);
+}
+.sk-canvas .sk-chip .sk-chip-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sk-c-doc);
+}
+.sk-canvas .sk-chip[data-cat='表格数据'] .sk-chip-dot {
+  background: var(--sk-c-sheet);
+}
+.sk-canvas .sk-chip[data-cat='会议协作'] .sk-chip-dot {
+  background: var(--sk-c-meet);
+}
+.sk-canvas .sk-chip[data-cat='内容写作'] .sk-chip-dot {
+  background: var(--sk-c-write);
+}
+.sk-canvas .sk-chip[data-cat='文件处理'] .sk-chip-dot {
+  background: var(--sk-c-file);
+}
+.sk-canvas .sk-chip[data-cat='外部技能'] .sk-chip-dot {
+  background: var(--sk-c-ext);
+}
+.sk-canvas .sk-chip[data-cat='视频制作'] .sk-chip-dot {
+  background: var(--sk-c-video);
+}
+.sk-canvas .sk-chip .sk-chip-n {
+  font-weight: 400;
+  color: var(--color-faint);
+}
+.sk-canvas .sk-chip.is-on {
+  background: var(--color-brand-soft);
+  border-color: var(--color-brand-line);
+  color: var(--color-ink);
+}
+.sk-canvas .sk-chip.is-on .sk-chip-dot {
+  background: var(--color-ink);
+}
+.sk-canvas .sk-chip.is-on .sk-chip-n {
+  color: var(--color-ink);
+  opacity: 0.72;
+}
+
+/* ============================================================
+   R54 知识库（/knowledge）：只套 R43 参考图的质感，布局与交互保持原样
+   - 顶部检索面板：玻璃 + 18 圆角 + 14/16 内距；搜索框 h40 / r12 / 下沉底
+   - 常搜 chips：h26 / 10.5 字 / r20；徽标 24 高
+   - 左列标题 12 / 批次行 10.5 / 换一批 27 高
+   - 知识卡：r14、12/15 内距、标题 13 / 摘要 11.5 / 元信息与来源 10.5
+   - 右栏：玻璃卡 r18、14/15 内距、行 11.5
+   ============================================================ */
+.kb-canvas section.summary-frame {
+  padding: 14px 16px;
+  border: 1px solid var(--oa-panel-border, var(--color-line));
+  border-radius: 18px;
+  background: var(--oa-panel-bg);
+  box-shadow: var(--oa-panel-shadow);
+  backdrop-filter: blur(16px) saturate(140%);
+}
+.kb-canvas section.summary-frame label.search-glow {
+  max-width: 620px;
+  height: 40px;
+  padding: 0 13px;
+  gap: 9px;
+  border-color: var(--color-line);
+  border-radius: 12px;
+  background: var(--color-surface-sunken);
+}
+.kb-canvas section.summary-frame label.search-glow > span {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.kb-canvas section.summary-frame label.search-glow > span svg {
+  width: 12px;
+  height: 12px;
+}
+.kb-canvas section.summary-frame label.search-glow input {
+  font-size: 12px;
+}
+.kb-canvas section.summary-frame > div {
+  margin-top: 12px;
+  gap: 8px;
+}
+.kb-canvas section.summary-frame > div > span:first-child {
+  font-size: 10.5px;
+}
+.kb-canvas section.summary-frame button.pill-surface {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 10px;
+  border-color: var(--color-line);
+  border-radius: 20px;
+  background: var(--color-surface-soft);
+  box-shadow: none;
+  color: var(--color-ink-soft);
+  font-size: 10.5px;
+}
+.kb-canvas section.summary-frame > div > span.ml-auto {
+  gap: 8px;
+  font-size: 10.5px;
+}
+.kb-canvas section.summary-frame > div > span.ml-auto > span.inline-flex {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 10.5px;
+}
+
+/* 左列小标题 / 批次行 / 换一批 */
+.kb-canvas div.text-block.font-semibold {
+  font-size: 12px;
+}
+.kb-canvas div.mb-2\.5.flex.items-baseline > span,
+.kb-canvas div.mb-2\.5.flex.items-baseline div.ml-auto {
+  font-size: 10.5px;
+}
+.kb-canvas div.mb-2\.5.flex.items-baseline button {
+  height: 27px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--color-surface-soft);
+  font-size: 11px;
+}
+
+/* 知识卡 */
+.kb-canvas .knowledge-pack-card {
+  padding: 12px 15px;
+  border-radius: 14px;
+  font-size: 10.5px;
+}
+.kb-canvas .knowledge-pack-card h3 {
+  font-size: 13px;
+}
+.kb-canvas .knowledge-pack-card p {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.kb-canvas .knowledge-pack-card .text-note {
+  font-size: 10.5px;
+}
+.kb-canvas .knowledge-pack-card .text-micro {
+  padding: 1px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+}
+.kb-canvas .knowledge-pack-card > div > div > div.mt-2 {
+  margin-top: 6px;
+}
+.kb-canvas .knowledge-pack-card > div > div > div.mt-2\.5 {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top-color: var(--color-line-soft);
+}
+.kb-canvas div.space-y-2\.5 > span + span {
+  margin-top: 10px;
+}
+
+/* 右栏 */
+.kb-canvas aside {
+  gap: 10px;
+}
+.kb-canvas aside > div.mb-2\.5 div.text-block {
+  font-size: 12px;
+}
+.kb-canvas aside > div.mb-2\.5 span {
+  font-size: 10.5px;
+}
+.kb-canvas aside > div.oa-glass {
+  padding: 14px 15px;
+  border-radius: 18px;
+}
+.kb-canvas aside > div.oa-glass > p {
+  font-size: 10.5px;
+}
+.kb-canvas aside > div.oa-glass > div[aria-label] {
+  margin-top: 10px;
+}
+.kb-canvas aside button[data-zone] {
+  padding: 5px 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+.kb-canvas aside button[data-zone] > span.tabular-nums {
+  font-size: 10.5px;
+}
+
+/* R55 任务进度：每完成一步新增 / 变更的行做一次轻微上浮淡入，配合后端逐步发 plan.updated */
+.task-progress .task-step-in {
+  animation: task-step-in 0.22s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+}
+@keyframes task-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* =====================================================================
+   R56 统一收口
+   1）去掉全局「顶沿渐变白边」：面板/卡片统一只用 1px 正常边框
+   2）主页面落地 R55 预览稿：图标略缩、字重正常化、底部圆角去暗角
+   3）设置页落地 R55 预览稿：R43 质感 + 顶栏渐变保存按钮
+   ===================================================================== */
+
+/* —— 1. 去掉顶沿渐变白边（玻璃面板 / 总结条 / 工作台面板 / 输入框） —— */
+.oa-glass::before,
+.oa-panel-lg::before,
+.summary-frame::before,
+.wb-canvas .wb-panel::before,
+.wb-canvas .wb-rail::before,
+.wb-canvas .wb-composer::before {
+  display: none;
+}
+
+/* Tailwind 的 shadow-* 工具类把 @theme 里的浅色阴影值编死了，html.dark 的 --shadow-* 覆盖不到；
+   这里统一让深色下的卡片/面板/浮层走运行时深色变量，去掉卡片上缘那道 95% 白内高光。 */
+html.dark .shadow-card {
+  box-shadow: var(--shadow-card);
+}
+html.dark .shadow-panel {
+  box-shadow: var(--shadow-panel);
+}
+html.dark .shadow-lift {
+  box-shadow: var(--shadow-lift);
+}
+html.dark .shadow-pop {
+  box-shadow: var(--shadow-pop);
+}
+html.dark .hover\:shadow-card:hover {
+  box-shadow: var(--shadow-card);
+}
+
+/* —— 2. 主页面（R55 预览稿落源码） —— */
+.wb-canvas .empty-hero__icon {
+  width: calc(46px / 0.9);
+  height: calc(46px / 0.9);
+  border-radius: calc(14.5px / 0.9);
+}
+.wb-canvas .empty-hero__title {
+  font-weight: 600;
+  letter-spacing: 0.1px;
+}
+.wb-canvas .wb-brand-name,
+.wb-canvas .wb-app-name {
+  font-weight: 600;
+}
+.wb-canvas .wb-new,
+.wb-canvas .wb-rail section[aria-label='项目'] .text-block,
+.wb-canvas .wb-sess-head > span {
+  font-weight: 500;
+}
+.wb-canvas .wb-user-name {
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+.wb-canvas .wb-drop-text {
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+.wb-canvas .wb-sug-st {
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+.wb-canvas .wb-model-pill {
+  font-weight: 500;
+}
+.wb-canvas .wb-credit .tabular-nums {
+  font-weight: 500;
+}
+.wb-canvas .wb-chip.pill-surface,
+.wb-canvas .wb-chip.pill-surface:hover {
+  font-weight: 400;
+}
+.wb-canvas .wb-model-chip,
+.wb-canvas .wb-model-chip .font-medium {
+  font-weight: 500;
+}
+.wb-canvas .wb-session-active .wb-session-title {
+  font-weight: 500;
+  color: var(--color-ink);
+}
+.wb-canvas .wb-nav-item.is-active {
+  font-weight: 500;
+}
+
+/* 底部圆角：三块面板统一 20 圆角、子行裁进圆角；去掉外投影，避免外框矩形裁影在圆角凹槽里留下暗三角 */
+.wb-canvas .rail-shell.wb-rail,
+.wb-canvas .wb-panel {
+  border-radius: calc(20px / 0.9);
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 var(--oa-wb-highlight);
+}
+.wb-canvas .rail-shell.wb-rail > :last-child,
+.wb-canvas .wb-panel > :last-child {
+  border-bottom-left-radius: calc(20px / 0.9);
+  border-bottom-right-radius: calc(20px / 0.9);
+}
+
+/* —— 3. 设置页（.st-canvas，R43 质感预览稿落源码） —— */
+.st-canvas .oa-topbar-actions .oa-btn-soft {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 11px;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 400;
+  border-color: var(--color-line);
+  background: var(--color-surface-soft);
+  color: var(--color-ink-soft);
+}
+.st-canvas .oa-topbar-actions .oa-topbar-icon {
+  width: 34px;
+  height: 34px;
+}
+.st-canvas .oa-topbar-actions button.bg-brand-solid {
+  height: 34px;
+  padding: 0 15px;
+  gap: 6px;
+  border: 0 !important;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #3568f5 0%, #2f8cf0 48%, #25b6d4 100%) !important;
+  box-shadow:
+    0 8px 18px -8px rgba(47, 120, 240, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+  color: #fff !important;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-shadow: 0 1px 1px rgba(16, 48, 130, 0.25);
+}
+html.dark .st-canvas .oa-topbar-actions button.bg-brand-solid {
+  background: linear-gradient(135deg, #2f5ce8 0%, #2a87eb 48%, #22b1cf 100%) !important;
+}
+.st-canvas .oa-topbar-actions button.bg-brand-solid:hover {
+  filter: brightness(1.06);
+}
+
+.st-canvas nav[aria-label='设置分区'] > div > div:first-child {
+  padding: 4px 12px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.4px;
+}
+.st-canvas nav[aria-label='设置分区'] > div {
+  margin-bottom: 2px;
+}
+.st-canvas nav[aria-label='设置分区'] button {
+  height: 36px;
+  padding: 0 12px;
+  gap: 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.st-canvas nav[aria-label='设置分区'] button[aria-current='page'] {
+  border-color: var(--color-brand-line);
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+  font-weight: 500;
+}
+
+.st-canvas main .oa-glass.overflow-hidden.rounded-panel {
+  border-radius: 18px;
+  border-color: var(--oa-panel-border);
+  background: var(--oa-panel-bg);
+  box-shadow: var(--oa-panel-shadow);
+}
+.st-canvas main section > div:first-child {
+  padding: 14px 16px 12px;
+}
+.st-canvas main section > div:first-child h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.st-canvas main section > div:first-child p {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.st-canvas main section > div:last-child > div {
+  padding: 12px 16px;
+  border-bottom-color: var(--color-line-soft);
+}
+.st-canvas main section > div:last-child > div > div > div:first-child > div:first-child {
+  font-size: 13px;
+  font-weight: 500;
+}
+.st-canvas main section > div:last-child > div > div > div:first-child > div:nth-child(2) {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.st-canvas main section input.h-8,
+.st-canvas main section div.h-8,
+.st-canvas main section button.h-8 {
+  height: 34px;
+  border-radius: 9px;
+}
+.st-canvas main section button[role='switch'] {
+  height: 24px;
+  width: 44px;
+}
+.st-canvas main section button[role='switch'] > span {
+  height: 18px;
+  width: 18px;
+}
+.st-canvas main section button[role='switch'][aria-checked='true'] > span {
+  transform: translateX(22px);
 }

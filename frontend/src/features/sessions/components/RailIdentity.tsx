@@ -360,7 +360,7 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
   return (
     <div
       data-testid="rail-identity"
-      className="relative shrink-0 bg-surface px-2 py-1.5 shadow-[inset_0_1px_0_var(--color-line)]"
+      className="wb-user-row relative shrink-0 bg-surface px-2 py-1.5 shadow-[inset_0_1px_0_var(--color-line)]"
     >
       <button
         ref={anchorRef}
@@ -369,22 +369,22 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => (open ? closeMenu() : setOpen(true))}
-        className={`flex h-[52px] w-full items-center gap-2 rounded-control border px-2 text-left transition-colors ${
+        className={`wb-user-btn flex h-[52px] w-full items-center gap-2 rounded-control border px-2 text-left transition-colors ${
           /* 只描边、不铺底色：铺了 bg-brand-soft / surface-soft 之后，头像和名字周围
              会整片变色，看起来像头像自己在变。描边已足够说明「这里能点」。 */
           open ? 'border-brand-line' : 'border-transparent hover:border-line'
         }`}
       >
-        <Avatar size={32} initial={profile.initial} />
+        <Avatar size={33.33} initial={profile.initial} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-mini font-semibold leading-tight text-ink">
+          <span className="wb-user-name block truncate text-mini font-semibold leading-tight text-ink">
             {profile.displayName}
           </span>
-          <span className="mt-0.5 block truncate text-[calc(10px*0.9*var(--font-scale))] leading-tight text-faint">
+          <span className="wb-user-sub mt-0.5 block truncate text-[calc(10px*0.9*var(--font-scale))] leading-tight text-faint">
             {profile.signedIn ? '已登录' : '未登录'} · {profile.workspace}
           </span>
         </span>
-        <span className="flex shrink-0 items-center gap-1.5 text-faint">
+        <span className="wb-user-icons flex shrink-0 items-center gap-1.5 text-faint">
           <IconBell size={14} />
           <IconMonitor size={14} />
           <IconChevronUp

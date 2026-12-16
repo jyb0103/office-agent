@@ -1313,9 +1313,8 @@ def _markdown_sections(body: str) -> list[dict[str, Any]]:
         elif block.kind == "figure":
             if block.caption.strip():
                 current["paragraphs"].append(block.caption.strip())
-        elif block.kind == "code":
-            if block.text.strip():
-                current["paragraphs"].append(block.text.strip())
+        elif block.kind == "code" and block.text.strip():
+            current["paragraphs"].append(block.text.strip())
     flush()
     return sections
 
@@ -1404,11 +1403,14 @@ def render_xlsx(
     subtitle: str = "",
     theme: str = "",
 ) -> None:
-    """xlsx 产物：按内容意图排成一册工作表（而不是「正文 + 原样表」）。
+    """xlsx 产物：按内容意图排成一册常规、简洁的工作簿。
 
     每个 `##` 小节是一份内容：带表格的小节 → 一张独立数据表（小节标题做页头、
-    表前说明留在同页）；纯文字小节 → 报告页 / 概览页的要点区；表格数字转真数值、
-    状态列上语义色、汇总用公式。配色与 PPT 共用 `theme`。
+    表前说明留在同页）；纯文字小节 → 概览页的叙述区。样式固定为白底黑字：
+    单元格不填底色、表头只加粗、表格内外统一正常黑色细线，不随 `theme` 变化、不做状态色或彩色链接；数字默认居中；解析日期/百分比/金额真值，
+    自动补差异/完成率/金额/工期公式与合计、平均、记录数行（指标型表格不做跨行合计），
+    金额统一换算为元并以 ¥ 保留两位小数，状态列加下拉验证，
+    冻结表头并筛选；多表自动生成带超链接与跨表公式的「概览」页。
     """
     from ...services.xlsx_design import render_workbook
 
@@ -1475,6 +1477,23 @@ _PPT_LAYOUT_ALIASES = {
     "两栏": "two_col",
     "table": "table",
     "表格": "table",
+    "chart": "chart",
+    "graph": "chart",
+    "图表": "chart",
+    "图表页": "chart",
+    "统计图": "chart",
+    "走势图": "chart",
+    "柱状图": "chart",
+    "折线图": "chart",
+    "饼图": "chart",
+    "image": "image",
+    "picture": "image",
+    "photo": "image",
+    "figure": "image",
+    "图片": "image",
+    "图片页": "image",
+    "图文": "image",
+    "图文页": "image",
     "quote": "quote",
     "引用": "quote",
     "statement": "statement",
@@ -1484,18 +1503,43 @@ _PPT_LAYOUT_ALIASES = {
     "结尾": "closing",
 }
 
+_CHART_OPTIONS = {
+    "line": "line",
+    "折线": "line",
+    "折线图": "line",
+    "趋势": "line",
+    "bar": "bar",
+    "column": "bar",
+    "柱状": "bar",
+    "柱状图": "bar",
+    "条形": "bar",
+    "pie": "pie",
+    "饼": "pie",
+    "饼图": "pie",
+    "占比": "pie",
+}
 
-def _split_layout_hint(title: str) -> tuple[str, str]:
-    """`## 进度 {cards}` → ("进度", "cards")；认不出的花括号原样留在标题里。"""
+
+def _split_layout_hint(title: str) -> tuple[str, str, str]:
+    """`## 进度 {cards}` → ("进度", "cards", "")；`{chart=line}` 同时带回图表类型。"""
     text = str(title or "").strip()
     match = re.search(r"[{｛]\s*([^{}｛｝]{1,24}?)\s*[}｝]\s*$", text)
     if not match:
-        return text, ""
+        return text, "", ""
     for token in re.split(r"[,，;；|\s]+", match.group(1).strip()):
-        key = token.split("=")[-1].strip().lower()
+        token = token.strip()
+        if not token:
+            continue
+        key, _, val = token.partition("=")
+        key = key.strip().lower()
+        val = val.strip().lower()
         if key in _PPT_LAYOUT_ALIASES:
-            return text[: match.start()].strip() or "正文", _PPT_LAYOUT_ALIASES[key]
-    return text, ""
+            layout = _PPT_LAYOUT_ALIASES[key]
+            option = _CHART_OPTIONS.get(val, "") if layout == "chart" else ""
+            return text[: match.start()].strip() or "正文", layout, option
+        if key in _CHART_OPTIONS and not val:
+            return text[: match.start()].strip() or "正文", "chart", _CHART_OPTIONS[key]
+    return text, "", ""
 
 
 def _card_like(text: str) -> bool:
@@ -1504,13 +1548,13 @@ def _card_like(text: str) -> bool:
         if sep in value:
             head, tail = value.split(sep, 1)
             head = head.replace("**", "").strip()
-            if 1 < len(head) <= 14 and tail.strip():
+            if 1 < len(head) <= 16 and tail.strip():
                 return True
     return False
 
 
 _KPI_RE = re.compile(
-    r"^\**\s*[+\-¥￥$]?\d[\d,.]*\s*(?:%|‰|万|亿|元|万元|单|人|天|小时|分|项|次|倍|x|X)?\s*[\s，,：:\-—·]+\S+"
+    r"^\**\s*[+\-¥￥$]?\d[\d,.]*\s*(?:%|‰|万|亿|元|万元|单|人|天|小时|分|项|次|倍|x|X|pt|ms)?\s*[\s，,：:\-—·]+\S+"
 )
 
 
@@ -1518,14 +1562,47 @@ def _kpi_like(text: str) -> bool:
     return bool(_KPI_RE.match(str(text or "").strip()))
 
 
+_PPT_NUM_RE = re.compile(
+    r"^[+\-¥￥$]?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|‰|万|亿|元|万元|人|项|天|小时|h|次|单|倍)?$"
+)
+
+
+def _numeric_table(table: dict[str, Any]) -> bool:
+    rows = table.get("rows") or []
+    header = table.get("header") or []
+    if len(header) < 2 or len(rows) < 2:
+        return False
+    for col in range(1, min(len(header), 4)):
+        if all(_PPT_NUM_RE.match(str(row[col]).strip()) for row in rows if col < len(row) and str(row[col]).strip()):
+            return True
+    return False
+
+
+def _auto_chart_type(title: str, table: dict[str, Any]) -> str:
+    """标题带趋势/占比语义且数值完整时，把纯表格直接升级成原生图表。"""
+    text = str(title or "")
+    if not _numeric_table(table):
+        return ""
+    if any(key in text for key in ("趋势", "走势", "变化", "增长", "月度", "每周", "每日")):
+        return "line"
+    if any(key in text for key in ("占比", "构成", "分布", "结构", "比例", "份额")):
+        return "pie"
+    return ""
+
+
 def _pptx_pages_from_markdown(
-    title: str, subtitle: str, body: str, *, meta_line: str = ""
+    title: str,
+    subtitle: str,
+    body: str,
+    *,
+    meta_line: str = "",
 ) -> list[dict[str, Any]]:
     """Markdown body → 幻灯片页。
 
-    版式由模型写在标题尾部的 `{cards}` / `{kpi}` / `{quote}` … 决定；
-    没写时按这一节的内容形态自动挑（全是数值→数据卡，成对「标签：说明」→卡片，
-    纯表格→原生表格，单句短段落→大字页）。结构永远跟着内容走，不套固定模板。
+    版式由模型写在标题尾部的 `{cards}` / `{kpi}` / `{chart=line}` / `{image}`…
+    决定；没写时按这一节的内容形态自动挑。每节首段短结论自动成为标题下的
+    「结论副题」，图片块 `![图注](figure:1)` 变成真正的图文页，表格数据在
+    趋势/占比语义下自动升级成原生图表。
     """
     from ...services.doc_render import parse_markdown
 
@@ -1539,11 +1616,13 @@ def _pptx_pages_from_markdown(
             current = {
                 "title": "",
                 "hint": "",
+                "option": "",
                 "paras": [],
                 "bullets": [],
                 "tables": [],
                 "quotes": [],
                 "subs": [],
+                "figures": [],
             }
             sections.append(current)
         return current
@@ -1554,15 +1633,17 @@ def _pptx_pages_from_markdown(
             if block.level <= 2:
                 if block.level == 1 and text == title.strip():
                     continue
-                heading, hint = _split_layout_hint(text)
+                heading, hint, option = _split_layout_hint(text)
                 current = {
                     "title": heading or "正文",
                     "hint": hint,
+                    "option": option,
                     "paras": [],
                     "bullets": [],
                     "tables": [],
                     "quotes": [],
                     "subs": [],
+                    "figures": [],
                 }
                 sections.append(current)
                 sub = None
@@ -1590,8 +1671,9 @@ def _pptx_pages_from_markdown(
             if block.text.strip():
                 section["quotes"].append(block.text.strip())
         elif block.kind == "figure":
-            if block.caption.strip():
-                section["paras"].append(block.caption.strip())
+            section["figures"].append(
+                {"path": block.text.strip(), "caption": block.caption.strip()}
+            )
         elif block.kind == "code" and block.text.strip():
             section["paras"].append(block.text.strip())
 
@@ -1600,21 +1682,39 @@ def _pptx_pages_from_markdown(
     ]
     toc_items: list[str] = []
 
+    def add_toc(sec_title: str) -> None:
+        if sec_title and sec_title not in ("正文",):
+            toc_items.append(sec_title)
+
+    def table_pages(sec_title: str, tables: list[dict[str, Any]], takeaway: str = "") -> None:
+        for index, table in enumerate(tables):
+            page_title = sec_title if index == 0 else f"{sec_title}（{index + 1}）"
+            pages.append(
+                {
+                    "layout": "table",
+                    "title": page_title,
+                    "subtitle": takeaway if index == 0 else "",
+                    "table": table,
+                }
+            )
+
     for section in sections:
         sec_title = section["title"]
         hint = section["hint"]
+        option = section["option"]
         paras: list[str] = list(section["paras"])
         bullets: list[str] = list(section["bullets"])
         tables: list[dict[str, Any]] = section["tables"]
         quotes: list[str] = section["quotes"]
         subs: list[dict[str, Any]] = section["subs"]
+        figs: list[dict[str, Any]] = section["figures"]
 
         if hint == "section":
             pages.append(
                 {
                     "layout": "section",
                     "title": sec_title,
-                    "subtitle": _clip_phrase(paras[0] if paras else (bullets[0] if bullets else ""), 40),
+                    "subtitle": _clip_phrase(paras[0] if paras else (bullets[0] if bullets else ""), 44),
                 }
             )
             continue
@@ -1631,24 +1731,98 @@ def _pptx_pages_from_markdown(
             pages.append({"layout": "toc", "title": sec_title or "目录", "items": bullets or paras})
             continue
 
+        # 图文页：![图注](figure:1) 或 {image} + 要点
+        if hint == "image" or figs:
+            if figs:
+                para_pool = list(paras)
+                page_sub = ""
+                if para_pool and len(para_pool[0]) <= 90 and (bullets or len(para_pool) > 1 or len(figs) > 1):
+                    page_sub = _clip_phrase(para_pool.pop(0), 64)
+                page_bullets = bullets or para_pool
+                for index, fig in enumerate(figs):
+                    fig_caption = fig.get("caption") or ""
+                    page_title = sec_title if index == 0 else (_clip_phrase(fig_caption, 22) or f"{sec_title}（{index + 1}）")
+                    pages.append(
+                        {
+                            "layout": "image",
+                            "title": page_title,
+                            "subtitle": page_sub if index == 0 else "",
+                            "bullets": page_bullets if index == 0 else [],
+                            "image": fig,
+                        }
+                    )
+                add_toc(sec_title)
+                continue
+            # 只有 {image} 提示但没有图片块：保底排成要点页，等 render_pptx 补素材图
+            lead = paras[0] if paras else (bullets[0] if bullets else "")
+            pages.append(
+                {
+                    "layout": "bullets",
+                    "title": sec_title,
+                    "subtitle": _clip_phrase(lead, 64) if lead else "",
+                    "bullets": bullets or paras[1:] or ["（配图占位：可在正文插入 ![图注](figure:1) 指定素材图）"],
+                }
+            )
+            add_toc(sec_title)
+            continue
+
+        # 图表页：{chart=line|bar|pie} 或标题带趋势/占比语义的纯表格
+        chart_type = option if hint == "chart" else ""
+        if not chart_type and hint in ("", "chart") and tables and not bullets and not subs:
+            chart_type = _auto_chart_type(sec_title, tables[0])
+        if chart_type and tables:
+            para_pool = list(paras)
+            chart_sub = ""
+            if para_pool and len(para_pool[0]) <= 90:
+                chart_sub = _clip_phrase(para_pool.pop(0), 68)
+            chart_bullets = bullets or para_pool
+            pages.append(
+                {
+                    "layout": "chart",
+                    "title": sec_title,
+                    "subtitle": chart_sub,
+                    "bullets": chart_bullets,
+                    "chart_type": chart_type,
+                    "table": tables[0],
+                }
+            )
+            if len(tables) > 1:
+                table_pages(f"{sec_title}（数据表）", tables[1:])
+            add_toc(sec_title)
+            continue
+
         # 有两个以上 `###` 子块 → 两栏
         if len(subs) >= 2:
             cols = [
                 {"title": item["title"], "items": (item["items"] or ["—"])[:5]}
                 for item in subs[:2]
             ]
-            pages.append({"layout": "two_col", "title": sec_title, "columns": cols})
-            if sec_title not in ("正文",):
-                toc_items.append(sec_title)
+            two_sub = _clip_phrase(paras[0], 64) if paras and len(paras[0]) <= 90 else ""
+            pages.append({"layout": "two_col", "title": sec_title, "subtitle": two_sub, "columns": cols})
+            add_toc(sec_title)
             continue
 
-        # 纯表格小节 → 原生表格（多张表按续页接上）
-        if tables and not bullets and not paras and not subs and hint not in ("cards", "kpi", "quote", "statement"):
-            for index, table in enumerate(tables):
-                page_title = sec_title if index == 0 else f"{sec_title}（{index + 1}）"
-                pages.append({"layout": "table", "title": page_title, "table": table})
-            if sec_title not in ("正文",):
-                toc_items.append(sec_title)
+        # 纯表格小节 → 原生表格（表前一段短结论做副题；多张表按续页接上）
+        if tables and not bullets and not subs and hint not in ("cards", "kpi", "quote", "statement"):
+            takeaway = ""
+            rest_paras: list[str] = []
+            if paras:
+                if len(paras[0]) <= 90:
+                    takeaway = _clip_phrase(paras[0], 68)
+                    rest_paras = paras[1:]
+                else:
+                    rest_paras = paras
+            if rest_paras:
+                pages.append(
+                    {
+                        "layout": "bullets",
+                        "title": sec_title,
+                        "subtitle": "",
+                        "bullets": rest_paras,
+                    }
+                )
+            table_pages(sec_title, tables, takeaway)
+            add_toc(sec_title)
             continue
 
         # 引言页
@@ -1677,41 +1851,47 @@ def _pptx_pages_from_markdown(
                     "title": sec_title,
                 }
             )
-            if sec_title not in ("正文",):
-                toc_items.append(sec_title)
+            add_toc(sec_title)
             continue
 
-        # 这一节如果有表又有文字：表并进要点，或提示 table 时优先出表
-        if tables and bullets:
-            for table in tables:
-                bullets.extend(_table_as_bullets(table["header"], table["rows"]))
+        # 结论副题：正文节首段是一句短判断时，提到标题下，不再混进要点
+        page_subtitle = ""
+        para_items = list(paras)
+        if para_items and bullets and len(para_items[0]) <= 96 and not _card_like(para_items[0]):
+            page_subtitle = _clip_phrase(para_items.pop(0), 68)
+        elif para_items and hint in ("cards", "kpi") and len(para_items) >= 2 and len(para_items[0]) <= 96:
+            if (hint == "cards" and not _card_like(para_items[0])) or (hint == "kpi" and not _kpi_like(para_items[0])):
+                page_subtitle = _clip_phrase(para_items.pop(0), 68)
+        elif para_items and not bullets and hint not in ("cards", "kpi", "statement") and len(para_items) >= 2 and len(para_items[0]) <= 72 and not _card_like(para_items[0]):
+            page_subtitle = _clip_phrase(para_items.pop(0), 64)
 
         items: list[str] = []
         if bullets:
             items.extend(bullets)
-        elif paras:
-            items.extend(paras)
+            if para_items:
+                items.extend(para_items)
+        else:
+            items.extend(para_items)
 
         if not items:
             if tables:
-                for index, table in enumerate(tables):
-                    pages.append(
-                        {
-                            "layout": "table",
-                            "title": sec_title if index == 0 else f"{sec_title}（{index + 1}）",
-                            "table": table,
-                        }
-                    )
+                table_pages(sec_title, tables)
+                add_toc(sec_title)
+            elif figs:
+                pages.append({"layout": "image", "title": sec_title, "image": figs[0]})
+                add_toc(sec_title)
             continue
 
         width = len(items)
         if hint == "cards" or (
             not hint and 2 <= width <= 6 and sum(1 for item in items if _card_like(item)) >= max(2, width - 1)
         ):
-            pages.append({"layout": "cards", "title": sec_title, "cards": items, "subtitle": paras[0] if bullets and paras else ""})
+            pages.append({"layout": "cards", "title": sec_title, "cards": items, "subtitle": page_subtitle})
         elif hint == "kpi" or (not hint and 2 <= width <= 4 and all(_kpi_like(item) for item in items)):
-            pages.append({"layout": "kpi", "title": sec_title, "kpis": items})
-        elif hint == "statement" or (not hint and len(paras) == 1 and not bullets and len(paras[0]) <= 64):
+            pages.append({"layout": "kpi", "title": sec_title, "kpis": items, "subtitle": page_subtitle})
+        elif hint == "statement" or (
+            not hint and len(paras) == 1 and not bullets and len(paras[0]) <= 64
+        ):
             pages.append(
                 {
                     "layout": "statement",
@@ -1720,21 +1900,18 @@ def _pptx_pages_from_markdown(
                     "subtitle": paras[1] if len(paras) > 1 else "",
                 }
             )
-        elif hint == "bullets" or hint == "":
-            if bullets and paras:
-                items = bullets + paras
+        else:
             pages.append(
                 {
                     "layout": "bullets",
                     "title": sec_title,
                     "bullets": items,
-                    "subtitle": "",
+                    "subtitle": page_subtitle,
                 }
             )
-        else:
-            pages.append({"layout": hint, "title": sec_title, "bullets": items})
-        if sec_title not in ("正文",):
-            toc_items.append(sec_title)
+        if tables:
+            table_pages(f"{sec_title}（数据表）", tables)
+        add_toc(sec_title)
 
     # 内容小节够多时自动加一页目录（最多列 8 条，再多就不适合放目录了）
     if 5 <= len(toc_items) <= 8:
@@ -1742,6 +1919,60 @@ def _pptx_pages_from_markdown(
     if len(pages) == 1:
         pages.append({"title": "正文", "bullets": []})
     return pages
+
+
+def _resolve_pptx_figures(
+    pages: list[dict[str, Any]], figures: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """把 Markdown 里的 `![图注](figure:1)` / 本地路径映射到真实素材图片字节。"""
+    pool = [fig for fig in (figures or []) if isinstance(fig, dict) and fig.get("data")]
+    cursor = 0
+    resolved: list[dict[str, Any]] = []
+    for page in pages:
+        image = page.get("image")
+        if not isinstance(image, dict):
+            resolved.append(page)
+            continue
+        path = str(image.get("path") or "").strip()
+        caption = str(image.get("caption") or "").strip()
+        chosen: dict[str, Any] | None = None
+        match = re.search(r"(\d+)\s*$", path)
+        if pool and path and re.match(r"^(?:figure|fig|image|素材|图)\s*[:：/\\]?\s*\d+$", path, re.I) and match:
+            index = int(match.group(1)) - 1
+            if 0 <= index < len(pool):
+                chosen = pool[index]
+        if chosen is None and path and Path(path).is_file():
+            resolved.append({**page, "image": {"path": path, "caption": caption}})
+            continue
+        if chosen is None and pool and caption:
+            chosen = next(
+                (
+                    fig for fig in pool
+                    if fig.get("caption") and (str(fig["caption"]) in caption or caption in str(fig["caption"]))
+                ),
+                None,
+            )
+        if chosen is None and pool and cursor < len(pool):
+            chosen = pool[cursor]
+        if chosen is not None:
+            cursor += 1
+            resolved.append(
+                {
+                    **page,
+                    "image": {
+                        "data": chosen.get("data"),
+                        "caption": caption or str(chosen.get("caption") or ""),
+                    },
+                }
+            )
+            continue
+        # 图片引用失效：退回要点页，别让整页空着
+        fallback = {**page, "layout": "bullets"}
+        fallback.pop("image", None)
+        if not fallback.get("bullets"):
+            fallback["bullets"] = [caption] if caption else [fallback.get("subtitle") or "图片素材缺失"]
+        resolved.append(fallback)
+    return resolved
 
 
 def render_pptx(
@@ -1752,11 +1983,13 @@ def render_pptx(
     body: str = "",
     subtitle: str = "",
     theme: str = "",
+    figures: list[dict[str, Any]] | None = None,
 ) -> None:
-    """pptx 产物：按 body 的每一节选版式（卡片 / 数据 / 两栏 / 表格 / 引言…）。
+    """pptx 产物：按 body 的每一节选版式（要点 / 卡片 / 数据 / 两栏 / 表格 / 图表 / 图文…）。
 
-    标题尾部的 `{cards}` 这类提示是模型自己决定这一页怎么排；没写就按内容形态推断。
-    配色走 `theme`（PPT 与 Excel 共用 `slide_lexicon.THEMES` 那套色板）。
+    标题尾部的 `{cards}` / `{chart=line}` / `{image}` 是模型自己决定这一页怎么排；
+    没写就按内容形态推断。正文里的图片块会映射到素材图，未显式出现的素材图
+    在收尾页前自动补图文页；每页自动生成演讲备注与淡入切换。
     """
     from ...services import pptx_utils
 
@@ -1767,6 +2000,7 @@ def render_pptx(
         pages = _pptx_pages_from_markdown(
             title, subtitle or meta.get("source_names") or "", body, meta_line=meta_line
         )
+        pages = _resolve_pptx_figures(pages, figures)
     else:
         from ...services.slide_lexicon import MAX_BULLETS_PER_SLIDE
 
@@ -1790,7 +2024,7 @@ def render_pptx(
                 pages.append(
                     {"layout": "bullets", "title": heading, "bullets": lines[start : start + chunk]}
                 )
-    pptx_utils.write_deck(path, pages, title=title, theme=theme)
+    pptx_utils.write_deck(path, pages, title=title, theme=theme, figures=figures or [])
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PPTX 保存失败")
 
@@ -1833,9 +2067,8 @@ def _pdf_blocks_from_markdown(body: str) -> list[dict[str, Any]]:
         elif block.kind == "figure":
             if block.caption.strip():
                 blocks.append({"type": "bullet", "text": block.caption.strip()})
-        elif block.kind == "code":
-            if block.text.strip():
-                blocks.append({"type": "p", "text": block.text.strip()})
+        elif block.kind == "code" and block.text.strip():
+            blocks.append({"type": "p", "text": block.text.strip()})
     return blocks
 
 
@@ -1891,17 +2124,26 @@ def render_pdf(
     "不要把素材小节名整套抄来，也不要固定「会议概况/本周进展/风险与阻塞/下周计划/决议」五段；"
     "没有内容的方面不设节。用户要「完整纪要」时才按议题、结论、待办展开。"
     "换格式不换内容，但排版方式跟着意图走："
-    "**Excel（xlsx）**：每个 `## 小节` 是一份内容——带表格的小节会生成一张以它命名的工作表"
-    "（小节标题做成页头、表前的说明留在同页表格上方），纯文字小节收进「概览/报告」页；"
-    "所以给 Excel 时，`##` 就写成这张表该有的业务名（如「退款明细」「排期」「预算执行」），"
-    "表格列名写成业务字段（金额/占比/状态/负责人/截止日期），状态写 已完成/进行中/阻塞/待办，"
-    "数字写纯数值——会自动转数值、套金额/百分比格式、状态上色、加合计公式，不要写「见某表」。"
-    "**PPT（pptx）**：按 `##` 分页，可在标题尾部用 `{cards}` `{kpi}` `{two_col}` `{table}` "
-    "`{quote}` `{statement}` `{section}` `{bullets}` `{closing}` 指定这一页的版式（不写会按内容自动判断）："
-    "2–6 个「**短标题**：说明」用 cards；2–4 个「数字+说明」用 kpi；"
-    "用 `### 小标题` 分成两组用 two_col；纯表格用 table；一句结论用 statement；分章用 section；"
-    "结尾页用 closing。封面与目录自动生成，内容多于 5 节会自动加目录。"
-    "**theme 配色**（PPT 与 Excel 共用）：商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
+    "**Excel（xlsx）**：样式固定为白底黑字（单元格不填任何底色、表头与合计行只加粗、表格内外统一正常黑色细线，不按主题上色、不加状态色或彩色链接）；金额统一换算为元并用 ¥ 保留两位小数，表内数字与概览工作表名/合计值默认居中，指标型表格不强行合计，"
+    "重点在内容准确与实用功能：每个 `## 小节` 是一张业务工作表，`##` 直接写表名"
+    "（如「退款明细」「项目排期」「预算执行」），表头写业务字段，数据行写真实记录——不要写空话、"
+    "不要写「见某表」。日期写 `YYYY-MM-DD`（会转真日期）；百分比、金额写纯数值带单位或 `%`（如 `34.5%`、`12000元`）；"
+    "需要对比时列名用「目标/预算/计划」+「实际/完成」成对出现，引擎会自动加「差异」「完成率」公式列；"
+    "有「单价」+「数量」会自动生成「金额」公式列；有「开始日期」+「结束日期」会自动生成「工期(天)」；"
+    "金额/完成率/合计/平均用公式，汇总行自动加；状态/优先级列自动加下拉可选值；多张表时「概览」页"
+    "会自动加跨表计数/求和与跳转链接。列名要简洁专业、数据类型统一，不要合并单元格、不要在单元格里写说明长句。"
+    "**PPT（pptx）**：目标是可以直接拿去讲的演示稿，文字是重点：每页标题必须写成一句有信息量的结论"
+    "（如「转化率提升 6.2 个百分点，带动周活增长」而不是「本周进展」）；标题下可紧接 1 段不超过 60 字的"
+    "结论副题/引导语（会自动放到标题下方）；要点每条写成「**判断/动作**：数据/原因/影响/责任人」两层结构，"
+    "2–6 条，禁止「加强/推进/优化」这类空话和编造数字。所有标题、要点、卡片、KPI、图表、表格必须来自用户本次提供的事实、数据和素材，"
+    "沿用用户口径与单位；不套用固定模板文案或示例里的模块名，没有数据就不要生成图表页，改用要点或陈述页。按 `##` 分页，标题尾部用花括号指定版式"
+    "（不写会按内容自动判断）：`{cards}`（2–6 张「**短标题**：说明」卡片）、`{kpi}`（2–4 个「数字+说明」数据卡）、"
+    "`{two_col}`（用 `### 小标题` 分左右两组对照）、`{table}`（原生表格，列名简洁、数据规范）、"
+    "`{chart=line}` / `{chart=bar}` / `{chart=pie}`（标题带趋势/占比语义的纯表格会自动转图表，也可显式指定；"
+    "需要点评时可再加 1–2 条要点）、`{image}`（在标题下加一行 `![图注](figure:1)` 引用第 1 张素材图，"
+    "再写 2–4 条图注要点；未显式引用的素材图会自动补在结尾前）、`{quote}`（引用）、`{statement}`（一句结论）、"
+    "`{section}`（分章过渡）、`{closing}`（结尾致谢）。封面、目录自动生成，每个内容页自动配演讲备注与淡入切换。"
+    "**theme 配色**（仅 PPT 使用；Excel 固定白底黑字）：商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
     "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金——按内容气质选，不确定用 商务蓝；"
     "科技/产品用 极光·海盐·暗夜，创意/营销用 暮霞·莓紫，总结汇报用 暖砂·商务蓝，"
     "生态/教育用 松林，党建/动员用 党政红·赤金，论文答辩用 学术。"
@@ -2078,7 +2320,11 @@ def generate_report(
     elif output_format == "xlsx":
         render_xlsx(doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme)
     elif output_format == "pptx":
-        render_pptx(doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme)
+        ppt_figures = figures or _figures_from_sources(sources)
+        render_pptx(
+            doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme,
+            figures=ppt_figures,
+        )
     else:
         # 只剩纯文本一种：md 已经从产物格式里摘掉了（不再承诺做不到的事）
         ctx.storage.write_text(path, render_text(doc_title, sections, meta, body=body))

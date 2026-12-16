@@ -72,7 +72,11 @@ export function TaskProgress({
 
       <ol className="relative mt-2 space-y-1">
         {rows.map((row, index) => (
-          <li key={row.key} className="relative flex min-w-0 items-start gap-2">
+          <li
+            key={row.key}
+            className="task-step-in relative flex min-w-0 items-start gap-2"
+            style={{ animationDelay: `${Math.min(index, 2) * 45}ms` }}
+          >
             <ProgressMark kind={row.kind} />
             {index < rows.length - 1 ? (
               <span
