@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from ...core.security import safe_filename
+from ...core.subprocess_utils import run_with_tree_kill
 from ...core.utils import new_id, now_iso, sha256_file
 from ...domain.entities import Artifact
 from ...domain.enums import ArtifactType
@@ -915,7 +916,7 @@ def run_python(
 
     started = time.perf_counter()
     try:
-        completed = subprocess.run(  # noqa: S603 - 脚本执行是本工具的目的，且必须经审批
+        completed = run_with_tree_kill(  # noqa: S603 - 脚本执行是本工具的目的，且必须经审批
             [sys.executable, str(script_path)],
             cwd=str(root),
             env=_child_env(root, outputs, inputs, ctx),

@@ -103,6 +103,14 @@ def _compact_tool_output(tool: str, output: Any) -> dict[str, Any]:
         }
     if tool in {"web.fetch", "web_fetch"}:
         return {k: output.get(k) for k in _WEB_FETCH_FIELDS if output.get(k) is not None}
+    if tool == "skill.open":
+        # 右栏「技能」分组和历史回放要靠 name/title 识别当时用了哪个技能；
+        # 正文（body）体积大且属于提示词内容，依旧不进历史。
+        return {
+            key: output.get(key)
+            for key in ("name", "title", "already_opened")
+            if output.get(key) is not None
+        }
     if tool == "mcp.servers":
         # 只留「有没有配、哪几台」，命令与超时属于本机配置，不回传给前端。
         # 界面要靠 enabled 判断这一行值不值得显示：没配 MCP 时的空转不该占位。
@@ -811,12 +819,19 @@ class RunService:
         ]
         writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
+
+        def _csv_safe(value: Any) -> Any:
+            # 防 CSV 公式注入：会话标题 / 文件名以 = + - @ 开头时 Excel 会当公式执行
+            if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+                return "'" + value
+            return value
+
         for record in records:
-            row = dict(record)
-            row["approvals"] = "; ".join(
-                f"{item['tool']}:{item['decision']}" for item in record["approvals"]
+            row = {key: _csv_safe(value) for key, value in record.items() if key in fields}
+            row["approvals"] = _csv_safe(
+                "; ".join(f"{item['tool']}:{item['decision']}" for item in record["approvals"])
             )
-            row["artifacts"] = "; ".join(item["filename"] for item in record["artifacts"])
+            row["artifacts"] = _csv_safe("; ".join(item["filename"] for item in record["artifacts"]))
             writer.writerow(row)
         return (
             buffer.getvalue().encode("utf-8-sig"),

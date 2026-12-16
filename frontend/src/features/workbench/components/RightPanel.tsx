@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import {
@@ -7,27 +7,31 @@ import {
   IconEye,
   IconFile,
   IconShield,
+  IconSparkle,
 } from '../../../shared/ui/Icons';
 import { Badge, IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { useToast } from '../../../shared/ui/toast-context';
-import { ArtifactCard, ArtifactPreviewModal, artifactsApi } from '../../artifacts';
-import { artifactTypeStyle } from '../../artifacts/type-style';
+import {
+  ArtifactCard,
+  ArtifactInlinePreview,
+  artifactsApi,
+  artifactTypeStyle,
+  type PreviewPanelWidth,
+} from '../../artifacts';
 import { DesktopAppCard } from './DesktopAppCard';
+import type { TimelineItem } from '../state/types';
 import type { ArtifactItem } from '../state/workbench';
 
 /**
- * 右栏：本会话的产物仓库。
+ * 右栏：本会话的产物仓库与调用过的技能。
  *
  * 布局照「分组清单」的老办法做，不套卡片：
  *   组名一行（灰、小）→ 组内一行一条 → 组尾「查看更多」→ 一条极细的分组线。
  * 上一版每组挂卡片、空组写「暂无」、组名带计数，读起来像四张小报贴在一起；
  * 现在把每组压成一段清单，右栏才像一列"仓库目录"，一屏能扫完更多东西。
  *
- * 分组是写死的四块（沿用产物类型的两级分类），先不做折叠与拖拽。
- */
-/**
- * 分组：文档 / 表格 / 图片与视频。
- * 演示（pptx）不再单独成组，按用户要求并进「文档」——它本质上也是一份要交付的文件。
+ * 四组顺序固定：文档 / 表格 / 图片与视频 / 技能（技能来自本会话实际调用的
+ * skill.open，按调用顺序去重；没有调用过就不出这一组）。
  */
 const GROUPS: readonly { id: string; label: string; types: readonly string[] }[] = [
   { id: 'doc', label: '文档', types: ['docx', 'pdf', 'txt', 'md', 'html', 'pptx'] },
@@ -36,6 +40,30 @@ const GROUPS: readonly { id: string; label: string; types: readonly string[] }[]
 ];
 
 const GROUPED_TYPES = new Set(GROUPS.flatMap((group) => group.types));
+
+export interface SessionSkill {
+  name: string;
+  title: string;
+}
+
+/** 从时间线提取本会话实际打开过的技能（成功的 skill.open，按 name 去重保序）。 */
+export function collectUsedSkills(timeline: TimelineItem[] | undefined): SessionSkill[] {
+  const seen = new Set<string>();
+  const skills: SessionSkill[] = [];
+  for (const item of timeline ?? []) {
+    if (item.kind !== 'tool') continue;
+    const call = item.tool;
+    if (call.tool !== 'skill.open' || !call.ok || call.skipped) continue;
+    const output = (call.output ?? {}) as Record<string, unknown>;
+    const input = (call.input ?? {}) as Record<string, unknown>;
+    const name = String(output.name ?? input.name ?? '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const title = String(output.title ?? input.title ?? name).trim() || name;
+    skills.push({ name, title });
+  }
+  return skills;
+}
 
 /**
  * 每组默认摊开几条。
@@ -62,28 +90,65 @@ function inlineSrc(url: string): string {
 
 export function RightPanel({
   artifacts,
+  timeline,
   canAudit,
   onOpenAudit,
   onOpenAllArtifacts,
   onAddArtifact,
+  onOpenSkill,
+  previewWidth,
+  onPreviewWidthChange,
+  onPreviewOpenChange,
 }: {
   artifacts: ArtifactItem[];
+  /** 会话时间线：用来提取本会话实际调用过的技能 */
+  timeline?: TimelineItem[];
   /** 有可审计的运行时才给入口（没有就灰掉，避免点了没反应）。 */
   canAudit: boolean;
   onOpenAudit: () => void;
   onOpenAllArtifacts: () => void;
   /** 把仓库里的旧产物放回对话框：翻到一份上周的稿子，接着说「照这个再改一版」 */
   onAddArtifact?: (artifact: ArtifactItem) => Promise<boolean>;
+  /** 点击技能分组里的条目：跳到技能页并打开对应详情 */
+  onOpenSkill?: (name: string) => void;
+  /** 预览展开宽度（受控，由 WorkbenchPage 持有并持久化） */
+  previewWidth?: PreviewPanelWidth;
+  onPreviewWidthChange?: (width: PreviewPanelWidth) => void;
+  /** 内嵌预览开关状态通知父级：父级据此把右栏从 288px 延展到预览宽度 */
+  onPreviewOpenChange?: (open: boolean) => void;
 }) {
   const items = artifacts;
 
-  /* 哪几组点了「查看更多」。默认全收起：先看见三组的头，想细看的组自己展开；
+  /* 哪几组点了「查看更多」。默认全收起：先看见四组的头，想细看的组自己展开；
      否则文档一多，第一屏全是文档，表格和图片要往下翻才看得见。 */
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
-  /** 缩略图点开的那一份（图片看大图 / 视频直接播） */
+  /** 当前在右栏内嵌预览的那一份（图片/视频缩略图、文档行共用） */
   const [previewing, setPreviewing] = useState<ArtifactItem | null>(null);
+  const [innerWidth, setInnerWidth] = useState<PreviewPanelWidth>(560);
+  const activeWidth = previewWidth ?? innerWidth;
+  const changeWidth = (width: PreviewPanelWidth) => {
+    if (onPreviewWidthChange) onPreviewWidthChange(width);
+    else setInnerWidth(width);
+  };
   const toast = useToast();
+
+  useEffect(() => {
+    onPreviewOpenChange?.(previewing !== null);
+  }, [previewing, onPreviewOpenChange]);
+
+  useEffect(() => () => onPreviewOpenChange?.(false), [onPreviewOpenChange]);
+
+  useEffect(() => {
+    if (!previewing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setPreviewing(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewing]);
 
   /**
    * 缩略图上的下载：跟交付行同一个做法——取一份 blob 再存，存完给一句可见的反馈。
@@ -115,7 +180,13 @@ export function RightPanel({
     return buckets;
   }, [items]);
 
-  /* 每组摊几条是固定值：文字组 5 条、缩略图 8 格，超出的走「查看更多」。
+  const usedSkills = useMemo(() => collectUsedSkills(timeline), [timeline]);
+  const skillLimit = 5;
+  const skillsExpanded = expandedGroups.skill === true;
+  const visibleSkills = skillsExpanded ? usedSkills : usedSkills.slice(0, skillLimit);
+  const hiddenSkillCount = usedSkills.length - visibleSkills.length;
+
+  /* 每组摊几条是固定值：文字组 5 条、缩略图 6 格，超出的走「查看更多」。
    *
    * 不再按窗口高度算条数、也不再拉伸行高——屏幕大小由工作台外层的
    * 1280×720 设计画布统一等比缩放（见 WorkbenchPage 的 useWorkbenchScale），
@@ -124,6 +195,22 @@ export function RightPanel({
     () => sections.map((section) => Math.min(visibleLimit(section.id), section.items.length)),
     [sections],
   );
+
+  // 预览态：右栏原地换成内嵌预览（宽度由父级 aside 延展），关闭后回到仓库列表。
+  if (previewing) {
+    return (
+      <div className="flex h-full min-w-0 flex-col bg-surface">
+        <ArtifactInlinePreview
+          artifact={previewing}
+          width={activeWidth}
+          onWidthChange={changeWidth}
+          onClose={() => setPreviewing(null)}
+        />
+      </div>
+    );
+  }
+
+  const sectionCount = sections.length + (usedSkills.length > 0 ? 1 : 0);
 
   return (
     <div className="flex h-full min-w-0 flex-col bg-surface">
@@ -144,17 +231,15 @@ export function RightPanel({
         </span>
       </div>
 
-      {/* 内容区按列排：三组各占三分之一高度，组尾的「查看更多」贴住组底，
-          三块的上下边界因此是对齐的，中间不会忽然空出一大块。
-          某一组点开「查看更多」后它按内容撑高、其余组保持原高，整栏改为滚动。
-          滚动条走 .scroll-quiet：不滚时看不见，指针进来才浮出来。 */}
+      {/* 内容区按列排：各组默认按内容高度堆叠，某一组点开「查看更多」后继续撑高，
+          整栏改为滚动。滚动条走 .scroll-quiet：不滚时看不见，指针进来才浮出来。 */}
       <div className="scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain pt-2 pb-1">
-        {sections.length === 0 ? (
+        {sectionCount === 0 ? (
           /* 空仓库的这句说明放在内容区正中：贴着顶栏写一行，看起来像报错，
              居中说一句「跑完一轮才有东西」更像引导。 */
           <div className="flex flex-1 items-center justify-center px-5">
             <p className="max-w-[17rem] text-center text-note leading-relaxed text-faint">
-              这个会话还没有文件。跑完一轮，产出的文档、表格和图片会按类型收在这里。
+              这个会话还没有文件。跑完一轮，产出的文档、表格、图片和调用过的技能会分组收在这里。
             </p>
           </div>
         ) : null}
@@ -295,6 +380,7 @@ export function RightPanel({
                         artifact={artifact}
                         dense
                         onAddToChat={onAddArtifact}
+                        onPreview={setPreviewing}
                       />
                     ))}
                   </div>
@@ -322,8 +408,59 @@ export function RightPanel({
             </section>
           );
         })}
-        {/* 三组之后不再放「本会话共 N 项」的小结卡：数量在顶栏那个 Badge 里已经写了一次，
-            再摆一张卡只是把下面本来就够用的空白填上，反而多一层要读的字。 */}
+
+        {usedSkills.length > 0 ? (
+          <section className="flex shrink-0 flex-col">
+            {sections.length > 0 ? (
+              <div aria-hidden="true" className="mx-4 my-2 h-px shrink-0 bg-line/70" />
+            ) : null}
+            <div className="flex h-6 shrink-0 items-center px-4">
+              <span className="text-[calc(11px*var(--font-scale))] tracking-wide text-faint">
+                技能
+              </span>
+            </div>
+            <div>
+              {visibleSkills.map((skill) => (
+                <button
+                  key={skill.name}
+                  type="button"
+                  aria-label={`查看技能 ${skill.title}`}
+                  onClick={() => onOpenSkill?.(skill.name)}
+                  className="group flex h-7 w-full items-center gap-2 rounded-control px-3 text-left transition-colors hover:bg-surface-hover"
+                >
+                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-control text-muted">
+                    <IconSparkle size={12} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-note font-medium text-ink">
+                    {skill.title}
+                  </span>
+                  <IconChevronRight
+                    size={10}
+                    className="shrink-0 text-faint transition-transform group-hover:translate-x-0.5"
+                  />
+                </button>
+              ))}
+            </div>
+            {hiddenSkillCount > 0 || skillsExpanded ? (
+              <button
+                type="button"
+                aria-expanded={skillsExpanded}
+                onClick={() =>
+                  setExpandedGroups((value) => ({ ...value, skill: !skillsExpanded }))
+                }
+                className="mb-0.5 inline-flex h-6 shrink-0 items-center gap-0.5 self-start pr-3 pl-10 text-[calc(10.5px*var(--font-scale))] text-faint transition-colors hover:text-ink"
+              >
+                {skillsExpanded ? '收起' : '查看更多'}
+                <IconChevronRight
+                  size={10}
+                  className={
+                    skillsExpanded ? '-rotate-90 transition-transform' : 'transition-transform'
+                  }
+                />
+              </button>
+            ) : null}
+          </section>
+        ) : null}
       </div>
 
       {/* 「查看本会话全部产物」做成页脚，不跟内容一起滚：
@@ -349,13 +486,6 @@ export function RightPanel({
       {/* 桌面端入口贴在最底下：它是「换一种更顺手的方式用这个产品」，
           不是本轮任务的一部分，所以不跟产物抢上面的位置。 */}
       <DesktopAppCard />
-
-      {previewing ? (
-        <ArtifactPreviewModal artifact={previewing} onClose={() => setPreviewing(null)} />
-      ) : null}
     </div>
   );
 }
-
-
-

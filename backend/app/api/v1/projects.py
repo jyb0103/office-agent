@@ -32,7 +32,7 @@ class ProjectUpdateIn(BaseModel):
 
 
 @router.get("/projects", summary="项目列表（含文件数 / 最近修改 / 目录是否还在）")
-async def list_projects(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_projects(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {"trace_id": request.state.trace_id, "projects": container.projects.list_projects()}
 
 
@@ -45,7 +45,7 @@ async def list_projects(request: Request, container: ContainerDep) -> dict[str, 
         409: {"description": "这个文件夹已经在项目列表里"},
     },
 )
-async def create_project(
+def create_project(
     request: Request, body: ProjectCreateIn, container: ContainerDep
 ) -> dict[str, Any]:
     project = container.projects.add(body.path, body.name)
@@ -53,7 +53,7 @@ async def create_project(
 
 
 @router.patch("/projects/{project_id}", summary="重命名项目 / 置顶")
-async def update_project(
+def update_project(
     project_id: str, body: ProjectUpdateIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     project = container.projects.update(project_id, body.name, body.pinned)
@@ -61,7 +61,7 @@ async def update_project(
 
 
 @router.delete("/projects/{project_id}", summary="移除项目（只取消登记，不删文件）")
-async def delete_project(
+def delete_project(
     project_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     result = container.projects.remove(project_id)
@@ -73,7 +73,7 @@ async def delete_project(
     summary="项目内的文档列表（docx/pdf/xlsx/md/txt/pptx，按修改时间倒序）",
     responses={404: {"description": "项目不存在或文件夹已被移动"}},
 )
-async def list_project_files(
+def list_project_files(
     project_id: str,
     request: Request,
     container: ContainerDep,
@@ -91,7 +91,7 @@ async def list_project_files(
     "/projects/{project_id}/reveal",
     summary="在系统文件管理器中打开项目文件夹",
 )
-async def reveal_project(
+def reveal_project(
     project_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     project = container.projects.get(project_id)

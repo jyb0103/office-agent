@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import re
@@ -226,6 +227,34 @@ def _strip_js_comments(code: str) -> str:
     return re.sub(r"//[^\n]*", "", code)
 
 
+def _eval_numeric(node: Any) -> float:
+    """只解释数字字面量与四则运算的 AST，不使用 eval。"""
+    if isinstance(node, ast.Expression):
+        return _eval_numeric(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        value = _eval_numeric(node.operand)
+        return value if isinstance(node.op, ast.UAdd) else -value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div)):
+        left = _eval_numeric(node.left)
+        right = _eval_numeric(node.right)
+        if isinstance(node.op, ast.Add):
+            result = left + right
+        elif isinstance(node.op, ast.Sub):
+            result = left - right
+        elif isinstance(node.op, ast.Mult):
+            result = left * right
+        else:
+            if right == 0:
+                raise ValueError("division by zero")
+            result = left / right
+        if abs(result) > 1e9:
+            raise ValueError("numeric overflow")
+        return result
+    raise ValueError("unsupported expression")
+
+
 def _number(raw: str) -> int | None:
     """把属性值读成整数；`30 * 20` 这种简单算式也算得出来。"""
     text = str(raw or "").strip()
@@ -235,11 +264,11 @@ def _number(raw: str) -> int | None:
         return int(float(text))
     except ValueError:
         pass
-    if not _NUMERIC_EXPR.match(text):
+    if not _NUMERIC_EXPR.match(text) or len(text) > 80:
         return None
     try:
-        value = eval(compile(text, "<composition>", "eval"), {"__builtins__": {}}, {})
-    except Exception:
+        value = _eval_numeric(ast.parse(text, mode="eval"))
+    except (SyntaxError, ValueError, OverflowError):
         return None
     return int(value) if isinstance(value, (int, float)) else None
 

@@ -13,18 +13,34 @@ import { RightPanel } from './RightPanel';
 import type { ArtifactItem } from '../state/workbench';
 
 vi.mock('../../artifacts', () => ({
-  ArtifactCard: ({ artifact }: { artifact: ArtifactItem }) => (
-    <div data-testid="artifact-card">{artifact.filename}</div>
+  ArtifactCard: ({ artifact, onPreview }: { artifact: ArtifactItem; onPreview?: (artifact: ArtifactItem) => void }) => (
+    <button data-testid="artifact-card" type="button" onClick={() => onPreview?.(artifact)}>
+      {artifact.filename}
+    </button>
   ),
-  // 预览弹窗单独测过；这里只验证「点缩略图有没有把它叫起来」
-  ArtifactPreviewModal: ({ artifact }: { artifact: ArtifactItem }) => (
-    <div data-testid="preview-modal">{artifact.filename}</div>
+  // 内嵌预览单独测过；这里验证「点击产物/缩略图是否在右栏内展开，不再弹居中弹窗」
+  ArtifactInlinePreview: ({
+    artifact,
+    width,
+    onClose,
+  }: {
+    artifact: ArtifactItem;
+    width: number;
+    onClose: () => void;
+  }) => (
+    <div data-testid="inline-preview" data-width={width}>
+      {artifact.filename}
+      <button type="button" onClick={onClose}>
+        关闭预览
+      </button>
+    </div>
   ),
   artifactsApi: {
     artifactDownloadUrl: (id: string) => `/api/v1/artifacts/${id}/download`,
     artifactInlineUrl: (id: string) => `/api/v1/artifacts/${id}/inline`,
     artifactThumbnailUrl: (id: string) => `/api/v1/artifacts/${id}/thumbnail`,
   },
+  artifactTypeStyle: () => ({ tile: '', chip: '', icon: () => null }),
 }));
 
 vi.mock('../../../shared/lib/download', () => ({
@@ -179,13 +195,88 @@ describe('RightPanel', () => {
     expect(screen.getByText('视频')).toBeTruthy();
   });
 
-  it('点缩略图直接调起预览，不再跳去产物中心', () => {
+  it('点缩略图直接在右栏内嵌预览，不再弹居中弹窗', () => {
+    const onPreviewOpenChange = vi.fn();
     renderPanel({
       artifacts: [makeArtifact({ artifact_id: 'ar_vid', type: 'video', filename: '演示.mp4' })],
+      onPreviewOpenChange,
     });
-    // 缩略图最自然的点击就是「看大的」：以前点它跳产物中心，等于多点一次
     fireEvent.click(screen.getByRole('button', { name: '预览 演示.mp4' }));
-    expect(screen.getByTestId('preview-modal').textContent).toBe('演示.mp4');
+    expect(screen.getByTestId('inline-preview').textContent).toContain('演示.mp4');
+    expect(screen.queryByTestId('preview-modal')).toBeNull();
+    expect(onPreviewOpenChange).toHaveBeenLastCalledWith(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭预览' }));
+    expect(screen.queryByTestId('inline-preview')).toBeNull();
+    expect(screen.getByText('产物仓库')).toBeTruthy();
+    expect(onPreviewOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('点文档行同样进入右栏内嵌预览，Esc 关闭后回到仓库列表', () => {
+    renderPanel({
+      artifacts: [makeArtifact()],
+      previewWidth: 620,
+    });
+    fireEvent.click(screen.getByTestId('artifact-card'));
+    expect(screen.getByTestId('inline-preview').getAttribute('data-width')).toBe('620');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('inline-preview')).toBeNull();
+    expect(screen.getByText('产物仓库')).toBeTruthy();
+  });
+
+  it('技能分组来自本会话实际打开过的 skill.open，按调用顺序去重并可点进详情', () => {
+    const onOpenSkill = vi.fn();
+    const base = {
+      id: 'x',
+      run_id: 'r1',
+      ok: true,
+      risk: 'low' as const,
+      summary: '',
+      duration_ms: 10,
+      created_at: '2026-10-24T10:00:00Z',
+    };
+    renderPanel({
+      onOpenSkill,
+      timeline: [
+        { kind: 'tool', id: 't1', tool: { ...base, tool: 'skill.open', output: { name: 'meeting-minutes', title: '会议纪要' } } },
+        { kind: 'tool', id: 't2', tool: { ...base, tool: 'skill.open', output: { name: 'meeting-minutes', title: '会议纪要' } } },
+        { kind: 'tool', id: 't3', tool: { ...base, tool: 'skill.open', skipped: true, input: { name: 'doc-layout' } } },
+        { kind: 'tool', id: 't4', tool: { ...base, tool: 'skill.open', ok: false, input: { name: 'bad-skill' } } },
+        { kind: 'tool', id: 't5', tool: { ...base, tool: 'skill.open', output: { name: 'doc-layout', title: '文档排版' } } },
+      ],
+    });
+
+    expect(screen.getByText('技能')).toBeTruthy();
+    const items = screen.getAllByRole('button', { name: /查看技能/ });
+    expect(items.map((item) => item.textContent)).toEqual(['会议纪要', '文档排版']);
+    fireEvent.click(items[0] as HTMLElement);
+    expect(onOpenSkill).toHaveBeenCalledWith('meeting-minutes');
+  });
+
+  it('技能超过 5 条显示查看更多，展开后全部可见', () => {
+    const base = {
+      id: 'x',
+      run_id: 'r1',
+      ok: true,
+      risk: 'low' as const,
+      summary: '',
+      duration_ms: 10,
+      created_at: '2026-10-24T10:00:00Z',
+    };
+    const timeline = Array.from({ length: 7 }, (_, index) => ({
+      kind: 'tool' as const,
+      id: `t${index}`,
+      tool: {
+        ...base,
+        tool: 'skill.open',
+        output: { name: `skill-${index}`, title: `技能 ${index}` },
+      },
+    }));
+    renderPanel({ timeline });
+    expect(screen.getAllByRole('button', { name: /查看技能/ })).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: '查看更多' }));
+    expect(screen.getAllByRole('button', { name: /查看技能/ })).toHaveLength(7);
   });
 
   it('缩略图上的下载把文件名原样交给存盘', async () => {

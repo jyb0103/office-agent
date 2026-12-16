@@ -35,6 +35,11 @@ def is_public_path(path: str) -> bool:
     return path.rstrip("/") in PUBLIC_PATHS or path in PUBLIC_PATHS
 
 
+def is_api_path(path: str) -> bool:
+    """只有 /api 下的接口需要 token；静态资源与 SPA 路由仍需能加载页面。"""
+    return path == "/api" or path.startswith("/api/")
+
+
 def verify_token(provided: str | None, expected: str) -> bool:
     """常量时间比较；未配置期望值时视为「未启用鉴权」。"""
     if not expected:
@@ -63,7 +68,8 @@ class ApiTokenMiddleware:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        if not self.enabled or is_public_path(str(scope.get("path", ""))):
+        path = str(scope.get("path", ""))
+        if not self.enabled or not is_api_path(path) or is_public_path(path):
             await self.app(scope, receive, send)
             return
         # CORS 预检不带业务头，交给 CORS 中间件处理
@@ -84,6 +90,7 @@ __all__ = [
     "PUBLIC_PATHS",
     "TOKEN_HEADER",
     "ApiTokenMiddleware",
+    "is_api_path",
     "is_public_path",
     "unauthorized",
     "verify_token",

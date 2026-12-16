@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..core.subprocess_utils import run_with_tree_kill
+
 #: backend/media_runtime —— Node 侧运行时（package.json / render.mjs / template）。
 RUNTIME_DIR = Path(__file__).resolve().parents[2] / "media_runtime"
 
@@ -222,7 +224,7 @@ def _run_node(payload: dict[str, Any], timeout_sec: int) -> dict[str, Any]:
 
     node = node_executable()
     try:
-        completed = subprocess.run(  # noqa: S603 - 固定命令、固定 cwd
+        completed = run_with_tree_kill(  # noqa: S603 - 固定命令、固定 cwd
             [node, RENDER_SCRIPT],
             input=json.dumps(payload, ensure_ascii=False),
             cwd=str(RUNTIME_DIR),

@@ -27,8 +27,9 @@ from .settings_service import SettingsService
 
 _KNOWN_PROVIDERS = ("deepseek", "qwen", "glm", "openai", "workbuddy")
 
-# env 变量名规则（与前端输入校验保持一致）
-_ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+# env 变量名规则（与前端输入校验保持一致）：只允许大写 *_KEY，
+# 避免登记接口引用 PATH/USERPROFILE 等任意环境变量并把值当 Key 发出去
+_ENV_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*_KEY$")
 
 # 接口地址没填时的提示：别让用户对着「base_url 不安全」猜半天
 _EMPTY_BASE_URL_HINT = (
@@ -162,6 +163,11 @@ class ModelService:
         env_name = api_key_ref.split(":", 1)[1]
         if not env_name:
             raise AppError(ErrorCode.BAD_REQUEST, "api_key_ref 环境变量名不能为空")
+        if not _ENV_NAME_RE.match(env_name):
+            raise AppError(
+                ErrorCode.BAD_REQUEST,
+                "api_key_ref 环境变量名只能是大写字母、数字与下划线，以字母开头且以 _KEY 结尾",
+            )
         base_url = str(payload.get("base_url") or self.settings.provider_base_url(provider))
         _assert_safe_base_url(base_url, self.settings)
         model = str(payload.get("model") or resolve_model(self.settings, provider))
@@ -227,7 +233,8 @@ class ModelService:
         )
         if not _ENV_NAME_RE.match(ref_name):
             raise AppError(
-                ErrorCode.BAD_REQUEST, "环境变量名只能是大写字母、数字与下划线，且以字母开头"
+                ErrorCode.BAD_REQUEST,
+                "环境变量名只能是大写字母、数字与下划线，以字母开头且以 _KEY 结尾",
             )
 
         self.settings.apply_secret(ref_name, value)

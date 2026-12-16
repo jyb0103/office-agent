@@ -8,8 +8,10 @@ uploads / artifacts 两个固定目录，不接受任意路径，避免变成任
 
 from __future__ import annotations
 
+import asyncio
 import os
 import platform
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -133,6 +135,27 @@ def _subdirs(path: Path) -> tuple[list[dict[str, str]], str | None]:
     return dirs, None
 
 
+_BAD_DIR_NAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WINDOWS_RESERVED = {
+    "CON", "PRN", "AUX", "NUL",
+    *(f"COM{i}" for i in range(1, 10)),
+    *(f"LPT{i}" for i in range(1, 10)),
+}
+
+
+def _valid_dir_name(name: str) -> str | None:
+    """返回错误文案；合法返回 None。覆盖路径分隔符、控制字符与 Windows 非法/保留名。"""
+    if not name or name in {".", ".."}:
+        return "文件夹名不能为空，也不能是 . 或 .."
+    if _BAD_DIR_NAME_RE.search(name):
+        return '文件夹名不能包含 / \\ : * ? " < > | 或控制字符'
+    if name.endswith((" ", ".")):
+        return "文件夹名不能以空格或点结尾"
+    if name.split(".", 1)[0].upper() in _WINDOWS_RESERVED:
+        return "文件夹名是系统保留名，请换一个"
+    return None
+
+
 def _resolve_browse_dir(raw: str | None) -> Path:
     """空的 path 从家目录起步；给了但不存在时也退回最近一个可用的上级。"""
     if not raw or not raw.strip():
@@ -160,7 +183,7 @@ async def browse_storage(
     path: str | None = None,
 ) -> dict[str, Any]:
     target = _resolve_browse_dir(path)
-    dirs, error = _subdirs(target)
+    dirs, error = await asyncio.to_thread(_subdirs, target)
     try:
         parent = target.parent
         parent_path = str(parent) if parent != target else None
@@ -183,11 +206,12 @@ async def browse_storage(
 )
 async def make_storage_dir(request: Request, body: StorageBrowseMkdirIn) -> dict[str, Any]:
     name = body.name.strip()
-    if not name or name in {".", ".."} or any(sep in name for sep in ("/", "\\")):
+    problem = _valid_dir_name(name)
+    if problem:
         return {
             "trace_id": request.state.trace_id,
             "ok": False,
-            "error": "文件夹名不能为空，也不能包含 / 或 \\",
+            "error": problem,
             "path": None,
         }
     target = _resolve_browse_dir(body.path) / name
@@ -224,10 +248,11 @@ async def get_storage_paths(request: Request, container: ContainerDep) -> dict[s
     result: dict[str, Any] = {"trace_id": request.state.trace_id}
     for kind in ("uploads", "artifacts"):
         path = _dir_for(settings, kind)  # type: ignore[arg-type]
+        exists = path.exists()
         result[kind] = {
             "path": str(path),
-            "exists": path.exists(),
-            "files": _count_files(path) if path.exists() else 0,
+            "exists": exists,
+            "files": await asyncio.to_thread(_count_files, path) if exists else 0,
         }
     return result
 
@@ -281,12 +306,13 @@ async def set_storage_paths(
             "path": str(_dir_for(settings, body.kind)),
             "error": f"目录不可用：{exc}",
         }
+    exists = final.exists()
     return {
         "trace_id": request.state.trace_id,
         "kind": body.kind,
         "ok": True,
         "path": str(final),
-        "exists": final.exists(),
-        "files": _count_files(final) if final.exists() else 0,
+        "exists": exists,
+        "files": await asyncio.to_thread(_count_files, final) if exists else 0,
         "error": None,
     }

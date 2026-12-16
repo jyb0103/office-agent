@@ -30,6 +30,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..core.subprocess_utils import run_with_tree_kill
 from . import asr_lexicon
 from .ocr_engine import OcrEngineError, OcrLine, build_engine, normalize_result
 from .ocr_engine import available as ocr_engines_available
@@ -1033,7 +1034,7 @@ class MediaRecognizer:
             "pipe:1",
         ]
         try:
-            proc = subprocess.run(
+            proc = run_with_tree_kill(
                 cmd,
                 input=data,
                 stdout=subprocess.PIPE,

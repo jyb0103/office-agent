@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -58,6 +59,30 @@ class RunCodeOut(BaseModel):
     interpreter: str
 
 
+def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
+    """超时后连同子进程一起收掉：只 kill 父进程会留下后台子进程继续占资源。"""
+    try:
+        if os.name == "nt":
+            subprocess.run(  # noqa: S603 - 固定系统命令 + 数字 PID，无 shell
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True,
+                timeout=5,
+            )
+        else:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
 def _read_head(path: Path) -> tuple[str, bool]:
     """只读输出文件的前 N 字节；超了就标 truncated。"""
     try:
@@ -82,6 +107,8 @@ def run_code(payload: RunCodeIn, request: Request) -> RunCodeOut:
             f"这里只支持直接运行 Python，收到的是「{language or '未知'}」",
         )
 
+    if "\x00" in payload.code:
+        raise AppError(ErrorCode.BAD_REQUEST, "代码内容包含非法空字符，无法运行")
     python = sys.executable
     if not python:
         raise AppError(ErrorCode.INTERNAL, "找不到 Python 解释器，没法运行这段代码")
@@ -106,6 +133,13 @@ def run_code(payload: RunCodeIn, request: Request) -> RunCodeOut:
         exit_code: int | None = None
         try:
             with out_path.open("wb") as out_file, err_path.open("wb") as err_file:
+                popen_kwargs: dict[str, object] = {}
+                if os.name == "nt":
+                    popen_kwargs["creationflags"] = getattr(
+                        subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+                    )
+                else:
+                    popen_kwargs["start_new_session"] = True
                 proc = subprocess.Popen(  # noqa: S603 - 用户自己点运行的那段代码
                     [python, "-X", "utf8", "-c", payload.code],
                     cwd=workdir,
@@ -113,14 +147,16 @@ def run_code(payload: RunCodeIn, request: Request) -> RunCodeOut:
                     stdout=out_file,
                     stderr=err_file,
                     stdin=subprocess.DEVNULL,
+                    **popen_kwargs,
                 )
                 try:
                     exit_code = proc.wait(timeout=_TIMEOUT_S)
                 except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=5)
+                    _kill_process_tree(proc)
+                    # 超时被中止：对外统一返回 exit_code=None，不把平台相关的 -9/-15 暴露给前端
+                    exit_code = None
                     timed_out = True
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             raise AppError(ErrorCode.INTERNAL, f"启动解释器失败：{exc}") from exc
 
         duration_ms = int((time.monotonic() - started) * 1000)

@@ -21,6 +21,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from ...core.subprocess_utils import run_with_tree_kill
 from ...core.utils import new_id, now_iso, sha256_file
 from ...domain.entities import Artifact, UploadInfo
 from ...domain.enums import ArtifactType
@@ -935,7 +936,7 @@ def _detect_silences(
         "null",
         "-",
     ]
-    result = subprocess.run(  # noqa: S603 - 参数均为本机路径，无 shell
+    result = run_with_tree_kill(  # noqa: S603 - 参数均为本机路径，无 shell
         command, capture_output=True, text=True, timeout=180
     )
     silences: list[dict[str, float]] = []
@@ -977,7 +978,7 @@ def _external_video_editor(
         for part in shlex.split(template, posix=False)
     ]
     try:
-        result = subprocess.run(  # noqa: S603 - 命令来自部署配置，无 shell
+        result = run_with_tree_kill(  # noqa: S603 - 命令来自部署配置，无 shell
             parts, capture_output=True, text=True, timeout=300
         )
     except Exception as exc:
@@ -1138,7 +1139,7 @@ def auto_edit_video(
             str(target),
         ]
         try:
-            result = subprocess.run(  # noqa: S603 - 参数均为本机路径，无 shell
+            result = run_with_tree_kill(  # noqa: S603 - 参数均为本机路径，无 shell
                 command, capture_output=True, text=True, timeout=300
             )
         except subprocess.TimeoutExpired:
@@ -1237,7 +1238,7 @@ def edit_video(
             ffmpeg, "-y", "-ss", f"{float(extract_frame_at):.3f}", "-i", str(source_path),
             "-frames:v", "1", "-q:v", "2", str(target),
         ]
-        result = subprocess.run(  # noqa: S603 - 参数均为本机路径，无 shell
+        result = run_with_tree_kill(  # noqa: S603 - 参数均为本机路径，无 shell
             command, capture_output=True, text=True, timeout=180
         )
         if result.returncode != 0 or not target.exists():
@@ -1322,7 +1323,7 @@ def edit_video(
         command += ["-c:a", "aac", "-b:a", "128k"]
     command += ["-movflags", "+faststart", str(target)]
     try:
-        result = subprocess.run(  # noqa: S603 - 参数均为本机路径，无 shell
+        result = run_with_tree_kill(  # noqa: S603 - 参数均为本机路径，无 shell
             command, capture_output=True, text=True, timeout=300
         )
     except subprocess.TimeoutExpired:

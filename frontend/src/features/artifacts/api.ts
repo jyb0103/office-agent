@@ -7,7 +7,7 @@ import {
   mediaKindOf,
 } from '../../shared/config/output-formats';
 import { isMockMode } from '../../shared/config/runtime';
-import { API_V1_BASE, UPLOAD_TIMEOUT_MS } from '../../shared/config/runtime';
+import { API_V1_BASE, UPLOAD_TIMEOUT_MS, apiAuthHeaders, getApiToken } from '../../shared/config/runtime';
 import { encodeId, requestV1 } from '../../shared/lib/api';
 import { notifyArtifactsChanged } from '../../shared/lib/artifacts-signal';
 import { mockGetArtifact, mockUploadFile } from '../../shared/lib/mock-run';
@@ -69,12 +69,26 @@ export interface TrashListData {
   page_size: number;
 }
 
-/** 用系统默认程序打开的结果（装了 WPS 通常就是 WPS）。 */
+/** 用系统程序打开的结果（app_name 说明实际交给哪个程序）。 */
 export interface OpenFileResult {
   artifact_id: string;
   path: string;
   opened: boolean;
   error: string | null;
+  app_id?: string;
+  app_name?: string;
+}
+
+/** 可用于打开当前产物的本机程序。 */
+export interface OpenAppOption {
+  id: string;
+  name: string;
+  hint: string;
+}
+
+export interface OpenAppsResult {
+  artifact_id: string;
+  apps: OpenAppOption[];
 }
 
 /** 支持的上传扩展名：文档 + 媒体，一律从共享格式表取（后端同一个来源）。 */
@@ -254,6 +268,8 @@ export const artifactsApi = {
       form.append('file', file);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', `${API_V1_BASE}/threads/${encodeId(threadId)}/files`);
+      const token = getApiToken();
+      if (token) xhr.setRequestHeader('X-API-Token', token);
       xhr.responseType = 'text';
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && options.onProgress) {
@@ -294,8 +310,13 @@ export const artifactsApi = {
       };
       xhr.onerror = () => reject(new Error('无法连接后端（/api 代理未通或服务未启动）'));
       xhr.ontimeout = () => reject(new Error('上传超时'));
+      xhr.onabort = () => reject(new Error('上传已取消'));
       xhr.timeout = UPLOAD_TIMEOUT_MS;
       if (options.signal) {
+        if (options.signal.aborted) {
+          xhr.abort();
+          return;
+        }
         options.signal.addEventListener('abort', () => xhr.abort(), { once: true });
       }
       xhr.send(form);
@@ -335,6 +356,7 @@ export const artifactsApi = {
     }
     const response = await fetch(artifactsApi.artifactPreviewUrl(artifactId), {
       cache: 'no-store',
+      headers: apiAuthHeaders(),
     });
     if (!response.ok) throw new Error(`预览不可用（HTTP ${response.status}）`);
     const html = await response.text();
@@ -409,9 +431,34 @@ export const artifactsApi = {
     return response;
   },
 
-  /** 用系统默认程序打开文件：装了 WPS 就是 WPS，装了 Office 就是 Office。 */
+  /** 列出用于打开当前产物的本机程序（默认程序 / 已检测程序 / 选择其他程序）。 */
+  async openApps(
+    artifactId: string,
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<OpenAppsResult>> {
+    if (isMockMode()) {
+      return {
+        data: {
+          artifact_id: artifactId,
+          apps: [
+            { id: 'system', name: '系统默认程序', hint: '按系统文件关联打开' },
+            { id: 'choose', name: '选择其他程序…', hint: '打开系统「打开方式」窗口' },
+          ],
+        },
+        traceId: null,
+      };
+    }
+    return requestV1<OpenAppsResult>(
+      `/artifacts/${encodeId(artifactId)}/open-apps`,
+      'GET',
+      { signal },
+    );
+  },
+
+  /** 用系统程序打开文件：不传 appId 时走系统默认程序。 */
   async openArtifact(
     artifactId: string,
+    appId?: string,
     signal?: AbortSignal,
   ): Promise<ApiResponse<OpenFileResult>> {
     if (isMockMode()) {
@@ -425,7 +472,12 @@ export const artifactsApi = {
         traceId: null,
       };
     }
-    return requestV1<OpenFileResult>(`/artifacts/${encodeId(artifactId)}/open`, 'POST', { signal });
+    const query = appId && appId !== 'system' ? `?app_id=${encodeURIComponent(appId)}` : '';
+    return requestV1<OpenFileResult>(
+      `/artifacts/${encodeId(artifactId)}/open${query}`,
+      'POST',
+      { signal },
+    );
   },
 
   /** 批量软删（单次上限 200，后端去重；失败的 ID 逐条返回，不影响其余）。 */

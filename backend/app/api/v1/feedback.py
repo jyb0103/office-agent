@@ -19,7 +19,7 @@ router = APIRouter(tags=["feedback"])
 
 
 @router.post("/feedback", response_model=FeedbackOut, summary="提交意见反馈（本机存档 + 生成邮件）")
-async def submit_feedback(
+def submit_feedback(
     payload: FeedbackIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     try:

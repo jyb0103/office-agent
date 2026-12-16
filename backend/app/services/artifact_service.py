@@ -26,6 +26,7 @@ from ..core.security import (
     safe_filename,
     validate_upload,
 )
+from ..core.subprocess_utils import run_with_tree_kill
 from ..core.utils import count_chars, new_id, now_iso, sha256_bytes
 from ..domain.entities import Artifact
 from ..domain.enums import ArtifactType
@@ -40,6 +41,7 @@ from ..domain.media import (
 from ..domain.ports import ArtifactRepository, FileParser, FileStorage, ThreadRepository
 from ..infra.parsing import ParseFailure
 from . import asr_lexicon, asr_proofread
+from .artifact_open_apps import discover_open_apps, launch_with_app
 from .media_service import MediaError, MediaRecognizer, RecognitionResult
 
 # 预览页排版：以前只有一行 <h1> + 一整块 <pre>，字号巨大又没行距，看着很难读。
@@ -646,7 +648,7 @@ class ArtifactService:
 
         # 先取 0.4 秒：避开片头的黑场与淡入；短片取不到时退回第 0 帧重试。
         for seek in ("0.4", "0"):
-            subprocess.run(
+            run_with_tree_kill(
                 [
                     ffmpeg,
                     "-y",
@@ -796,7 +798,7 @@ class ArtifactService:
 
     def _render_pdf_preview(self, artifact: Artifact) -> str:
         """PDF 预览：交给浏览器内置阅读器（iframe 指向原文件流）。"""
-        url = f"/api/v1/artifacts/{artifact.id}/download"
+        url = f"/api/v1/artifacts/{artifact.id}/download?inline=1"
         return (
             f'<article style="{_PREVIEW_STYLE}">{self._preview_header(artifact)}'
             f'<iframe src="{url}" title="{html.escape(artifact.filename)}" '
@@ -941,22 +943,33 @@ class ArtifactService:
         self.artifacts.hard_delete(artifact_id)
         return {"artifact_id": artifact_id, "purged": True}
 
-    def open_file(self, artifact_id: str) -> dict[str, Any]:
-        """用系统默认程序打开产物（装了 WPS 就是 WPS，装了 Office 就是 Office）。
+    def open_apps(self, artifact_id: str) -> dict[str, Any]:
+        """列出当前产物可用于打开的本机程序（默认程序 / 已检测程序 / 选择其他程序）。"""
+        artifact = self.get(artifact_id)
+        return {
+            "artifact_id": artifact_id,
+            "apps": discover_open_apps(artifact.filename or artifact.path),
+        }
 
-        Web 端没法直接把本地文件交给桌面软件，这里由服务端调用系统文件关联：
-        Windows 用 os.startfile，macOS 用 open，Linux 用 xdg-open。
+    def open_file(self, artifact_id: str, app_id: str | None = None) -> dict[str, Any]:
+        """用系统程序打开产物。
+
+        不传 app_id / 传 system 时走系统文件关联（Windows 用 os.startfile）；
+        传白名单里的程序 id 时先按扩展名校验适用性，再启动对应可执行文件；
+        choose 打开系统「打开方式」选择窗口，便于使用未自动检测到的播放器或软件。
         """
         artifact = self.get(artifact_id)
         path = Path(artifact.path)
         if not path.exists():
             raise AppError(ErrorCode.NOT_FOUND, "产物文件不存在（可能已被删除）")
-        opened, error = _open_with_system(path)
+        opened, error, used_id, app_name = launch_with_app(path, app_id, _open_with_system)
         return {
             "artifact_id": artifact_id,
             "path": str(path),
             "opened": opened,
             "error": error,
+            "app_id": used_id,
+            "app_name": app_name,
         }
 
     def delete_many(self, artifact_ids: list[str]) -> dict[str, Any]:
@@ -1008,9 +1021,17 @@ class ArtifactService:
 
 
 def _media_type(filename: str, content_type: str | None) -> str:
-    """定 Content-Type：上传时浏览器给的通用类型（octet-stream）不足以让 PDF 内联打开，
-    按扩展名兜底一次，否则「预览 PDF」会被浏览器当成未知二进制直接下载。"""
-    if content_type and content_type != "application/octet-stream":
-        return content_type
+    """定 Content-Type：优先按文件名扩展名判断，不轻信上传时客户端给的 MIME。
+
+    - .pdf/.png/.mp4 等由标准库映射出正确类型，PDF 才能内联预览；
+    - 客户端上传的 Content-Type 可以伪造（如把 .txt 标成 text/html），只作为
+      扩展名猜不出时的兜底，并过滤掉带参数/换行的异常值。
+    """
     guessed, _ = mimetypes.guess_type(filename)
-    return guessed or content_type or "application/octet-stream"
+    if guessed:
+        return guessed
+    if content_type:
+        raw = content_type.split(";", 1)[0].strip().lower()
+        if re.fullmatch(r"[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+", raw):
+            return raw
+    return "application/octet-stream"

@@ -6,7 +6,7 @@
  * 支持 AbortController 停止、未知事件忽略、终态事件关流、网络异常上报；
  * 断线后可通过 `resumeRunEvents`（带 Last-Event-ID）续传运行事件。
  */
-import { API_V1_BASE } from '../config/runtime';
+import { API_V1_BASE, apiAuthHeaders } from '../config/runtime';
 import { isTerminalEventName } from '../types/events';
 import type { RunMode } from '../types/events';
 
@@ -269,6 +269,7 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
+          ...apiAuthHeaders(),
         },
         body: JSON.stringify({
           message: input.message,
@@ -309,7 +310,10 @@ export async function resumeRunEvents(
   handlers: RunStreamHandlers,
 ): Promise<void> {
   try {
-    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    const headers: Record<string, string> = {
+      Accept: 'text/event-stream',
+      ...apiAuthHeaders(),
+    };
     if (input.lastEventId) headers['Last-Event-ID'] = input.lastEventId;
 
     const response = await openStream(

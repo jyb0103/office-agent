@@ -18,7 +18,7 @@ router = APIRouter(tags=["update"])
 
 
 @router.get("/update/check", response_model=UpdateCheckOut, summary="检查前端是否有新构建")
-async def check_update(
+def check_update(
     request: Request,
     container: ContainerDep,
     current_build: str = Query(

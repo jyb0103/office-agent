@@ -380,3 +380,21 @@ def test_history_compact_keeps_search_cap_and_source_scope() -> None:
     )
     assert fetch["source_scope_label"] == "栏目"
     assert "text" not in fetch
+
+
+def test_history_compact_keeps_skill_identity_only() -> None:
+    compact = _compact_tool_output(
+        "skill.open",
+        {
+            "name": "meeting-minutes",
+            "title": "会议纪要",
+            "already_opened": False,
+            "body": "很长的技能正文，不该进历史",
+            "reason": "按需展开",
+        },
+    )
+    assert compact == {
+        "name": "meeting-minutes",
+        "title": "会议纪要",
+        "already_opened": False,
+    }

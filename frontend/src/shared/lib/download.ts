@@ -12,6 +12,8 @@
  * 对浏览器来说每次都是一个新文件，点几次都能落盘；objectURL 用完立刻回收，
  * 不会把整份文件一直挂在内存里，也不会出现「第一次能用，第二次指向已失效地址」。
  */
+import { apiAuthHeaders } from '../config/runtime';
+
 export async function fetchRemoteFile(
   url: string,
   options: { signal?: AbortSignal } = {},
@@ -20,6 +22,7 @@ export async function fetchRemoteFile(
     // 产物是同地址重复下载：不吃缓存，才能保证每次拿到的都是完整的这一份
     cache: 'no-store',
     credentials: 'same-origin',
+    headers: apiAuthHeaders(),
     signal: options.signal,
   });
   if (!response.ok) {

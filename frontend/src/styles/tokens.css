@@ -1652,6 +1652,23 @@ a:focus:not(:focus-visible),
   max-width: 100%;
 }
 
+/* 右栏内嵌预览（第六十轮）：纸铺满展开后的右栏宽度，不再套 720px 的弹窗阅读宽度；
+   留白按 560 逻辑宽的面板重新收敛，表格仍保持横向滚动。 */
+.doc-paper--inline {
+  width: 100%;
+  max-width: 100%;
+  padding: 24px 24px 30px;
+  border-radius: 14px;
+}
+@media (min-width: 640px) {
+  .doc-paper--inline {
+    padding: 26px 28px 34px;
+  }
+}
+.doc-paper--inline.doc-paper--table {
+  max-width: 100%;
+}
+
 .prose-docx {
   font-size: 15px; /* 中文正文可读下限起步 */
   line-height: 27px;
@@ -3872,4 +3889,35 @@ html.dark .st-canvas .oa-topbar-actions button.bg-brand-solid {
 }
 .st-canvas main section button[role='switch'][aria-checked='true'] > span {
   transform: translateX(22px);
+}
+
+/* 预览底部下载按钮：清新薄荷绿，替代原品牌蓝主按钮 */
+.oa-download-fresh.oa-download-fresh {
+  background-image: linear-gradient(135deg, #f0fdf8 0%, #d8f7ed 55%, #c8f3e6 100%);
+  border-color: #a7e6d5;
+  color: #0a6b5a;
+  box-shadow: 0 1px 2px rgba(15, 118, 96, 0.08);
+}
+.oa-download-fresh.oa-download-fresh:hover,
+.oa-download-fresh.oa-download-fresh:active {
+  background-image: linear-gradient(135deg, #e4fbf3 0%, #c8f2e5 55%, #b8eedf 100%);
+  border-color: #82dcc7;
+  color: #075a4b;
+}
+.oa-download-fresh.oa-download-fresh svg {
+  color: #0d9a80;
+}
+html.dark .oa-download-fresh.oa-download-fresh {
+  background-image: linear-gradient(135deg, #123b35 0%, #0f4a40 100%);
+  border-color: #2c7568;
+  color: #d6fff4;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+html.dark .oa-download-fresh.oa-download-fresh:hover,
+html.dark .oa-download-fresh.oa-download-fresh:active {
+  background-image: linear-gradient(135deg, #17473f 0%, #13594c 100%);
+  border-color: #3f9a88;
+}
+html.dark .oa-download-fresh.oa-download-fresh svg {
+  color: #7cf0d8;
 }

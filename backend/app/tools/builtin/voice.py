@@ -31,6 +31,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from ...core.subprocess_utils import run_with_tree_kill
 from ...domain.enums import ArtifactType
 from ...domain.media import KIND_VIDEO
 from ..spec import ToolContext, tool
@@ -76,7 +77,7 @@ def _synthesize_edge(body: str, voice_name: str, rate: int, target: Path) -> str
     with tempfile.TemporaryDirectory() as tmp:
         mp3 = Path(tmp) / "line.mp3"
         try:
-            done = subprocess.run(
+            done = run_with_tree_kill(
                 [
                     sys.executable,
                     "-m",
@@ -100,7 +101,7 @@ def _synthesize_edge(body: str, voice_name: str, rate: int, target: Path) -> str
             detail = (done.stderr or b"").decode("utf-8", "ignore")[:200].strip()
             return f"edge-tts 没有产出（可能没网）：{detail or '空文件'}"
         try:
-            subprocess.run(
+            run_with_tree_kill(
                 [
                     _ffmpeg_exe(),
                     "-hide_banner",
@@ -312,7 +313,7 @@ def dub_video(
         str(target),
     ]
 
-    done = subprocess.run(command, capture_output=True, timeout=300)  # noqa: S603
+    done = run_with_tree_kill(command, capture_output=True, timeout=300)  # noqa: S603
     if not target.is_file() or target.stat().st_size < 4096:
         detail = (done.stderr or b"").decode("utf-8", "ignore")[-400:].strip()
         return {
@@ -412,7 +413,7 @@ def synthesize_voice(
             encoding="utf-8-sig",
         )
         try:
-            done = subprocess.run(
+            done = run_with_tree_kill(
                 [
                     "powershell",
                     "-NoProfile",

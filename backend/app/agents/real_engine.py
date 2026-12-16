@@ -2857,12 +2857,12 @@ class RealEngine:
         }
 
     def _current_plan(self, tool_ctx: ToolContext) -> list[dict[str, Any]]:
-        """当前计划：只认模型自己写的那份。
+        """当前计划快照：返回逐项拷贝，避免收尾原地改状态时污染历史事件。
 
-        内核不再有兜底步骤表。以前不管问什么，面板里都是那三四行，
-        用户看到的是模板在演，而不是这个人打算怎么干。
+        模型自己用 todo.write 排过计划时它就是唯一来源；否则由内核按已发生的
+        真实工具动作逐步整理一份兜底计划（见 `_kernel_plan_todos`）。
         """
-        return list(tool_ctx.todos)
+        return [dict(todo) for todo in tool_ctx.todos]
 
     def _mark_plan_done(self, tool_ctx: ToolContext) -> None:
         """收尾：只安顿「正在做的那一步」，不替模型把没做的步骤打勾。
@@ -3465,8 +3465,8 @@ class RealEngine:
         elif spec.name == "file.search" and ok and raw_result is not None:
             observation = self._passage_observation(observation, raw_result)
         messages.append(self._tool_message(call_id, observation))
-        # 计划面板只在模型自己写过步骤时存在，且只有它自己更新状态时才重发——
-        # 不再由内核按「调了哪个工具」猜进度（读一次文件就勾掉一步，那不是真进度）。
+        # 模型自己用 todo.write 排了计划时，以模型计划为准；没排过时由内核按已发生的
+        # 真实工具动作逐条补进度（每做成一步发一版快照），界面看到的是逐步推进。
         if spec.name == "todo.write" and tool_ctx.todos:
             self._use_model_plan = True
             # 模型自己排的计划优先：内核那份兜底直接作废，别让两套步骤打架。
@@ -3475,13 +3475,15 @@ class RealEngine:
                 PLAN_UPDATED,
                 event(
                     PLAN_UPDATED,
+                    # _current_plan 已逐项拷贝：收尾 _mark_plan_done 原地改 todo 字典时，
+                    # 已入队的旧事件不会跟着变成最终完成态。
                     todos=self._current_plan(tool_ctx),
                     # 阶段短句由「正在做什么」决定：模型刚写完计划时还没有具体动作，
                     # 所以这里只带计划本身；阶段由后续 tool 事件在前端补出。
                 ),
             )
         elif not self._use_model_plan and not self._had_rejection:
-            # 模型没排计划、但这轮已经真做了两件以上的事：按已发生的动作补一份，
+            # 模型没排计划：按已发生的真实动作整理一份，每完成一步发一版，
             # 标 source=kernel，界面上明写「按已发生动作整理」，不冒充事前计划。
             todos = self._kernel_plan_todos()
             if todos:

@@ -11,7 +11,13 @@ import { isMockMode } from '../../shared/config/runtime';
 import { errorMessage } from '../../shared/lib/api';
 import { fetchRemoteFile } from '../../shared/lib/download';
 import { useUiScale } from '../../shared/lib/theme';
-import { MAX_UPLOAD_BYTES, artifactsApi } from '../artifacts';
+import {
+  MAX_UPLOAD_BYTES,
+  artifactsApi,
+  readPreviewWidth,
+  writePreviewWidth,
+  type PreviewPanelWidth,
+} from '../artifacts';
 import { AuditDrawer } from '../audit';
 import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
@@ -111,6 +117,22 @@ export function WorkbenchPage() {
   const approvalRef = useRef<HTMLDivElement>(null);
   // 右栏默认收起：交付物已经摆在对话里，仓库是「回头翻」时才展开的次要视图
   const [rightOpen, setRightOpen] = useState(false);
+  // 右栏预览展开宽度三档（480/560/620 逻辑 px），跨会话持久化；预览关闭后 aside 回到 288px
+  const [previewWidth, setPreviewWidth] = useState<PreviewPanelWidth>(() => readPreviewWidth());
+  const [panelPreviewOpen, setPanelPreviewOpen] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1920 : window.innerWidth,
+  );
+  const handlePreviewWidthChange = useCallback((width: PreviewPanelWidth) => {
+    setPreviewWidth(width);
+    writePreviewWidth(width);
+  }, []);
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   // 左栏与右栏各自独立收起：左栏收成图标条（桌面端惯例），右栏整体隐藏
   const [leftOpen, setLeftOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -288,9 +310,21 @@ export function WorkbenchPage() {
     void controller.openAudit();
   };
 
+  /**
+   * 预览展开时尽量把右栏撑到用户选定的档位，但给主对话留出至少约 430 逻辑 px：
+   * 1920×1080 下 480/560/620 均原样生效；窄屏（如 1024）自动收窄，避免主对话被压没。
+   */
+  const logicalViewport = viewportWidth / Math.max(0.1, viewScale);
+  const leftRailLogical = leftOpen ? 232 / 0.9 : 52;
+  const previewPanelWidth = Math.min(
+    previewWidth,
+    Math.max(440, Math.floor(logicalViewport - leftRailLogical - 54 - 430)),
+  );
+
   const rightPanel = (
     <RightPanel
       artifacts={state.artifacts}
+      timeline={state.timeline}
       canAudit={canAudit}
       onOpenAudit={openAudit}
       onOpenAllArtifacts={() => {
@@ -303,6 +337,12 @@ export function WorkbenchPage() {
         );
       }}
       onAddArtifact={addArtifactToChat}
+      onOpenSkill={(name) =>
+        navigate('/skills', { state: { openSkill: name }, viewTransition: true })
+      }
+      previewWidth={previewWidth}
+      onPreviewWidthChange={handlePreviewWidthChange}
+      onPreviewOpenChange={setPanelPreviewOpen}
     />
   );
 
@@ -528,7 +568,10 @@ export function WorkbenchPage() {
           </div>
 
           {rightOpen && isDesktop ? (
-            <aside className="oa-panel wb-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex">
+            <aside
+              className="oa-panel wb-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel transition-[width] duration-200 ease-out lg:flex"
+              style={panelPreviewOpen ? { width: `${previewPanelWidth}px` } : undefined}
+            >
               {rightPanel}
             </aside>
           ) : null}
@@ -547,7 +590,10 @@ export function WorkbenchPage() {
                 className="modal-backdrop absolute inset-0 cursor-default bg-[#101828]/35 backdrop-blur-[1px]"
                 onClick={() => setRightOpen(false)}
               />
-              <div className="oa-panel modal-panel rise-in relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line shadow-pop">
+              <div
+                className="oa-panel modal-panel rise-in relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line shadow-pop transition-[width] duration-200 ease-out"
+                style={panelPreviewOpen ? { width: `min(92vw, ${previewWidth}px)` } : undefined}
+              >
                 {rightPanel}
               </div>
             </div>

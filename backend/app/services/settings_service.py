@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 from ..core.config import Settings
@@ -328,10 +329,17 @@ class SettingsService:
         return f"env:{env_name}"
 
     def resolve_key_ref(self, ref: str) -> str:
-        """解析 env:NAME 引用（只在服务端使用，返回值绝不外泄）。"""
+        """解析 env:NAME 引用（只在服务端使用，返回值绝不外泄）。
+
+        只解析合法的大写 *_KEY 变量名：Windows 环境变量不区分大小写，若不限制，
+        `env:path` / `env:username` 会把系统环境变量值当成 API Key 发给外部地址。
+        """
         if not ref.startswith("env:"):
             return ""
-        return os.environ.get(ref.split(":", 1)[1], "")
+        name = ref.split(":", 1)[1]
+        if not re.fullmatch(r"[A-Z][A-Z0-9_]*_KEY", name):
+            return ""
+        return os.environ.get(name, "")
 
     def reset_router(self) -> None:
         """让模型路由器丢掉缓存实例（Key / 地址刚被清掉或改过后调用）。

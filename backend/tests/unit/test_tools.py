@@ -15,6 +15,7 @@ from app.tools.builtin.doc import (
     _data_points,
     _split_sections,
     _strip_source_notes,
+    artifact_stem,
     doc_title_for,
     generate_report,
 )
@@ -709,17 +710,44 @@ def test_xlsx_unifies_money_units_symbols_and_overview_alignment(tmp_path: Path)
     assert "SUM('预算执行'!C" in budget_total
 
 
-def test_artifact_filename_carries_source_name(tmp_path: Path):
-    """文件名以素材名打头：同一天生成两份摘要，靠名字就能分清哪份对哪份。"""
-    first = generate_report(_doc_context(tmp_path, ESSAY, ["随笔.docx"]), template="summary")
-    second = generate_report(_doc_context(tmp_path, ESSAY, ["周记.docx"]), template="summary")
+def test_artifact_filename_follows_agent_title(tmp_path: Path):
+    """产物直接按 Agent 起的标题命名：不叠素材前缀、不追加类型/日期/周次。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["meeting_notes.docx"])
 
-    assert "随笔" in first["filename"]
-    assert "周记" in second["filename"]
-    assert first["filename"] != second["filename"]
-    # 形如 随笔_文件摘要_2026-10-26.docx：素材名排在最前，
-    # 右栏窄、文件名从尾部截断时，区分两份产物的那几个字不会被切掉
-    assert first["filename"].split("_")[:2] == ["随笔", "文件摘要"]
+    result = generate_report(
+        ctx,
+        title="产品周会摘要（2026-W43）",
+        files=["meeting_notes.docx"],
+        body="## 本周进展\n\n主链路已经打通。",
+        template="summary",
+    )
+
+    assert result["filename"] == "产品周会摘要（2026-W43）.docx"
+    assert "meeting_notes" not in result["filename"]
+    assert "_2026-W" not in result["filename"]
+
+
+def test_artifact_filename_falls_back_to_material_title(tmp_path: Path):
+    """没传 title 时取素材首行标题当文件名，不再拼「_文件摘要_日期」。"""
+    ctx = _doc_context(tmp_path, ESSAY, ["随笔.docx"])
+    result = generate_report(ctx, template="summary")
+
+    assert result["filename"] == "走观秋.docx"
+
+
+def test_artifact_filename_generic_material_title_falls_back_to_source(tmp_path: Path):
+    """素材首行只是「工作周报」这类通用词时，退回素材名。"""
+    text = "工作周报\n\n本周完成了接口联调。\n"
+    ctx = _doc_context(tmp_path, text, ["随笔.docx"])
+    result = generate_report(ctx, template="summary")
+
+    assert result["filename"] == "随笔.docx"
+
+
+def test_artifact_stem_type_date_fallback():
+    """无标题、无素材时才退回「类型（日期/周次）」。"""
+    assert artifact_stem("", "summary", [], "", today="2026-10-26") == "文件摘要（2026-10-26）"
+    assert artifact_stem("", "weekly", [], "", today="2026-10-26").startswith("工作周报（2026-W")
 
 
 def test_summary_without_material_does_not_create_empty_file(tmp_path: Path):
@@ -745,17 +773,18 @@ def test_body_doc_filename_follows_title(tmp_path: Path):
         doc_type="通知",
     )
 
-    assert result["filename"].startswith("2026 年寒假放假通知_")
+    assert result["filename"] == "2026 年寒假放假通知.docx"
     assert "meeting_notes" not in result["filename"]
 
 
 def test_source_name_drops_date_tail_and_keeps_brackets_whole(tmp_path: Path):
-    """素材名末尾的日期去掉；截断时不把括号切成「（智慧能源」那种半截。"""
-    ctx = _doc_context(tmp_path, ESSAY, ["24级软件工程（智慧能源）2026-10-26.docx"])
+    """没有首行标题时退回素材名：去掉日期尾巴，截断时不把括号切成半截。"""
+    long_line = "秋日午后，我取完快递往回走，无意间抬头，路旁的水杉不知什么时候就黄了。"
+    ctx = _doc_context(tmp_path, long_line, ["24级软件工程（智慧能源）2026-10-26.docx"])
     result = generate_report(ctx, template="summary")
     artifact = ctx.artifacts.items[0]  # type: ignore[attr-defined]
 
-    assert result["filename"].startswith("24级软件工程（智慧能源）_文件摘要_")
+    assert result["filename"] == "24级软件工程（智慧能源）.docx"
     assert artifact.filename == result["filename"]
 
 
@@ -786,7 +815,8 @@ def test_artifact_records_sources_for_right_panel(tmp_path: Path):
     artifact = ctx.artifacts.items[0]  # type: ignore[attr-defined]
 
     assert artifact.extra["sources"] == ["随笔.docx", "周记.docx"]
-    assert "等2份" in artifact.filename
+    # 素材来源留在 extra 给右栏提示，不再往文件名里塞「等2份」。
+    assert artifact.filename == "走观秋.docx"
 
 
 # ---------- 文件摘要：按结构成文，不再「取前两句」 ----------

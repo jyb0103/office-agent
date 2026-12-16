@@ -13,7 +13,7 @@ router = APIRouter(tags=["extensions"])
 
 
 @router.get("/tools", response_model=ToolListOut, summary="已注册工具（含 JSON Schema 与启用状态）")
-async def list_tools(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_tools(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {"trace_id": request.state.trace_id, "tools": container.tools.list_tools()}
 
 
@@ -22,7 +22,7 @@ async def list_tools(request: Request, container: ContainerDep) -> dict[str, Any
     response_model=ToolPatchOut,
     summary="启用 / 停用单个工具（插件开关按组调它）",
 )
-async def patch_tool(
+def patch_tool(
     tool_name: str,
     payload: ToolPatchIn,
     request: Request,
@@ -35,7 +35,7 @@ async def patch_tool(
 @router.get(
     "/subagents", response_model=SubagentListOut, summary="已注册子智能体（1 实现 + 2 占位）"
 )
-async def list_subagents(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_subagents(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {
         "trace_id": request.state.trace_id,
         "subagents": container.runtime.subagent_list(),

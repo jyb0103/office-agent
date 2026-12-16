@@ -106,6 +106,7 @@ OPS: tuple[Op, ...] = (
     Op("get", "/api/v1/artifacts/{artifact_id}", "ro"),
     Op("get", "/api/v1/artifacts/{artifact_id}/download", "bin"),
     Op("get", "/api/v1/artifacts/{artifact_id}/preview", "bin"),
+    Op("get", "/api/v1/artifacts/{artifact_id}/open-apps", "ro"),
     Op("post", "/api/v1/artifacts/{artifact_id}/open", "ext"),
     Op("post", "/api/v1/artifacts/{artifact_id}/regenerate", "ext"),
     Op("post", "/api/v1/artifacts/{artifact_id}/restore", "rw"),

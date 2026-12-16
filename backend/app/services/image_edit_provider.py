@@ -21,10 +21,16 @@ import base64
 import mimetypes
 from pathlib import Path
 from typing import Any
+from urllib.parse import urljoin
 
 import httpx
 
 from ..core.config import get_settings
+from ..core.net_guard import UnsafeUrlError, validate_outbound_url
+from ..infra.http import build_sync_client, resolve_proxy
+
+_MAX_DOWNLOAD_BYTES = 40 * 1024 * 1024
+_MAX_DOWNLOAD_REDIRECTS = 3
 
 
 def _settings() -> Any:
@@ -50,7 +56,45 @@ def _endpoint(base_url: str) -> str:
     return f"{base_url}/images/edits" if base_url.endswith("/v1") else f"{base_url}/v1/images/edits"
 
 
-def _decode_response(response: httpx.Response) -> bytes:
+def _download_result_image(url: str, settings: Any) -> bytes:
+    """下载接口返回的结果图：逐跳校验公网地址 + 流式限长，避免 SSRF/内存打爆。"""
+    current = str(url or "").strip()
+    if not current:
+        raise RuntimeError("图像编辑接口返回了空 url")
+    with build_sync_client(
+        timeout=httpx.Timeout(120.0, connect=10.0),
+        proxy=resolve_proxy(settings),
+        follow_redirects=False,
+    ) as client:
+        for _ in range(_MAX_DOWNLOAD_REDIRECTS + 1):
+            try:
+                current = validate_outbound_url(current)
+            except UnsafeUrlError as exc:
+                raise RuntimeError(f"图像编辑结果地址不允许访问：{exc}") from exc
+            with client.stream("GET", current, follow_redirects=False) as response:
+                if response.is_redirect:
+                    location = response.headers.get("location") or ""
+                    current = urljoin(current, location)
+                    continue
+                if response.status_code >= 400:
+                    raise RuntimeError(f"下载编辑结果失败：HTTP {response.status_code}")
+                chunks: list[bytes] = []
+                total = 0
+                for chunk in response.iter_bytes():
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > _MAX_DOWNLOAD_BYTES:
+                        raise RuntimeError("编辑结果图片超过 40MB 上限")
+                    chunks.append(chunk)
+                data = b"".join(chunks)
+                if not data:
+                    raise RuntimeError("下载编辑结果失败：响应为空")
+                return data
+    raise RuntimeError("下载编辑结果失败：重定向次数过多")
+
+
+def _decode_response(response: httpx.Response, *, settings: Any | None = None) -> bytes:
     if response.status_code >= 400:
         detail = response.text[:600]
         raise RuntimeError(f"图像编辑接口返回 {response.status_code}：{detail}")
@@ -70,10 +114,7 @@ def _decode_response(response: httpx.Response) -> bytes:
             raise RuntimeError("图像编辑接口返回的 b64_json 无法解码") from exc
     url = item.get("url")
     if url:
-        downloaded = httpx.get(url, timeout=120, follow_redirects=True)
-        if downloaded.status_code >= 400:
-            raise RuntimeError(f"下载编辑结果失败：HTTP {downloaded.status_code}")
-        return downloaded.content
+        return _download_result_image(str(url), settings if settings is not None else _settings())
     raise RuntimeError("图像编辑接口既没有 b64_json 也没有 url")
 
 
@@ -89,6 +130,10 @@ def edit_image_bytes(
         raise RuntimeError("未配置 IMAGE_EDIT_BASE_URL / IMAGE_EDIT_API_KEY / IMAGE_EDIT_MODEL")
     settings = _settings()
     base_url = status["base_url"]
+    try:
+        base_url = validate_outbound_url(base_url).rstrip("/")
+    except UnsafeUrlError as exc:
+        raise RuntimeError(f"IMAGE_EDIT_BASE_URL 不允许指向内网/本机地址：{exc}") from exc
     api_key = (getattr(settings, "image_edit_api_key", "") or "").strip()
     model = status["model"]
     timeout = float(getattr(settings, "image_edit_timeout_seconds", 120) or 120)
@@ -103,6 +148,11 @@ def edit_image_bytes(
             "n": "1",
         }
         headers = {"Authorization": f"Bearer {api_key}"}
-        with httpx.Client(timeout=timeout, follow_redirects=True) as client:
+        with build_sync_client(
+            timeout=timeout,
+            headers=headers,
+            proxy=resolve_proxy(settings),
+            follow_redirects=False,
+        ) as client:
             response = client.post(_endpoint(base_url), headers=headers, data=data, files=files)
-    return _decode_response(response)
+    return _decode_response(response, settings=settings)

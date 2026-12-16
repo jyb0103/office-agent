@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urljoin, urlparse, urlu
 import httpx
 
 from ...core.net_guard import UnsafeUrlError, validate_outbound_url
-from ...infra.http import resolve_proxy
+from ...infra.http import build_sync_client, resolve_proxy
 from ..spec import ToolContext, tool
 
 SEARCH_ENDPOINT = "https://www.bing.com/search"
@@ -204,18 +204,16 @@ _SKIP_TAGS = frozenset(
 def _http_client(ctx: ToolContext, *, timeout: float = 15.0) -> httpx.Client:
     """和模型请求共用同一套代理口径，避免系统 NO_PROXY 把 httpx 弄崩。"""
     proxy = resolve_proxy(ctx.settings)
-    kwargs: dict[str, Any] = {
-        "trust_env": False,
-        "timeout": httpx.Timeout(timeout, connect=5.0),
-        "headers": {
+    return build_sync_client(
+        timeout=httpx.Timeout(timeout, connect=5.0),
+        headers={
             "User-Agent": _BROWSER_UA,
             "Accept": "text/html,application/xhtml+xml,text/plain,application/json;q=0.9,*/*;q=0.8",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
         },
-    }
-    if proxy:
-        kwargs["proxy"] = proxy
-    return httpx.Client(**kwargs)
+        proxy=proxy,
+        follow_redirects=False,
+    )
 
 
 def _normalize_url(raw: str) -> str:

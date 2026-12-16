@@ -341,6 +341,68 @@ _GENERIC_TITLE_WORDS = (
 )
 
 
+def _is_generic_title(name: str, template: str = "") -> bool:
+    """通用词标题（「工作周报」「文件摘要」）没有区分度，不能直接拿来当产物名。"""
+    if template and name == TYPE_LABEL.get(template):
+        return True
+    return any(word in name for word in _GENERIC_TITLE_WORDS) and len(name) <= 6
+
+
+_TITLE_EXT = re.compile(r"\.(?:docx?|pdf|xlsx?|pptx?|txt|md|csv|html?)$", re.IGNORECASE)
+
+
+def _clean_title_stem(value: str) -> str:
+    """把模型/素材给的标题清洗成可直接落盘的文件名主干（不含扩展名）。"""
+    raw = _TITLE_EXT.sub("", (value or "").strip()).strip()
+    if not raw or not raw.strip(" ._-—·"):
+        return ""
+    clean = safe_filename(raw)
+    clean = _trim_bracket(clean, 60).strip(" ._-—·")
+    return "" if clean in {"", ".", ".."} else clean
+
+
+def artifact_stem(
+    title: str,
+    template: str,
+    sources: list[dict[str, Any]] | None,
+    text: str,
+    *,
+    today: str,
+) -> str:
+    """产物文件名主干：优先按用户需求/素材语义命名，不再机械拼接类型与日期。
+
+    规则（与前端设计稿一致）：
+    1. 显式 title（Agent 按「用户要什么 + 素材讲什么」起的名字）直接作为文件名；
+    2. 没有 title 时取素材首行标题；
+    3. 首行是通用词/没有标题行时退回素材名；
+    4. 无素材也无标题才退回「类型（日期/周次）」。
+    重名由 LocalFileStorage.new_artifact_path 追加 `(2)` 处理。
+    """
+    explicit = _clean_title_stem(title)
+    if explicit:
+        return explicit
+
+    material = _material_title(text)
+    if (
+        material
+        and material != sources_label(sources)
+        and not _is_generic_title(material, template)
+    ):
+        cleaned = _clean_title_stem(material)
+        if cleaned:
+            return cleaned
+
+    source_label = sources_label(sources, limit=40)
+    if source_label:
+        cleaned = _clean_title_stem(source_label)
+        if cleaned:
+            return cleaned
+
+    label = TYPE_LABEL.get(template, "素材报告")
+    when = week_label() if template == "weekly" else today[:10]
+    return _clean_title_stem(f"{label}（{when}）") or "artifact"
+
+
 def title_from_material(
     template: str,
     sources: list[dict[str, Any]] | None,
@@ -354,7 +416,7 @@ def title_from_material(
     if name == sources_label(sources):
         return fallback
     # 「工作周报」这类通用词当标题没有信息量，还不如带素材名
-    if any(word in name for word in _GENERIC_TITLE_WORDS) and len(name) <= 6:
+    if _is_generic_title(name):
         return fallback
     when = f"（{week_label()}）" if template == "weekly" else ""
     return f"{name} · {TYPE_LABEL.get(template, '报告')}{when}"
@@ -2148,7 +2210,11 @@ def render_pdf(
     "科技/产品用 极光·海盐·暗夜，创意/营销用 暮霞·莓紫，总结汇报用 暖砂·商务蓝，"
     "生态/教育用 松林，党建/动员用 党政红·赤金，论文答辩用 学术。"
     "**PDF/纯文本**：PDF 保留真表格，txt 保留【小节】标记；同一份 body 在四种格式里必须看到同一件事。"
-    "title 从内容里起（「退款率复盘」而不是「数据分析报告」），空着会取素材首行标题或素材名。"
+    "title 是用户最终看到的文内标题与产物文件名：按「用户这次要什么 + 素材实际讲什么」起一个"
+    "具体、可直接当文件名的名字（如「产品周会摘要（2026-W43）」「退款率复盘」），"
+    "不要照抄上传文件名，也不要只写「文件摘要」「工作周报」这类模板词；"
+    "系统会直接用 title 命名产物，不再追加素材前缀、类型后缀或日期/周次。"
+    "title 留空时才回退到素材首行标题 → 素材名 → 类型+日期。"
     "subtitle 是标题下面那行小字（如「登录模块联调 · 结论先行」），空着就不显示。"
     "layout 选版式：report（默认，就是大标题居中、小节标题左起分档、正文空两格那种）/ "
     "gongwen（公文）/ compact（紧凑：排版规则和默认一样，只是字更小、行更紧、页边距更窄，"
@@ -2281,20 +2347,10 @@ def generate_report(
         output_format = DEFAULT_OUTPUT_FORMAT
     format_spec = OUTPUT_FORMATS[output_format]
 
-    prefix = TYPE_LABEL.get(template, safe_filename(str((custom or {}).get("name") or "自定义")))
-    # 模型自己写了正文时，文件名跟着标题走：一份《寒假放假通知》若还叫
-    # 「工作周报_2026-W51.docx」，用户会以为拿错了文件，模型也会以为模板没生效
-    # 再生成一遍（2026-12-15 真跑：通知正文被命名成工作周报，随后触发一次重做）。
-    if body and doc_title:
-        prefix = safe_filename(doc_title)
-    date_part = week_label() if template == "weekly" else today[:10]
-    # 顺序：素材名_类型_日期。素材名打头，产物列表里一眼就知道是哪份材料出的稿
-    # 模型自己写了正文时不再叠素材名：《meeting_notes_产品周会摘要_…》两个名字
-    # 串在一起，读起来像「素材文件」而不是成品；标题已经说明这是哪份东西。
-    lead = "" if (body and doc_title) else sources_label(sources)
-    stem = safe_filename(
-        "_".join(part for part in (lead, prefix, date_part) if part)
-    )
+    # 文件名不再机械拼接「素材名_类型_日期」：那会把模型按用户需求起好的标题
+    # 又裹成《meeting_notes_产品周会摘要（2026-W43）_2026-W51.docx》。现在有标题
+    # 直接用标题；没标题才按素材首行标题 → 素材名 → 类型+日期 回退。
+    stem = artifact_stem(title, template, sources, ctx.material_text or "", today=today)
     path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
     meta = {
         "generated_at": today,

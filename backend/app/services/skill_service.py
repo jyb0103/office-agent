@@ -128,9 +128,23 @@ class SkillService:
         }
 
     def catalog_detail(self, slug: str) -> dict[str, Any]:
-        """技能库条目的详情：同样带正文，方便「先看明白再决定添不添加」。"""
-        path = self.catalog_dir / slug / "SKILL.md"
-        if not path.exists():
+        """技能库条目的详情：同样带正文，方便「先看明白再决定添不添加」。
+
+        slug 来自 URL 路径参数，必须限制为技能库下的一层目录名，防止 `../`
+        或编码后的路径分隔符读取技能库外的文件。
+        """
+        if (
+            not slug
+            or slug in (".", "..")
+            or "/" in slug
+            or "\\" in slug
+            or ":" in slug
+        ):
+            raise AppError(ErrorCode.BAD_REQUEST, f"无效的技能标识：{slug}")
+        root = self.catalog_dir.resolve()
+        folder = (root / slug).resolve()
+        path = folder / "SKILL.md"
+        if folder.parent != root or not path.is_file():
             raise AppError(ErrorCode.NOT_FOUND, f"技能库里没有这个技能：{slug}")
         info = read_skill(path)
         installed = {entry["name"] for entry in self.list_skills()}

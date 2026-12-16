@@ -1099,6 +1099,26 @@ def _default_branch(owner: str, repo: str) -> str:
     return branch if re.match(r"^[A-Za-z0-9_./-]{1,100}$", branch) else ""
 
 
+_MAX_REPO_DOWNLOAD_BYTES = _MAX_PACKAGE_BYTES * 4
+_MAX_EXTRACT_BYTES = _MAX_PACKAGE_BYTES * 4
+_MAX_ARCHIVE_MEMBERS = 2000
+
+
+def _read_limited_response(response: Any, limit: int) -> bytes:
+    """流式读取并封顶：不能先 response.read() 再看长度，超大仓库会把内存吃光。"""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = response.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > limit:
+            raise RepoTooLargeError("仓库太大，不适合这样导入")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def download_repo(owner: str, repo: str, ref: str) -> Path:
     """下载仓库快照到临时目录，返回解包后的根。
 
@@ -1120,7 +1140,7 @@ def download_repo(owner: str, repo: str, ref: str) -> Path:
         )
         try:
             with urllib.request.urlopen(request, timeout=120) as response:
-                payload = response.read()
+                payload = _read_limited_response(response, _MAX_REPO_DOWNLOAD_BYTES)
             break
         except urllib.error.HTTPError as exc:
             if exc.code not in (404, 403):
@@ -1145,7 +1165,7 @@ def download_repo(owner: str, repo: str, ref: str) -> Path:
             )
             try:
                 with urllib.request.urlopen(request, timeout=120) as response:
-                    payload = response.read()
+                    payload = _read_limited_response(response, _MAX_REPO_DOWNLOAD_BYTES)
             except Exception as exc:  # pragma: no cover - 网络异常
                 raise ValueError(f"下载仓库失败：{exc}") from exc
         if not payload:
@@ -1155,12 +1175,23 @@ def download_repo(owner: str, repo: str, ref: str) -> Path:
                 "确认仓库名和分支对不对；私有仓库要配 token。"
             )
 
-    if len(payload) > _MAX_PACKAGE_BYTES * 4:
+    if len(payload) > _MAX_REPO_DOWNLOAD_BYTES:
         raise RepoTooLargeError("仓库太大，不适合这样导入")
 
     temp = Path(tempfile.mkdtemp(prefix="oa-skills-"))
-    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
-        archive.extractall(temp, filter="data")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+            members = archive.getmembers()
+            if len(members) > _MAX_ARCHIVE_MEMBERS:
+                raise RepoTooLargeError("仓库文件数太多，不适合这样导入")
+            total_size = sum(max(member.size, 0) for member in members)
+            if total_size > _MAX_EXTRACT_BYTES:
+                # 压缩包很小但解压后很大（zip/tar 炸弹）时在这里拦下
+                raise RepoTooLargeError("仓库解压后太大，不适合这样导入")
+            archive.extractall(temp, filter="data")
+    except Exception:
+        shutil.rmtree(temp, ignore_errors=True)
+        raise
     roots = [item for item in temp.iterdir() if item.is_dir()]
     if not roots:
         raise ValueError("仓库是空的")

@@ -21,7 +21,7 @@ from ..core.utils import new_id
 
 __all__ = ["RateLimitMiddleware"]
 
-_EXEMPT_PREFIXES = ("/api/v1/health", "/docs", "/redoc", "/openapi.json")
+_EXEMPT_PREFIXES = ("/api/v1/health", "/api/health", "/docs", "/redoc", "/openapi.json")
 
 
 class RateLimitMiddleware:
@@ -49,7 +49,8 @@ class RateLimitMiddleware:
             return
         path = str(scope.get("path") or "")
         method = str(scope.get("method") or "GET").upper()
-        if not path.startswith("/api/") or path.startswith(_EXEMPT_PREFIXES):
+        # CORS 预检（OPTIONS）不携带业务动作，不应挤占业务请求配额
+        if method == "OPTIONS" or not path.startswith("/api/") or path.startswith(_EXEMPT_PREFIXES):
             await self.app(scope, receive, send)
             return
         limit = self._limit_for(path, method)

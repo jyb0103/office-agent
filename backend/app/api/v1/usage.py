@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, Response
@@ -15,7 +16,8 @@ router = APIRouter(tags=["usage"])
 
 @router.get("/threads/{thread_id}/audit", response_model=AuditOut, summary="会话审计")
 async def audit_thread(thread_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
-    return {"trace_id": request.state.trace_id, **container.runs.audit(thread_id)}
+    detail = await asyncio.to_thread(container.runs.audit, thread_id)
+    return {"trace_id": request.state.trace_id, **detail}
 
 
 @router.get(
@@ -30,9 +32,15 @@ async def usage_summary(
     thread_id: str | None = Query(default=None),
     limit: int = Query(default=500, ge=1, le=5000),
 ) -> dict[str, Any]:
+    summary = await asyncio.to_thread(
+        container.usage.summary,
+        thread_id=thread_id,
+        range_key=range_key,
+        limit=limit,
+    )
     return {
         "trace_id": request.state.trace_id,
-        **container.usage.summary(thread_id=thread_id, range_key=range_key, limit=limit),
+        **summary,
     }
 
 
@@ -52,7 +60,9 @@ async def export_audit(
     format: str = Query(default="json", pattern="^(json|csv)$"),
     thread_id: str | None = Query(default=None),
 ) -> Response:
-    content, filename, media_type = container.runs.export_audit(fmt=format, thread_id=thread_id)
+    content, filename, media_type = await asyncio.to_thread(
+        container.runs.export_audit, fmt=format, thread_id=thread_id
+    )
     return StreamingResponse(
         iter([content]),
         media_type=media_type,

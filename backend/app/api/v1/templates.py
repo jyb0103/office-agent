@@ -13,7 +13,7 @@ router = APIRouter(tags=["templates"])
 
 
 @router.get("/templates", response_model=TemplateListOut, summary="模板列表（内置 + 自定义）")
-async def list_templates(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_templates(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {
         "trace_id": request.state.trace_id,
         "templates": container.templates.list_templates(),
@@ -26,7 +26,7 @@ async def list_templates(request: Request, container: ContainerDep) -> dict[str,
     status_code=status.HTTP_201_CREATED,
     summary="新增自定义模板（存 settings 表）",
 )
-async def create_template(
+def create_template(
     body: TemplateCreateIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     template = container.templates.create_template(
@@ -44,7 +44,7 @@ async def create_template(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="删除自定义模板（内置模板不可删）",
 )
-async def delete_template(template_id: str, container: ContainerDep) -> None:
+def delete_template(template_id: str, container: ContainerDep) -> None:
     container.templates.delete_template(template_id)
 
 
@@ -53,7 +53,7 @@ async def delete_template(template_id: str, container: ContainerDep) -> None:
     response_model=TemplateRenderOut,
     summary="用模板生成 DOCX 产物（同步返回产物元数据）",
 )
-async def render_template(
+def render_template(
     template_id: str,
     request: Request,
     container: ContainerDep,

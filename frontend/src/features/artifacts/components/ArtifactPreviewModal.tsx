@@ -5,6 +5,7 @@
 type MammothLib = typeof import('mammoth');
 import { useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
+import { apiAuthHeaders } from '../../../shared/config/runtime';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes, formatDateTime } from '../../../shared/lib/format';
 import {
@@ -13,8 +14,6 @@ import {
   IconDownload,
   IconExpand,
   IconExternal,
-  IconFile,
-  IconFolder,
   IconShield,
   IconSpinner,
 } from '../../../shared/ui/Icons';
@@ -22,6 +21,7 @@ import { Button, IconButton, Modal } from '../../../shared/ui/primitives';
 import { ARTIFACT_TYPE_LABELS, artifactsApi } from '../api';
 import { artifactTypeStyle } from '../type-style';
 import { VideoPreview } from './VideoPreview';
+import { OpenWithMenu } from './OpenWithMenu';
 import type { ComponentType, ReactNode } from 'react';
 
 type PreviewState = 'loading' | 'ready' | 'error';
@@ -45,12 +45,87 @@ export interface PreviewTarget {
   created_at?: string;
 }
 
-/** 轻量清洗：去掉 script/iframe/事件属性，防止 docx 内嵌内容执行脚本。 */
+/** 允许保留的预览标签；其余标签剥壳保留文字，脚本类标签整块删除。 */
+const PREVIEW_TAGS = new Set([
+  'p', 'br', 'hr', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
+  'del', 'ins', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol',
+  'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tfoot', 'tr',
+  'th', 'td', 'colgroup', 'col', 'img', 'figure', 'figcaption', 'a', 'caption',
+  'dl', 'dt', 'dd',
+]);
+const PREVIEW_DROP_TAGS = new Set([
+  'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'link', 'meta',
+  'base', 'form', 'input', 'button', 'textarea', 'select', 'template', 'noscript',
+  'video', 'audio', 'source', 'track', 'canvas',
+]);
+const PREVIEW_ATTRS = new Set([
+  'class', 'style', 'colspan', 'rowspan', 'alt', 'title', 'width', 'height',
+  'dir', 'lang', 'href', 'src', 'start',
+]);
+
+/**
+ * 预览清洗：去掉 script/iframe/事件属性/javascript: 链接，防止 docx/xlsx 内嵌内容执行脚本。
+ * 用 DOM 解析而不是正则：`<svg/onload=...>`、`<a href="javascript:...">` 这类变体正则容易漏。
+ */
 function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<iframe[\s\S]*?<\/iframe>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  if (typeof DOMParser === 'undefined') {
+    return html
+      .replace(/<script[\s\S]*?(?:<\/script>|$)/gi, '')
+      .replace(/<(iframe|object|embed|svg|style)[\s\S]*?(?:<\/\1>|$)/gi, '')
+      .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+      .replace(/\s(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, '');
+  }
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const clean = (parent: Node): void => {
+    Array.from(parent.childNodes).forEach((node) => {
+      if (node.nodeType === Node.TEXT_NODE) return;
+      if (node.nodeType !== Node.ELEMENT_NODE) {
+        node.remove();
+        return;
+      }
+      const el = node as Element;
+      const tag = el.tagName.toLowerCase();
+      if (PREVIEW_DROP_TAGS.has(tag)) {
+        el.remove();
+        return;
+      }
+      clean(el);
+      if (!PREVIEW_TAGS.has(tag)) {
+        while (el.firstChild) parent.insertBefore(el.firstChild, el);
+        el.remove();
+        return;
+      }
+      Array.from(el.attributes).forEach((attr) => {
+        const name = attr.name.toLowerCase();
+        const value = attr.value.trim();
+        if (name.startsWith('on') || name === 'srcdoc' || !PREVIEW_ATTRS.has(name)) {
+          el.removeAttribute(attr.name);
+          return;
+        }
+        if (name === 'style' && /url\s*\(|expression|javascript:|@import|behavior/i.test(value)) {
+          el.removeAttribute(attr.name);
+          return;
+        }
+        if (name === 'href') {
+          if (!/^(https?:|mailto:)/i.test(value)) {
+            el.removeAttribute(attr.name);
+          } else {
+            el.setAttribute('target', '_blank');
+            el.setAttribute('rel', 'noopener noreferrer');
+          }
+          return;
+        }
+        if (name === 'src') {
+          const dataImage = /^data:image\/(png|jpe?g|gif|webp|bmp);base64,/i.test(value);
+          if (tag !== 'img' || (!dataImage && !/^https?:\/\//i.test(value))) {
+            el.removeAttribute(attr.name);
+          }
+        }
+      });
+    });
+  };
+  clean(doc.body);
+  return doc.body.innerHTML;
 }
 
 function escapeHtml(text: string): string {
@@ -820,21 +895,14 @@ function PreviewNotice({
  * 一起缩——14rem 实际只有 12.6px，既小于中文可读下限，又是分数像素（发虚）。
  * 字号/行高/间距的像素值写在 tokens.css 的 .prose-docx 与 .doc-paper 里。
  */
-export function ArtifactPreviewModal({
-  artifact,
-  onClose,
-}: {
-  artifact: PreviewTarget;
-  onClose: () => void;
-}) {
+/** 预览数据加载 + 下载 / 系统打开动作：弹窗预览与右栏内嵌预览共用。 */
+export function useArtifactPreview(artifact: PreviewTarget) {
   const [state, setState] = useState<PreviewState>('loading');
   const [html, setHtml] = useState('');
   const [text, setText] = useState('');
   const [message, setMessage] = useState('');
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  /** 全窗口阅读：默认半窗口（一张纸摆在桌面上），要细看时再铺满整个窗口 */
-  const [full, setFull] = useState(false);
   const kind = previewKind(artifact.type, artifact.filename);
   const typeLabel = ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type.toUpperCase();
   const style = artifactTypeStyle(artifact.type);
@@ -850,6 +918,7 @@ export function ArtifactPreviewModal({
       try {
         if (type === 'docx') {
           const response = await fetch(artifactsApi.artifactDownloadUrl(artifact.artifact_id), {
+            headers: apiAuthHeaders(),
             signal: controller.signal,
             cache: 'no-store',
           });
@@ -876,6 +945,7 @@ export function ArtifactPreviewModal({
         if (type === 'xlsx') {
           // 表格排版交给后端（openpyxl → HTML 表格），前端只负责注入
           const response = await fetch(artifactsApi.artifactPreviewUrl(artifact.artifact_id), {
+            headers: apiAuthHeaders(),
             signal: controller.signal,
             cache: 'no-store',
           });
@@ -886,6 +956,7 @@ export function ArtifactPreviewModal({
         }
         if (type === 'md' || type === 'txt' || type === 'csv') {
           const response = await fetch(artifactsApi.artifactDownloadUrl(artifact.artifact_id), {
+            headers: apiAuthHeaders(),
             signal: controller.signal,
             cache: 'no-store',
           });
@@ -927,13 +998,22 @@ export function ArtifactPreviewModal({
     }
   };
 
-  const openWithSystem = async () => {
+  const openWithApp = async (appId = 'system', appName = '') => {
     setOpening(true);
     setNotice(null);
     try {
-      const response = await artifactsApi.openArtifact(artifact.artifact_id);
+      const response =
+        appId === 'system'
+          ? await artifactsApi.openArtifact(artifact.artifact_id)
+          : await artifactsApi.openArtifact(artifact.artifact_id, appId);
       if (response.data.opened) {
-        setNotice('已交给系统默认程序打开（装了 WPS 就会用 WPS）');
+        if (appId === 'system') {
+          setNotice('已交给系统默认程序打开（装了 WPS 就会用 WPS）');
+        } else if (appId === 'choose') {
+          setNotice('已打开系统「打开方式」窗口，选择本机任意可用程序');
+        } else {
+          setNotice(`已交给${appName || response.data.app_name || '所选程序'}打开`);
+        }
       } else {
         setNotice(`打开失败：${response.data.error ?? '未知原因'}`);
       }
@@ -944,19 +1024,47 @@ export function ArtifactPreviewModal({
     }
   };
 
+  const openWithSystem = () => openWithApp('system');
+
+  return {
+    state,
+    html,
+    text,
+    message,
+    opening,
+    notice,
+    kind,
+    typeLabel,
+    style,
+    TypeIcon,
+    download,
+    openWithSystem,
+    openWithApp,
+  };
+}
+
+export interface ArtifactPreviewContentProps {
+  artifact: PreviewTarget;
+  preview: ReturnType<typeof useArtifactPreview>;
+  /** 弹窗全窗口：文档纸/表格铺满，视频/PDF 去内边距 */
+  full?: boolean;
+  /** 右栏内嵌预览：自适应右栏宽度，不再使用弹窗里的固定高度 */
+  inline?: boolean;
+}
+
+/** 预览正文：弹窗与右栏内嵌预览共用同一套加载、错误、文档、图片、视频和 PDF 分支。 */
+export function ArtifactPreviewContent({
+  artifact,
+  preview,
+  full = false,
+  inline = false,
+}: ArtifactPreviewContentProps) {
+  const { state, html, text, message, opening, kind, TypeIcon, download, openWithApp } = preview;
   const isDocContent = kind === 'docx' || kind === 'xlsx' || kind === 'md' || kind === 'txt';
   const isTable = kind === 'xlsx' || kind === 'csv';
   const fallbackActions = (
     <>
-      <Button
-        variant="secondary"
-        size="sm"
-        onClick={() => void openWithSystem()}
-        loading={opening}
-        leading={<IconFolder size={12} />}
-      >
-        用系统程序打开
-      </Button>
+      <OpenWithMenu artifactId={artifact.artifact_id} opening={opening} onOpen={openWithApp} />
       <Button
         variant="ghost"
         size="sm"
@@ -967,6 +1075,119 @@ export function ArtifactPreviewModal({
       </Button>
     </>
   );
+
+  return (
+    <div
+      className={`flex flex-col bg-doc-backdrop ${
+        inline ? 'min-h-0 min-w-0 flex-1' : 'h-full min-h-[16rem]'
+      }`}
+    >
+      {state === 'loading' ? (
+        <PreviewNotice
+          icon={IconSpinner}
+          title="正在渲染预览…"
+          body="文档只在本机解析，不会上传"
+        />
+      ) : state === 'error' ? (
+        <PreviewNotice
+          tone="danger"
+          icon={IconAlertTriangle}
+          title="预览没能打开"
+          body={message}
+          actions={fallbackActions}
+        />
+      ) : kind === 'image' ? (
+        <div
+          className={`flex min-h-0 flex-1 items-center justify-center overflow-auto ${
+            inline ? 'p-3' : 'p-4 sm:p-8'
+          }`}
+        >
+          <img
+            src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
+            alt={artifact.filename}
+            className="max-h-full max-w-full rounded-control border border-line bg-surface object-contain shadow-sm"
+          />
+        </div>
+      ) : kind === 'video' ? (
+        // 舞台铺满这块空地，画面由 `<video>` 的 object-fit: cover 裁切填满
+        // （2026-12-12 用户两次要求：小预览和全窗口都要全覆盖，不留一圈底色）。
+        // 所以这里不再留 padding —— 留一点就露出一圈窗体底色，正是他要改掉的。
+        <div
+          className={`flex w-full items-center justify-center overflow-hidden ${
+            full || inline ? 'min-h-0 flex-1' : 'h-[calc(100dvh_-_208px)]'
+          }`}
+        >
+          <VideoPreview
+            src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
+            label={artifact.filename}
+          />
+        </div>
+      ) : kind === 'pdf' || kind === 'html' ? (
+        <div className={`min-h-0 flex-1 ${full || inline ? '' : 'p-3 sm:p-4'}`}>
+          <iframe
+            // inline=1：下载接口默认是 attachment，iframe 拉它会让浏览器直接下载
+            src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
+            title={artifact.filename}
+            // html 只是本地文件，别给它同源脚本权限
+            sandbox={kind === 'html' ? '' : undefined}
+            className={
+              full || inline
+                ? 'h-full w-full border-0 bg-surface'
+                : 'h-[min(70vh,46rem)] w-full rounded-control border border-line bg-surface'
+            }
+          />
+        </div>
+      ) : isDocContent || kind === 'csv' ? (
+        <div
+          className={
+            inline
+              ? 'min-h-0 flex-1 overflow-auto p-3'
+              : full
+                ? 'min-h-0 flex-1 overflow-auto'
+                : 'min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-6 sm:py-5'
+          }
+        >
+          <article
+            data-testid="preview-doc"
+            className={`prose-docx doc-paper ${isTable ? 'doc-paper--table' : ''} ${
+              full ? 'doc-paper--full' : ''
+            } ${inline ? 'doc-paper--inline' : ''}`}
+            // 两种来源都是服务端/本地解析器产出且已清洗过脚本与事件属性
+            dangerouslySetInnerHTML={{
+              __html:
+                kind === 'docx' || kind === 'xlsx'
+                  ? html
+                  : kind === 'md'
+                    ? renderMarkdown(text)
+                    : kind === 'csv'
+                      ? renderCsv(text) || renderTextDoc(text)
+                      : renderTextDoc(text),
+            }}
+          />
+        </div>
+      ) : (
+        <PreviewNotice
+          icon={TypeIcon}
+          title="这个类型还不能内嵌预览"
+          body={message || '可以用系统程序打开，或者下载到本机查看。'}
+          actions={fallbackActions}
+        />
+      )}
+    </div>
+  );
+}
+
+export function ArtifactPreviewModal({
+  artifact,
+  onClose,
+}: {
+  artifact: PreviewTarget;
+  onClose: () => void;
+}) {
+  const preview = useArtifactPreview(artifact);
+  const { kind, typeLabel, style, TypeIcon, notice, opening, download, openWithApp } = preview;
+  /** 全窗口阅读：默认半窗口（一张纸摆在桌面上），要细看时再铺满整个窗口 */
+  const [full, setFull] = useState(false);
 
   return (
     <Modal
@@ -1047,135 +1268,20 @@ export function ArtifactPreviewModal({
           <Button variant="ghost" size="sm" data-modal-close onClick={onClose}>
             关闭
           </Button>
+          <OpenWithMenu artifactId={artifact.artifact_id} opening={opening} onOpen={openWithApp} />
           <Button
             variant="secondary"
             size="sm"
-            loading={opening}
-            onClick={() => void openWithSystem()}
-            leading={<IconFolder size={13} />}
-          >
-            {/* 同一个动作在这儿和空态里都出现，名字必须一致；也不写「WPS」——
-                 macOS/Linux 上调的是各自的系统程序 */}
-            用系统程序打开
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
             onClick={() => void download()}
-            leading={<IconDownload size={13} />}
+            leading={<IconDownload size={13} strokeWidth={2.05} />}
+            className="oa-download-fresh"
           >
             下载
           </Button>
         </>
       }
     >
-      <div className="flex h-full min-h-[16rem] flex-col bg-doc-backdrop">
-        {state === 'loading' ? (
-          <PreviewNotice
-            icon={IconSpinner}
-            title="正在渲染预览…"
-            body="文档只在本机解析，不会上传"
-          />
-        ) : state === 'error' ? (
-          <PreviewNotice
-            tone="danger"
-            icon={IconAlertTriangle}
-            title="预览没能打开"
-            body={message}
-            actions={fallbackActions}
-          />
-        ) : kind === 'image' ? (
-          <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 sm:p-8">
-            <img
-              src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
-              alt={artifact.filename}
-              className="max-h-full max-w-full rounded-control border border-line bg-surface object-contain shadow-sm"
-            />
-          </div>
-        ) : kind === 'video' ? (
-          // 舞台铺满这块空地，画面由 `<video>` 的 object-fit: cover 裁切填满
-          // （2026-12-12 用户两次要求：小预览和全窗口都要全覆盖，不留一圈底色）。
-          // 所以这里不再留 padding —— 留一点就露出一圈窗体底色，正是他要改掉的。
-          <div
-            className={`flex w-full items-center justify-center overflow-hidden ${
-              full ? 'min-h-0 flex-1' : 'h-[calc(100dvh_-_208px)]'
-            }`}
-          >
-            <VideoPreview
-              src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
-              label={artifact.filename}
-            />
-          </div>
-        ) : kind === 'pdf' || kind === 'html' ? (
-          <div className={full ? 'min-h-0 flex-1' : 'min-h-0 flex-1 p-3 sm:p-4'}>
-            <iframe
-              // inline=1：下载接口默认是 attachment，iframe 拉它会让浏览器直接下载
-              src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
-              title={artifact.filename}
-              // html 只是本地文件，别给它同源脚本权限
-              sandbox={kind === 'html' ? '' : undefined}
-              className={
-                full
-                  ? 'h-full w-full border-0 bg-surface'
-                  : 'h-[min(70vh,46rem)] w-full rounded-control border border-line bg-surface'
-              }
-            />
-          </div>
-        ) : isDocContent || kind === 'csv' ? (
-          <div
-            className={
-              full
-                ? 'min-h-0 flex-1 overflow-auto'
-                : 'min-h-0 flex-1 overflow-auto px-3 py-3 sm:px-6 sm:py-5'
-            }
-          >
-            <article
-              data-testid="preview-doc"
-              className={`prose-docx doc-paper ${isTable ? 'doc-paper--table' : ''} ${
-                full ? 'doc-paper--full' : ''
-              }`}
-              // 两种来源都是服务端/本地解析器产出且已清洗过脚本与事件属性
-              dangerouslySetInnerHTML={{
-                __html:
-                  kind === 'docx' || kind === 'xlsx'
-                    ? html
-                    : kind === 'md'
-                      ? renderMarkdown(text)
-                      : kind === 'csv'
-                        ? renderCsv(text) || renderTextDoc(text)
-                        : renderTextDoc(text),
-              }}
-            />
-          </div>
-        ) : (
-          <PreviewNotice
-            icon={IconFile}
-            title="这个类型还不能内嵌预览"
-            body={message || '可以用系统程序打开，或者下载到本机查看。'}
-            actions={
-              <>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => void openWithSystem()}
-                  loading={opening}
-                  leading={<IconFolder size={12} />}
-                >
-                  用系统程序打开
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => void download()}
-                  leading={<IconExternal size={12} />}
-                >
-                  下载
-                </Button>
-              </>
-            }
-          />
-        )}
-      </div>
+      <ArtifactPreviewContent artifact={artifact} preview={preview} full={full} />
     </Modal>
   );
 }

@@ -9,6 +9,7 @@ import {
   promptInstall,
   subscribeInstall,
 } from '../../../shared/lib/desktop';
+import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes, timeAgo } from '../../../shared/lib/format';
 import { copyText } from '../../../shared/lib/share';
 import {
@@ -103,11 +104,37 @@ export function DesktopAppCard() {
     }
   };
 
-  /** 保存安装包到本机（后端复制并记下路径）；没后端能力时退回打开下载链接。 */
+  /** 保存安装包到本机（后端复制并记下路径）；没后端能力时退回下载链接。 */
   const download = async () => {
     setError(null);
     if (!canDeliver) {
-      if (packageUrl) window.open(packageUrl, '_blank', 'noopener,noreferrer');
+      if (!packageUrl) return;
+      // 同源受保护地址（例如反向代理到 /api/...）要走带 X-API-Token 的 fetch；
+      // 只有真正的外部静态包地址才允许 window.open。
+      let sameOrigin = packageUrl.startsWith('/') && !packageUrl.startsWith('//');
+      try {
+        sameOrigin =
+          sameOrigin || new URL(packageUrl, window.location.origin).origin === window.location.origin;
+      } catch {
+        // 非法 URL 交给下面按外链处理
+      }
+      if (!sameOrigin) {
+        window.open(packageUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+      setBusy('download');
+      try {
+        const fallbackName =
+          pkg?.filename ||
+          decodeURIComponent(packageUrl.split('/').pop()?.split('?')[0] || '') ||
+          'OfficeAgent-Setup';
+        await saveRemoteFile(packageUrl, fallbackName);
+        toast.show('安装包已开始下载', { tone: 'ok' });
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setBusy(null);
+      }
       return;
     }
     setBusy('download');
