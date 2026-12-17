@@ -13,6 +13,7 @@ import { fetchRemoteFile } from '../../shared/lib/download';
 import { useUiScale } from '../../shared/lib/theme';
 import {
   MAX_UPLOAD_BYTES,
+  PREVIEW_REST_WIDTH,
   artifactsApi,
   readPreviewWidth,
   writePreviewWidth,
@@ -30,6 +31,7 @@ import { EmptyState } from './components/EmptyState';
 import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
+import { usePanelSlide } from './use-panel-slide';
 import { useWorkbench } from './state/useWorkbench';
 import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { DocStyle } from '../../shared/config/doc-style';
@@ -320,6 +322,13 @@ export function WorkbenchPage() {
     previewWidth,
     Math.max(440, Math.floor(logicalViewport - leftRailLogical - 54 - 430)),
   );
+  const panelTargetWidth = panelPreviewOpen ? previewPanelWidth : PREVIEW_REST_WIDTH;
+  const panelSlideState = usePanelSlide({
+    targetWidth: panelTargetWidth,
+    active: rightOpen && isDesktop,
+    layoutKey: `${viewportWidth}:${viewScale.toFixed(3)}`,
+  });
+  const { asideRef: panelAsideRef, slide: panelSlide } = panelSlideState;
 
   const rightPanel = (
     <RightPanel
@@ -353,7 +362,11 @@ export function WorkbenchPage() {
        独立窗口里：窗口按钮浮在右上角，面板不再整体往下挪（上一版在这里加
        标题栏高度 + 10px，标题栏下面就空出一条，左栏顶部像悬在半空），改成
        四边一样的 10px，把按钮那一条交给各面板内部的 `.window-inset-top`。 */
-    <div className="oa-canvas wb-canvas h-dvh overflow-hidden" data-testid="workbench-viewport">
+    <div
+      className="oa-canvas wb-canvas h-dvh overflow-hidden"
+      data-testid="workbench-viewport"
+      data-panel-sliding={panelSlide ? 'true' : undefined}
+    >
       {/* 布板先按 1/scale 放大、再缩回 scale：视觉上始终铺满窗口，
           任何分辨率都不会露出画布外的灰边。 */}
       <div
@@ -367,7 +380,7 @@ export function WorkbenchPage() {
       >
         <div
           data-testid="workbench-shell"
-          className="oa-canvas wb-shell flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
+          className="oa-canvas wb-shell relative flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
         >
           <div
             className="hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:flex"
@@ -568,11 +581,21 @@ export function WorkbenchPage() {
           </div>
 
           {rightOpen && isDesktop ? (
+            /*
+             * R63：右栏始终留在 flex 流里，动画期间由 usePanelSlide 逐帧直接改这里的
+             * width；主对话是 flex-1 兄弟节点，在同一帧跟着变宽/变窄，两者边界始终贴合，
+             * 不再有覆盖层遮挡、结束后再跳一下的问题。
+             */
             <aside
-              className="oa-panel wb-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel transition-[width] duration-200 ease-out lg:flex"
-              style={panelPreviewOpen ? { width: `${previewPanelWidth}px` } : undefined}
+              key="panel-aside"
+              ref={panelAsideRef}
+              data-panel-sliding={panelSlide ? 'true' : undefined}
+              className="oa-panel wb-panel window-inset-top content-in hidden shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex"
+              style={{ width: `${panelSlide ? panelSlide.startWidth : panelTargetWidth}px` }}
             >
-              {rightPanel}
+              {/* 不写固定宽度、不做 scaleX：顶栏/加载态/正文/列表随右栏真实宽度逐帧流式重排，
+                  和主对话在同一帧布局里一起伸缩，没有裁切、拉伸或落位二次跳动。 */}
+              <div className="flex h-full min-w-0 flex-col">{rightPanel}</div>
             </aside>
           ) : null}
 

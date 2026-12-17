@@ -13,6 +13,13 @@ export const PREVIEW_WIDTH_OPTIONS: ReadonlyArray<{
 export const PREVIEW_WIDTH_STORAGE_KEY = 'oa.previewWidth';
 export const DEFAULT_PREVIEW_WIDTH: PreviewPanelWidth = 560;
 
+/** 右栏未进入预览时的默认宽度（逻辑 px），与 w-panel 的 288px 一致。 */
+export const PREVIEW_REST_WIDTH = 288;
+/** 右栏展开/缩回与三档宽度切换的统一动效时长（毫秒）。 */
+export const PREVIEW_SLIDE_MS = 320;
+/** 标准缓动：轻起步 → 中段顺滑加速 → 末尾柔和收住，避免前段猛冲后段拖着走。 */
+export const PREVIEW_SLIDE_EASING = 'cubic-bezier(0.4, 0, 0.2, 1)';
+
 /** 读用户上次选定的展开宽度；存储不可用或值非法时回到默认 560。 */
 export function readPreviewWidth(): PreviewPanelWidth {
   try {

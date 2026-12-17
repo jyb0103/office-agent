@@ -2635,7 +2635,26 @@ html.dark {
   background: var(--oa-wb-panel-bg);
   border-color: var(--oa-wb-panel-border);
   box-shadow: var(--oa-wb-panel-shadow);
-  backdrop-filter: blur(24px) saturate(140%);
+  /* R62：显式关掉 .oa-panel 继承下来的 backdrop-filter(blur 22px)。
+     上一次只删掉了本规则里的 backdrop-filter，但 .oa-panel 的模糊仍然生效；
+     毛玻璃几乎看不出差别，但整页 scale 下右栏抽拉时每帧重采样极贵，必须置 none。 */
+  backdrop-filter: none;
+}
+/* R63：右栏抽拉改为流式改真实宽度（usePanelSlide 逐帧写 width），
+   主对话 flex-1 在同一帧同步伸缩；不再需要覆盖层定位与 scaleX，相关规则已删除。 */
+/* R64：抽拉期间只做三件事给绘制减负，让真实帧率顶到 60fps：
+   1) 左栏 22px 背景模糊在整页 1.35 缩放下每帧都会被重新光栅化，抽拉期间临时关掉；
+   2) 主对话/右栏的大圆角投影逐帧重绘成本高，抽拉期间临时去掉（落位后立即恢复）；
+   3) 把主对话与右栏各自提成合成层，宽度变化只重绘这两块，不再连带整页。 */
+.wb-canvas[data-panel-sliding='true'] .wb-rail,
+.wb-canvas[data-panel-sliding='true'] .wb-rail * {
+  backdrop-filter: none !important;
+}
+.wb-canvas[data-panel-sliding='true'] main.wb-panel,
+.wb-canvas[data-panel-sliding='true'] aside.wb-panel {
+  box-shadow: none !important;
+  will-change: transform;
+  transform: translateZ(0);
 }
 .wb-canvas .wb-panel::before {
   content: '';

@@ -1,6 +1,6 @@
-"""SQLAlchemy 2.0 ORM：9 张表
+"""SQLAlchemy 2.0 ORM：11 张表
 （threads / messages / runs / run_events / approvals / artifacts / settings /
-model_configs / model_calls）。
+model_configs / model_calls / users / auth_sessions）。
 
 时间统一存 ISO-8601 字符串（兼容 v0.1 现有 SQLite 数据，也便于 PG 迁移）。
 扩展字段统一用 JSON 列（SQLite 存 TEXT，PG 存 JSONB）。
@@ -142,6 +142,39 @@ class SettingModel(Base):
     value_json: Mapped[Any] = mapped_column(JSON, nullable=False, default=dict)
     is_secret: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     updated_at: Mapped[str] = mapped_column(String(40), nullable=False)
+
+
+class UserModel(Base):
+    """登录账号：password_hash 存 Argon2 PHC 字符串（自带随机盐），绝不存明文。"""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    last_login_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # 历史遗留列（0007）：旧版一次性恢复码的哈希，新版直接重置账号密码，恒为 NULL。
+    recovery_code_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+
+class AuthSessionModel(Base):
+    """服务端会话：cookie 里只有随机会话 id，过期/撤销状态在这里说了算。"""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    expires_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    last_seen_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    revoked_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+    __table_args__ = (
+        Index("ix_auth_sessions_user", "user_id"),
+        Index("ix_auth_sessions_expires", "expires_at"),
+    )
 
 
 class ModelConfigModel(Base):

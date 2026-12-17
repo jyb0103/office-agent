@@ -6,16 +6,20 @@ from .message_repo import SqlMessageRepository
 from .model_config_repo import SqlModelConfigRepository
 from .run_event_repo import SqlRunEventRepository
 from .run_repo import SqlRunRepository
+from .session_repo import SqlAuthSessionRepository
 from .settings_repo import SqlSettingsRepository
 from .thread_repo import SqlThreadRepository
+from .user_repo import SqlUserRepository
 
 __all__ = [
     "SqlApprovalRepository",
     "SqlArtifactRepository",
+    "SqlAuthSessionRepository",
     "SqlMessageRepository",
     "SqlModelConfigRepository",
     "SqlRunEventRepository",
     "SqlRunRepository",
     "SqlSettingsRepository",
     "SqlThreadRepository",
+    "SqlUserRepository",
 ]

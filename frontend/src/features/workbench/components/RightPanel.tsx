@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import {
@@ -133,7 +133,9 @@ export function RightPanel({
   };
   const toast = useToast();
 
-  useEffect(() => {
+  /* 用 useLayoutEffect：预览开关在绘制前就通知父级，右栏首帧即可从旧宽度开始补间，
+     不会先以 288px 挤一帧再突然拉伸。 */
+  useLayoutEffect(() => {
     onPreviewOpenChange?.(previewing !== null);
   }, [previewing, onPreviewOpenChange]);
 

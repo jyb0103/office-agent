@@ -27,6 +27,151 @@
         }
       }
     },
+    "/api/v1/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "读取登录状态",
+        "operationId": "auth_status_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/setup": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "首次创建管理员账号",
+        "operationId": "setup_api_v1_auth_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthSetupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/reset": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "忘记密码：直接重置账号与密码",
+        "description": "本机自助重置：不收旧密码/验证码/恢复码，也不签发会话。",
+        "operationId": "reset_api_v1_auth_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthResetOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "账号密码登录",
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthLoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthLoginOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/threads": {
       "post": {
         "tags": [
@@ -88,7 +233,7 @@
         "tags": [
           "threads"
         ],
-        "summary": "会话列表（搜索 + 分页，置顶优先）",
+        "summary": "会话列表（搜索 + 分页；all=true 时一次返回全量，置顶优先）",
         "operationId": "list_threads_api_v1_threads_get",
         "parameters": [
           {
@@ -131,6 +276,18 @@
               "default": 20,
               "title": "Page Size"
             }
+          },
+          {
+            "name": "all",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "一次返回全部会话（左栏不再分页）；为 true 时忽略 page/page_size",
+              "default": false,
+              "title": "All"
+            },
+            "description": "一次返回全部会话（左栏不再分页）；为 true 时忽略 page/page_size"
           }
         ],
         "responses": {
@@ -550,6 +707,46 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/dictation": {
+      "post": {
+        "tags": [
+          "dictation"
+        ],
+        "summary": "录音转文字（本地 faster-whisper）",
+        "operationId": "dictation_api_v1_dictation_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_dictation_api_v1_dictation_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictationOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "音频超过 25MB"
+          },
+          "422": {
+            "description": "空音频 / 时长超限 / 解码失败 / 没听清"
+          },
+          "503": {
+            "description": "听写被关闭或组件不可用"
           }
         }
       }
@@ -1521,6 +1718,53 @@
         }
       }
     },
+    "/api/v1/artifacts/{artifact_id}/thumbnail": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "summary": "视频封面（抽第 1 帧，磁盘缓存）",
+        "description": "右栏媒体格用它当封面。\n\n抽帧是同步阻塞（起 ffmpeg 进程），放线程池：一个 4K 视频解码一帧要几百毫秒，\n在事件循环里做会把 SSE 心跳一起卡住。",
+        "operationId": "artifact_thumbnail_api_v1_artifacts__artifact_id__thumbnail_get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "该产物不是视频"
+          },
+          "404": {
+            "description": "文件或 ffmpeg 不可用"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/artifacts/{artifact_id}/preview": {
       "get": {
         "tags": [
@@ -2149,6 +2393,119 @@
         }
       }
     },
+    "/api/v1/skills/catalog/{slug}/detail": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "技能库条目详情（元信息 + 正文）",
+        "operationId": "skill_catalog_detail_api_v1_skills_catalog__slug__detail_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetailOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "技能库里没有这个技能"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/{skill_id}/detail": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "已安装技能详情（元信息 + 正文）",
+        "operationId": "skill_detail_api_v1_skills__skill_id__detail_get",
+        "parameters": [
+          {
+            "name": "skill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Skill Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDetailOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "技能不存在"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/audit": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "逐个技能过准入闸门：结构 / 调用条件 / 能力边界 / 验收标准 / 质量分",
+        "operationId": "audit_skills_api_v1_skills_audit_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Audit Skills Api V1 Skills Audit Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/skills/{skill_id}": {
       "patch": {
         "tags": [
@@ -2337,6 +2694,174 @@
         }
       }
     },
+    "/api/v1/skills/trash": {
+      "get": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "技能回收站：被删除、仍可恢复的技能目录",
+        "operationId": "list_skill_trash_api_v1_skills_trash_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Skill Trash Api V1 Skills Trash Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/trash/{entry_id}/restore": {
+      "post": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "从技能回收站恢复（目标同名时拒绝覆盖）",
+        "operationId": "restore_skill_trash_api_v1_skills_trash__entry_id__restore_post",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Restore Skill Trash Api V1 Skills Trash  Entry Id  Restore Post"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "回收站里没有该技能"
+          },
+          "409": {
+            "description": "同名技能已存在"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/trash/{entry_id}": {
+      "delete": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "彻底删除技能回收站条目（不可恢复）",
+        "operationId": "purge_skill_trash_api_v1_skills_trash__entry_id__delete",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Entry Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Purge Skill Trash Api V1 Skills Trash  Entry Id  Delete"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "回收站里没有该技能"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/skills/github": {
+      "post": {
+        "tags": [
+          "skills"
+        ],
+        "summary": "从 GitHub 仓库导入开源技能（先过准入审查再落盘）",
+        "description": "把 GitHub 上的开源 Agent Skill 拉进来。\n\n技能正文会进运行时提示词，等于让外部作者的话对 agent 发号施令，\n所以**先审查后入库**：审查结论里带出具体意见（危险指令、越权话术、\n保留名、正文体量），由人决定要不要留。",
+        "operationId": "import_skill_from_github_api_v1_skills_github_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillGithubImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillGithubImportOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "仓库地址不合法"
+          },
+          "404": {
+            "description": "仓库里没有 SKILL.md，或没有指定的技能"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/prompt-packs": {
       "get": {
         "tags": [
@@ -2353,6 +2878,49 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response List Prompt Packs Api V1 Prompt Packs Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/icon": {
+      "get": {
+        "tags": [
+          "sites"
+        ],
+        "summary": "Site Icon",
+        "description": "返回某站点的图标字节；抓不到就 404，前端据此回退字母徽标。\n\n刻意不做重定向、不暴露原始抓取地址：请求只在本机接口上发生，\n不会把用户的 IP 交给每一条检索结果的站点。",
+        "operationId": "site_icon_api_v1_sites_icon_get",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 253,
+              "title": "Host"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2429,6 +2997,36 @@
               "default": "",
               "title": "Collection"
             }
+          },
+          {
+            "name": "doc_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Doc Type"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Lang"
+            }
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Template"
+            }
           }
         ],
         "responses": {
@@ -2469,6 +3067,30 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/KnowledgeStatsOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/cnki-profile": {
+      "get": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知网学位论文风格画像",
+        "description": "论文格式/翻译/修改共用的规则画像；只读，更新走 backend/scripts/update_cnki_corpus.py。",
+        "operationId": "cnki_profile_api_v1_knowledge_cnki_profile_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Cnki Profile Api V1 Knowledge Cnki Profile Get"
                 }
               }
             }
@@ -2705,6 +3327,36 @@
               "default": "",
               "title": "Collection"
             }
+          },
+          {
+            "name": "doc_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Doc Type"
+            }
+          },
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Lang"
+            }
+          },
+          {
+            "name": "template",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Template"
+            }
           }
         ],
         "responses": {
@@ -2714,6 +3366,130 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/KnowledgeFindOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/retrieve": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "检索并生成知识简报",
+        "operationId": "retrieve_api_v1_knowledge_retrieve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeRetrieveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeRetrieveOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/cite/verify": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "核对引用",
+        "operationId": "cite_verify_api_v1_knowledge_cite_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeCiteVerifyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeCiteVerifyOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/knowledge/review": {
+      "post": {
+        "tags": [
+          "knowledge"
+        ],
+        "summary": "知识包准入审查",
+        "description": "给准备入库的知识包做准入审查。\n\n门禁跟「发送门禁」同一思路：判定发生在入库之前，不通过就不许进。\n这里只做判定、不写盘——写盘走 ``scripts/ingest_knowledge_packs.py``，\n那一侧同样会调这套规则，两边不会出现「接口说合格、脚本说不合格」。\n\n只判定不写盘，所以前端可以随时拿现有知识包问一遍「这份还合不合格」，\n页面上的准入标记才是真的过了审，而不是前端自己写死的。",
+        "operationId": "review_api_v1_knowledge_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnowledgeReviewBatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KnowledgeReviewOut"
                 }
               }
             }
@@ -3309,12 +4085,53 @@
         }
       }
     },
+    "/api/v1/download/desktop/info": {
+      "get": {
+        "tags": [
+          "download"
+        ],
+        "summary": "桌面端安装包：能不能下、多大、什么版本",
+        "operationId": "download_info_api_v1_download_desktop_info_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadInfoOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/download/desktop": {
+      "get": {
+        "tags": [
+          "download"
+        ],
+        "summary": "下载桌面端安装包（公开；只交付服务端认的那一个文件）",
+        "operationId": "download_desktop_api_v1_download_desktop_get",
+        "responses": {
+          "200": {
+            "description": "安装包本体",
+            "content": {
+              "application/octet-stream": {}
+            }
+          },
+          "404": {
+            "description": "服务端没有可交付的安装包"
+          }
+        }
+      }
+    },
     "/api/v1/tools": {
       "get": {
         "tags": [
           "extensions"
         ],
-        "summary": "已注册工具（含 JSON Schema）",
+        "summary": "已注册工具（含 JSON Schema 与启用状态）",
         "operationId": "list_tools_api_v1_tools_get",
         "responses": {
           "200": {
@@ -3323,6 +4140,58 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ToolListOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tools/{tool_name}": {
+      "patch": {
+        "tags": [
+          "extensions"
+        ],
+        "summary": "启用 / 停用单个工具（插件开关按组调它）",
+        "operationId": "patch_tool_api_v1_tools__tool_name__patch",
+        "parameters": [
+          {
+            "name": "tool_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tool Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToolPatchIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolPatchOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -3609,10 +4478,306 @@
           }
         }
       }
+    },
+    "/api/v1/account/me": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "当前用户资料",
+        "operationId": "get_account_api_v1_account_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfileOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/profile": {
+      "patch": {
+        "tags": [
+          "account"
+        ],
+        "summary": "修改显示名",
+        "operationId": "rename_account_api_v1_account_profile_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRenameIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountProfileOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/logout": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "退出登录",
+        "operationId": "logout_api_v1_account_logout_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLogoutOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/update/check": {
+      "get": {
+        "tags": [
+          "update"
+        ],
+        "summary": "检查前端是否有新构建",
+        "operationId": "check_update_api_v1_update_check_get",
+        "parameters": [
+          {
+            "name": "current_build",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "页面当前加载的构建号（assets/index-<hash>.js 里的 hash）；开发态可留空",
+              "default": "",
+              "title": "Current Build"
+            },
+            "description": "页面当前加载的构建号（assets/index-<hash>.js 里的 hash）；开发态可留空"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateCheckOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/code/run": {
+      "post": {
+        "tags": [
+          "code"
+        ],
+        "summary": "运行对话里的一段 Python 代码",
+        "operationId": "run_code_api_v1_code_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCodeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AccountLogoutOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "auth_mode": {
+            "type": "string",
+            "title": "Auth Mode",
+            "description": "local：本机免登录（退出是空操作）；account：账号体系"
+          },
+          "signed_in": {
+            "type": "boolean",
+            "title": "Signed In",
+            "description": "退出后的登录态；local 模式仍为 true"
+          },
+          "next": {
+            "type": "string",
+            "title": "Next",
+            "description": "退出后应跳转的地址；没有登录页时为空串",
+            "default": ""
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "给用户看的一句说明（前端直接 toast）"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "ok",
+          "auth_mode",
+          "signed_in",
+          "message"
+        ],
+        "title": "AccountLogoutOut"
+      },
+      "AccountProfileOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "description": "界面显示名（可改，存本机设置表）"
+          },
+          "initial": {
+            "type": "string",
+            "title": "Initial",
+            "description": "头像首字（取显示名第一个字）"
+          },
+          "workspace": {
+            "type": "string",
+            "title": "Workspace",
+            "description": "工作区名；本机部署固定为「本地工作区」"
+          },
+          "plan": {
+            "type": "string",
+            "title": "Plan",
+            "description": "版本档位，如「本地体验版」"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "应用版本，带 V 前缀，与 /health 同源"
+          },
+          "auth_mode": {
+            "type": "string",
+            "title": "Auth Mode",
+            "description": "local：本机免登录；account：账号体系（待接入）"
+          },
+          "signed_in": {
+            "type": "boolean",
+            "title": "Signed In",
+            "description": "是否处于登录态；local 模式恒 true"
+          },
+          "editable": {
+            "type": "boolean",
+            "title": "Editable",
+            "description": "名称是否可改（将来只读账号会返回 false）"
+          },
+          "name_max_chars": {
+            "type": "integer",
+            "title": "Name Max Chars",
+            "description": "名称长度上限"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "display_name",
+          "initial",
+          "workspace",
+          "plan",
+          "version",
+          "auth_mode",
+          "signed_in",
+          "editable",
+          "name_max_chars"
+        ],
+        "title": "AccountProfileOut",
+        "description": "左栏底部身份卡的数据源：一次拿全，前端不再拼静态常量。"
+      },
+      "AccountRenameIn": {
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Display Name",
+            "description": "新名称：首尾空白会被去掉，换行与连续空格压成单个空格"
+          }
+        },
+        "type": "object",
+        "required": [
+          "display_name"
+        ],
+        "title": "AccountRenameIn"
+      },
       "ApprovalDecisionOut": {
         "properties": {
           "trace_id": {
@@ -4398,10 +5563,200 @@
         ],
         "title": "AuditRunOut"
       },
+      "AuthLoginIn": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 8,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "AuthLoginIn"
+      },
+      "AuthLoginOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "ok",
+          "username",
+          "display_name"
+        ],
+        "title": "AuthLoginOut"
+      },
+      "AuthResetIn": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 3,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 8,
+            "title": "Password"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Display Name",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "AuthResetIn",
+        "description": "忘记密码时直接重置：填新账号与新密码，不要求旧凭据。"
+      },
+      "AuthResetOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "ok",
+          "username"
+        ],
+        "title": "AuthResetOut"
+      },
+      "AuthSetupIn": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 3,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password"
+          },
+          "display_name": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Display Name",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "AuthSetupIn"
+      },
+      "AuthStatusOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "authenticated": {
+            "type": "boolean",
+            "title": "Authenticated"
+          },
+          "auth_required": {
+            "type": "boolean",
+            "title": "Auth Required"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "default": ""
+          },
+          "bootstrap_available": {
+            "type": "boolean",
+            "title": "Bootstrap Available",
+            "default": false
+          },
+          "next": {
+            "type": "string",
+            "title": "Next",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "authenticated",
+          "auth_required"
+        ],
+        "title": "AuthStatusOut"
+      },
+      "Body_dictation_api_v1_dictation_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "webm/opus、wav、mp3 均可，建议 16kHz 单声道"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_dictation_api_v1_dictation_post"
+      },
       "Body_import_skill_api_v1_skills_import_post": {
         "properties": {
           "file": {
             "type": "string",
+            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File"
           }
@@ -4418,6 +5773,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "format": "binary",
                 "contentMediaType": "application/octet-stream"
               },
               {
@@ -4431,6 +5787,7 @@
               {
                 "items": {
                   "type": "string",
+                  "format": "binary",
                   "contentMediaType": "application/octet-stream"
                 },
                 "type": "array"
@@ -4487,8 +5844,26 @@
           "badge": {
             "type": "string",
             "title": "Badge",
-            "description": "角标文案（必备精选 / 新功能推荐），空串表示没有",
+            "description": "角标文案（必备精选 / 新功能推荐 / 开源），空串表示没有",
             "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "来源（开源仓库），外部技能才有",
+            "default": ""
+          },
+          "license": {
+            "type": "string",
+            "title": "License",
+            "description": "许可证（Apache-2.0 等），外部技能才有",
+            "default": ""
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars",
+            "description": "上游仓库星标；0 表示没有统计",
+            "default": 0
           },
           "content_chars": {
             "type": "integer",
@@ -4774,6 +6149,106 @@
         ],
         "title": "DesktopSavedOut",
         "description": "一次成功保存的记录（读取时现算文件是否还在）。"
+      },
+      "DictationOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "转写后的纯文本（中文按字连接，不带时间戳）"
+          },
+          "meta": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Meta",
+            "description": "模型/设备/耗时等，给界面写提示用"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "text"
+        ],
+        "title": "DictationOut",
+        "description": "听写回执：直接给回填输入框的纯文本，meta 只用于提示「用了哪一档、多久」。"
+      },
+      "DownloadInfoOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "服务端有没有可直接下载的安装包"
+          },
+          "platform": {
+            "type": "string",
+            "title": "Platform",
+            "description": "windows / macos / linux"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "下载时的文件名"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "description": "字节数；没有包时为 0"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version",
+            "description": "后端版本，按钮上跟包一起显示"
+          },
+          "sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sha256",
+            "description": "包内容的 sha256，可用于校验；算不出来为 null"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "下载地址（相对路径，前端可直接挂到链接上）"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "available=false 的原因，给人看的一句话"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "available",
+          "platform",
+          "filename",
+          "size",
+          "version",
+          "url"
+        ],
+        "title": "DownloadInfoOut",
+        "description": "展示页在按钮上要显示的信息；`available=false` 时按钮置灰并说明原因。"
       },
       "ErrorDetail": {
         "properties": {
@@ -5245,6 +6720,154 @@
         ],
         "title": "HealthOut"
       },
+      "KnowledgeCitationOut": {
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "title": "Ref Id",
+            "default": ""
+          },
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id",
+            "default": ""
+          },
+          "doc_id": {
+            "type": "string",
+            "title": "Doc Id",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "section": {
+            "type": "string",
+            "title": "Section",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "citation": {
+            "type": "string",
+            "title": "Citation",
+            "default": ""
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "default": 0.0
+          },
+          "query": {
+            "type": "string",
+            "title": "Query",
+            "default": ""
+          },
+          "quote": {
+            "type": "string",
+            "title": "Quote",
+            "default": ""
+          },
+          "verified": {
+            "type": "boolean",
+            "title": "Verified",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeCitationOut"
+      },
+      "KnowledgeCiteDetailOut": {
+        "properties": {
+          "ref_id": {
+            "type": "string",
+            "title": "Ref Id",
+            "default": ""
+          },
+          "chunk_id": {
+            "type": "string",
+            "title": "Chunk Id",
+            "default": ""
+          },
+          "found": {
+            "type": "boolean",
+            "title": "Found",
+            "default": false
+          },
+          "quote_found": {
+            "type": "boolean",
+            "title": "Quote Found",
+            "default": false
+          },
+          "valid": {
+            "type": "boolean",
+            "title": "Valid",
+            "default": false
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "section": {
+            "type": "string",
+            "title": "Section",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeCiteDetailOut"
+      },
+      "KnowledgeCiteVerifyIn": {
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCitationOut"
+            },
+            "type": "array",
+            "title": "Citations"
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeCiteVerifyIn"
+      },
+      "KnowledgeCiteVerifyOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "valid": {
+            "type": "integer",
+            "title": "Valid",
+            "default": 0
+          },
+          "invalid": {
+            "type": "integer",
+            "title": "Invalid",
+            "default": 0
+          },
+          "coverage": {
+            "type": "number",
+            "title": "Coverage",
+            "default": 0.0
+          },
+          "details": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCiteDetailOut"
+            },
+            "type": "array",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeCiteVerifyOut"
+      },
       "KnowledgeCollectionOut": {
         "properties": {
           "name": {
@@ -5282,9 +6905,24 @@
             "type": "string",
             "title": "Title"
           },
+          "readable_title": {
+            "type": "string",
+            "title": "Readable Title",
+            "default": ""
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
           "kind": {
             "type": "string",
             "title": "Kind"
+          },
+          "kind_label": {
+            "type": "string",
+            "title": "Kind Label",
+            "default": ""
           },
           "tags": {
             "items": {
@@ -5297,6 +6935,21 @@
             "type": "string",
             "title": "Collection",
             "default": "project"
+          },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type",
+            "default": ""
+          },
+          "lang": {
+            "type": "string",
+            "title": "Lang",
+            "default": ""
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": ""
           },
           "updated_at": {
             "type": "string",
@@ -5371,6 +7024,26 @@
             "type": "string",
             "title": "Collection",
             "default": "project"
+          },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type",
+            "default": ""
+          },
+          "lang": {
+            "type": "string",
+            "title": "Lang",
+            "default": ""
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": ""
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
           },
           "score": {
             "type": "number",
@@ -5492,6 +7165,26 @@
             "title": "Collection",
             "default": "project"
           },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type",
+            "default": ""
+          },
+          "lang": {
+            "type": "string",
+            "title": "Lang",
+            "default": ""
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": ""
+          },
+          "metadata": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Metadata"
+          },
           "score": {
             "type": "number",
             "title": "Score"
@@ -5609,6 +7302,21 @@
             "title": "Collection",
             "default": "project"
           },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type",
+            "default": ""
+          },
+          "lang": {
+            "type": "string",
+            "title": "Lang",
+            "default": ""
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": ""
+          },
           "version": {
             "type": "string",
             "title": "Version",
@@ -5689,6 +7397,284 @@
         ],
         "title": "KnowledgeOutlineSectionOut"
       },
+      "KnowledgeRetrieveIn": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Query"
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "default": 5
+          },
+          "collection": {
+            "type": "string",
+            "title": "Collection",
+            "default": ""
+          },
+          "doc_type": {
+            "type": "string",
+            "title": "Doc Type",
+            "default": ""
+          },
+          "lang": {
+            "type": "string",
+            "title": "Lang",
+            "default": ""
+          },
+          "template": {
+            "type": "string",
+            "title": "Template",
+            "default": ""
+          },
+          "purpose": {
+            "type": "string",
+            "title": "Purpose",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "KnowledgeRetrieveIn"
+      },
+      "KnowledgeRetrieveOut": {
+        "properties": {
+          "hits": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeHitOut"
+            },
+            "type": "array",
+            "title": "Hits"
+          },
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeCitationOut"
+            },
+            "type": "array",
+            "title": "Citations"
+          },
+          "passages": {
+            "type": "string",
+            "title": "Passages",
+            "default": ""
+          },
+          "level": {
+            "type": "string",
+            "title": "Level",
+            "default": "none"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Queries"
+          },
+          "took_ms": {
+            "type": "number",
+            "title": "Took Ms",
+            "default": 0.0
+          },
+          "total_blocks": {
+            "type": "integer",
+            "title": "Total Blocks",
+            "default": 0
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeRetrieveOut"
+      },
+      "KnowledgeReviewBatchIn": {
+        "properties": {
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeReviewIn"
+            },
+            "type": "array",
+            "maxItems": 400,
+            "title": "Packs"
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeReviewBatchIn",
+        "description": "一次审一批。\n\n页面上每张卡片都要显示自己的准入结论，如果一个包发一次请求，\n打开一次知识库就是几十个来回；一次审完整库才不至于卡住列表。"
+      },
+      "KnowledgeReviewIn": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "audience": {
+            "type": "string",
+            "title": "Audience",
+            "default": ""
+          },
+          "updatedAt": {
+            "type": "string",
+            "title": "Updatedat",
+            "default": ""
+          },
+          "readMinutes": {
+            "type": "integer",
+            "title": "Readminutes",
+            "default": 0
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "sections": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sections"
+          },
+          "sources": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "resources": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Resources"
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeReviewIn",
+        "description": "待审的知识包，形状与前端 KnowledgePack 一致。"
+      },
+      "KnowledgeReviewIssueOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity",
+            "default": "fail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "KnowledgeReviewIssueOut"
+      },
+      "KnowledgeReviewItemOut": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "pack_id": {
+            "type": "string",
+            "title": "Pack Id",
+            "default": ""
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeReviewIssueOut"
+            },
+            "type": "array",
+            "title": "Issues"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "verdict",
+          "passed"
+        ],
+        "title": "KnowledgeReviewItemOut"
+      },
+      "KnowledgeReviewOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total",
+            "default": 0
+          },
+          "passed": {
+            "type": "integer",
+            "title": "Passed",
+            "default": 0
+          },
+          "warned": {
+            "type": "integer",
+            "title": "Warned",
+            "default": 0
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed",
+            "default": 0
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KnowledgeReviewItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "KnowledgeReviewOut"
+      },
       "KnowledgeSearchOut": {
         "properties": {
           "hits": {
@@ -5756,6 +7742,27 @@
             },
             "type": "array",
             "title": "Collections"
+          },
+          "doc_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Doc Types"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Languages"
+          },
+          "templates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Templates"
           },
           "tags": {
             "items": {
@@ -6550,6 +8557,19 @@
             ],
             "title": "Output Format",
             "description": "期望的产物格式（docx | pdf | xlsx | pptx | txt），只作为改写提示，不改变产物"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id",
+            "description": "当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）"
           }
         },
         "type": "object",
@@ -6586,6 +8606,14 @@
             "title": "Note",
             "description": "给用户的一句说明（本地补全时解释为什么）",
             "default": ""
+          },
+          "additions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Additions",
+            "description": "这次补了哪些维度（输出格式 / 结构 / 篇幅 / 约束），用于在界面上说明改了什么"
           }
         },
         "type": "object",
@@ -6631,6 +8659,87 @@
           "idempotent"
         ],
         "title": "RunCancelOut"
+      },
+      "RunCodeIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 24,
+            "title": "Language",
+            "default": "python"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "RunCodeIn"
+      },
+      "RunCodeOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "stdout": {
+            "type": "string",
+            "title": "Stdout"
+          },
+          "stderr": {
+            "type": "string",
+            "title": "Stderr"
+          },
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms"
+          },
+          "timed_out": {
+            "type": "boolean",
+            "title": "Timed Out"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "interpreter": {
+            "type": "string",
+            "title": "Interpreter"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "ok",
+          "stdout",
+          "stderr",
+          "exit_code",
+          "duration_ms",
+          "timed_out",
+          "truncated",
+          "interpreter"
+        ],
+        "title": "RunCodeOut"
       },
       "RunEnvelope": {
         "properties": {
@@ -7342,6 +9451,100 @@
         ],
         "title": "SkillCatalogOut"
       },
+      "SkillDetailOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug",
+            "description": "技能目录名（技能库条目按它安装）",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "installed": {
+            "type": "boolean",
+            "title": "Installed",
+            "description": "是否已在 app/skills（技能库条目为 False）",
+            "default": true
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "icon": {
+            "type": "string",
+            "title": "Icon",
+            "default": ""
+          },
+          "badge": {
+            "type": "string",
+            "title": "Badge",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "license": {
+            "type": "string",
+            "title": "License",
+            "default": ""
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars",
+            "default": 0
+          },
+          "content_chars": {
+            "type": "integer",
+            "title": "Content Chars",
+            "default": 0
+          },
+          "content": {
+            "type": "string",
+            "title": "Content",
+            "description": "SKILL.md 正文（不含 frontmatter）",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "name"
+        ],
+        "title": "SkillDetailOut",
+        "description": "技能详情：列表里只带元信息，正文按需取——点「查看详细」才拉。"
+      },
       "SkillDraftIn": {
         "properties": {
           "idea": {
@@ -7419,6 +9622,177 @@
           "source"
         ],
         "title": "SkillDraftOut"
+      },
+      "SkillGithubImportIn": {
+        "properties": {
+          "repo": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 3,
+            "title": "Repo",
+            "description": "仓库地址，如 owner/repo、owner/repo@分支，或 GitHub 完整 URL"
+          },
+          "skill": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Skill",
+            "description": "只导入这一个技能（填技能目录名）；留空则导入仓库里全部技能",
+            "default": ""
+          },
+          "target": {
+            "type": "string",
+            "title": "Target",
+            "description": "catalog=进技能库（默认，要点了才生效）；installed=直接装上并启用",
+            "default": "catalog"
+          },
+          "install": {
+            "type": "boolean",
+            "title": "Install",
+            "description": "false 时只拉取并审查、不落盘，先看审查结论再决定",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "repo"
+        ],
+        "title": "SkillGithubImportIn",
+        "description": "从 GitHub 拉开源技能的请求。"
+      },
+      "SkillGithubImportOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "repo": {
+            "type": "string",
+            "title": "Repo"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "imported": {
+            "items": {
+              "$ref": "#/components/schemas/SkillGithubItemOut"
+            },
+            "type": "array",
+            "title": "Imported"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/SkillGithubItemOut"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "repo",
+          "target"
+        ],
+        "title": "SkillGithubImportOut"
+      },
+      "SkillGithubItemOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": ""
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug",
+            "default": ""
+          },
+          "verdict": {
+            "type": "string",
+            "title": "Verdict",
+            "description": "pass / warn / fail",
+            "default": "pass"
+          },
+          "passed": {
+            "type": "boolean",
+            "title": "Passed",
+            "default": true
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/SkillReviewIssueOut"
+            },
+            "type": "array",
+            "title": "Issues"
+          },
+          "content_chars": {
+            "type": "integer",
+            "title": "Content Chars",
+            "default": 0
+          },
+          "triggers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triggers"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": ""
+          },
+          "license": {
+            "type": "string",
+            "title": "License",
+            "default": ""
+          },
+          "installed": {
+            "type": "boolean",
+            "title": "Installed",
+            "default": false
+          },
+          "skipped": {
+            "type": "string",
+            "title": "Skipped",
+            "description": "没装上的原因",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Dependencies"
+          },
+          "missing_dependencies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Dependencies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SkillGithubItemOut"
       },
       "SkillInstallOut": {
         "properties": {
@@ -7522,8 +9896,26 @@
           "badge": {
             "type": "string",
             "title": "Badge",
-            "description": "角标文案（必备精选 / 新功能推荐），空串表示没有",
+            "description": "角标文案（必备精选 / 新功能推荐 / 开源），空串表示没有",
             "default": ""
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "来源（开源仓库），外部技能才有",
+            "default": ""
+          },
+          "license": {
+            "type": "string",
+            "title": "License",
+            "description": "许可证（Apache-2.0 等），外部技能才有",
+            "default": ""
+          },
+          "stars": {
+            "type": "integer",
+            "title": "Stars",
+            "description": "上游仓库星标；0 表示没有统计",
+            "default": 0
           },
           "content_chars": {
             "type": "integer",
@@ -7579,6 +9971,30 @@
           "prompt_chars"
         ],
         "title": "SkillPatchOut"
+      },
+      "SkillReviewIssueOut": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "severity": {
+            "type": "string",
+            "title": "Severity",
+            "description": "fail / warn",
+            "default": "warn"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "SkillReviewIssueOut"
       },
       "StorageBrowseMkdirIn": {
         "properties": {
@@ -7909,6 +10325,79 @@
         ],
         "title": "TemplateSectionOut"
       },
+      "ThinkingHistoryOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "step_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Index"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "kind",
+          "content",
+          "created_at"
+        ],
+        "title": "ThinkingHistoryOut",
+        "description": "历史思考：刷新/切会话后还原「深度思考 + 思路」两条通道。"
+      },
       "ThreadBulkDeleteIn": {
         "properties": {
           "thread_ids": {
@@ -8068,6 +10557,22 @@
             "type": "array",
             "title": "Uploads",
             "description": "本会话的素材文件"
+          },
+          "thinking": {
+            "items": {
+              "$ref": "#/components/schemas/ThinkingHistoryOut"
+            },
+            "type": "array",
+            "title": "Thinking",
+            "description": "按轮留存的深度思考原文与「思路」微输出"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolHistoryOut"
+            },
+            "type": "array",
+            "title": "Tools",
+            "description": "按轮留存的工具调用（含网页来源），刷新后仍能还原明细"
           },
           "trace_id": {
             "type": "string",
@@ -8232,6 +10737,99 @@
         "type": "object",
         "title": "ThreadUpdateIn"
       },
+      "ToolHistoryOut": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "skipped": {
+            "type": "boolean",
+            "title": "Skipped",
+            "default": false
+          },
+          "risk": {
+            "type": "string",
+            "title": "Risk",
+            "default": "low"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "default": ""
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms",
+            "default": 0
+          },
+          "input": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Input"
+          },
+          "output": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Output"
+          },
+          "artifact_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "tool",
+          "ok",
+          "created_at"
+        ],
+        "title": "ToolHistoryOut",
+        "description": "历史工具调用：刷新后还原工具明细与网页来源卡。\n\n只回传展示需要的字段；网页正文、代码输出这类大字段不进会话详情。"
+      },
       "ToolListOut": {
         "properties": {
           "trace_id": {
@@ -8271,6 +10869,12 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Schema"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "是否启用；停用后不会出现在给模型的工具清单里",
+            "default": true
           }
         },
         "type": "object",
@@ -8281,6 +10885,116 @@
           "schema"
         ],
         "title": "ToolOut"
+      },
+      "ToolPatchIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ToolPatchIn"
+      },
+      "ToolPatchOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "disabled": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Disabled",
+            "description": "当前所有被停用的工具名"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "name",
+          "enabled"
+        ],
+        "title": "ToolPatchOut"
+      },
+      "UpdateCheckOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "current_version": {
+            "type": "string",
+            "title": "Current Version",
+            "description": "后端版本（与 /health 同源）"
+          },
+          "latest_version": {
+            "type": "string",
+            "title": "Latest Version",
+            "description": "服务端版本；本机部署下与 current_version 相同"
+          },
+          "current_build": {
+            "type": "string",
+            "title": "Current Build",
+            "description": "前端报上来的构建号（截断到 8 位）；空串表示未提供"
+          },
+          "latest_build": {
+            "type": "string",
+            "title": "Latest Build",
+            "description": "服务端 dist 当前构建号（截断到 8 位）；空串表示没构建"
+          },
+          "has_update": {
+            "type": "boolean",
+            "title": "Has Update",
+            "description": "页面跑的构建是否落后于服务端 dist"
+          },
+          "checked_at": {
+            "type": "string",
+            "title": "Checked At"
+          },
+          "built_at": {
+            "type": "string",
+            "title": "Built At",
+            "description": "dist/index.html 的构建时间（本地时区）"
+          },
+          "notes": {
+            "type": "string",
+            "title": "Notes",
+            "description": "一句人话结论"
+          },
+          "reload_hint": {
+            "type": "string",
+            "title": "Reload Hint",
+            "description": "有更新时的刷新提示；无更新为空串"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "current_version",
+          "latest_version",
+          "current_build",
+          "latest_build",
+          "has_update",
+          "checked_at",
+          "built_at",
+          "notes",
+          "reload_hint"
+        ],
+        "title": "UpdateCheckOut"
       },
       "UploadItemOut": {
         "properties": {

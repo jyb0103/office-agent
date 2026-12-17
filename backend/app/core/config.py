@@ -161,6 +161,9 @@ class Settings(BaseSettings):
 
     # ---- HTTP ----
     allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # 局域网预览时额外放行的 Host（逗号分隔的 IP / 主机名）。留空 = 只认回环。
+    # 只扩白名单，不关守卫：Host 与写请求 Origin 校验照常生效。
+    allowed_hosts: str = ""
     max_upload_mb: int = 20
     # 录音 / 视频天然比文档大：20MB 的 mp3 只有二十来分钟，一段两小时的全员会
     # 上传直接被拒。这两类单独给一个上限，文档仍按 20MB 卡。
@@ -226,6 +229,25 @@ class Settings(BaseSettings):
     asr_proofread: bool = True
     # 单用户兜底鉴权：配置后所有业务接口需带 X-API-Token；留空 = 关闭（本地开发默认）
     api_token: str = ""
+
+    # ---- 账号密码登录 / 会话安全 ----
+    # 默认必须登录；只有在单元测试这种「测别的模块」场景才显式关掉。
+    auth_required: bool = True
+    # 全站强制 HTTPS：HTTP 请求 307 到 https，登录接口再做一次硬校验（双保险）。
+    https_only: bool = True
+    # HTTP 端口重定向到的 HTTPS 端口（本地自签名证书用 8443）。443 时不写端口。
+    https_port: int = 8443
+    # 只有部署在可信反向代理后面才打开：从 X-Forwarded-Proto 读取协议。
+    trust_proxy_headers: bool = False
+    # 本地开发专用逃生门：打开后允许 http + 非 Secure Cookie。生产绝不能开。
+    allow_insecure_auth: bool = False
+    session_ttl_seconds: int = 8 * 3600
+    session_idle_timeout_seconds: int = 2 * 3600
+    auth_cookie_name: str = "oa_session"
+    auth_cookie_secure: bool = True
+    auth_cookie_samesite: str = "strict"
+    auth_password_min_length: int = 12
+    auth_username_min_length: int = 3
     # ---- 解析防护（压缩炸弹 / 超大文档）----
     max_uncompressed_mb: int = 256
     max_archive_entries: int = 2000

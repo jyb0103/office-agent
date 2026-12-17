@@ -117,6 +117,8 @@ export async function requestWithBase<T>(
       body: options.body,
       signal: controller.signal,
       cache: 'no-store',
+      // 同源会话 Cookie 必须带上；HttpOnly 让它不暴露给 JS。
+      credentials: 'same-origin',
     });
 
     // 能收到响应就说明本机服务活着（4xx/5xx 是业务错误，不是「服务没开」）。
@@ -144,6 +146,10 @@ export async function requestWithBase<T>(
         errorBody?.error?.message ??
         (typeof errorBody?.detail === 'string' ? errorBody.detail : undefined) ??
         `请求失败（HTTP ${response.status}）`;
+      if (response.status === 401 && !path.startsWith('/auth/') && typeof window !== 'undefined') {
+        // 服务端会话失效：任何业务请求都可以触发回登录页，不依赖组件各自处理。
+        window.dispatchEvent(new CustomEvent('oa:unauthorized'));
+      }
       throw new ApiError(message, {
         code,
         status: response.status,

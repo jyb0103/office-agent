@@ -2169,11 +2169,95 @@ def render_pdf(
         raise RuntimeError("PDF 保存失败")
 
 
+#: 「按素材原文排版」用到的标题/表格识别规则。素材解析出来的是纯文本（表格是
+#: `a | b | c` 这样的裸行），这里只做结构识别，不改写、不删减任何一个字。
+_MD_SOURCE_TAG = re.compile(r"^【[^【】]+】$")
+_MD_PART_HEADING = re.compile(r"^第[一二三四五六七八九十百千零〇\d]+(?:篇|部分)(?:[\s　].*)?$")
+_MD_CHAPTER_HEADING = re.compile(r"^第[一二三四五六七八九十百千零〇\d]+(?:章|节|单元|讲)(?:[\s　].*)?$")
+_MD_NUMBERED_HEADING = re.compile(r"^\d+(?:\.\d+){1,2}[\s　]+\S.*$")
+_MD_PLAIN_HEADING = re.compile(r"^(?:前言|序言|目录|后记|结语|结束语|参考文献|附录.*)$")
+
+
+def _markdown_heading_level(line: str) -> str:
+    """判断素材里的一行是不是标题，返回 Markdown 前缀；不是就返回空串。"""
+    text = line.strip()
+    if not text or len(text) > 40:
+        return ""
+    if text.endswith(("。", "；", "！", "？", ".", ";", "!", "?")):
+        return ""
+    if _MD_PART_HEADING.match(text) or _MD_CHAPTER_HEADING.match(text):
+        return "##"
+    if _MD_PLAIN_HEADING.match(text):
+        return "##"
+    if _MD_NUMBERED_HEADING.match(text):
+        return "###"
+    return ""
+
+
+def _markdown_from_material(text: str, *, title: str = "") -> str:
+    """把素材原文改排成 Markdown（标题层级 + 段落 + 表格），不删减、不改写。
+
+    超长素材（几万字）不可能让模型整篇重打进 `body`：单次回复有输出上限，硬写
+    要么被截断、要么反复重试烧完预算。`from_source=true` 时由内核直接把原文按
+    结构排进 Markdown，保真且一次完成。
+    """
+    lines = (text or "").splitlines()
+    cleaned: list[str] = []
+    for raw in lines:
+        stripped = raw.strip()
+        if stripped and _MD_SOURCE_TAG.match(stripped):
+            continue
+        cleaned.append(stripped)
+    first = next((index for index, line in enumerate(cleaned) if line), None)
+    if first is not None and title and cleaned[first] == title.strip():
+        cleaned[first] = ""
+
+    out: list[str] = []
+    table: list[list[str]] = []
+
+    def flush_table() -> None:
+        if not table:
+            return
+        rows = table[:]
+        table.clear()
+        width = max(len(row) for row in rows)
+
+        def fmt(cells: list[str]) -> str:
+            padded = cells + [""] * (width - len(cells))
+            return "| " + " | ".join(padded) + " |"
+
+        out.append(fmt(rows[0]))
+        out.append("| " + " | ".join(["---"] * width) + " |")
+        for row in rows[1:]:
+            out.append(fmt(row))
+        out.append("")
+
+    for line in cleaned:
+        if not line:
+            flush_table()
+            continue
+        if line.startswith("|") or re.search(r"\s\|\s", line):
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if cells and all(set(cell) <= set("-: ") for cell in cells if cell):
+                continue  # 已有表格分隔行
+            table.append(cells)
+            continue
+        flush_table()
+        prefix = _markdown_heading_level(line)
+        out.append(f"{prefix} {line}" if prefix else line)
+        out.append("")
+    flush_table()
+    return "\n".join(out).strip()
+
+
 @tool(
     "doc.generate_report",
     "根据会话素材与模板生成报告文件（weekly/meeting/summary），登记产物并返回路径。"
     f"format 支持 {describe_output_formats()}，缺省 {DEFAULT_OUTPUT_FORMAT}；"
     "用户指定过格式时按用户格式输出，没指定就别自己换。"
+    "**长文档 / 原文整理用 from_source**：素材较长（超过约 3000 字），或用户只是要「按素材原内容整理 / 转成 PDF、Word、纯文本」"
+    "而不需要改写时，传 `from_source=true` 并留空 body——内核会按素材原文的标题层级、段落和表格整篇排版进目标格式，"
+    "不删减、不压缩，一次完成。**不要**把几万字的原文手打进 body（单次输出装不下，会被截断或反复重试）。"
     "**正文用 body 传**：把你写好的整篇内容按 Markdown 交进来——`## 一节` 是小节（自动编号一、二、三），"
     "`### 一小节` 是下级，`| 表头 |` 加一行 `|---|---|` 就是表格，`> ` 是引用，`**加粗**` 会保留。"
     "`- ` 开头的行会排成正文段落（中文稿不带项目符号，靠空两格分句）；"
@@ -2256,6 +2340,7 @@ def generate_report(
     doc_type: str = "",
     numbering: str = "",
     theme: str = "",
+    from_source: bool = False,
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
@@ -2280,6 +2365,9 @@ def generate_report(
     figures = _figures_from_sources(sources) if template == "summary" else []
 
     body = _strip_source_notes((body or "").strip())
+    # 「按原文整理 / 转格式」：长素材不让模型重打全文，内核直接把原文按结构排成正文
+    if from_source and not body and (ctx.material_text or "").strip():
+        body = _markdown_from_material(ctx.material_text, title=doc_title)
     # 文件摘要必须真有东西可摘：没有素材、也没写正文/要点时，生成出来只是一张
     # 写着「框架 · 待补素材」的空壳，模型却会把它当成交付物报给用户
     # （2026-12-15 真跑：没有素材的一轮里凭空多出《文件摘要_2026-12-15.docx》）。

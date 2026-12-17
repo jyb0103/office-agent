@@ -3,6 +3,7 @@ import { IconDownload, IconShield, IconX } from '../../../shared/ui/Icons';
 import { Button, IconButton } from '../../../shared/ui/primitives';
 import { OpenWithMenu } from './OpenWithMenu';
 import {
+  PREVIEW_SLIDE_MS,
   PREVIEW_WIDTH_OPTIONS,
   type PreviewPanelWidth,
 } from '../preview-width';
@@ -28,7 +29,8 @@ export function ArtifactInlinePreview({
   onWidthChange: (width: PreviewPanelWidth) => void;
   onClose: () => void;
 }) {
-  const preview = useArtifactPreview(artifact);
+  // 重型解析（docx/xlsx）等右栏宽度动画落位后再开始，避免动画中段与渲染抢主线程
+  const preview = useArtifactPreview(artifact, { deferHeavyMs: PREVIEW_SLIDE_MS + 20 });
   const { typeLabel, style, TypeIcon, notice, opening, download, openWithApp } = preview;
 
   return (

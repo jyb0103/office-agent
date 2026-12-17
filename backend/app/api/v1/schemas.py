@@ -1066,6 +1066,55 @@ class PromptEnhanceOut(BaseModel):
     )
 
 
+# ---------- auth ----------
+class AuthStatusOut(BaseModel):
+    trace_id: str
+    authenticated: bool
+    auth_required: bool
+    username: str = ""
+    display_name: str = ""
+    bootstrap_available: bool = False
+    next: str = ""
+
+
+class AuthSetupIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(default="", max_length=64)
+
+
+class AuthLoginIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=8, max_length=256)
+
+
+class AuthLoginOut(BaseModel):
+    trace_id: str
+    ok: bool
+    username: str
+    display_name: str
+
+
+class AuthResetIn(BaseModel):
+    """忘记密码时直接重置：填新账号与新密码，不要求旧凭据。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=8, max_length=256)
+    display_name: str = Field(default="", max_length=64)
+
+
+class AuthResetOut(BaseModel):
+    trace_id: str
+    ok: bool
+    username: str
+
+
 # ---------- account ----------
 class AccountProfileOut(BaseModel):
     """左栏底部身份卡的数据源：一次拿全，前端不再拼静态常量。"""

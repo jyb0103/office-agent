@@ -56,6 +56,9 @@ def _real_settings(tmp_path: Path) -> Settings:
             "artifact_dir": str(tmp_path / "artifacts"),
             "log_level": "WARNING",
             "log_format": "text",
+            "auth_required": False,
+            "https_only": False,
+            "allow_insecure_auth": True,
         }
     )
 
