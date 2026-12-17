@@ -1,0 +1,322 @@
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { errorMessage } from '../../shared/lib/api';
+import { validatePasswordLocal, validateUsernameLocal } from './api';
+import { useAuth } from './AuthContext';
+import './login.css';
+
+type Mode = 'login' | 'setup' | 'reset';
+
+/**
+ * 品牌双星图形：与工作台 IconLogo、public/icons/icon.svg 同一个形状，
+ * 只把颜色换成当前页面的基准色（这里的 stroke 走 currentColor = 展示页墨色 #18223A）。
+ */
+function SparkleGlyph() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.8}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+      <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" />
+    </svg>
+  );
+}
+
+/**
+ * 登录页：一屏居中的表单，只放登录信息本身。
+ *
+ * 产品能力介绍已经搬到独立的展示页（features/landing），这里不再承载背景演示、
+ * 轮播和收起/揭示交互，只剩「跳转之后」的落点：账号、密码、提交、模式切换与必要反馈。
+ * 视觉与展示页（frontend/public/welcome.html）同一套浅色渐变语言：极光光斑、网格、
+ * 毛玻璃卡片与 135° 渐变主按钮；顶栏只留 Logo 与「返回展示页」。
+ * 安全约定沿用后端：这里所有校验与强度提示都只是即时反馈，
+ * 真正的判定、会话签发与撤销全部由服务端完成；密码不落到任何本地存储。
+ * 「忘记密码」直接在这台电脑上填新账号与新密码完成重置，不需要恢复码、
+ * 邮箱或手机验证码；后端会再确认请求来自本机、强制 HTTPS 并撤销全部会话。
+ */
+export function LoginPage() {
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const [mode, setMode] = useState<Mode>('login');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [visible, setVisible] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [errorKey, setErrorKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+
+  const hasAccount = !auth.loading && !auth.bootstrapAvailable;
+
+  useEffect(() => {
+    if (!auth.loading && auth.bootstrapAvailable && !auth.authenticated) setMode('setup');
+    // 账号已存在时不允许停在「创建管理员」态，避免撞上「不能重复创建」。
+    if (hasAccount && mode === 'setup') setMode('login');
+  }, [auth.loading, auth.bootstrapAvailable, auth.authenticated, hasAccount, mode]);
+
+  useEffect(() => {
+    if (!auth.loading && auth.authRequired && auth.authenticated) {
+      navigate('/', { replace: true });
+    }
+  }, [auth.loading, auth.authRequired, auth.authenticated, navigate]);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 10);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const fail = (message: string) => {
+    setNotice('');
+    setError(message);
+    setErrorKey((value) => value + 1);
+  };
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setError('');
+    setNotice('');
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    const nameError = validateUsernameLocal(username);
+    if (nameError) {
+      fail(nameError);
+      return;
+    }
+    const passwordError = validatePasswordLocal(password);
+    if (passwordError) {
+      fail(passwordError);
+      return;
+    }
+    setBusy(true);
+    const name = username.trim().toLowerCase();
+    try {
+      if (mode === 'login') {
+        await auth.signIn(name, password);
+        setPassword('');
+        navigate('/', { replace: true });
+      } else if (mode === 'setup') {
+        await auth.signUp(name, password, displayName);
+        setPassword('');
+        navigate('/', { replace: true });
+      } else {
+        await auth.resetAccount(name, password);
+        setPassword('');
+        switchMode('login');
+        setNotice('账号与密码已重置，请用新账号密码登录；原有会话已全部失效。');
+      }
+    } catch (cause) {
+      // 不回显密码；只显示后端给人看的错误文本。
+      const message = errorMessage(cause);
+      if (mode === 'setup' && message.includes('已存在')) {
+        switchMode('login');
+        fail('账号已存在，请直接登录；忘记密码可点「忘记密码？」直接重置。');
+      } else {
+        fail(message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const trackCapsLock = (event: KeyboardEvent<HTMLInputElement>) => {
+    setCapsLock(Boolean(event.getModifierState?.('CapsLock')));
+  };
+
+  const titles: Record<Mode, { title: { lead: string; accent: string }; action: string }> = {
+    login: { title: { lead: '登录', accent: '工作台' }, action: '登录工作台' },
+    setup: { title: { lead: '创建', accent: '管理员账号' }, action: '创建并登录' },
+    reset: { title: { lead: '重置', accent: '账号与密码' }, action: '重置并重新登录' },
+  };
+  const subtitles: Record<Mode, string> = {
+    login: '欢迎回来，登录后继续你的工作台。',
+    setup: '第一次使用，先创建一个只属于这台电脑的管理员账号。',
+    reset: '忘记密码时直接在这台电脑上重置，原有会话会全部失效。',
+  };
+  const copy = titles[mode];
+
+  return (
+    <main className="oa-login">
+      <div className="oa-login-bg" aria-hidden="true">
+        <div className="oa-login-grid" />
+        <div className="oa-login-aurora oa-login-aurora-a" />
+        <div className="oa-login-aurora oa-login-aurora-b" />
+        <div className="oa-login-aurora oa-login-aurora-c" />
+        <svg className="oa-login-ring" viewBox="0 0 900 900">
+          <circle cx="450" cy="450" r="430" />
+        </svg>
+      </div>
+
+      <header className={`oa-login-top${scrolled ? ' is-scrolled' : ''}`}>
+        <div className="oa-login-top-inner">
+          <a className="oa-login-logo" href="/welcome" aria-label="Office Agent 展示页">
+            <span className="oa-login-logo-mark" aria-hidden="true">
+              <SparkleGlyph />
+            </span>
+            <span>Office Agent</span>
+          </a>
+          <div className="oa-login-top-actions">
+            <a className="oa-login-back" href="/welcome">
+              <i aria-hidden="true">←</i> 返回展示页
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <section className="oa-login-panel" aria-label="登录面板">
+        <div className="oa-login-halo" aria-hidden="true" />
+        <form className="oa-login-card" onSubmit={(event) => void submit(event)} noValidate>
+          <div className="oa-login-head">
+            <span className="oa-login-mark" aria-hidden="true">
+              <SparkleGlyph />
+            </span>
+            <p className="oa-login-eyebrow">Office Agent · 本机工作台</p>
+            <h1>
+              {copy.title.lead}
+              <span className="oa-login-title-grad">{copy.title.accent}</span>
+            </h1>
+            <p className="oa-login-sub">{subtitles[mode]}</p>
+          </div>
+
+          <div className="oa-login-body">
+            <label className="oa-login-field">
+              <span className="oa-login-label">{mode === 'login' ? '账号' : '新账号'}</span>
+              <span className="oa-login-input-wrap">
+                <input
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  placeholder="3–64 位字母、数字或点"
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                  disabled={busy}
+                />
+              </span>
+            </label>
+
+            {mode === 'setup' && (
+              <label className="oa-login-field">
+                <span className="oa-login-label">
+                  显示名称 <em className="oa-login-opt">可选</em>
+                </span>
+                <span className="oa-login-input-wrap">
+                  <input
+                    type="text"
+                    name="displayName"
+                    autoComplete="nickname"
+                    placeholder="留空则使用账号名"
+                    value={displayName}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                    disabled={busy}
+                  />
+                </span>
+              </label>
+            )}
+
+            <label className="oa-login-field">
+              <span className="oa-login-label">{mode === 'login' ? '密码' : '新密码'}</span>
+              <span className="oa-login-input-wrap has-eye">
+                <input
+                  type={visible ? 'text' : 'password'}
+                  name="password"
+                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  placeholder="至少 12 位，至少两类字符"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  onKeyUp={trackCapsLock}
+                  onKeyDown={trackCapsLock}
+                  disabled={busy}
+                />
+                <button
+                  type="button"
+                  className="oa-login-eye"
+                  onClick={() => setVisible((value) => !value)}
+                  aria-label={visible ? '隐藏密码' : '显示密码'}
+                >
+                  {visible ? '隐藏' : '显示'}
+                </button>
+              </span>
+            </label>
+
+            {capsLock && (
+              <p className="oa-login-hint" role="status">
+                大写锁定已开启
+              </p>
+            )}
+
+            {notice && (
+              <p className="oa-login-notice" role="status">
+                {notice}
+              </p>
+            )}
+
+            {error && (
+              <p className="oa-login-error" role="alert" key={errorKey}>
+                {error}
+              </p>
+            )}
+
+            <button className="oa-login-submit" type="submit" disabled={busy}>
+              <span>{busy ? '请稍候…' : copy.action}</span>
+              <i aria-hidden="true">→</i>
+            </button>
+
+            <div className="oa-login-links">
+              {mode === 'login' && hasAccount && (
+                <button
+                  className="oa-login-switch"
+                  type="button"
+                  onClick={() => switchMode('reset')}
+                  disabled={busy}
+                >
+                  忘记密码？直接重置账号
+                </button>
+              )}
+              {mode !== 'login' && (
+                <button
+                  className="oa-login-switch"
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  disabled={busy}
+                >
+                  返回登录
+                </button>
+              )}
+              {/* 账号已存在时不再提供创建入口，避免撞上「不能重复创建」。 */}
+              {mode === 'login' && auth.bootstrapAvailable && (
+                <button
+                  className="oa-login-switch"
+                  type="button"
+                  onClick={() => switchMode('setup')}
+                  disabled={busy}
+                >
+                  首次使用？创建管理员账号
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </section>
+
+      <div className="oa-login-trust">
+        <i aria-hidden="true" />
+        只在这台电脑上运行 · 账号与文件不会离开本机
+      </div>
+      <p className="oa-login-foot">© 2026 Office Agent · 本机工作台</p>
+    </main>
+  );
+}

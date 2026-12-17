@@ -12,7 +12,7 @@
 4. 确认前端已经构建（没构建就构建一次），起服务，等它真能访问了再自动开浏览器
 
 参数：
-    --port 8000     换端口（被占用时会自动往后找；实际用的会打印出来）
+    --port 8080     换端口（被占用时会自动往后找；实际用的会打印出来）
     --no-browser    只启动，不开浏览器
     --rebuild       强制重新构建前端
     --check         只做环境检查，不启动（给排错和自动化用）
@@ -60,7 +60,7 @@ REQUIRED_MODULES = (
 )
 
 PYPI_MIRROR = "https://mirrors.aliyun.com/pypi/simple"
-DEFAULT_PORT = 8000
+DEFAULT_PORT = 8080
 HEALTH_PATH = "/api/v1/health"
 
 _step_no = 0
@@ -398,6 +398,11 @@ def serve(port: int) -> None:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
 
+    # 本机普通 HTTP 访问：关闭全站 HTTPS 跳转和 Secure Cookie，
+    # 避免自签名证书导致浏览器地址栏显示「不安全」。
+    os.environ.setdefault("HTTPS_ONLY", "false")
+    os.environ.setdefault("AUTH_COOKIE_SECURE", "false")
+
     import uvicorn
 
     config = uvicorn.Config(
@@ -509,8 +514,8 @@ def main(argv: list[str] | None = None) -> int:
         # 不说这一句，用户只会看到端口莫名换成了 8001。
         say(f"  ! {args.port} 上有个只跑接口的后端（没有界面），另外起一个带界面的。")
     port = pick_port(args.port)
-    say(f"      端口：{port}（默认 8000，被占用会自动往后换，这里显示的就是实际用的）")
-    detail(f"地址：http://127.0.0.1:{port}")
+    say(f"      端口：{port}（默认 8080，被占用会自动往后换，这里显示的就是实际用的）")
+    detail(f"地址：http://127.0.0.1:{port}（本机 HTTP 访问）")
     set_console_title(f"Office Agent —— 启动中 http://127.0.0.1:{port}")
     say()
     if args.no_browser:
@@ -548,3 +553,4 @@ if __name__ == "__main__":
         traceback.print_exc()
         wait_for_key()
         sys.exit(2)
+

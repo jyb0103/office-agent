@@ -2780,6 +2780,14 @@ class RealEngine:
         if auth_note:
             # 放最后一个：它每轮都变，也最需要压住「顺手做一版」的惯性。
             parts.append(auth_note)
+        if getattr(ctx, "response_language", "zh") == "en":
+            # 英文界面硬约束：无论用户消息用中文还是英文，面向用户的自然语言回答必须是英文。
+            parts.append(
+                "# 回复语言（最高优先级）\n"
+                "当前界面语言为英文。无论用户用中文还是英文提问，你面向用户的所有自然语言输出——"
+                "正文回答、进度说明、计划、提问、交付说明与总结——都必须使用英文。"
+                "只有当用户明确要求翻译成其他语言或生成其他语言的内容时，才可使用对应语言。"
+            )
         return "\n\n".join(parts)
 
     def _initial_messages(

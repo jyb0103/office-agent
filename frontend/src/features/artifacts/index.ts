@@ -9,6 +9,9 @@ export {
   PREVIEW_WIDTH_OPTIONS,
   PREVIEW_WIDTH_STORAGE_KEY,
   DEFAULT_PREVIEW_WIDTH,
+  PREVIEW_REST_WIDTH,
+  PREVIEW_SLIDE_MS,
+  PREVIEW_SLIDE_EASING,
   readPreviewWidth,
   writePreviewWidth,
 } from './preview-width';

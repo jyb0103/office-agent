@@ -141,6 +141,49 @@ class TestCrossSiteWrites:
         assert status_of(sent) == 200
 
 
+class TestAllowedHosts:
+    """局域网预览：只扩白名单，不关闭守卫。"""
+
+    def test_extra_host_is_allowed_for_read_and_write(self) -> None:
+        settings = make_settings(allowed_hosts="10.15.1.218")
+        assert "10.15.1.218" in allowed_hostnames(settings)
+        assert status_of(run(settings, scope_for(host="10.15.1.218:8000"))) == 200
+        assert (
+            status_of(
+                run(
+                    settings,
+                    scope_for(
+                        method="POST",
+                        host="10.15.1.218:8000",
+                        headers={"origin": "https://10.15.1.218:8000"},
+                    ),
+                )
+            )
+            == 200
+        )
+
+    def test_foreign_host_still_rejected(self) -> None:
+        settings = make_settings(allowed_hosts="10.15.1.218")
+        assert status_of(run(settings, scope_for(host="evil.example:8000"))) == 403
+
+    def test_cross_site_write_still_rejected_on_extra_host(self) -> None:
+        settings = make_settings(allowed_hosts="10.15.1.218")
+        sent = run(
+            settings,
+            scope_for(
+                method="POST",
+                host="10.15.1.218:8000",
+                headers={"origin": "https://evil.example"},
+            ),
+        )
+        assert status_of(sent) == 403
+
+    def test_blank_entries_are_ignored(self) -> None:
+        assert allowed_hostnames(make_settings(allowed_hosts=" , ,")) == allowed_hostnames(
+            make_settings()
+        )
+
+
 class TestSwitches:
     def test_can_be_disabled(self) -> None:
         """局域网共用时关掉守卫，此时应该同时配 API_TOKEN。"""

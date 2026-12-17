@@ -2635,7 +2635,47 @@ html.dark {
   background: var(--oa-wb-panel-bg);
   border-color: var(--oa-wb-panel-border);
   box-shadow: var(--oa-wb-panel-shadow);
-  backdrop-filter: blur(24px) saturate(140%);
+  /* R62：显式关掉 .oa-panel 继承下来的 backdrop-filter(blur 22px)。
+     上一次只删掉了本规则里的 backdrop-filter，但 .oa-panel 的模糊仍然生效；
+     毛玻璃几乎看不出差别，但整页 scale 下右栏抽拉时每帧重采样极贵，必须置 none。 */
+  backdrop-filter: none;
+}
+/* R67：右栏宽度用纯 CSS transition 补间（与 preview-width.ts 的 PREVIEW_SLIDE_MS /
+   PREVIEW_SLIDE_EASING 保持一致），主对话 flex-1 在同一帧布局里同步伸缩。
+   不再在抽拉期间关闭左栏毛玻璃/去掉面板阴影/临时提层——那些做法会让画面在动画起止
+   突然变糊或变平，看起来像闪屏；现在动画前后外观完全一致。 */
+.wb-canvas aside.wb-panel.wb-panel-resizable {
+  transition: width 320ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+/* 常驻合成层提示（不是临时启用，避免起止时文字抗锯齿/绘制方式切换造成闪烁）：
+   主对话与右栏各自作为独立合成层，右栏宽度变化时只重绘/重合成这两块，
+   不再牵连左栏毛玻璃与背景；右栏内部预览再单独提一层，冻结期间更易复用纹理。 */
+.wb-canvas main.wb-panel,
+.wb-canvas aside.wb-panel,
+.wb-canvas .wb-right-inner {
+  will-change: transform;
+}
+/* 过渡期间把右栏内部内容按「旧/新较宽者」冻结，并绝对定位贴右：
+   外框真实宽度在变（带动主对话同帧伸缩），内部文档/列表脱离 flex 宽度分配、
+   不再随每一帧重新布局折行；宽度动画结束后再按最终宽度重排一次。 */
+.wb-canvas[data-panel-sliding='true'] aside.wb-panel > .wb-right-inner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: auto;
+  flex: none;
+  width: var(--wb-freeze-w, auto);
+  margin-left: 0;
+}
+/* 关闭预览的收缩期间预览仍留在原位，但不接受指针，避免中途误点宽度档位。 */
+.wb-canvas aside.wb-panel [data-closing='true'] {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-canvas aside.wb-panel.wb-panel-resizable {
+    transition: none;
+  }
 }
 .wb-canvas .wb-panel::before {
   content: '';

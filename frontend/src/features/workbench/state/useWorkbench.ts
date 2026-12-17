@@ -11,6 +11,7 @@ import {
 } from '../../../shared/config/runtime';
 import { ApiError, endpointUnavailableMessage, errorMessage } from '../../../shared/lib/api';
 import { onArtifactsChanged } from '../../../shared/lib/artifacts-signal';
+import { getLang } from '../../../shared/i18n';
 import { mockCreateThread, mockListThreads, runMockStream } from '../../../shared/lib/mock-run';
 import { parseRunEvent } from '../../../shared/types/events';
 import { artifactsApi, maxUploadBytesForFile } from '../../artifacts';
@@ -823,6 +824,7 @@ export function useWorkbench() {
             message,
             outputFormat,
             docStyle,
+            locale: getLang(),
             signal: controller.signal,
             ...(project ? { projectId: project.id, projectFiles: project.files } : {}),
             ...(approvalMode ? { approvalMode } : {}),

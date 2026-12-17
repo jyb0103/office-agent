@@ -615,10 +615,11 @@ export function Modal({
   /**
    * sm：确认类小弹窗；md：带说明/示例的引导类弹窗（太窄会把每行都挤断）；
    * lg：文档预览这类需要横向空间的内容；
+   * preview：产物预览专用——比 lg 略窄、矮一圈并给上下留出余量，保证整扇窗在屏内完整露出；
    * reader：左目录 + 右正文的阅读器（技能 / 插件详情），左栏要占掉两百多像素，
    *   正文才不会被挤成一列窄字。
    */
-  size?: 'sm' | 'md' | 'lg' | 'xl' | 'reader';
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'reader' | 'preview';
   /** 正文是否套用默认内边距。预览类内容自己排布留白时传 false */
   padded?: boolean;
   /**
@@ -734,20 +735,26 @@ export function Modal({
         className={`modal-panel rise-in relative flex w-full flex-col bg-surface ${
           fullscreen
             ? 'h-full max-h-none max-w-none rounded-none border-0'
-            : `max-h-[calc(100dvh-2rem)] rounded-card border border-line shadow-pop ${
-                /*
-                  宽档也给固定像素：文档预览要在弹窗里留出「桌面上一张纸」的关系，
-                  max-w-[54rem] 被 90% 基准压到 778px 后，720px 的纸只剩 7px 边，桌面的感觉就没了。
-                */
-                size === 'reader'
-                  ? 'max-w-[900px]'
-                  : size === 'xl'
-                    ? 'max-w-[720px]'
-                    : size === 'lg'
-                      ? 'max-w-[900px]'
-                      : size === 'md'
-                        ? 'max-w-[520px]'
-                        : 'max-w-[380px]'
+            : `rounded-card border border-line shadow-pop ${
+                size === 'preview'
+                  ? // 预览窗不再贴着屏底：高度比可用区域再收 2rem，宽度从 900 收到 840，
+                    // 标题栏、内容、底部按钮整扇窗在屏内完整露出，不用靠上下裁切。
+                    'h-[min(calc(100dvh-var(--titlebar-h,0px)-4rem),48rem)] max-h-[calc(100dvh-var(--titlebar-h,0px)-4rem)] max-w-[840px]'
+                  : `max-h-[calc(100dvh-2rem)] ${
+                      /*
+                        宽档也给固定像素：文档预览要在弹窗里留出「桌面上一张纸」的关系，
+                        max-w-[54rem] 被 90% 基准压到 778px 后，720px 的纸只剩 7px 边，桌面的感觉就没了。
+                      */
+                      size === 'reader'
+                        ? 'max-w-[900px]'
+                        : size === 'xl'
+                          ? 'max-w-[720px]'
+                          : size === 'lg'
+                            ? 'max-w-[900px]'
+                            : size === 'md'
+                              ? 'max-w-[520px]'
+                              : 'max-w-[380px]'
+                    }`
               }`
         }`}
       >

@@ -137,7 +137,9 @@ def test_只跑接口的端口不算已经启动(monkeypatch: pytest.MonkeyPatch
     launcher = _load_launcher()
     monkeypatch.setattr(launcher, "port_free", lambda port: False)
 
-    def _fake_urlopen(url: str, timeout: float | None = None) -> _FakeResponse:
+    def _fake_urlopen(
+        url: str, timeout: float | None = None, context: object | None = None
+    ) -> _FakeResponse:
         return _FakeResponse(200, "application/json")
 
     monkeypatch.setattr(launcher.urllib.request, "urlopen", _fake_urlopen)
@@ -150,7 +152,9 @@ def test_带界面的实例照旧复用(monkeypatch: pytest.MonkeyPatch):
     launcher = _load_launcher()
     monkeypatch.setattr(launcher, "port_free", lambda port: port != 8000)
 
-    def _fake_urlopen(url: str, timeout: float | None = None) -> _FakeResponse:
+    def _fake_urlopen(
+        url: str, timeout: float | None = None, context: object | None = None
+    ) -> _FakeResponse:
         if ":8000/" in url:
             return _FakeResponse(200, "text/html; charset=utf-8")
         return _FakeResponse(200, "application/json")
@@ -163,7 +167,9 @@ def test_带界面的实例照旧复用(monkeypatch: pytest.MonkeyPatch):
 def test_根路径不是_html_就不算托管界面(monkeypatch: pytest.MonkeyPatch):
     launcher = _load_launcher()
 
-    def _fake_urlopen(url: str, timeout: float | None = None) -> _FakeResponse:
+    def _fake_urlopen(
+        url: str, timeout: float | None = None, context: object | None = None
+    ) -> _FakeResponse:
         return _FakeResponse(200, "application/json")
 
     monkeypatch.setattr(launcher.urllib.request, "urlopen", _fake_urlopen)

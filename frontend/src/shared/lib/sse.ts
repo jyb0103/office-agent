@@ -41,6 +41,8 @@ export interface RunStreamInput {
    * 只传用户真正选过的键；空对象等于全交给后端按文档类型判断。
    */
   docStyle?: Record<string, unknown>;
+  /** 界面语言：en 时后端会要求 Agent 面向用户的回复统一使用英文。 */
+  locale?: 'zh' | 'en';
   signal?: AbortSignal;
 }
 
@@ -280,6 +282,7 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
             : {}),
           ...(input.projectId ? { project_id: input.projectId } : {}),
           ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
+          ...(input.locale ? { locale: input.locale } : {}),
           ...(input.projectFiles && input.projectFiles.length > 0
             ? { project_files: input.projectFiles }
             : {}),

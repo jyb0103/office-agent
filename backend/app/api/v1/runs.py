@@ -113,6 +113,7 @@ def stream_run(
             approval_mode=body.approval_mode,
             attachment_ids=body.attachment_ids,
             doc_style=body.doc_style,
+            locale=body.locale,
         ),
         request.state.trace_id,
     )

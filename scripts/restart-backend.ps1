@@ -1,46 +1,52 @@
-# 重启本地后端（127.0.0.1:8000）
-# 用法：在仓库根目录执行  pwsh -File scripts\restart-backend.ps1
-# 它做三件事：停掉占着 8000 的进程 → 起一个新的 → 等健康检查通过再报结果。
+# Restart local backend on http://127.0.0.1:8080
+# Stop the old listener on 8080, start scripts\launch.py, then wait for /api/v1/health.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+$port = 8080
+$healthUrl = "http://127.0.0.1:$port/api/v1/health"
 
-Write-Host '停止旧进程...'
-Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue |
+Write-Host "Stopping old backend on port $port ..."
+Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
     ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
-Start-Sleep -Seconds 3
+Start-Sleep -Seconds 2
 
-Write-Host '启动后端...'
+Write-Host 'Starting backend (HTTP, port 8080) ...'
 $logs = Join-Path $root 'data\logs'
 if (-not (Test-Path $logs)) { New-Item -ItemType Directory -Path $logs -Force | Out-Null }
+$outLog = Join-Path $logs 'launch.log'
+$errLog = Join-Path $logs 'launch.err.log'
 
 Start-Process (Join-Path $root '.venv\Scripts\python.exe') `
-    -ArgumentList 'scripts\launch.py', '--no-browser' `
+    -ArgumentList 'scripts\launch.py', '--no-browser', '--port', "$port" `
     -WorkingDirectory $root `
     -WindowStyle Hidden `
-    -RedirectStandardOutput (Join-Path $logs 'launch.log') `
-    -RedirectStandardError (Join-Path $logs 'launch.err.log')
+    -RedirectStandardOutput $outLog `
+    -RedirectStandardError $errLog
 
-Write-Host '等待服务就绪（约 26 秒）...'
+Write-Host 'Waiting for health check ...'
 $ok = $false
-for ($i = 0; $i -lt 13; $i++) {
-    Start-Sleep -Seconds 2
+for ($i = 0; $i -lt 25; $i++) {
+    Start-Sleep -Seconds 1
     try {
-        $h = Invoke-RestMethod 'http://127.0.0.1:8000/api/health' -TimeoutSec 5
+        $h = Invoke-RestMethod $healthUrl -TimeoutSec 2
         if ($h.status -eq 'ok') {
             $ok = $true
             Write-Host ''
-            Write-Host "就绪：sha=$($h.git_sha) live=$($h.git_sha_live) mode=$($h.mode)"
+            Write-Host "Ready: http://127.0.0.1:$port  status=$($h.status) mode=$($h.mode)"
             break
         }
     } catch {
-        # 还没起来，继续等
+        # Service is still starting.
     }
 }
 
 if (-not $ok) {
     Write-Host ''
-    Write-Host '等了 26 秒还没起来，看这个日志：data\logs\launch.err.log' -ForegroundColor Red
+    Write-Host "Backend did not become ready. Check logs: data\logs\launch.err.log / launch.log" -ForegroundColor Red
+    if (Test-Path $errLog) {
+        Get-Content -LiteralPath $errLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+    }
     exit 1
 }

@@ -896,7 +896,10 @@ function PreviewNotice({
  * 字号/行高/间距的像素值写在 tokens.css 的 .prose-docx 与 .doc-paper 里。
  */
 /** 预览数据加载 + 下载 / 系统打开动作：弹窗预览与右栏内嵌预览共用。 */
-export function useArtifactPreview(artifact: PreviewTarget) {
+export function useArtifactPreview(
+  artifact: PreviewTarget,
+  options?: { deferHeavyMs?: number },
+) {
   const [state, setState] = useState<PreviewState>('loading');
   const [html, setHtml] = useState('');
   const [text, setText] = useState('');
@@ -907,11 +910,39 @@ export function useArtifactPreview(artifact: PreviewTarget) {
   const typeLabel = ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type.toUpperCase();
   const style = artifactTypeStyle(artifact.type);
   const TypeIcon = style.icon;
+  const deferHeavyMs = options?.deferHeavyMs ?? 0;
 
   useEffect(() => {
     const controller = new AbortController();
+    const startedAt = performance.now();
     setState('loading');
     setNotice(null);
+
+    /**
+     * 重解析（docx 的 mammoth 转换、xlsx 表格注入）是同步吃主线程的大活：
+     * 右栏内嵌预览展开时先让它避开 340ms 的宽度动画，等面板滑到位再渲染正文，
+     * 避免文档渲染和面板展开抢主线程造成动画中段卡死。网络请求本身不等，照常并发。
+     */
+    const waitForHeavySlot = async () => {
+      if (deferHeavyMs <= 0) return;
+      const remaining = deferHeavyMs - (performance.now() - startedAt);
+      if (remaining <= 0) return;
+      await new Promise<void>((resolve, reject) => {
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(new Error('preview-aborted'));
+        };
+        const timer = setTimeout(() => {
+          controller.signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, remaining);
+        if (controller.signal.aborted) {
+          onAbort();
+          return;
+        }
+        controller.signal.addEventListener('abort', onAbort, { once: true });
+      });
+    };
 
     const load = async () => {
       const type = kind;
@@ -924,6 +955,8 @@ export function useArtifactPreview(artifact: PreviewTarget) {
           });
           if (!response.ok) throw new Error(`下载不可用（HTTP ${response.status}）`);
           const arrayBuffer = await response.arrayBuffer();
+          await waitForHeavySlot();
+          if (controller.signal.aborted) return;
           // 到这一刻才加载 mammoth+jszip（约 500KB）：首屏和普通对话都不该为它付费
           // mammoth 是 CJS + `export =`：动态 import 拿到的是模块对象，真身可能在 .default
           const mod = (await import('mammoth')) as unknown as { default?: MammothLib } & MammothLib;
@@ -950,7 +983,10 @@ export function useArtifactPreview(artifact: PreviewTarget) {
             cache: 'no-store',
           });
           if (!response.ok) throw new Error(`预览不可用（HTTP ${response.status}）`);
-          setHtml(sanitizeHtml(await response.text()));
+          const tableHtml = await response.text();
+          await waitForHeavySlot();
+          if (controller.signal.aborted) return;
+          setHtml(sanitizeHtml(tableHtml));
           setState('ready');
           return;
         }
@@ -961,12 +997,17 @@ export function useArtifactPreview(artifact: PreviewTarget) {
             cache: 'no-store',
           });
           if (!response.ok) throw new Error(`预览不可用（HTTP ${response.status}）`);
-          setText(stripInlineCitations(await response.text()).slice(0, 200_000));
+          const rawText = stripInlineCitations(await response.text()).slice(0, 200_000);
+          await waitForHeavySlot();
+          if (controller.signal.aborted) return;
+          setText(rawText);
           setState('ready');
           return;
         }
-        if (type === 'pdf' || type === 'html') {
-          // PDF 交给浏览器内置阅读器，比「请下载后查看」有用得多
+        if (type === 'pdf' || type === 'html' || type === 'image' || type === 'video') {
+          // PDF/HTML/图片/视频同样等宽度动画落位后再挂载，避免首帧解码与展开动画重叠
+          await waitForHeavySlot();
+          if (controller.signal.aborted) return;
           setState('ready');
           return;
         }
@@ -983,7 +1024,7 @@ export function useArtifactPreview(artifact: PreviewTarget) {
     return () => controller.abort();
     // 只认产物 id 与预览类型：父组件每次渲染都传新对象（内联 { artifact_id, ... }）时，
     // 依赖对象本身会让 effect 反复重跑 → setState('loading') → 再渲染，预览窗就一直频闪。
-  }, [artifact.artifact_id, kind]);
+  }, [artifact.artifact_id, kind, deferHeavyMs]);
 
   const download = async () => {
     setNotice(null);
@@ -1112,11 +1153,7 @@ export function ArtifactPreviewContent({
         // 舞台铺满这块空地，画面由 `<video>` 的 object-fit: cover 裁切填满
         // （2026-12-12 用户两次要求：小预览和全窗口都要全覆盖，不留一圈底色）。
         // 所以这里不再留 padding —— 留一点就露出一圈窗体底色，正是他要改掉的。
-        <div
-          className={`flex w-full items-center justify-center overflow-hidden ${
-            full || inline ? 'min-h-0 flex-1' : 'h-[calc(100dvh_-_208px)]'
-          }`}
-        >
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
           <VideoPreview
             src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
             label={artifact.filename}
@@ -1130,11 +1167,11 @@ export function ArtifactPreviewContent({
             title={artifact.filename}
             // html 只是本地文件，别给它同源脚本权限
             sandbox={kind === 'html' ? '' : undefined}
-            className={
-              full || inline
-                ? 'h-full w-full border-0 bg-surface'
-                : 'h-[min(70vh,46rem)] w-full rounded-control border border-line bg-surface'
-            }
+              className={
+                full || inline
+                  ? 'h-full w-full border-0 bg-surface'
+                  : 'h-full w-full rounded-control border border-line bg-surface'
+              }
           />
         </div>
       ) : isDocContent || kind === 'csv' ? (
@@ -1149,6 +1186,8 @@ export function ArtifactPreviewContent({
         >
           <article
             data-testid="preview-doc"
+            data-no-i18n
+            translate="no"
             className={`prose-docx doc-paper ${isTable ? 'doc-paper--table' : ''} ${
               full ? 'doc-paper--full' : ''
             } ${inline ? 'doc-paper--inline' : ''}`}
@@ -1241,7 +1280,7 @@ export function ArtifactPreviewModal({
         }
         onClose();
       }}
-      size="lg"
+      size="preview"
       padded={false}
       fullscreen={full}
       actions={

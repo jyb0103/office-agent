@@ -196,7 +196,7 @@ class ThreadService:
         thread = self.get(thread_id)
         if not cleaned or cleaned == thread.title:
             return thread.title
-        thread.title = cleaned[:40]
+        thread.title = cleaned[:64]
         thread.updated_at = now_iso()
         self.threads.update(thread)
         return thread.title

@@ -41,6 +41,9 @@ def gated_client(tmp_path: Path) -> Iterator[TestClient]:
         trash_dir=str(tmp_path / "trash"),
         templates_file=str(tmp_path / "templates.json"),
         auto_migrate=True,
+        auth_required=False,
+        https_only=False,
+        allow_insecure_auth=True,
         log_level="ERROR",
         log_format="text",
     )

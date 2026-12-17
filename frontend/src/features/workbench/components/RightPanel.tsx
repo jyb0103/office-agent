@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import {
@@ -18,6 +18,7 @@ import {
   artifactTypeStyle,
   type PreviewPanelWidth,
 } from '../../artifacts';
+import { PREVIEW_SLIDE_SETTLE_MS } from '../../artifacts/preview-width';
 import { DesktopAppCard } from './DesktopAppCard';
 import type { TimelineItem } from '../state/types';
 import type { ArtifactItem } from '../state/workbench';
@@ -125,6 +126,14 @@ export function RightPanel({
 
   /** 当前在右栏内嵌预览的那一份（图片/视频缩略图、文档行共用） */
   const [previewing, setPreviewing] = useState<ArtifactItem | null>(null);
+  /**
+   * 关闭预览时先让右栏宽度动画从预览档缩回 288，动画结束再卸载预览壳露出仓库列表。
+   * 如果一点关闭就立刻卸载，右栏会在收缩过程中突然从预览变成列表再缩窄，观感上像闪了一下。
+   */
+  const [closingPreview, setClosingPreview] = useState(false);
+  const previewShellRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
+  const closeCleanupRef = useRef<(() => void) | null>(null);
   const [innerWidth, setInnerWidth] = useState<PreviewPanelWidth>(560);
   const activeWidth = previewWidth ?? innerWidth;
   const changeWidth = (width: PreviewPanelWidth) => {
@@ -133,22 +142,80 @@ export function RightPanel({
   };
   const toast = useToast();
 
-  useEffect(() => {
-    onPreviewOpenChange?.(previewing !== null);
-  }, [previewing, onPreviewOpenChange]);
+  const clearCloseWait = useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    closeCleanupRef.current?.();
+    closeCleanupRef.current = null;
+  }, []);
 
-  useEffect(() => () => onPreviewOpenChange?.(false), [onPreviewOpenChange]);
+  const finishClose = useCallback(() => {
+    clearCloseWait();
+    setPreviewing(null);
+    setClosingPreview(false);
+  }, [clearCloseWait]);
+
+  const openPreview = useCallback(
+    (artifact: ArtifactItem) => {
+      clearCloseWait();
+      setClosingPreview(false);
+      setPreviewing(artifact);
+      // 和本地状态放在同一个事件批次里通知父级：父级把右栏目标宽度改成预览档，
+      // 右栏与主对话在下一次布局里同时开始伸缩。
+      onPreviewOpenChange?.(true);
+    },
+    [clearCloseWait, onPreviewOpenChange],
+  );
+
+  const closePreview = useCallback(() => {
+    if (!previewing || closingPreview) return;
+    setClosingPreview(true);
+    onPreviewOpenChange?.(false);
+    clearCloseWait();
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      finishClose();
+      return;
+    }
+
+    // 与右栏宽度过渡的结束事件对齐：过渡一结束，同时解除冻结并切回仓库列表，
+    // 避免预览先按 288 重排一瞬再闪成列表。
+    const aside = previewShellRef.current?.closest('aside') as HTMLElement | null;
+    if (aside) {
+      const onTransitionEnd = (event: TransitionEvent) => {
+        if (event.target !== aside || event.propertyName !== 'width') return;
+        finishClose();
+      };
+      aside.addEventListener('transitionend', onTransitionEnd);
+      closeCleanupRef.current = () => aside.removeEventListener('transitionend', onTransitionEnd);
+    }
+    closeTimerRef.current = window.setTimeout(finishClose, PREVIEW_SLIDE_SETTLE_MS);
+  }, [previewing, closingPreview, onPreviewOpenChange, clearCloseWait, finishClose]);
+
+  useEffect(
+    () => () => {
+      clearCloseWait();
+      onPreviewOpenChange?.(false);
+    },
+    [clearCloseWait, onPreviewOpenChange],
+  );
 
   useEffect(() => {
     if (!previewing) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
-      setPreviewing(null);
+      closePreview();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [previewing]);
+  }, [previewing, closePreview]);
 
   /**
    * 缩略图上的下载：跟交付行同一个做法——取一份 blob 再存，存完给一句可见的反馈。
@@ -199,12 +266,16 @@ export function RightPanel({
   // 预览态：右栏原地换成内嵌预览（宽度由父级 aside 延展），关闭后回到仓库列表。
   if (previewing) {
     return (
-      <div className="flex h-full min-w-0 flex-col bg-surface">
+      <div
+        ref={previewShellRef}
+        className="flex h-full min-w-0 flex-col bg-surface"
+        data-closing={closingPreview ? 'true' : undefined}
+      >
         <ArtifactInlinePreview
           artifact={previewing}
           width={activeWidth}
           onWidthChange={changeWidth}
-          onClose={() => setPreviewing(null)}
+          onClose={closePreview}
         />
       </div>
     );
@@ -297,7 +368,7 @@ export function RightPanel({
                           <button
                             type="button"
                             aria-label={`预览 ${artifact.filename}`}
-                            onClick={() => setPreviewing(artifact)}
+                            onClick={() => openPreview(artifact)}
                             className="absolute inset-0 grid place-items-center focus-visible:ring-2 focus-visible:ring-brand-line focus-visible:outline-none focus-visible:ring-inset"
                           >
                             {/* 真图片就用真缩略图；加载失败退回类型图标，格子不会留白 */}
@@ -348,7 +419,7 @@ export function RightPanel({
                               <button
                                 type="button"
                                 aria-label="预览"
-                                onClick={() => setPreviewing(artifact)}
+                                onClick={() => openPreview(artifact)}
                                 className="pointer-events-none grid h-5 w-5 place-items-center rounded-[3px] text-muted transition-colors group-hover:pointer-events-auto group-focus-within:pointer-events-auto hover:bg-surface-hover hover:text-ink"
                               >
                                 <IconEye size={11} />
@@ -380,7 +451,7 @@ export function RightPanel({
                         artifact={artifact}
                         dense
                         onAddToChat={onAddArtifact}
-                        onPreview={setPreviewing}
+                        onPreview={openPreview}
                       />
                     ))}
                   </div>

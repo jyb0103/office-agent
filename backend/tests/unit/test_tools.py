@@ -384,6 +384,31 @@ def test_other_formats_keep_the_material_structure(tmp_path: Path):
     assert "本周进展" not in titles
 
 
+def test_from_source_renders_material_verbatim_without_body(tmp_path: Path):
+    """长素材「按原文整理」：不用模型重打 body，内核直接按标题/段落/表格整篇排版。"""
+    lines = ["语法大全", "前言", "这是一段说明文字。"]
+    for index in range(1, 6):
+        lines += [
+            f"第{index}章 主题{index}",
+            f"{index}.1 小节{index}",
+            f"这是第{index}章正文，只陈述原文内容。",
+            "项目 | 说明",
+            f"规则{index} | 用法说明{index}",
+        ]
+    text = "\n".join(lines)
+    ctx = _doc_context(tmp_path, text, ["语法大全.docx"])
+    result = generate_report(ctx, title="语法大全", format="pdf", from_source=True)
+    assert result["filename"].endswith(".pdf")
+    assert result["size"] > 1000
+    # 预览文本里能看见各章标题与表尾内容，说明没有丢节、没丢表
+    artifact = ctx.artifacts.items[0]  # type: ignore[attr-defined]
+    preview = Path(artifact.extra["text_path"]).read_text(encoding="utf-8")
+    assert "第1章 主题1" in preview
+    assert "第5章 主题5" in preview
+    assert "规则5" in preview
+    assert "用法说明5" in preview
+
+
 REFUND = (
     "退款率复盘\n"
     "一、这周做了什么\n把退款率口径从支付时间改成下单时间，覆盖 3 个渠道。\n"

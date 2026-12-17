@@ -110,6 +110,32 @@ class ModelConfigEntity:
 
 
 @dataclass
+class UserAccount:
+    """登录账号：只保存 Argon2 PHC 哈希，永不保存明文密码。"""
+
+    id: str
+    username: str
+    password_hash: str
+    display_name: str
+    created_at: str
+    last_login_at: str | None = None
+    # 历史遗留列（0007 迁移引入）：账号改为直接重置后不再使用，恒为 None。
+    recovery_code_hash: str | None = None
+
+
+@dataclass
+class AuthSession:
+    """服务端会话：cookie 里只放随机 id，真实状态在数据库。"""
+
+    id: str
+    user_id: str
+    created_at: str
+    expires_at: str
+    last_seen_at: str
+    revoked_at: str | None = None
+
+
+@dataclass
 class UploadInfo:
     """上传素材的解析结果快照（供工具上下文使用）。"""
 

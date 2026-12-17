@@ -85,6 +85,9 @@ def matrix_settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         trash_dir=str(root / "trash"),
         templates_file=str(root / "templates.json"),
         auto_migrate=True,
+        auth_required=False,
+        https_only=False,
+        allow_insecure_auth=True,
         log_level="ERROR",
         log_format="text",
     )

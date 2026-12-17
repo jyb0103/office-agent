@@ -86,6 +86,8 @@ class RunContext:
     模型却很容易当成一次新任务，从零再产一份（同名就成了 `X(2)`）。把已交付的文件
     摆在它眼前，它才会先打开去改。只放文件名与时间，不放内容——正文走 file.read。
     """
+    response_language: str = "zh"
+    """界面语言：zh | en。英文界面下要求模型面向用户的回复统一使用英文。"""
 
     @property
     def tool_names(self) -> list[str]:

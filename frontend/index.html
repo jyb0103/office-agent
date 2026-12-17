@@ -1,7 +1,17 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" translate="no" class="notranslate">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // 纯中文页面：首屏前固定文档语言，并禁用浏览器内置翻译，避免外部翻译改写界面。
+      (function () {
+        var root = document.documentElement;
+        root.lang = 'zh-CN';
+        root.setAttribute('translate', 'no');
+        root.classList.add('notranslate');
+      })();
+    </script>
+    <meta name="google" content="notranslate" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark light" />
     <style>

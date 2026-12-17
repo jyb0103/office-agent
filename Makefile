@@ -110,6 +110,7 @@ mock-api:
 	@NO_PROXY=localhost,127.0.0.1 no_proxy=localhost,127.0.0.1 \
 		MOCK_MODE=true ENGINE=mock DATABASE_URL=sqlite:///$(abspath $(MOCK_DB)) \
 		UPLOAD_DIR=$(abspath data/b5/uploads) ARTIFACT_DIR=$(abspath data/b5/artifacts) \
+		AUTH_REQUIRED=false HTTPS_ONLY=false ALLOW_INSECURE_AUTH=true \
 		$(PY) -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8004 > $(MOCK_LOG) 2>&1 & echo $$! > $(MOCK_PID)
 	@for i in $$(seq 1 60); do \
 		if curl -fsS $(BASE_URL)/api/v1/health >/dev/null 2>&1; then echo "mock 服务就绪"; exit 0; fi; \

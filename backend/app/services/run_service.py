@@ -165,6 +165,14 @@ class RunChunk:
 
 
 class RunService:
+    #: 每个 SSE 订阅者 / 主消费者队列的上限。增量帧（delta / thinking / 注释）满了就丢，
+    #: 关键帧（落库事件与终态）满了就挤掉最旧的一帧——慢客户端不能把生产者无限拖住，
+    #: 更不能把终态帧弄丢；丢掉的持久化事件断线后用 Last-Event-ID 还能从库里重放。
+    SSE_QUEUE_MAXSIZE = 256
+    #: 断线续传时轮询 run_events 的间隔（秒）：跨 worker 收不到本地广播时靠它补齐。
+    RESUME_POLL_INTERVAL = 0.5
+    RESUME_PING_INTERVAL = 15.0
+
     def __init__(
         self,
         settings: Settings,
@@ -233,8 +241,10 @@ class RunService:
         approval_mode: str | None = None,
         attachment_ids: list[str] | None = None,
         doc_style: dict[str, Any] | None = None,
+        locale: str | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
+        response_language = "en" if str(locale or "").strip().lower().startswith("en") else "zh"
         approval_rules = self.settings_service.approval_rules()
         engine_pref = self.settings.engine_kind
         # 路由层开流前已查过；这里再查一次防的是绕过路由直调 start 的调用方
@@ -271,7 +281,7 @@ class RunService:
         # 用户消息带上本轮附件快照：重试、审计、历史回放都靠它还原现场
         self.conversation.record_user(turn, run_id, attachment_ids=attachment_ids)
         self.threads.touch(thread_id)
-        queue: asyncio.Queue[RunChunk | None] = asyncio.Queue()
+        queue: asyncio.Queue[RunChunk | None] = asyncio.Queue(maxsize=self.SSE_QUEUE_MAXSIZE)
         self._broker[run_id] = set()
         ctx = RunContext(
             thread_id=thread_id,
@@ -299,6 +309,7 @@ class RunService:
             context_meta=turn.plan.meta(),
             doc_style=dict(doc_style or {}),
             delivered=self._delivered_files(thread_id),
+            response_language=response_language,
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -350,12 +361,16 @@ class RunService:
                 self._persist_event(run.id, seq, compacted)
                 chunk = RunChunk(seq, compacted.event, compacted.data)
                 self._publish(run.id, chunk)
-                queue.put_nowait(chunk)
+                self._push(queue, chunk)
             async for engine_event in selection.engine.run(ctx):
                 if engine_event.comment:
                     chunk = RunChunk(None, None, comment=engine_event.comment)
-                    queue.put_nowait(chunk)
+                    self._push(queue, chunk)
                     continue
+                if engine_event.event == RUN_COMPLETED:
+                    # 先定标题再推终态帧：前端收到 run.completed 就会停读并刷新列表，
+                    # 若放在推流后面，命名还没完成就断流，列表只能看到中文截断标题。
+                    await self._retitle_if_auto(ctx)
                 seq += 1
                 entity = RunEventEntity(
                     run_id=run.id,
@@ -369,7 +384,7 @@ class RunService:
                     self.events.append(entity)
                 chunk = RunChunk(seq=seq, event=engine_event.event, data=engine_event.data)
                 self._publish(run.id, chunk)
-                queue.put_nowait(chunk)
+                self._push(queue, chunk)
                 if (
                     engine_event.event == MESSAGE_COMPLETED
                     and str(engine_event.data.get("channel") or "") == "reply"
@@ -378,9 +393,6 @@ class RunService:
                     answered = True
                 if engine_event.event in TERMINAL_EVENTS:
                     terminal = True
-                    if engine_event.event == RUN_COMPLETED:
-                        # 跑完再定标题：此时素材已解析、主题已明确，取出来的名字比截断首句贴题
-                        await self._retitle_if_auto(ctx)
                     self._finish_run(run, engine_event, selection.mode)
             if not terminal:
                 failed = self._internal_failure(run, "运行意外结束")
@@ -388,7 +400,7 @@ class RunService:
                 self._persist_event(run.id, seq, failed)
                 chunk = RunChunk(seq, failed.event, failed.data)
                 self._publish(run.id, chunk)
-                queue.put_nowait(chunk)
+                self._push(queue, chunk)
         except asyncio.CancelledError:
             task = asyncio.current_task()
             if task is not None:
@@ -428,7 +440,7 @@ class RunService:
             self._persist_event(run.id, seq, cancelled)
             chunk = RunChunk(seq, cancelled.event, cancelled.data)
             self._publish(run.id, chunk)
-            queue.put_nowait(chunk)
+            self._push(queue, chunk)
             self._finish_cancelled(run)
             self._cancel_pending_approvals(run)
         except Exception as exc:
@@ -438,11 +450,11 @@ class RunService:
             self._persist_event(run.id, seq, failed)
             chunk = RunChunk(seq, failed.event, failed.data)
             self._publish(run.id, chunk)
-            queue.put_nowait(chunk)
+            self._push(queue, chunk)
         finally:
             self._explicit_cancel.discard(run.id)
             call_journal.reset(scope_token)
-            queue.put_nowait(None)
+            self._enqueue(queue, None)
             self._close_broker(run.id)
             self._active.pop(run.id, None)
 
@@ -454,7 +466,10 @@ class RunService:
         self._auto_title_threads.discard(thread_id)
         try:
             title = await suggest_title(
-                self.runtime.router, ctx.message, [upload.filename for upload in ctx.uploads]
+                self.runtime.router,
+                ctx.message,
+                [upload.filename for upload in ctx.uploads],
+                language=ctx.response_language,
             )
             if not title:
                 return
@@ -680,8 +695,16 @@ class RunService:
         ]
 
     async def resume(self, run_id: str, after: int = 0) -> AsyncIterator[RunChunk]:
+        """断线续传：先补库里的历史事件，再边等本地广播边轮询数据库。
+
+        轮询这一路是为了跨 worker：run 可能在 worker A 上跑，SSE 连接却落在
+        worker B（本地 `_broker` 里没有这个 run 的广播）。两者都按 seq 去重，
+        所以本地广播及时到达时不会重复输出，慢半拍时也能在轮询间隔内补齐。
+        """
         run = self.get_run(run_id)
-        queue = self._subscribe(run_id) if run.status == RunStatus.RUNNING.value else None
+        queue: asyncio.Queue[RunChunk | None] | None = None
+        if run.status == RunStatus.RUNNING.value:
+            queue = self._subscribe(run_id)
         last_seq = max(0, after)
         try:
             for event in self.events.list_after(run_id, after_seq=last_seq):
@@ -689,19 +712,47 @@ class RunService:
                 yield RunChunk(event.seq, event.event, event.data)
             if queue is None:
                 return
+            loop = asyncio.get_running_loop()
+            last_ping = loop.time()
             while True:
+                timed_out = False
                 try:
-                    item = await asyncio.wait_for(queue.get(), timeout=15.0)
+                    item = await asyncio.wait_for(
+                        queue.get(), timeout=self.RESUME_POLL_INTERVAL
+                    )
                 except TimeoutError:
-                    yield RunChunk(None, None, comment="ping")
+                    timed_out = True
+                    item = None
+                if not timed_out:
+                    if item is None:
+                        # 本地生产者收尾：把最后可能还没轮询到的持久化事件补完再结束
+                        for event in self.events.list_after(run_id, after_seq=last_seq):
+                            last_seq = event.seq
+                            yield RunChunk(event.seq, event.event, event.data)
+                        return
+                    if item.seq is not None and item.seq <= last_seq:
+                        continue
+                    if item.seq is not None:
+                        last_seq = item.seq
+                    last_ping = loop.time()
+                    yield item
                     continue
-                if item is None:
+
+                # 本地队列空闲 / 没有广播：从库里补事件（跨 worker 的唯一通道）
+                fresh = self.events.list_after(run_id, after_seq=last_seq)
+                for event in fresh:
+                    last_seq = event.seq
+                    yield RunChunk(event.seq, event.event, event.data)
+                if fresh:
+                    last_ping = loop.time()
+                    continue
+                state = self.runs.get(run_id)
+                if state is None or state.status != RunStatus.RUNNING.value:
                     return
-                if item.seq is not None and item.seq <= last_seq:
-                    continue
-                if item.seq is not None:
-                    last_seq = item.seq
-                yield item
+                now = loop.time()
+                if now - last_ping >= self.RESUME_PING_INTERVAL:
+                    yield RunChunk(None, None, comment="ping")
+                    last_ping = now
         finally:
             self._unsubscribe(run_id, queue)
 
@@ -1165,16 +1216,97 @@ class RunService:
 
         return self._internal_failure(run, str(exc)[:300] or "服务内部错误")
 
-    def _publish(self, run_id: str, chunk: RunChunk) -> None:
-        for queue in self._broker.get(run_id, set()):
-            with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover
-                queue.put_nowait(chunk)
+    def recover_orphaned_runs(self) -> int:
+        """启动时收尾：上次进程退出时还在 RUNNING 的 run 已经没人继续跑了。
 
-    def _subscribe(self, run_id: str) -> asyncio.Queue[RunChunk | None] | None:
-        subscribers = self._broker.get(run_id)
-        if subscribers is None:
-            return None
-        queue: asyncio.Queue[RunChunk | None] = asyncio.Queue()
+        不处理的话这些 run 会永远停在「运行中」，前端刷新后一直转圈、重试按钮
+        也不出现。这里给它们补一条 run.failed（INTERRUPTED，可重试）并结束掉。
+        """
+        try:
+            orphans = self.runs.list_recent(limit=1000, status=RunStatus.RUNNING.value)
+        except Exception:  # 启动恢复失败不能挡住服务起来
+            logger.warning("启动恢复：读取未完成运行失败", exc_info=True)
+            return 0
+        recovered = 0
+        for run in orphans:
+            if run.id in self._active:
+                continue
+            try:
+                seq = self.events.max_seq(run.id) + 1
+                failed = EngineEvent(
+                    RUN_FAILED,
+                    build_event(
+                        run.id,
+                        RUN_FAILED,
+                        error={
+                            "code": "INTERRUPTED",
+                            "message": "服务重启，这次运行已中断；点击重试可以继续",
+                            "retryable": True,
+                        },
+                        degraded=False,
+                    ),
+                )
+                self._persist_event(run.id, seq, failed)
+                self._finish_run(run, failed)
+                self._cancel_pending_approvals(run)
+            except Exception:
+                logger.warning("启动恢复：收尾 run 失败 run_id=%s", run.id, exc_info=True)
+                continue
+            recovered += 1
+            logger.info(
+                "启动恢复：未完成运行已标记为中断 run_id=%s",
+                run.id,
+                extra={"event": "run_recovered", "run_id": run.id, "thread_id": run.thread_id},
+            )
+        return recovered
+
+    @staticmethod
+    def _enqueue(
+        queue: asyncio.Queue[RunChunk | None],
+        item: RunChunk | None,
+        *,
+        droppable: bool = False,
+    ) -> bool:
+        """向有界队列放一帧。
+
+        队列满时：可丢的增量帧 / 注释直接丢弃（下一帧或完成帧会带完整内容）；
+        关键帧则挤掉队首最旧的一帧再放入，保证终态事件不会被慢消费者弄丢，
+        也不会反过来阻塞生产者的模型调用。
+        """
+        try:
+            queue.put_nowait(item)
+            return True
+        except asyncio.QueueFull:
+            if droppable:
+                return False
+            try:
+                queue.get_nowait()
+            except asyncio.QueueEmpty:  # pragma: no cover - 并发下极小窗口
+                pass
+            try:
+                queue.put_nowait(item)
+                return True
+            except asyncio.QueueFull:  # pragma: no cover
+                return False
+
+    @classmethod
+    def _push(
+        cls, queue: asyncio.Queue[RunChunk | None], chunk: RunChunk
+    ) -> None:
+        droppable = chunk.comment is not None or chunk.event in LIVE_ONLY_EVENTS
+        cls._enqueue(queue, chunk, droppable=droppable)
+
+    def _publish(self, run_id: str, chunk: RunChunk) -> None:
+        for queue in list(self._broker.get(run_id, set())):
+            self._push(queue, chunk)
+
+    def _subscribe(self, run_id: str) -> asyncio.Queue[RunChunk | None]:
+        # 本地没有这个 run 的广播（例如它跑在另一个 worker 上）也要能订阅：
+        # resume 会靠 DB 轮询把事件补齐，这里只负责创建一个有界等待队列。
+        subscribers = self._broker.setdefault(run_id, set())
+        queue: asyncio.Queue[RunChunk | None] = asyncio.Queue(
+            maxsize=self.SSE_QUEUE_MAXSIZE
+        )
         subscribers.add(queue)
         return queue
 
@@ -1184,12 +1316,13 @@ class RunService:
         subscribers = self._broker.get(run_id)
         if subscribers is not None:
             subscribers.discard(queue)
+            if not subscribers:
+                self._broker.pop(run_id, None)
 
     def _close_broker(self, run_id: str) -> None:
         subscribers = self._broker.pop(run_id, set())
         for queue in subscribers:
-            with contextlib.suppress(asyncio.QueueFull):  # pragma: no cover
-                queue.put_nowait(None)
+            self._enqueue(queue, None)
 
 
 def selection_approval_tools(selection: Any, runtime: AgentRuntime) -> list[str]:

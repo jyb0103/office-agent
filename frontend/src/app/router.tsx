@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
 import { ArtifactsPage } from '../features/artifacts';
 import { AuditPage } from '../features/audit';
+import { LoginPage, useAuth } from '../features/auth';
 import { KnowledgePage } from '../features/knowledge';
 import { ProjectPage } from '../features/projects';
 import { SettingsPage } from '../features/settings';
@@ -24,18 +26,57 @@ function RouteFrame() {
   );
 }
 
-/** 路由表：工作台 + 产物/审计/设置/技能 + 项目页 + 独立知识库检索页。 */
+/**
+ * 未登录时整页跳到静态展示页（frontend/public/welcome.html，服务端用干净的 /welcome 提供）。
+ * 必须整页跳转：展示页是独立 HTML，不归 React Router 管。
+ */
+function WelcomeRedirect() {
+  useEffect(() => {
+    window.location.replace('/welcome');
+  }, []);
+  return <div className="route-frame grid place-items-center text-sm text-muted">正在打开产品展示页…</div>;
+}
+
+/** 登录守卫：只认后端 /auth/me 的结果，不看 localStorage 之类的本地标记。 */
+function AuthGate() {
+  const auth = useAuth();
+  if (auth.loading) {
+    return <div className="route-frame grid place-items-center text-sm text-muted">正在检查登录态…</div>;
+  }
+  if (auth.authRequired && !auth.authenticated) {
+    // 未登录先落到展示页：先讲清楚这是什么，再由页面上的按钮去 /login。
+    return <WelcomeRedirect />;
+  }
+  return <Outlet />;
+}
+
+/** 路由表：登录页 + 工作台 + 产物/审计/设置/技能 + 项目页 + 独立知识库检索页（展示页在 /welcome 独立提供）。 */
 const appRouter = createBrowserRouter([
   {
     element: <RouteFrame />,
     children: [
-      { path: '/', element: <WorkbenchPage /> },
-      { path: '/settings', element: <SettingsPage /> },
-      { path: '/artifacts', element: <ArtifactsPage /> },
-      { path: '/audit', element: <AuditPage /> },
-      { path: '/skills', element: <SkillsPage /> },
-      { path: '/projects/:projectId', element: <ProjectPage /> },
-      { path: '/knowledge', element: <KnowledgePage /> },
+      // 正常情况下 /welcome 由服务端直接回 welcome.html；这里是静态文件缺失时的兜底，避免来回重定向。
+      {
+        path: '/welcome',
+        element: (
+          <div className="route-frame grid place-items-center text-sm text-muted">
+            产品展示页尚未生成，请重新构建前端后再试。
+          </div>
+        ),
+      },
+      { path: '/login', element: <LoginPage /> },
+      {
+        element: <AuthGate />,
+        children: [
+          { path: '/', element: <WorkbenchPage /> },
+          { path: '/settings', element: <SettingsPage /> },
+          { path: '/artifacts', element: <ArtifactsPage /> },
+          { path: '/audit', element: <AuditPage /> },
+          { path: '/skills', element: <SkillsPage /> },
+          { path: '/projects/:projectId', element: <ProjectPage /> },
+          { path: '/knowledge', element: <KnowledgePage /> },
+        ],
+      },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

@@ -113,6 +113,7 @@ jobs:
           mkdir -p data/b5/uploads data/b5/artifacts data/b5/outbox
           MOCK_MODE=true ENGINE=mock DATABASE_URL=sqlite:///data/b5_mock.db \
             UPLOAD_DIR=./data/b5/uploads ARTIFACT_DIR=./data/b5/artifacts OUTBOX_DIR=./data/b5/outbox \
+            AUTH_REQUIRED=false HTTPS_ONLY=false ALLOW_INSECURE_AUTH=true \
             nohup python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8004 > data/b5_mock.log 2>&1 &
           for i in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:8004/api/v1/health >/dev/null 2>&1; then break; fi

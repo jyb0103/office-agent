@@ -19,6 +19,7 @@ def _fake_dist(root: Path) -> Path:
     (root / "assets" / "index-abc123.js").write_text("console.log('hi')", encoding="utf-8")
     (root / "sw.js").write_text("self.addEventListener('fetch', () => {})", encoding="utf-8")
     (root / "index.html").write_text("<!doctype html><title>Office Agent</title>", encoding="utf-8")
+    (root / "welcome.html").write_text("<!doctype html><title>产品展示页</title>", encoding="utf-8")
     return root
 
 
@@ -32,6 +33,9 @@ def spa_client(tmp_path_factory: pytest.TempPathFactory):
         serve_frontend=True,
         frontend_dist=str(root),
         database_url="sqlite://",
+        auth_required=False,
+        https_only=False,
+        allow_insecure_auth=True,
     )
     # 不进 lifespan：静态托管不依赖容器，DB / 迁移在这里只会拖慢测试
     return TestClient(create_app(settings))
@@ -42,6 +46,16 @@ def test_根路径返回界面而不是JSON(spa_client: TestClient):
     assert response.status_code == 200
     assert "text/html" in response.headers["content-type"]
     assert "<title>Office Agent</title>" in response.text
+
+
+def test_展示页走干净的welcome地址(spa_client: TestClient):
+    """展示页是独立静态文件：/welcome 直接回 welcome.html，/welcome.html 也能拿到。"""
+    response = spa_client.get("/welcome")
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "产品展示页" in response.text
+    assert response.headers["cache-control"] == "no-cache"
+    assert spa_client.get("/welcome.html").text == response.text
 
 
 def test_子路由刷新不会404(spa_client: TestClient):
@@ -84,7 +98,14 @@ def test_不开启静态托管时根路径仍是JSON():
     client = TestClient(
         create_app(
             Settings(
-                engine="mock", model_provider="mock", serve_frontend=False, database_url="sqlite://"
+                engine="mock",
+                model_provider="mock",
+                serve_frontend=False,
+                database_url="sqlite://",
+                auth_required=False,
+                https_only=False,
+                allow_insecure_auth=True,
+
             )
         )
     )
@@ -108,6 +129,9 @@ def test_默认就托管界面(tmp_path: Path):
                 mock_mode=True,
                 frontend_dist=str(root),
                 database_url="sqlite://",
+                auth_required=False,
+                https_only=False,
+                allow_insecure_auth=True,
             )
         )
     )
@@ -129,6 +153,9 @@ def test_dist没构建时给说明页而不是JSON(tmp_path: Path):
                 mock_mode=True,
                 frontend_dist=str(empty),
                 database_url="sqlite://",
+                auth_required=False,
+                https_only=False,
+                allow_insecure_auth=True,
             )
         )
     )

@@ -57,6 +57,8 @@ export const accountApi = {
 
   async logout(signal?: AbortSignal): Promise<ApiResponse<LogoutResult>> {
     const response = await requestV1<unknown>('/account/logout', 'POST', { signal });
+    // 后端已撤销会话：通知全局登录态重新拉取，不用每个调用方自己记得刷新。
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('oa:auth-changed'));
     const record = asRecord(response.data) ?? {};
     return {
       data: {

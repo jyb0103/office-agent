@@ -16,6 +16,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取登录状态 */
+        get: operations["auth_status_api_v1_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 首次创建管理员账号 */
+        post: operations["setup_api_v1_auth_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 忘记密码：直接重置账号与密码
+         * @description 本机自助重置：不收旧密码/验证码/恢复码，也不签发会话。
+         */
+        post: operations["reset_api_v1_auth_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 账号密码登录 */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/threads": {
         parameters: {
             query?: never;
@@ -23,7 +94,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 会话列表（搜索 + 分页，置顶优先） */
+        /** 会话列表（搜索 + 分页；all=true 时一次返回全量，置顶优先） */
         get: operations["list_threads_api_v1_threads_get"];
         put?: never;
         /** 新建会话 */
@@ -143,6 +214,23 @@ export interface paths {
         post?: never;
         /** 删除素材（软删 + 移入 data/trash） */
         delete: operations["delete_file_api_v1_files__file_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dictation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 录音转文字（本地 faster-whisper） */
+        post: operations["dictation_api_v1_dictation_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -438,6 +526,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/artifacts/{artifact_id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 视频封面（抽第 1 帧，磁盘缓存）
+         * @description 右栏媒体格用它当封面。
+         *
+         *     抽帧是同步阻塞（起 ffmpeg 进程），放线程池：一个 4K 视频解码一帧要几百毫秒，
+         *     在事件循环里做会把 SSE 心跳一起卡住。
+         */
+        get: operations["artifact_thumbnail_api_v1_artifacts__artifact_id__thumbnail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/artifacts/{artifact_id}/preview": {
         parameters: {
             query?: never;
@@ -663,6 +774,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skills/catalog/{slug}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能库条目详情（元信息 + 正文） */
+        get: operations["skill_catalog_detail_api_v1_skills_catalog__slug__detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/{skill_id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 已安装技能详情（元信息 + 正文） */
+        get: operations["skill_detail_api_v1_skills__skill_id__detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 逐个技能过准入闸门：结构 / 调用条件 / 能力边界 / 验收标准 / 质量分 */
+        get: operations["audit_skills_api_v1_skills_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/skills/{skill_id}": {
         parameters: {
             query?: never;
@@ -721,6 +883,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/skills/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 技能回收站：被删除、仍可恢复的技能目录 */
+        get: operations["list_skill_trash_api_v1_skills_trash_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/trash/{entry_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从技能回收站恢复（目标同名时拒绝覆盖） */
+        post: operations["restore_skill_trash_api_v1_skills_trash__entry_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/trash/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 彻底删除技能回收站条目（不可恢复） */
+        delete: operations["purge_skill_trash_api_v1_skills_trash__entry_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/skills/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 从 GitHub 仓库导入开源技能（先过准入审查再落盘）
+         * @description 把 GitHub 上的开源 Agent Skill 拉进来。
+         *
+         *     技能正文会进运行时提示词，等于让外部作者的话对 agent 发号施令，
+         *     所以**先审查后入库**：审查结论里带出具体意见（危险指令、越权话术、
+         *     保留名、正文体量），由人决定要不要留。
+         */
+        post: operations["import_skill_from_github_api_v1_skills_github_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/prompt-packs": {
         parameters: {
             query?: never;
@@ -730,6 +967,29 @@ export interface paths {
         };
         /** 内置提示词包（按需求自动匹配注入本轮 system prompt） */
         get: operations["list_prompt_packs_api_v1_prompt_packs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sites/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Site Icon
+         * @description 返回某站点的图标字节；抓不到就 404，前端据此回退字母徽标。
+         *
+         *     刻意不做重定向、不暴露原始抓取地址：请求只在本机接口上发生，
+         *     不会把用户的 IP 交给每一条检索结果的站点。
+         */
+        get: operations["site_icon_api_v1_sites_icon_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -766,6 +1026,172 @@ export interface paths {
         get: operations["stats_api_v1_knowledge_stats_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/cnki-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 知网学位论文风格画像
+         * @description 论文格式/翻译/修改共用的规则画像；只读，更新走 backend/scripts/update_cnki_corpus.py。
+         */
+        get: operations["cnki_profile_api_v1_knowledge_cnki_profile_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 知识域清单 */
+        get: operations["collections_api_v1_knowledge_collections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 知识库文档清单 */
+        get: operations["documents_api_v1_knowledge_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/outline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 知识库目录 */
+        get: operations["outline_api_v1_knowledge_outline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/open/{chunk_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按片段定位打开原文 */
+        get: operations["open_chunk_api_v1_knowledge_open__chunk_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 知识库字面精确查找 */
+        get: operations["find_api_v1_knowledge_find_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/retrieve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 检索并生成知识简报 */
+        post: operations["retrieve_api_v1_knowledge_retrieve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/cite/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核对引用 */
+        post: operations["cite_verify_api_v1_knowledge_cite_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/knowledge/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 知识包准入审查
+         * @description 给准备入库的知识包做准入审查。
+         *
+         *     门禁跟「发送门禁」同一思路：判定发生在入库之前，不通过就不许进。
+         *     这里只做判定、不写盘——写盘走 ``scripts/ingest_knowledge_packs.py``，
+         *     那一侧同样会调这套规则，两边不会出现「接口说合格、脚本说不合格」。
+         *
+         *     只判定不写盘，所以前端可以随时拿现有知识包问一遍「这份还合不合格」，
+         *     页面上的准入标记才是真的过了审，而不是前端自己写死的。
+         */
+        post: operations["review_api_v1_knowledge_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -979,6 +1405,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/download/desktop/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 桌面端安装包：能不能下、多大、什么版本 */
+        get: operations["download_info_api_v1_download_desktop_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/download/desktop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载桌面端安装包（公开；只交付服务端认的那一个文件） */
+        get: operations["download_desktop_api_v1_download_desktop_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tools": {
         parameters: {
             query?: never;
@@ -986,7 +1446,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 已注册工具（含 JSON Schema） */
+        /** 已注册工具（含 JSON Schema 与启用状态） */
         get: operations["list_tools_api_v1_tools_get"];
         put?: never;
         post?: never;
@@ -994,6 +1454,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tools/{tool_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 启用 / 停用单个工具（插件开关按组调它） */
+        patch: operations["patch_tool_api_v1_tools__tool_name__patch"];
         trace?: never;
     };
     "/api/v1/subagents": {
@@ -1101,10 +1578,184 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前用户资料 */
+        get: operations["get_account_api_v1_account_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 修改显示名 */
+        patch: operations["rename_account_api_v1_account_profile_patch"];
+        trace?: never;
+    };
+    "/api/v1/account/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 退出登录 */
+        post: operations["logout_api_v1_account_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 检查前端是否有新构建 */
+        get: operations["check_update_api_v1_update_check_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/code/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 运行对话里的一段 Python 代码 */
+        post: operations["run_code_api_v1_code_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccountLogoutOut */
+        AccountLogoutOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Auth Mode
+             * @description local：本机免登录（退出是空操作）；account：账号体系
+             */
+            auth_mode: string;
+            /**
+             * Signed In
+             * @description 退出后的登录态；local 模式仍为 true
+             */
+            signed_in: boolean;
+            /**
+             * Next
+             * @description 退出后应跳转的地址；没有登录页时为空串
+             * @default
+             */
+            next: string;
+            /**
+             * Message
+             * @description 给用户看的一句说明（前端直接 toast）
+             */
+            message: string;
+        };
+        /**
+         * AccountProfileOut
+         * @description 左栏底部身份卡的数据源：一次拿全，前端不再拼静态常量。
+         */
+        AccountProfileOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Display Name
+             * @description 界面显示名（可改，存本机设置表）
+             */
+            display_name: string;
+            /**
+             * Initial
+             * @description 头像首字（取显示名第一个字）
+             */
+            initial: string;
+            /**
+             * Workspace
+             * @description 工作区名；本机部署固定为「本地工作区」
+             */
+            workspace: string;
+            /**
+             * Plan
+             * @description 版本档位，如「本地体验版」
+             */
+            plan: string;
+            /**
+             * Version
+             * @description 应用版本，带 V 前缀，与 /health 同源
+             */
+            version: string;
+            /**
+             * Auth Mode
+             * @description local：本机免登录；account：账号体系（待接入）
+             */
+            auth_mode: string;
+            /**
+             * Signed In
+             * @description 是否处于登录态；local 模式恒 true
+             */
+            signed_in: boolean;
+            /**
+             * Editable
+             * @description 名称是否可改（将来只读账号会返回 false）
+             */
+            editable: boolean;
+            /**
+             * Name Max Chars
+             * @description 名称长度上限
+             */
+            name_max_chars: number;
+        };
+        /** AccountRenameIn */
+        AccountRenameIn: {
+            /**
+             * Display Name
+             * @description 新名称：首尾空白会被去掉，换行与连续空格压成单个空格
+             */
+            display_name: string;
+        };
         /** ApprovalDecisionOut */
         ApprovalDecisionOut: {
             /** Trace Id */
@@ -1495,9 +2146,104 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** AuthLoginIn */
+        AuthLoginIn: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+        };
+        /** AuthLoginOut */
+        AuthLoginOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Ok */
+            ok: boolean;
+            /** Username */
+            username: string;
+            /** Display Name */
+            display_name: string;
+        };
+        /**
+         * AuthResetIn
+         * @description 忘记密码时直接重置：填新账号与新密码，不要求旧凭据。
+         */
+        AuthResetIn: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+        };
+        /** AuthResetOut */
+        AuthResetOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Ok */
+            ok: boolean;
+            /** Username */
+            username: string;
+        };
+        /** AuthSetupIn */
+        AuthSetupIn: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+        };
+        /** AuthStatusOut */
+        AuthStatusOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Authenticated */
+            authenticated: boolean;
+            /** Auth Required */
+            auth_required: boolean;
+            /**
+             * Username
+             * @default
+             */
+            username: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+            /**
+             * Bootstrap Available
+             * @default false
+             */
+            bootstrap_available: boolean;
+            /**
+             * Next
+             * @default
+             */
+            next: string;
+        };
+        /** Body_dictation_api_v1_dictation_post */
+        Body_dictation_api_v1_dictation_post: {
+            /**
+             * File
+             * Format: binary
+             * @description webm/opus、wav、mp3 均可，建议 16kHz 单声道
+             */
+            file: string;
+        };
         /** Body_import_skill_api_v1_skills_import_post */
         Body_import_skill_api_v1_skills_import_post: {
-            /** File */
+            /**
+             * File
+             * Format: binary
+             */
             file: string;
         };
         /** Body_upload_files_api_v1_threads__thread_id__files_post */
@@ -1537,10 +2283,28 @@ export interface components {
             icon: string;
             /**
              * Badge
-             * @description 角标文案（必备精选 / 新功能推荐），空串表示没有
+             * @description 角标文案（必备精选 / 新功能推荐 / 开源），空串表示没有
              * @default
              */
             badge: string;
+            /**
+             * Source
+             * @description 来源（开源仓库），外部技能才有
+             * @default
+             */
+            source: string;
+            /**
+             * License
+             * @description 许可证（Apache-2.0 等），外部技能才有
+             * @default
+             */
+            license: string;
+            /**
+             * Stars
+             * @description 上游仓库星标；0 表示没有统计
+             * @default 0
+             */
+            stars: number;
             /**
              * Content Chars
              * @default 0
@@ -1686,6 +2450,74 @@ export interface components {
              * @description exists=false 时的原因说明
              */
             error?: string | null;
+        };
+        /**
+         * DictationOut
+         * @description 听写回执：直接给回填输入框的纯文本，meta 只用于提示「用了哪一档、多久」。
+         */
+        DictationOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Text
+             * @description 转写后的纯文本（中文按字连接，不带时间戳）
+             */
+            text: string;
+            /**
+             * Meta
+             * @description 模型/设备/耗时等，给界面写提示用
+             */
+            meta?: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * DownloadInfoOut
+         * @description 展示页在按钮上要显示的信息；`available=false` 时按钮置灰并说明原因。
+         */
+        DownloadInfoOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Available
+             * @description 服务端有没有可直接下载的安装包
+             */
+            available: boolean;
+            /**
+             * Platform
+             * @description windows / macos / linux
+             */
+            platform: string;
+            /**
+             * Filename
+             * @description 下载时的文件名
+             */
+            filename: string;
+            /**
+             * Size
+             * @description 字节数；没有包时为 0
+             */
+            size: number;
+            /**
+             * Version
+             * @description 后端版本，按钮上跟包一起显示
+             */
+            version: string;
+            /**
+             * Sha256
+             * @description 包内容的 sha256，可用于校验；算不出来为 null
+             */
+            sha256?: string | null;
+            /**
+             * Url
+             * @description 下载地址（相对路径，前端可直接挂到链接上）
+             */
+            url: string;
+            /**
+             * Reason
+             * @description available=false 的原因，给人看的一句话
+             */
+            reason?: string | null;
         };
         /** ErrorDetail */
         ErrorDetail: {
@@ -1978,10 +2810,224 @@ export interface components {
                 [key: string]: unknown;
             };
         };
-        /** KnowledgeHitOut */
-        KnowledgeHitOut: {
+        /** KnowledgeCitationOut */
+        KnowledgeCitationOut: {
+            /**
+             * Ref Id
+             * @default
+             */
+            ref_id: string;
+            /**
+             * Chunk Id
+             * @default
+             */
+            chunk_id: string;
+            /**
+             * Doc Id
+             * @default
+             */
+            doc_id: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Citation
+             * @default
+             */
+            citation: string;
+            /**
+             * Score
+             * @default 0
+             */
+            score: number;
+            /**
+             * Query
+             * @default
+             */
+            query: string;
+            /**
+             * Quote
+             * @default
+             */
+            quote: string;
+            /**
+             * Verified
+             * @default true
+             */
+            verified: boolean;
+        };
+        /** KnowledgeCiteDetailOut */
+        KnowledgeCiteDetailOut: {
+            /**
+             * Ref Id
+             * @default
+             */
+            ref_id: string;
+            /**
+             * Chunk Id
+             * @default
+             */
+            chunk_id: string;
+            /**
+             * Found
+             * @default false
+             */
+            found: boolean;
+            /**
+             * Quote Found
+             * @default false
+             */
+            quote_found: boolean;
+            /**
+             * Valid
+             * @default false
+             */
+            valid: boolean;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+        };
+        /** KnowledgeCiteVerifyIn */
+        KnowledgeCiteVerifyIn: {
+            /** Citations */
+            citations?: components["schemas"]["KnowledgeCitationOut"][];
+        };
+        /** KnowledgeCiteVerifyOut */
+        KnowledgeCiteVerifyOut: {
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Valid
+             * @default 0
+             */
+            valid: number;
+            /**
+             * Invalid
+             * @default 0
+             */
+            invalid: number;
+            /**
+             * Coverage
+             * @default 0
+             */
+            coverage: number;
+            /** Details */
+            details?: components["schemas"]["KnowledgeCiteDetailOut"][];
+        };
+        /** KnowledgeCollectionOut */
+        KnowledgeCollectionOut: {
+            /** Name */
+            name: string;
+            /**
+             * Documents
+             * @default 0
+             */
+            documents: number;
+            /**
+             * Chunks
+             * @default 0
+             */
+            chunks: number;
+        };
+        /** KnowledgeDocumentOut */
+        KnowledgeDocumentOut: {
+            /** Doc Id */
+            doc_id: string;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+            /**
+             * Readable Title
+             * @default
+             */
+            readable_title: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Kind Label
+             * @default
+             */
+            kind_label: string;
+            /** Tags */
+            tags?: string[];
+            /**
+             * Collection
+             * @default project
+             */
+            collection: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type: string;
+            /**
+             * Lang
+             * @default
+             */
+            lang: string;
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Chunks
+             * @default 0
+             */
+            chunks: number;
+            /**
+             * Chars
+             * @default 0
+             */
+            chars: number;
+        };
+        /** KnowledgeFindMatchOut */
+        KnowledgeFindMatchOut: {
             /** Id */
             id: string;
+            /**
+             * Doc Id
+             * @default
+             */
+            doc_id: string;
             /** Title */
             title: string;
             /** Source */
@@ -1997,6 +3043,30 @@ export interface components {
             kind: string;
             /** Tags */
             tags?: string[];
+            /**
+             * Collection
+             * @default project
+             */
+            collection: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type: string;
+            /**
+             * Lang
+             * @default
+             */
+            lang: string;
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
             /** Score */
             score: number;
             /**
@@ -2004,6 +3074,408 @@ export interface components {
              * @default
              */
             updatedAt: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            locator?: components["schemas"]["KnowledgeLocatorOut"] | null;
+            /**
+             * Citation
+             * @default
+             */
+            citation: string;
+            /**
+             * Match
+             * @default
+             */
+            match: string;
+            /**
+             * Context
+             * @default
+             */
+            context: string;
+        };
+        /** KnowledgeFindOut */
+        KnowledgeFindOut: {
+            /** Pattern */
+            pattern: string;
+            /** Matches */
+            matches?: components["schemas"]["KnowledgeFindMatchOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** KnowledgeHitOut */
+        KnowledgeHitOut: {
+            /** Id */
+            id: string;
+            /**
+             * Doc Id
+             * @default
+             */
+            doc_id: string;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+            /** Snippet */
+            snippet: string;
+            /** Kind */
+            kind: string;
+            /** Tags */
+            tags?: string[];
+            /**
+             * Collection
+             * @default project
+             */
+            collection: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type: string;
+            /**
+             * Lang
+             * @default
+             */
+            lang: string;
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            };
+            /** Score */
+            score: number;
+            /**
+             * Updatedat
+             * @default
+             */
+            updatedAt: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            locator?: components["schemas"]["KnowledgeLocatorOut"] | null;
+            /**
+             * Citation
+             * @default
+             */
+            citation: string;
+        };
+        /** KnowledgeLocatorOut */
+        KnowledgeLocatorOut: {
+            /**
+             * File
+             * @default
+             */
+            file: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+            /**
+             * Block
+             * @default 0
+             */
+            block: number;
+            /**
+             * Start
+             * @default 0
+             */
+            start: number;
+        };
+        /** KnowledgeOpenOut */
+        KnowledgeOpenOut: {
+            hit: components["schemas"]["KnowledgeHitOut"];
+            /** Text */
+            text: string;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
+            /**
+             * Chars
+             * @default 0
+             */
+            chars: number;
+        };
+        /** KnowledgeOutlineDocumentOut */
+        KnowledgeOutlineDocumentOut: {
+            /** Doc Id */
+            doc_id: string;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Collection
+             * @default project
+             */
+            collection: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type: string;
+            /**
+             * Lang
+             * @default
+             */
+            lang: string;
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Updated At
+             * @default
+             */
+            updated_at: string;
+            /**
+             * Chunks
+             * @default 0
+             */
+            chunks: number;
+            /** Sections */
+            sections?: components["schemas"]["KnowledgeOutlineSectionOut"][];
+        };
+        /** KnowledgeOutlineOut */
+        KnowledgeOutlineOut: {
+            /** Documents */
+            documents?: components["schemas"]["KnowledgeOutlineDocumentOut"][];
+            /**
+             * Total Documents
+             * @default 0
+             */
+            total_documents: number;
+            /**
+             * Total Chunks
+             * @default 0
+             */
+            total_chunks: number;
+        };
+        /** KnowledgeOutlineSectionOut */
+        KnowledgeOutlineSectionOut: {
+            /** Section */
+            section: string;
+            /** Chunks */
+            chunks?: string[];
+            /**
+             * Chars
+             * @default 0
+             */
+            chars: number;
+        };
+        /** KnowledgeRetrieveIn */
+        KnowledgeRetrieveIn: {
+            /** Query */
+            query: string;
+            /**
+             * Top K
+             * @default 5
+             */
+            top_k: number;
+            /**
+             * Collection
+             * @default
+             */
+            collection: string;
+            /**
+             * Doc Type
+             * @default
+             */
+            doc_type: string;
+            /**
+             * Lang
+             * @default
+             */
+            lang: string;
+            /**
+             * Template
+             * @default
+             */
+            template: string;
+            /**
+             * Purpose
+             * @default
+             */
+            purpose: string;
+        };
+        /** KnowledgeRetrieveOut */
+        KnowledgeRetrieveOut: {
+            /** Hits */
+            hits?: components["schemas"]["KnowledgeHitOut"][];
+            /** Citations */
+            citations?: components["schemas"]["KnowledgeCitationOut"][];
+            /**
+             * Passages
+             * @default
+             */
+            passages: string;
+            /**
+             * Level
+             * @default none
+             */
+            level: string;
+            /** Queries */
+            queries?: string[];
+            /**
+             * Took Ms
+             * @default 0
+             */
+            took_ms: number;
+            /**
+             * Total Blocks
+             * @default 0
+             */
+            total_blocks: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /**
+         * KnowledgeReviewBatchIn
+         * @description 一次审一批。
+         *
+         *     页面上每张卡片都要显示自己的准入结论，如果一个包发一次请求，
+         *     打开一次知识库就是几十个来回；一次审完整库才不至于卡住列表。
+         */
+        KnowledgeReviewBatchIn: {
+            /** Packs */
+            packs?: components["schemas"]["KnowledgeReviewIn"][];
+        };
+        /**
+         * KnowledgeReviewIn
+         * @description 待审的知识包，形状与前端 KnowledgePack 一致。
+         */
+        KnowledgeReviewIn: {
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Audience
+             * @default
+             */
+            audience: string;
+            /**
+             * Updatedat
+             * @default
+             */
+            updatedAt: string;
+            /**
+             * Readminutes
+             * @default 0
+             */
+            readMinutes: number;
+            /** Tags */
+            tags?: string[];
+            /** Sections */
+            sections?: {
+                [key: string]: unknown;
+            }[];
+            /** Sources */
+            sources?: {
+                [key: string]: unknown;
+            }[];
+            /** Resources */
+            resources?: {
+                [key: string]: unknown;
+            }[];
+        };
+        /** KnowledgeReviewIssueOut */
+        KnowledgeReviewIssueOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @default fail
+             */
+            severity: string;
+        };
+        /** KnowledgeReviewItemOut */
+        KnowledgeReviewItemOut: {
+            /** Subject */
+            subject: string;
+            /**
+             * Pack Id
+             * @default
+             */
+            pack_id: string;
+            /** Verdict */
+            verdict: string;
+            /** Passed */
+            passed: boolean;
+            /** Issues */
+            issues?: components["schemas"]["KnowledgeReviewIssueOut"][];
+        };
+        /** KnowledgeReviewOut */
+        KnowledgeReviewOut: {
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Passed
+             * @default 0
+             */
+            passed: number;
+            /**
+             * Warned
+             * @default 0
+             */
+            warned: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /** Items */
+            items?: components["schemas"]["KnowledgeReviewItemOut"][];
         };
         /** KnowledgeSearchOut */
         KnowledgeSearchOut: {
@@ -2014,6 +3486,12 @@ export interface components {
              * @description 库内片段总量，不等于本次返回条数
              */
             total: number;
+            /**
+             * Matched
+             * @description 本次返回范围内的命中片段数，不等于全库命中总数
+             * @default 0
+             */
+            matched: number;
             /**
              * Level
              * @description browsing | strong | weak | none
@@ -2039,8 +3517,21 @@ export interface components {
             documents: number;
             /** Kinds */
             kinds?: string[];
+            /** Collections */
+            collections?: string[];
+            /** Doc Types */
+            doc_types?: string[];
+            /** Languages */
+            languages?: string[];
+            /** Templates */
+            templates?: string[];
             /** Tags */
             tags?: string[];
+            /**
+             * Updatedat
+             * @default
+             */
+            updatedAt: string;
         };
         /** LedgerDayOut */
         LedgerDayOut: {
@@ -2460,6 +3951,11 @@ export interface components {
              * @description 期望的产物格式（docx | pdf | xlsx | pptx | txt），只作为改写提示，不改变产物
              */
             output_format?: string | null;
+            /**
+             * Thread Id
+             * @description 当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）
+             */
+            thread_id?: string | null;
         };
         /** PromptEnhanceOut */
         PromptEnhanceOut: {
@@ -2487,6 +3983,11 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * Additions
+             * @description 这次补了哪些维度（输出格式 / 结构 / 篇幅 / 约束），用于在界面上说明改了什么
+             */
+            additions?: string[];
         };
         /** RunCancelOut */
         RunCancelOut: {
@@ -2509,6 +4010,37 @@ export interface components {
              * @description 重复取消时为 true
              */
             idempotent: boolean;
+        };
+        /** RunCodeIn */
+        RunCodeIn: {
+            /** Code */
+            code: string;
+            /**
+             * Language
+             * @default python
+             */
+            language: string;
+        };
+        /** RunCodeOut */
+        RunCodeOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Ok */
+            ok: boolean;
+            /** Stdout */
+            stdout: string;
+            /** Stderr */
+            stderr: string;
+            /** Exit Code */
+            exit_code: number | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Timed Out */
+            timed_out: boolean;
+            /** Truncated */
+            truncated: boolean;
+            /** Interpreter */
+            interpreter: string;
         };
         /** RunEnvelope */
         RunEnvelope: {
@@ -2801,6 +4333,86 @@ export interface components {
             categories: string[];
         };
         /**
+         * SkillDetailOut
+         * @description 技能详情：列表里只带元信息，正文按需取——点「查看详细」才拉。
+         */
+        SkillDetailOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Slug
+             * @description 技能目录名（技能库条目按它安装）
+             * @default
+             */
+            slug: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Triggers */
+            triggers?: string[];
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Installed
+             * @description 是否已在 app/skills（技能库条目为 False）
+             * @default true
+             */
+            installed: boolean;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Icon
+             * @default
+             */
+            icon: string;
+            /**
+             * Badge
+             * @default
+             */
+            badge: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * License
+             * @default
+             */
+            license: string;
+            /**
+             * Stars
+             * @default 0
+             */
+            stars: number;
+            /**
+             * Content Chars
+             * @default 0
+             */
+            content_chars: number;
+            /**
+             * Content
+             * @description SKILL.md 正文（不含 frontmatter）
+             * @default
+             */
+            content: string;
+        };
+        /**
          * SkillDraftIn
          * @description 「让模型帮你写」的输入：一句话说清这张便签要干什么。
          */
@@ -2848,6 +4460,118 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /**
+         * SkillGithubImportIn
+         * @description 从 GitHub 拉开源技能的请求。
+         */
+        SkillGithubImportIn: {
+            /**
+             * Repo
+             * @description 仓库地址，如 owner/repo、owner/repo@分支，或 GitHub 完整 URL
+             */
+            repo: string;
+            /**
+             * Skill
+             * @description 只导入这一个技能（填技能目录名）；留空则导入仓库里全部技能
+             * @default
+             */
+            skill: string;
+            /**
+             * Target
+             * @description catalog=进技能库（默认，要点了才生效）；installed=直接装上并启用
+             * @default catalog
+             */
+            target: string;
+            /**
+             * Install
+             * @description false 时只拉取并审查、不落盘，先看审查结论再决定
+             * @default true
+             */
+            install: boolean;
+        };
+        /** SkillGithubImportOut */
+        SkillGithubImportOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Repo */
+            repo: string;
+            /** Target */
+            target: string;
+            /** Imported */
+            imported?: components["schemas"]["SkillGithubItemOut"][];
+            /** Results */
+            results?: components["schemas"]["SkillGithubItemOut"][];
+        };
+        /** SkillGithubItemOut */
+        SkillGithubItemOut: {
+            /** Name */
+            name: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /**
+             * Slug
+             * @default
+             */
+            slug: string;
+            /**
+             * Verdict
+             * @description pass / warn / fail
+             * @default pass
+             */
+            verdict: string;
+            /**
+             * Passed
+             * @default true
+             */
+            passed: boolean;
+            /** Issues */
+            issues?: components["schemas"]["SkillReviewIssueOut"][];
+            /**
+             * Content Chars
+             * @default 0
+             */
+            content_chars: number;
+            /** Triggers */
+            triggers?: string[];
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
+             * License
+             * @default
+             */
+            license: string;
+            /**
+             * Installed
+             * @default false
+             */
+            installed: boolean;
+            /**
+             * Skipped
+             * @description 没装上的原因
+             * @default
+             */
+            skipped: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Dependencies */
+            dependencies?: string[];
+            /** Missing Dependencies */
+            missing_dependencies?: string[];
         };
         /** SkillInstallOut */
         SkillInstallOut: {
@@ -2901,10 +4625,28 @@ export interface components {
             icon: string;
             /**
              * Badge
-             * @description 角标文案（必备精选 / 新功能推荐），空串表示没有
+             * @description 角标文案（必备精选 / 新功能推荐 / 开源），空串表示没有
              * @default
              */
             badge: string;
+            /**
+             * Source
+             * @description 来源（开源仓库），外部技能才有
+             * @default
+             */
+            source: string;
+            /**
+             * License
+             * @description 许可证（Apache-2.0 等），外部技能才有
+             * @default
+             */
+            license: string;
+            /**
+             * Stars
+             * @description 上游仓库星标；0 表示没有统计
+             * @default 0
+             */
+            stars: number;
             /**
              * Content Chars
              * @default 0
@@ -2926,6 +4668,19 @@ export interface components {
             enabled: boolean;
             /** Prompt Chars */
             prompt_chars: number;
+        };
+        /** SkillReviewIssueOut */
+        SkillReviewIssueOut: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+            /**
+             * Severity
+             * @description fail / warn
+             * @default warn
+             */
+            severity: string;
         };
         /** StorageBrowseMkdirIn */
         StorageBrowseMkdirIn: {
@@ -3083,6 +4838,28 @@ export interface components {
              */
             source: string;
         };
+        /**
+         * ThinkingHistoryOut
+         * @description 历史思考：刷新/切会话后还原「深度思考 + 思路」两条通道。
+         */
+        ThinkingHistoryOut: {
+            /** Run Id */
+            run_id: string;
+            /** Message Id */
+            message_id?: string | null;
+            /** Kind */
+            kind: string;
+            /** Content */
+            content: string;
+            /** Step Index */
+            step_index?: number | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Created At */
+            created_at: string;
+        };
         /** ThreadBulkDeleteIn */
         ThreadBulkDeleteIn: {
             /**
@@ -3174,6 +4951,16 @@ export interface components {
              * @description 本会话的素材文件
              */
             uploads?: components["schemas"]["UploadItemOut"][];
+            /**
+             * Thinking
+             * @description 按轮留存的深度思考原文与「思路」微输出
+             */
+            thinking?: components["schemas"]["ThinkingHistoryOut"][];
+            /**
+             * Tools
+             * @description 按轮留存的工具调用（含网页来源），刷新后仍能还原明细
+             */
+            tools?: components["schemas"]["ToolHistoryOut"][];
             /** Trace Id */
             trace_id: string;
         };
@@ -3258,6 +5045,58 @@ export interface components {
              */
             pinned?: boolean | null;
         };
+        /**
+         * ToolHistoryOut
+         * @description 历史工具调用：刷新后还原工具明细与网页来源卡。
+         *
+         *     只回传展示需要的字段；网页正文、代码输出这类大字段不进会话详情。
+         */
+        ToolHistoryOut: {
+            /** Run Id */
+            run_id: string;
+            /** Tool */
+            tool: string;
+            /** Ok */
+            ok: boolean;
+            /**
+             * Skipped
+             * @default false
+             */
+            skipped: boolean;
+            /**
+             * Risk
+             * @default low
+             */
+            risk: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Duration Ms
+             * @default 0
+             */
+            duration_ms: number;
+            /** Input */
+            input?: {
+                [key: string]: unknown;
+            };
+            /** Output */
+            output?: {
+                [key: string]: unknown;
+            };
+            /** Artifact Id */
+            artifact_id?: string | null;
+            /** Error */
+            error?: {
+                [key: string]: unknown;
+            } | null;
+            /** Step */
+            step?: number | null;
+            /** Created At */
+            created_at: string;
+        };
         /** ToolListOut */
         ToolListOut: {
             /** Trace Id */
@@ -3277,6 +5116,78 @@ export interface components {
             schema: {
                 [key: string]: unknown;
             };
+            /**
+             * Enabled
+             * @description 是否启用；停用后不会出现在给模型的工具清单里
+             * @default true
+             */
+            enabled: boolean;
+        };
+        /** ToolPatchIn */
+        ToolPatchIn: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** ToolPatchOut */
+        ToolPatchOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Name */
+            name: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Disabled
+             * @description 当前所有被停用的工具名
+             */
+            disabled?: string[];
+        };
+        /** UpdateCheckOut */
+        UpdateCheckOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Current Version
+             * @description 后端版本（与 /health 同源）
+             */
+            current_version: string;
+            /**
+             * Latest Version
+             * @description 服务端版本；本机部署下与 current_version 相同
+             */
+            latest_version: string;
+            /**
+             * Current Build
+             * @description 前端报上来的构建号（截断到 8 位）；空串表示未提供
+             */
+            current_build: string;
+            /**
+             * Latest Build
+             * @description 服务端 dist 当前构建号（截断到 8 位）；空串表示没构建
+             */
+            latest_build: string;
+            /**
+             * Has Update
+             * @description 页面跑的构建是否落后于服务端 dist
+             */
+            has_update: boolean;
+            /** Checked At */
+            checked_at: string;
+            /**
+             * Built At
+             * @description dist/index.html 的构建时间（本地时区）
+             */
+            built_at: string;
+            /**
+             * Notes
+             * @description 一句人话结论
+             */
+            notes: string;
+            /**
+             * Reload Hint
+             * @description 有更新时的刷新提示；无更新为空串
+             */
+            reload_hint: string;
         };
         /** UploadItemOut */
         UploadItemOut: {
@@ -3617,6 +5528,125 @@ export interface operations {
             };
         };
     };
+    auth_status_api_v1_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthStatusOut"];
+                };
+            };
+        };
+    };
+    setup_api_v1_auth_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthSetupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthLoginOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_api_v1_auth_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthResetIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthResetOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuthLoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthLoginOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_threads_api_v1_threads_get: {
         parameters: {
             query?: {
@@ -3624,6 +5654,8 @@ export interface operations {
                 q?: string | null;
                 page?: number;
                 page_size?: number;
+                /** @description 一次返回全部会话（左栏不再分页）；为 true 时忽略 page/page_size */
+                all?: boolean;
             };
             header?: never;
             path?: never;
@@ -4010,6 +6042,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    dictation_api_v1_dictation_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_dictation_api_v1_dictation_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictationOut"];
+                };
+            };
+            /** @description 音频超过 25MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 空音频 / 时长超限 / 解码失败 / 没听清 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 听写被关闭或组件不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -4607,6 +6684,51 @@ export interface operations {
             };
         };
     };
+    artifact_thumbnail_api_v1_artifacts__artifact_id__thumbnail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description 该产物不是视频 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 文件或 ffmpeg 不可用 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     preview_artifact_api_v1_artifacts__artifact_id__preview_get: {
         parameters: {
             query?: never;
@@ -5124,6 +7246,104 @@ export interface operations {
             };
         };
     };
+    skill_catalog_detail_api_v1_skills_catalog__slug__detail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetailOut"];
+                };
+            };
+            /** @description 技能库里没有这个技能 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skill_detail_api_v1_skills__skill_id__detail_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                skill_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillDetailOut"];
+                };
+            };
+            /** @description 技能不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_skills_api_v1_skills_audit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     delete_skill_api_v1_skills__skill_id__delete: {
         parameters: {
             query?: never;
@@ -5281,6 +7501,162 @@ export interface operations {
             };
         };
     };
+    list_skill_trash_api_v1_skills_trash_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    restore_skill_trash_api_v1_skills_trash__entry_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 回收站里没有该技能 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 同名技能已存在 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    purge_skill_trash_api_v1_skills_trash__entry_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description 回收站里没有该技能 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_skill_from_github_api_v1_skills_github_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillGithubImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillGithubImportOut"];
+                };
+            };
+            /** @description 仓库地址不合法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 仓库里没有 SKILL.md，或没有指定的技能 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_prompt_packs_api_v1_prompt_packs_get: {
         parameters: {
             query?: never;
@@ -5303,11 +7679,49 @@ export interface operations {
             };
         };
     };
+    site_icon_api_v1_sites_icon_get: {
+        parameters: {
+            query: {
+                host: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_api_v1_knowledge_search_get: {
         parameters: {
             query?: {
                 q?: string;
                 top_k?: number;
+                source?: string;
+                kind?: string;
+                tag?: string;
+                collection?: string;
+                doc_type?: string;
+                lang?: string;
+                template?: string;
             };
             header?: never;
             path?: never;
@@ -5351,6 +7765,280 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnowledgeStatsOut"];
+                };
+            };
+        };
+    };
+    cnki_profile_api_v1_knowledge_cnki_profile_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    collections_api_v1_knowledge_collections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCollectionOut"][];
+                };
+            };
+        };
+    };
+    documents_api_v1_knowledge_documents_get: {
+        parameters: {
+            query?: {
+                collection?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeDocumentOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    outline_api_v1_knowledge_outline_get: {
+        parameters: {
+            query?: {
+                source?: string;
+                collection?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeOutlineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_chunk_api_v1_knowledge_open__chunk_id__get: {
+        parameters: {
+            query?: {
+                max_chars?: number;
+            };
+            header?: never;
+            path: {
+                chunk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeOpenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    find_api_v1_knowledge_find_get: {
+        parameters: {
+            query: {
+                pattern: string;
+                source?: string;
+                limit?: number;
+                collection?: string;
+                doc_type?: string;
+                lang?: string;
+                template?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeFindOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retrieve_api_v1_knowledge_retrieve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeRetrieveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeRetrieveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cite_verify_api_v1_knowledge_cite_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeCiteVerifyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeCiteVerifyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_api_v1_knowledge_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KnowledgeReviewBatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeReviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -5824,6 +8512,53 @@ export interface operations {
             };
         };
     };
+    download_info_api_v1_download_desktop_info_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadInfoOut"];
+                };
+            };
+        };
+    };
+    download_desktop_api_v1_download_desktop_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 安装包本体 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description 服务端没有可交付的安装包 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_tools_api_v1_tools_get: {
         parameters: {
             query?: never;
@@ -5840,6 +8575,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ToolListOut"];
+                };
+            };
+        };
+    };
+    patch_tool_api_v1_tools__tool_name__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tool_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolPatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6022,6 +8792,144 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_account_api_v1_account_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProfileOut"];
+                };
+            };
+        };
+    };
+    rename_account_api_v1_account_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountRenameIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_api_v1_account_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLogoutOut"];
+                };
+            };
+        };
+    };
+    check_update_api_v1_update_check_get: {
+        parameters: {
+            query?: {
+                /** @description 页面当前加载的构建号（assets/index-<hash>.js 里的 hash）；开发态可留空 */
+                current_build?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_code_api_v1_code_run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunCodeOut"];
+                };
             };
             /** @description Validation Error */
             422: {

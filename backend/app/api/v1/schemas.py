@@ -388,6 +388,13 @@ class RunRequestIn(BaseModel):
             "缺省表示不干预，由 Agent 按版式预设决定"
         ),
     )
+    locale: str | None = Field(
+        default=None,
+        description=(
+            "界面语言：zh | en。英文界面下，无论用户消息用中文还是英文，"
+            "Agent 面向用户的回复都必须使用英文，自动会话标题也用英文生成"
+        ),
+    )
 
 
 class RunOut(BaseModel):
@@ -1064,6 +1071,55 @@ class PromptEnhanceOut(BaseModel):
         default_factory=list,
         description="这次补了哪些维度（输出格式 / 结构 / 篇幅 / 约束），用于在界面上说明改了什么",
     )
+
+
+# ---------- auth ----------
+class AuthStatusOut(BaseModel):
+    trace_id: str
+    authenticated: bool
+    auth_required: bool
+    username: str = ""
+    display_name: str = ""
+    bootstrap_available: bool = False
+    next: str = ""
+
+
+class AuthSetupIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    username: str = Field(min_length=3, max_length=64)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: str = Field(default="", max_length=64)
+
+
+class AuthLoginIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=8, max_length=256)
+
+
+class AuthLoginOut(BaseModel):
+    trace_id: str
+    ok: bool
+    username: str
+    display_name: str
+
+
+class AuthResetIn(BaseModel):
+    """忘记密码时直接重置：填新账号与新密码，不要求旧凭据。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    username: str = Field(min_length=3, max_length=128)
+    password: str = Field(min_length=8, max_length=256)
+    display_name: str = Field(default="", max_length=64)
+
+
+class AuthResetOut(BaseModel):
+    trace_id: str
+    ok: bool
+    username: str
 
 
 # ---------- account ----------
