@@ -71,12 +71,17 @@ def test_artifact_download_headers(api_client, seed):
     assert response.status_code == 200
     assert response.content, "下载内容为空"
     assert "attachment" in response.headers["content-disposition"]
+    # 普通下载维持全局防线：不允许被任何页面嵌套
+    assert response.headers["x-frame-options"] == "DENY"
 
 
 def test_artifact_download_inline_for_preview(api_client, seed):
     response = api_client.get(f"{ARTIFACTS}/{seed.ids['artifact_id']}/download?inline=true")
     assert response.status_code == 200
     assert "inline" in response.headers["content-disposition"]
+    # 预览 iframe 同源嵌入：必须放开同源嵌套，否则浏览器显示「127.0.0.1 拒绝连接」
+    assert response.headers["x-frame-options"] == "SAMEORIGIN"
+    assert "frame-ancestors 'self'" in response.headers["content-security-policy"]
 
 
 def test_artifact_preview_is_html(api_client, seed):

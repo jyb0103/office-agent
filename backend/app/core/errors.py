@@ -65,6 +65,7 @@ _STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.MODEL_RATE_LIMIT: 429,
     ErrorCode.APPROVAL_TIMEOUT: 504,
     ErrorCode.UNAUTHORIZED: 401,
+    ErrorCode.FORBIDDEN: 403,
     ErrorCode.TOOL_ERROR: 500,
     ErrorCode.INTERNAL: 500,
 }
@@ -114,7 +115,10 @@ def _trace(request: Request) -> str:
     return str(getattr(request.state, "trace_id", "") or "")
 
 
-def _jsonable(value: Any) -> Any:
+_SENSITIVE_KEYS = frozenset({"password", "passwd", "password_hash", "secret", "token"})
+
+
+def _jsonable(value: Any, key: str = "") -> Any:
     """把校验错误里的任意对象转成可 JSON 序列化的形态。
 
     FastAPI 的 `RequestValidationError.errors()` 会带两类不可序列化的东西：
@@ -126,10 +130,15 @@ def _jsonable(value: Any) -> Any:
         return value
     if isinstance(value, bytes):
         return f"<{len(value)} bytes>"
+    if key.lower() in _SENSITIVE_KEYS:
+        return "***"
     if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
+        return {
+            str(child_key): _jsonable(item, str(child_key))
+            for child_key, item in value.items()
+        }
     if isinstance(value, (list, tuple, set)):
-        return [_jsonable(item) for item in value]
+        return [_jsonable(item, key) for item in value]
     return str(value)
 
 
@@ -181,12 +190,22 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = []
+        for item in exc.errors()[:3]:
+            safe = dict(item)
+            loc = [str(part).lower() for part in (safe.get("loc") or ())]
+            if any(part in _SENSITIVE_KEYS for part in loc):
+                if "input" in safe:
+                    safe["input"] = "***"
+                if "ctx" in safe:
+                    safe["ctx"] = "***"
+            errors.append(safe)
         return JSONResponse(
             error_body(
                 _trace(request),
                 ErrorCode.BAD_REQUEST,
                 "参数校验失败",
-                details=_jsonable(exc.errors()[:3]),
+                details=_jsonable(errors),
             ),
             status_code=400,
         )

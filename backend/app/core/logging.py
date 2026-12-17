@@ -9,6 +9,8 @@ from contextvars import ContextVar, Token
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from .redaction import redact_secrets
+
 TZ = timezone(timedelta(hours=8))
 
 trace_id_var: ContextVar[str] = ContextVar("trace_id", default="")
@@ -40,7 +42,7 @@ class JsonFormatter(logging.Formatter):
             "ts": datetime.now(TZ).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_secrets(record.getMessage()),
             "trace_id": getattr(record, "trace_id", "") or trace_id_var.get(),
             "run_id": getattr(record, "run_id", "") or run_id_var.get(),
         }
@@ -49,7 +51,7 @@ class JsonFormatter(logging.Formatter):
             if value not in (None, ""):
                 payload[key] = value
         if record.exc_info:
-            payload["exc_info"] = self.formatException(record.exc_info)
+            payload["exc_info"] = redact_secrets(self.formatException(record.exc_info))
         return json.dumps(payload, ensure_ascii=False, default=str)
 
 
@@ -59,7 +61,7 @@ class TextFormatter(logging.Formatter):
         run = getattr(record, "run_id", "") or run_id_var.get()
         base = (
             f"{datetime.now(TZ):%Y-%m-%d %H:%M:%S} {record.levelname:<5} "
-            f"[{record.name}] trace={trace or '-'} run={run or '-'} {record.getMessage()}"
+            f"[{record.name}] trace={trace or '-'} run={run or '-'} {redact_secrets(record.getMessage())}"
         )
         if record.exc_info:
             base += "\n" + self.formatException(record.exc_info)

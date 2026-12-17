@@ -142,6 +142,17 @@ async def download_artifact(
     ),
 ) -> FileResponse:
     path, filename, media_type = container.artifacts.download_target(artifact_id)
+    # 预览 iframe 拉的就是这个地址：全局中间件默认给所有响应补 `X-Frame-Options: DENY`，
+    # 会把同源 iframe 一起拦掉（浏览器显示「127.0.0.1 拒绝连接」）。inline 是专门给
+    # 预览用的，这里显式放开同源嵌套（中间件发现响应已带该头就不再覆盖）。
+    headers = (
+        {
+            "X-Frame-Options": "SAMEORIGIN",
+            "Content-Security-Policy": "frame-ancestors 'self'",
+        }
+        if inline
+        else None
+    )
     return FileResponse(
         path=str(path),
         filename=filename,
@@ -149,6 +160,7 @@ async def download_artifact(
         # 默认 attachment 是「下载」该有的行为；但预览 iframe 拉同一个地址时，
         # attachment 会让浏览器直接落盘（点预览变成自动下载），所以预览走 inline。
         content_disposition_type="inline" if inline else "attachment",
+        headers=headers,
     )
 
 

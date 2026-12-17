@@ -21,6 +21,7 @@ from .api.local_guard import LocalGuardMiddleware
 from .api.deps import AppContainer
 from .api.rate_limit import RateLimitMiddleware
 from .api.security_headers import SecurityHeadersMiddleware
+from .api.transport_security import HttpsOnlyMiddleware, SessionAuthMiddleware
 from .api.v1.router import api_router
 from .core import call_journal
 from .core.config import Settings, get_settings
@@ -37,12 +38,14 @@ from .infra.db.ledger import DbCallJournal
 from .infra.db.repositories import (
     SqlApprovalRepository,
     SqlArtifactRepository,
+    SqlAuthSessionRepository,
     SqlMessageRepository,
     SqlModelConfigRepository,
     SqlRunEventRepository,
     SqlRunRepository,
     SqlSettingsRepository,
     SqlThreadRepository,
+    SqlUserRepository,
 )
 from .infra.db.session import Database, run_migrations
 from .infra.http import sanitize_no_proxy_env
@@ -52,6 +55,7 @@ from .plugins import load_plugins
 from .services.account_service import AccountService
 from .services.approval_service import ApprovalService
 from .services.artifact_service import ArtifactService
+from .services.auth_service import AuthService
 from .services.feedback_service import FeedbackService
 from .services.model_service import ModelService
 from .services.project_service import ProjectService
@@ -108,6 +112,11 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
     artifact_repo = SqlArtifactRepository(session_factory)
     settings_repo = SqlSettingsRepository(session_factory)
     model_config_repo = SqlModelConfigRepository(session_factory)
+    auth = AuthService(
+        SqlUserRepository(session_factory),
+        SqlAuthSessionRepository(session_factory),
+        settings,
+    )
 
     storage = LocalFileStorage(settings)
     parser = LocalFileParser(settings)
@@ -167,6 +176,7 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
         prompt_packs=prompt_packs,
         feedback=feedback,
         account=account,
+        auth=auth,
         updates=updates,
         database=database,
     )
@@ -194,6 +204,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # 账本要在任何一次模型调用之前装好：探测发生在健康检查、设置页，
         # 会话标题发生在首轮收尾，都早于/独立于主流程，靠 later 初始化会漏。
         call_journal.install(DbCallJournal(database))
+        # 上次进程退出时还在 RUNNING 的 run 不会自己恢复：启动时统一标记为中断（可重试），
+        # 否则前端刷新后这些会话会永远停在「运行中」。
+        recovered = container.runs.recover_orphaned_runs()
+        if recovered:
+            logger.warning(
+                "启动恢复：%d 个未完成运行已标记为中断",
+                recovered,
+                extra={"event": "runs_recovered", "count": recovered},
+            )
         plugins = load_plugins(container.runtime.tools)
         container.runtime.extra["plugins"] = plugins
         logger.info(
@@ -233,6 +252,10 @@ APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
     # 鉴权先于 CORS/observability 注册 → 位于调用链内层，可复用 observability 的 trace_id。
     # 用纯 ASGI 实现，避免 BaseHTTPMiddleware 缓冲 SSE 流。
     app.add_middleware(ApiTokenMiddleware, settings=settings)
+    # 账号会话校验：服务端重新判活，前端传来的登录态不算数。
+    app.add_middleware(SessionAuthMiddleware, settings=settings)
+    # HTTPS 守卫最外层之一：HTTP 请求在进业务栈之前就 307 走。
+    app.add_middleware(HttpsOnlyMiddleware, settings=settings)
     # 限流放在鉴权外层：未带 token 的刷接口请求不值得进到业务栈。
     app.add_middleware(RateLimitMiddleware, settings=settings)
     app.add_middleware(

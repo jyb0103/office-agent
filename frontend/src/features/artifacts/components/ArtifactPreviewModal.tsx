@@ -1020,7 +1020,7 @@ export function ArtifactPreviewModal({
         }
         onClose();
       }}
-      size="lg"
+      size="preview"
       padded={false}
       fullscreen={full}
       actions={
@@ -1096,11 +1096,7 @@ export function ArtifactPreviewModal({
           // 舞台铺满这块空地，画面由 `<video>` 的 object-fit: cover 裁切填满
           // （2026-12-12 用户两次要求：小预览和全窗口都要全覆盖，不留一圈底色）。
           // 所以这里不再留 padding —— 留一点就露出一圈窗体底色，正是他要改掉的。
-          <div
-            className={`flex w-full items-center justify-center overflow-hidden ${
-              full ? 'min-h-0 flex-1' : 'h-[calc(100dvh_-_208px)]'
-            }`}
-          >
+          <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
             <VideoPreview
               src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
               label={artifact.filename}
@@ -1117,7 +1113,7 @@ export function ArtifactPreviewModal({
               className={
                 full
                   ? 'h-full w-full border-0 bg-surface'
-                  : 'h-[min(70vh,46rem)] w-full rounded-control border border-line bg-surface'
+                  : 'h-full w-full rounded-control border border-line bg-surface'
               }
             />
           </div>

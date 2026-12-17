@@ -4,6 +4,7 @@ import App from './app/App';
 import { logBuildInfo } from './shared/lib/build-info';
 import { installDropGuard } from './shared/lib/drop-guard';
 import { initTheme } from './shared/lib/theme';
+import { initI18n } from './shared/i18n';
 import './styles/tokens.css';
 
 /**
@@ -14,6 +15,9 @@ import './styles/tokens.css';
 
 // 首屏渲染前定好主题与缩放，避免浅色闪一下再切深色
 initTheme();
+
+// 首屏渲染前恢复上次选的语言（zh / en），避免先中文再闪成英文
+initI18n();
 
 // 文件拖到输入框以外的地方时，别让浏览器把整个应用换成那个文件
 installDropGuard();

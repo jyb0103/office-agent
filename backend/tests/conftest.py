@@ -55,6 +55,10 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         templates_file=str(root / "templates.json"),
         feedback_dir=str(root / "feedback"),
         auto_migrate=True,
+        # 这套用例测的是业务链路，不是登录页；显式关掉会话/HTTPS 守卫。
+        auth_required=False,
+        https_only=False,
+        allow_insecure_auth=True,
         log_level="WARNING",
         log_format="text",
     )

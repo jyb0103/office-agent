@@ -45,6 +45,32 @@ def test_rejects_after_limit() -> None:
     assert blocked.headers["retry-after"]
 
 
+def test_rate_limit_is_shared_across_workers(tmp_path) -> None:
+    """两个 worker（两个中间件实例）共享同一份 SQLite 计数：总量按合计算。"""
+    settings = SimpleNamespace(
+        rate_limit_per_minute=2,
+        rate_limit_runs_per_minute=0,
+        sqlite_path=tmp_path / "app.db",
+    )
+
+    def make_client() -> TestClient:
+        app = FastAPI()
+        app.add_middleware(RateLimitMiddleware, settings=settings)
+
+        @app.get("/api/v1/ping")
+        async def ping() -> dict:
+            return {"ok": True}
+
+        return TestClient(app)
+
+    worker_a, worker_b = make_client(), make_client()
+    assert worker_a.get("/api/v1/ping").status_code == 200
+    assert worker_b.get("/api/v1/ping").status_code == 200
+    assert worker_a.get("/api/v1/ping").status_code == 429
+    assert worker_b.get("/api/v1/ping").status_code == 429
+    assert (tmp_path / "rate_limit.sqlite3").is_file()
+
+
 def test_health_is_exempt() -> None:
     client = _client(1)
     assert client.get("/api/v1/ping").status_code == 200

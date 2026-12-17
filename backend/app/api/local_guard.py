@@ -72,6 +72,12 @@ def allowed_hostnames(settings: Settings) -> frozenset[str]:
     names = set(LOOPBACK_HOSTNAMES)
     if not settings.is_prod:
         names.add("testserver")
+    # 局域网预览：显式加白的 IP / 主机名，Host 与 Origin 两道闸仍然生效。
+    names.update(
+        hostname_of(item)
+        for item in (settings.allowed_hosts or "").split(",")
+        if hostname_of(item)
+    )
     return frozenset(names)
 
 

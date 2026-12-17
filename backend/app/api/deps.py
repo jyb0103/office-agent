@@ -11,6 +11,7 @@ from ..agents.runtime import AgentRuntime
 from ..core.config import Settings
 from ..services.account_service import AccountService
 from ..services.approval_service import ApprovalService
+from ..services.auth_service import AuthService
 from ..services.artifact_service import ArtifactService
 from ..services.feedback_service import FeedbackService
 from ..services.model_service import ModelService
@@ -44,6 +45,7 @@ class AppContainer:
     prompt_packs: PromptPackService
     feedback: FeedbackService
     account: AccountService
+    auth: AuthService
     updates: UpdateService
     database: Any
 

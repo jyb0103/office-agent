@@ -6,9 +6,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from ..deps import ContainerDep
 from .schemas import AccountLogoutOut, AccountProfileOut, AccountRenameIn
@@ -18,7 +19,11 @@ router = APIRouter(tags=["account"])
 
 @router.get("/account/me", response_model=AccountProfileOut, summary="当前用户资料")
 async def get_account(request: Request, container: ContainerDep) -> dict[str, Any]:
-    return {"trace_id": request.state.trace_id, **container.account.profile()}
+    profile = container.account.profile()
+    if container.settings.auth_required:
+        profile["auth_mode"] = "account"
+        profile["signed_in"] = bool(getattr(request.state, "auth_user_id", ""))
+    return {"trace_id": request.state.trace_id, **profile}
 
 
 @router.patch("/account/profile", response_model=AccountProfileOut, summary="修改显示名")
@@ -30,6 +35,23 @@ async def rename_account(
 
 
 @router.post("/account/logout", response_model=AccountLogoutOut, summary="退出登录")
-async def logout(request: Request, container: ContainerDep) -> dict[str, Any]:
-    result = container.account.sign_out()
+async def logout(request: Request, container: ContainerDep, response: Response) -> dict[str, Any]:
+    settings = container.settings
+    session_id = request.cookies.get(settings.auth_cookie_name, "")
+    # 后端必须真正撤销会话；只删浏览器 Cookie 等于没退出。
+    await asyncio.to_thread(container.auth.logout, session_id)
+    response.delete_cookie(
+        key=settings.auth_cookie_name,
+        path="/",
+        httponly=True,
+        secure=bool(settings.auth_cookie_secure) and not settings.allow_insecure_auth,
+        samesite=settings.auth_cookie_samesite,
+    )
+    result = {
+        "ok": True,
+        "auth_mode": "account" if settings.auth_required else "local",
+        "signed_in": not settings.auth_required,
+        "next": "/login" if settings.auth_required else "",
+        "message": "已退出登录" if settings.auth_required else "本机工作区没有登录态，本地数据都保留着",
+    }
     return {"trace_id": request.state.trace_id, **result}

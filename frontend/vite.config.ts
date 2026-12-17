@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 /**
  * 构建指纹：`<git 短 sha>-<YYYYMMDDHHmm>`。
@@ -52,6 +52,27 @@ function swVersionPlugin(buildId: string) {
   };
 }
 
+/**
+ * 开发态把干净的 `/welcome` 指到 `public/welcome.html`；生产由后端 static_site 做同样的事。
+ * 两处保持一致，页面里跳转 `/welcome` 就不用分环境。
+ */
+function welcomeRoutePlugin(): Plugin {
+  return {
+    name: 'oa-welcome-route',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        if (req.url) {
+          const [pathname, query] = req.url.split('?');
+          if (pathname.replace(/\/+$/, '') === '/welcome') {
+            req.url = `/welcome.html${query ? `?${query}` : ''}`;
+          }
+        }
+        next();
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ mode, command }) => {
   // 默认代理到本地 8000；联调时可用 VITE_API_TARGET 指向别的后端端口。
@@ -69,7 +90,7 @@ export default defineConfig(({ mode, command }) => {
   }
 
   return {
-    plugins: [react(), tailwindcss(), swVersionPlugin(buildId)],
+    plugins: [react(), tailwindcss(), swVersionPlugin(buildId), welcomeRoutePlugin()],
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
     },

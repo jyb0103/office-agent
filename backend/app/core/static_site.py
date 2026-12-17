@@ -8,6 +8,7 @@
 1. `/assets/*` 交给 StaticFiles——vite 产物带内容哈希，可以长缓存。
 2. 其它 GET 先看 dist 里有没有同名文件（`sw.js`、`manifest.webmanifest`、`icons/*`），
    没有就回 `index.html`。前端是 BrowserRouter，刷新 `/settings`、`/artifacts` 不能 404。
+   展示页是独立静态文件 `welcome.html`，额外给一个干净的 `/welcome` 地址。
 3. `/api/*` 一律不接管：不存在的接口仍然返回 JSON 404，不能吐一坨 HTML 让排错变成猜谜。
 """
 
@@ -21,6 +22,9 @@ from fastapi.staticfiles import StaticFiles
 
 # 这些前缀属于后端自己（接口、交互文档），SPA 兜底必须绕开
 _BACKEND_OWNED = ("api", "docs", "redoc", "openapi.json")
+
+# 干净地址 → dist 里的静态页面文件（welcome.html 由 frontend/public 原样拷贝进来）
+_NAMED_PAGES = {"welcome": "welcome.html"}
 
 # 每次都得回源的文件：入口 HTML 变了要立刻换掉；sw.js 变了要立刻触发 SW 更新检查。
 # 浏览器对 .js 默认会给一段启发式缓存，sw.js 被缓存住就等于「装成桌面端后永远停在旧版本」。
@@ -74,6 +78,10 @@ def mount_spa(app: FastAPI, dist: Path) -> None:
         # 落到这里说明 API 路径写错了，返回 index.html 只会让人以为「部署坏了」
         if _is_backend_path(relative):
             raise HTTPException(status_code=404, detail="Not Found")
+        if relative in _NAMED_PAGES:
+            page = (root / _NAMED_PAGES[relative]).resolve()
+            if root in page.parents and page.is_file():
+                return FileResponse(page, headers={"Cache-Control": "no-cache"})
         if relative:
             target = (root / relative).resolve()
             # 防目录穿越：解析后必须仍在 dist 里（`/../.env` 这类请求只会拿到首页）

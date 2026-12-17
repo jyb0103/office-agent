@@ -168,6 +168,9 @@ class _AppFactory:
                     trash_dir=str(self.root / f"trash-{safe}"),
                     templates_file=str(self.root / f"templates-{safe}.json"),
                     auto_migrate=True,
+                    auth_required=False,
+                    https_only=False,
+                    allow_insecure_auth=True,
                     log_level="WARNING",
                     log_format="text",
                 )

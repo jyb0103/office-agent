@@ -1,3 +1,4 @@
+import { AuthProvider } from '../features/auth';
 import { ToastProvider } from '../shared/ui/Toast';
 import { ErrorBoundary } from './error-boundary';
 import type { ReactNode } from 'react';
@@ -9,7 +10,9 @@ import type { ReactNode } from 'react';
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ErrorBoundary>
-      <ToastProvider>{children}</ToastProvider>
+      <ToastProvider>
+        <AuthProvider>{children}</AuthProvider>
+      </ToastProvider>
     </ErrorBoundary>
   );
 }
