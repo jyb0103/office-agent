@@ -449,6 +449,11 @@ def synthesize_voice(
         shutil.copyfile(target, public_copy)
     except OSError:
         pass
+    try:
+        if str(target) not in ctx.audio_outputs:
+            ctx.audio_outputs.append(str(target))
+    except Exception:
+        pass
 
     return {
         "ok": True,

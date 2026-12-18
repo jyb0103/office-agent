@@ -243,7 +243,7 @@ def _doc_context(tmp_path: Path) -> ToolContext:
 
 def test_generate_report_can_output_pptx(tmp_path: Path):
     ctx = _doc_context(tmp_path)
-    result = generate_report(ctx, template="summary", format="pptx")
+    result = generate_report(ctx, template="summary", format="pptx", allow_defaults=True)
     assert result["format"] == "pptx"
     artifact = ctx.artifacts.items[0]  # type: ignore[attr-defined]
     assert artifact.type == ArtifactType.PPTX.value

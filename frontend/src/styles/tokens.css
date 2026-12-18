@@ -2647,27 +2647,17 @@ html.dark {
 .wb-canvas aside.wb-panel.wb-panel-resizable {
   transition: width 320ms cubic-bezier(0.4, 0, 0.2, 1);
 }
-/* 常驻合成层提示（不是临时启用，避免起止时文字抗锯齿/绘制方式切换造成闪烁）：
+/* 常驻合成层提示（只给主对话与右栏外框，不给内部内容层）：
    主对话与右栏各自作为独立合成层，右栏宽度变化时只重绘/重合成这两块，
-   不再牵连左栏毛玻璃与背景；右栏内部预览再单独提一层，冻结期间更易复用纹理。 */
+   不再牵连左栏毛玻璃与背景；内部内容保持正常绘制，随宽度逐帧重排时文字始终清晰，
+   不会被旧宽度的合成纹理拉糊或裁切。 */
 .wb-canvas main.wb-panel,
-.wb-canvas aside.wb-panel,
-.wb-canvas .wb-right-inner {
+.wb-canvas aside.wb-panel {
   will-change: transform;
 }
-/* 过渡期间把右栏内部内容按「旧/新较宽者」冻结，并绝对定位贴右：
-   外框真实宽度在变（带动主对话同帧伸缩），内部文档/列表脱离 flex 宽度分配、
-   不再随每一帧重新布局折行；宽度动画结束后再按最终宽度重排一次。 */
-.wb-canvas[data-panel-sliding='true'] aside.wb-panel > .wb-right-inner {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: auto;
-  flex: none;
-  width: var(--wb-freeze-w, auto);
-  margin-left: 0;
-}
+/* R71：切换三档比例时不再把 .wb-right-inner 冻结成固定宽度——冻结宽度大于外框时，
+   overflow-hidden 会把标题与正文左侧裁掉，动画结束重排后才重新露出。
+   现在内部容器始终 100% 跟随外框宽度，文字全程可见、逐帧自然重排，不做隐藏/淡出。 */
 /* 关闭预览的收缩期间预览仍留在原位，但不接受指针，避免中途误点宽度档位。 */
 .wb-canvas aside.wb-panel [data-closing='true'] {
   pointer-events: none;

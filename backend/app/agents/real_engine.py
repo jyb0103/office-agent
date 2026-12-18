@@ -279,6 +279,7 @@ _REASONING_HIGH_VALUE_TOOLS = {
     "doc.format_thesis",
     "file.write",
     "file.delete",
+    "media.create_video",
     "media.render_video",
     "code.run_python",
 }
@@ -312,6 +313,7 @@ TOOL_VERB = {
     "doc.analyze_material": "过一遍素材结构",
     "doc.generate_report": "生成文件",
     "doc.format_thesis": "排版论文",
+    "media.create_video": "模板成片",
     "media.render_video": "合成视频",
     "sheet.generate": "生成表格",
     "pdf.inspect": "看 PDF",
@@ -333,6 +335,7 @@ TOOL_VERB_EN = {
     "doc.analyze_material": "review the material",
     "doc.generate_report": "write the document",
     "doc.format_thesis": "format the thesis",
+    "media.create_video": "make the video",
     "media.render_video": "render the video",
     "sheet.generate": "build the sheet",
     "pdf.inspect": "inspect the PDF",
@@ -388,6 +391,7 @@ _MICRO_FALLBACK = {
     "file.search": "先把手头的素材翻一遍。",
     "skill.open": "先看这类活有没有现成做法。",
     "skill.route": "先看这类活有没有现成做法。",
+    "media.create_video": "先定模板与分镜，再把素材配进去。",
     "media.render_video": "先把画面素材看一遍。",
     "pdf.inspect": "先看 PDF 里到底写了什么。",
     "image.inspect": "先把图看清楚再决定。",
@@ -2771,8 +2775,9 @@ class RealEngine:
             if self.tools.get("mcp.call") and self.router.settings.mcp_server_configs:
                 parts.append(
                     "# 外部工具（MCP）\n"
-                    "已配置 MCP 服务器。需要访问本机文件系统/数据库/内部服务时，"
+                    "已配置 MCP 服务器（支持本地 stdio 与远程 Streamable HTTP）。需要访问外部工具时，"
                     "先 `mcp.servers` 看清单、`mcp.tools` 看参数，再 `mcp.call`；"
+                    "服务器自带文档/数据可用 `mcp.resources` + `mcp.read_resource` 读取；"
                     "只读查询传 `read_only=true`。"
                 )
         except Exception as exc:  # 配置读坏了不该阻断本轮对话

@@ -1187,8 +1187,40 @@ def _docx_figures(path: str, limit: int = _MAX_FIGURES) -> list[dict[str, Any]]:
     return figures
 
 
-def _figures_from_sources(sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """按素材顺序收集配图；同一张图（字节相同）只放一次。"""
+_IMAGE_SOURCE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif")
+
+
+def _image_figures_from_uploads(uploads: list[Any], seen: set[bytes] | None = None) -> list[dict[str, Any]]:
+    """用户直接上传的图片素材 → PPT/文档配图池（如「用上传的 tea_hero.png」）。"""
+    figures: list[dict[str, Any]] = []
+    seen = seen if seen is not None else set()
+    for upload in uploads or []:
+        ext = str(getattr(upload, "ext", "") or Path(str(getattr(upload, "filename", ""))).suffix.lstrip(".")).lower()
+        if not ext.startswith("."):
+            ext = "." + ext
+        if ext not in _IMAGE_SOURCE_EXTS:
+            continue
+        path = Path(str(getattr(upload, "path", "") or ""))
+        if not path.is_file():
+            continue
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if not data or data in seen:
+            continue
+        seen.add(data)
+        stem = Path(str(getattr(upload, "filename", "") or path.name)).stem
+        figures.append({"caption": stem, "data": data})
+        if len(figures) >= _MAX_FIGURES:
+            break
+    return figures
+
+
+def _figures_from_sources(
+    sources: list[dict[str, Any]], uploads: list[Any] | None = None
+) -> list[dict[str, Any]]:
+    """按素材顺序收集配图（docx 内嵌图 + 用户直接上传的图片）；同一张图只放一次。"""
     figures: list[dict[str, Any]] = []
     seen: set[bytes] = set()
     for source in sources:
@@ -1203,6 +1235,11 @@ def _figures_from_sources(sources: list[dict[str, Any]]) -> list[dict[str, Any]]
             figures.append(figure)
             if len(figures) >= _MAX_FIGURES:
                 return figures
+    if uploads:
+        for figure in _image_figures_from_uploads(uploads, seen):
+            figures.append(figure)
+            if len(figures) >= _MAX_FIGURES:
+                break
     return figures
 
 
@@ -1536,6 +1573,10 @@ _PPT_LAYOUT_ALIASES = {
     "two-col": "two_col",
     "twocol": "two_col",
     "columns": "two_col",
+    "comparison": "two_col",
+    "two_col": "two_col",
+    "比较": "two_col",
+    "对比": "two_col",
     "两栏": "two_col",
     "table": "table",
     "表格": "table",
@@ -1563,6 +1604,44 @@ _PPT_LAYOUT_ALIASES = {
     "closing": "closing",
     "end": "closing",
     "结尾": "closing",
+    "timeline": "timeline",
+    "process": "timeline",
+    "roadmap": "timeline",
+    "steps": "timeline",
+    "时间线": "timeline",
+    "时间轴": "timeline",
+    "发展历程": "timeline",
+    "里程碑": "timeline",
+    "路线图": "timeline",
+    "实施计划": "timeline",
+    "流程": "timeline",
+    "matrix": "matrix",
+    "quadrant": "matrix",
+    "quadrants": "matrix",
+    "swot": "matrix",
+    "四象限": "matrix",
+    "矩阵": "matrix",
+    "象限": "matrix",
+    "gallery": "gallery",
+    "多图": "gallery",
+    "图集": "gallery",
+    "图片墙": "gallery",
+    "画廊": "gallery",
+    "案例集": "gallery",
+}
+
+_IMAGE_OPTIONS = {
+    "left": "left",
+    "左": "left",
+    "左图": "left",
+    "图左": "left",
+    "right": "right",
+    "右": "right",
+    "右图": "right",
+    "图右": "right",
+    "alternate": "alternate",
+    "auto": "alternate",
+    "交替": "alternate",
 }
 
 _CHART_OPTIONS = {
@@ -1597,7 +1676,12 @@ def _split_layout_hint(title: str) -> tuple[str, str, str]:
         val = val.strip().lower()
         if key in _PPT_LAYOUT_ALIASES:
             layout = _PPT_LAYOUT_ALIASES[key]
-            option = _CHART_OPTIONS.get(val, "") if layout == "chart" else ""
+            if layout == "chart":
+                option = _CHART_OPTIONS.get(val, "")
+            elif layout == "image":
+                option = _IMAGE_OPTIONS.get(val, "")
+            else:
+                option = ""
             return text[: match.start()].strip() or "正文", layout, option
         if key in _CHART_OPTIONS and not val:
             return text[: match.start()].strip() or "正文", "chart", _CHART_OPTIONS[key]
@@ -1618,6 +1702,47 @@ def _card_like(text: str) -> bool:
 _KPI_RE = re.compile(
     r"^\**\s*[+\-¥￥$]?\d[\d,.]*\s*(?:%|‰|万|亿|元|万元|单|人|天|小时|分|项|次|倍|x|X|pt|ms)?\s*[\s，,：:\-—·]+\S+"
 )
+
+#: 时间线条目前缀：2024 / 2024年 / Q1 / 第一阶段 / 1月 / 1. / 一、
+_TIMELINE_PREFIX_RE = re.compile(
+    r"^\s*(?:[*_`]*)\s*((?:19|20)\d{2}(?:Q[1-4]|年|[-/.](?:0?[1-9]|1[0-2]))?|Q[1-4]|第[一二三四五六七八九十\d]+[阶段步期季]|\d{1,2}\s*月|\d{1,2}[.、)]|[一二三四五六七八九十]+[、.])\s*[｜|:：\-—]\s*(.+)$"
+)
+
+
+def _split_short_label(text: str) -> tuple[str, str]:
+    """`短标题：说明` → (短标题, 说明)；不是两层结构返回 ("", "")。"""
+    value = str(text or "").strip().strip("*_` ")
+    for sep in ("：", ":"):
+        if sep in value:
+            head, tail = value.split(sep, 1)
+            head = head.strip().strip("*_` ")
+            tail = tail.strip()
+            if 1 < len(head) <= 18 and tail:
+                return head, tail
+    return "", ""
+
+
+def _timeline_parts(text: str) -> dict[str, str]:
+    """`2024：完成立项` → `{time:"2024", title:"完成立项", desc:""}`；无前缀时 title 为整句。"""
+    value = str(text or "").strip().strip("*_` ")
+    match = _TIMELINE_PREFIX_RE.match(value)
+    if not match:
+        label, desc = _split_short_label(value)
+        if label:
+            return {"time": "", "title": label, "desc": desc}
+        return {"time": "", "title": value, "desc": ""}
+    time_text, rest = match.group(1).strip(), match.group(2).strip()
+    label, desc = _split_short_label(rest)
+    if label:
+        return {"time": time_text, "title": label, "desc": desc}
+    return {"time": time_text, "title": rest, "desc": ""}
+
+
+def _is_timeline_like(items: list[str]) -> bool:
+    if len(items) < 3:
+        return False
+    matched = sum(1 for item in items if _TIMELINE_PREFIX_RE.match(str(item or "").strip().strip("*_` ")))
+    return matched >= max(2, len(items) - 1)
 
 
 def _kpi_like(text: str) -> bool:
@@ -1793,6 +1918,23 @@ def _pptx_pages_from_markdown(
             pages.append({"layout": "toc", "title": sec_title or "目录", "items": bullets or paras})
             continue
 
+        # 图集页：{gallery} 或同一节里放了 3–6 张图且没有要点
+        if hint == "gallery" or (not hint and 3 <= len(figs) <= 6 and not bullets):
+            page_sub = ""
+            para_pool = list(paras)
+            if para_pool and len(para_pool[0]) <= 90:
+                page_sub = _clip_phrase(para_pool.pop(0), 68)
+            pages.append(
+                {
+                    "layout": "gallery",
+                    "title": sec_title,
+                    "subtitle": page_sub,
+                    "images": figs,
+                }
+            )
+            add_toc(sec_title)
+            continue
+
         # 图文页：![图注](figure:1) 或 {image} + 要点
         if hint == "image" or figs:
             if figs:
@@ -1804,6 +1946,9 @@ def _pptx_pages_from_markdown(
                 for index, fig in enumerate(figs):
                     fig_caption = fig.get("caption") or ""
                     page_title = sec_title if index == 0 else (_clip_phrase(fig_caption, 22) or f"{sec_title}（{index + 1}）")
+                    side = option
+                    if side == "alternate" or (not side and len(figs) > 1):
+                        side = "left" if index % 2 == 0 else "right"
                     pages.append(
                         {
                             "layout": "image",
@@ -1811,6 +1956,7 @@ def _pptx_pages_from_markdown(
                             "subtitle": page_sub if index == 0 else "",
                             "bullets": page_bullets if index == 0 else [],
                             "image": fig,
+                            "image_side": side,
                         }
                     )
                 add_toc(sec_title)
@@ -1852,6 +1998,65 @@ def _pptx_pages_from_markdown(
                 table_pages(f"{sec_title}（数据表）", tables[1:])
             add_toc(sec_title)
             continue
+
+        # 时间线页：{timeline} / 自动识别「年份｜里程碑」要点
+        timeline_like = hint == "timeline" or (not hint and not subs and _is_timeline_like(bullets))
+        if timeline_like:
+            timeline_items: list[dict[str, str]] = []
+            if subs:
+                for sub_item in subs[:5]:
+                    title_text = str(sub_item.get("title") or "").strip()
+                    desc_text = "；".join(str(x).strip() for x in (sub_item.get("items") or [])[:2] if str(x).strip())
+                    if title_text:
+                        timeline_items.append({"time": "", "title": title_text, "desc": desc_text})
+            elif bullets:
+                timeline_items = [_timeline_parts(item) for item in bullets[:5]]
+            elif paras:
+                timeline_items = [_timeline_parts(item) for item in paras[:5]]
+            if len(timeline_items) >= 2:
+                timeline_sub = ""
+                if paras and bullets and len(paras[0]) <= 90 and not _card_like(paras[0]):
+                    timeline_sub = _clip_phrase(paras[0], 68)
+                pages.append(
+                    {
+                        "layout": "timeline",
+                        "title": sec_title,
+                        "subtitle": timeline_sub,
+                        "items": timeline_items,
+                    }
+                )
+                add_toc(sec_title)
+                continue
+
+        # 四象限矩阵页：{matrix}，取前 4 个 `###` 子块做格子
+        if hint == "matrix":
+            cells: list[dict[str, Any]] = []
+            if subs:
+                for cell in subs[:4]:
+                    cell_title = str(cell.get("title") or "").strip()
+                    cell_items = [str(x).strip() for x in (cell.get("items") or []) if str(x).strip()]
+                    if cell_title or cell_items:
+                        cells.append({"title": cell_title or f"象限 {len(cells) + 1}", "items": cell_items[:4]})
+            else:
+                raw_cells = list(bullets) or list(paras)
+                for cell_text in raw_cells[:4]:
+                    c_label, c_desc = _split_label(cell_text)
+                    if c_label:
+                        cells.append({"title": c_label, "items": [c_desc] if c_desc else []})
+                    else:
+                        cells.append({"title": f"要点 {len(cells) + 1}", "items": [cell_text]})
+            if len(cells) >= 2:
+                matrix_sub = _clip_phrase(paras[0], 64) if paras and len(paras[0]) <= 90 and not subs else ""
+                pages.append(
+                    {
+                        "layout": "matrix",
+                        "title": sec_title,
+                        "subtitle": matrix_sub,
+                        "cells": cells,
+                    }
+                )
+                add_toc(sec_title)
+                continue
 
         # 有两个以上 `###` 子块 → 两栏
         if len(subs) >= 2:
@@ -1919,7 +2124,10 @@ def _pptx_pages_from_markdown(
         # 结论副题：正文节首段是一句短判断时，提到标题下，不再混进要点
         page_subtitle = ""
         para_items = list(paras)
-        if para_items and bullets and len(para_items[0]) <= 96 and not _card_like(para_items[0]):
+        if para_items and bullets and hint == "kpi" and len(para_items[0]) <= 120:
+            # 显式 {kpi} 的节首说明段只能是副题，不能被当作第 5 个 KPI 拆出孤页
+            page_subtitle = _clip_phrase(para_items.pop(0), 68)
+        elif para_items and bullets and len(para_items[0]) <= 96 and not _card_like(para_items[0]):
             page_subtitle = _clip_phrase(para_items.pop(0), 68)
         elif para_items and hint in ("cards", "kpi") and len(para_items) >= 2 and len(para_items[0]) <= 96:
             if (hint == "cards" and not _card_like(para_items[0])) or (hint == "kpi" and not _kpi_like(para_items[0])):
@@ -1930,7 +2138,7 @@ def _pptx_pages_from_markdown(
         items: list[str] = []
         if bullets:
             items.extend(bullets)
-            if para_items:
+            if para_items and hint != "kpi":
                 items.extend(para_items)
         else:
             items.extend(para_items)
@@ -1991,6 +2199,65 @@ def _resolve_pptx_figures(
     cursor = 0
     resolved: list[dict[str, Any]] = []
     for page in pages:
+        if page.get("layout") == "gallery":
+            raw_images = page.get("images") or []
+            gallery: list[dict[str, Any]] = []
+            seen_data: set[int] = set()
+            for raw in raw_images:
+                if not isinstance(raw, dict):
+                    continue
+                g_path = str(raw.get("path") or "").strip()
+                g_caption = str(raw.get("caption") or "").strip()
+                chosen_img: dict[str, Any] | None = None
+                g_match = re.search(r"(\d+)\s*$", g_path)
+                if pool and g_path and re.match(
+                    r"^(?:figure|fig|image|素材|图)\s*[:：/\\]?\s*\d+$", g_path, re.I
+                ) and g_match:
+                    g_index = int(g_match.group(1)) - 1
+                    if 0 <= g_index < len(pool):
+                        chosen_img = pool[g_index]
+                if chosen_img is None and g_path and Path(g_path).is_file():
+                    gallery.append({"path": g_path, "caption": g_caption})
+                    continue
+                if chosen_img is None and pool and g_caption:
+                    chosen_img = next(
+                        (
+                            fig for fig in pool
+                            if fig.get("caption") and (str(fig["caption"]) in g_caption or g_caption in str(fig["caption"]))
+                        ),
+                        None,
+                    )
+                if chosen_img is None and pool and cursor < len(pool):
+                    chosen_img = pool[cursor]
+                    cursor += 1
+                if chosen_img is not None:
+                    key = id(chosen_img.get("data")) if chosen_img.get("data") is not None else hash(str(chosen_img.get("path")))
+                    if key in seen_data:
+                        continue
+                    seen_data.add(key)
+                    gallery.append(
+                        {
+                            "data": chosen_img.get("data"),
+                            "caption": g_caption or str(chosen_img.get("caption") or ""),
+                        }
+                    )
+            if not gallery and pool:
+                for fig in pool[cursor : cursor + 6]:
+                    gallery.append(
+                        {
+                            "data": fig.get("data"),
+                            "caption": str(fig.get("caption") or ""),
+                        }
+                    )
+                cursor += len(gallery)
+            if gallery:
+                resolved.append({**page, "images": gallery[:6]})
+            else:
+                fallback = {**page, "layout": "bullets"}
+                fallback.pop("images", None)
+                fallback["bullets"] = [str(page.get("subtitle") or "").strip() or "图片素材缺失"]
+                resolved.append(fallback)
+            continue
         image = page.get("image")
         if not isinstance(image, dict):
             resolved.append(page)
@@ -2046,6 +2313,7 @@ def render_pptx(
     subtitle: str = "",
     theme: str = "",
     figures: list[dict[str, Any]] | None = None,
+    animate: bool = True,
 ) -> None:
     """pptx 产物：按 body 的每一节选版式（要点 / 卡片 / 数据 / 两栏 / 表格 / 图表 / 图文…）。
 
@@ -2086,6 +2354,8 @@ def render_pptx(
                 pages.append(
                     {"layout": "bullets", "title": heading, "bullets": lines[start : start + chunk]}
                 )
+    if not animate:
+        pages = [{**page, "animate": False} for page in pages]
     pptx_utils.write_deck(path, pages, title=title, theme=theme, figures=figures or [])
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PPTX 保存失败")
@@ -2286,13 +2556,26 @@ def _markdown_from_material(text: str, *, title: str = "") -> str:
     "（不写会按内容自动判断）：`{cards}`（2–6 张「**短标题**：说明」卡片）、`{kpi}`（2–4 个「数字+说明」数据卡）、"
     "`{two_col}`（用 `### 小标题` 分左右两组对照）、`{table}`（原生表格，列名简洁、数据规范）、"
     "`{chart=line}` / `{chart=bar}` / `{chart=pie}`（标题带趋势/占比语义的纯表格会自动转图表，也可显式指定；"
-    "需要点评时可再加 1–2 条要点）、`{image}`（在标题下加一行 `![图注](figure:1)` 引用第 1 张素材图，"
-    "再写 2–4 条图注要点；未显式引用的素材图会自动补在结尾前）、`{quote}`（引用）、`{statement}`（一句结论）、"
-    "`{section}`（分章过渡）、`{closing}`（结尾致谢）。封面、目录自动生成，每个内容页自动配演讲备注与淡入切换。"
+    "需要点评时可再加 1–2 条要点）、`{image}` / `{image=right}`（图文页：默认左图右文，`{image=right}` 为左文右图，"
+    "也可写 `{image=left}`；在标题下加一行 `![图注](figure:1)` 引用第 1 张素材图，再写 2–4 条图注要点；"
+    "未显式引用的素材图会自动补在结尾前）、"
+    "`{timeline}`（时间线/里程碑：用 `- 2024：完成立项` 或 `### 阶段名` + 说明，3–5 个节点，写年份/季度开头的要点也会自动识别）、"
+    "`{matrix}`（四象限矩阵：用 2–4 个 `### 象限名` 各写 2–4 条短句，适合 SWOT、优先级、用户分层）、"
+    "`{gallery}`（图集：在标题下放 2–6 张 `![图注](figure:序号)`，自动拼成多图网格；同一节 3 张以上图不写要点也会自动走图集）、"
+    "`{quote}`（引用）、`{statement}`（一句结论）、`{section}`（分章过渡）、`{closing}`（结尾致谢）。"
+    "封面、目录自动生成，每个内容页自动配演讲备注、常规常用入场动画（文字/图片淡入、按阅读顺序轻量错峰）与按版式切换的页切换效果。"
+    "版式只是可选工具，不要为套版式硬造内容：连续要点自动在 editorial/split 等变体间交替，只有数字/步骤/对照/案例图能自然表达关系时才选对应版式。"
     "**theme 配色**（仅 PPT 使用；Excel 固定白底黑字）：商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
-    "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金——按内容气质选，不确定用 商务蓝；"
-    "科技/产品用 极光·海盐·暗夜，创意/营销用 暮霞·莓紫，总结汇报用 暖砂·商务蓝，"
-    "生态/教育用 松林，党建/动员用 党政红·赤金，论文答辩用 学术。"
+    "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金 / 国风 / 像素 / 霓虹。"
+    "**默认不是替用户做主**：先从用户提示词、标题和内容里判断最贴合的主题（古风/传统→国风，游戏/像素→像素，赛博/电音→霓虹，"
+    "党建→党政红，学术答辩→学术，科技发布→深色/霓虹，品牌创意→莓紫，总结汇报→暖砂等），能判断就直接传 theme；"
+    "内容太抽象、判断不了方向时，调用后内核会返回 `needs_confirmation`（不生成文件），此时必须把 options 简明转问用户，"
+    "用户选定后传对应 theme；只有用户明确说“按默认/你定”时，才传 `allow_defaults=true` 采用默认商务蓝。不得未经同意静默采用默认配色。"
+    "**文案去模板化**：标题和要点必须从本次素材里长出来，用具体事实、动作、数字和对象说话；禁止把“赋能/闭环/抓手/全面提升/持续推进/多维度”等空泛词当结论，"
+    "禁止连续多页套同一种“背景-举措-成效-展望”句式，也不要把每页小标题写成整齐对仗口号；同一份稿子的句式长短要有变化，像人写的提纲而不是模板填空。"
+    "**视觉统一**：同一份 PPT 只用一种主题色；封面、过渡页、内页沿用同一套图标/编号/卡片样式；"
+    "单页只讲一件事，标题结论化，能用 `cards/kpi/two_col/timeline/matrix/gallery/chart` 表达关系就不要堆纯文字要点；"
+    "常规图文排版（左图右文、左文右图、多图网格、带图注的图文页）由内核自动处理；默认带常规常用动画（内容淡入、按版式切换），用户明确说“不要动画”时传 `animate=false`。"
     "**PDF/纯文本**：PDF 保留真表格，txt 保留【小节】标记；同一份 body 在四种格式里必须看到同一件事。"
     "title 是用户最终看到的文内标题与产物文件名：按「用户这次要什么 + 素材实际讲什么」起一个"
     "具体、可直接当文件名的名字（如「产品周会摘要（2026-W43）」「退款率复盘」），"
@@ -2341,6 +2624,8 @@ def generate_report(
     numbering: str = "",
     theme: str = "",
     from_source: bool = False,
+    allow_defaults: bool = False,
+    animate: bool = True,
 ) -> dict[str, Any]:
     custom_templates = _load_custom_templates(ctx.settings.templates_path)
     custom = custom_templates.get(template)
@@ -2361,8 +2646,10 @@ def generate_report(
 
         read_files(ctx, files)
 
-    # 只搬 docx 素材里的图：其它格式没有稳定的图片读取路径，宁可不放也不放错
-    figures = _figures_from_sources(sources) if template == "summary" else []
+    # 配图池 = docx 素材内嵌图 + 用户直接上传的图片（如「用上传的 tea_hero.png」）。
+    # 以前这里只认 docx，导致上传图片明明在会话里，PPT 图文页却总是缺图回退。
+    figures = _figures_from_sources(sources, ctx.uploads) if template == "summary" else []
+    image_figures = _image_figures_from_uploads(ctx.uploads)
 
     body = _strip_source_notes((body or "").strip())
     # 「按原文整理 / 转格式」：长素材不让模型重打全文，内核直接把原文按结构排成正文
@@ -2464,10 +2751,51 @@ def generate_report(
     elif output_format == "xlsx":
         render_xlsx(doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme)
     elif output_format == "pptx":
-        ppt_figures = figures or _figures_from_sources(sources)
+        ppt_figures = figures or _figures_from_sources(sources, ctx.uploads) or image_figures
+        resolved_theme = (theme or "").strip()
+        theme_reason = ""
+        if not resolved_theme:
+            from ...services.slide_lexicon import infer_theme_choice
+
+            hint_text = "\n".join(
+                part for part in (str(getattr(ctx, "message", "") or ""), doc_title, subtitle) if part
+            )
+            choice = infer_theme_choice(hint_text)
+            if choice.get("confident") and choice.get("theme"):
+                resolved_theme = str(choice["theme"])
+                theme_reason = str(choice.get("reason") or "")
+            elif allow_defaults:
+                # 只有用户明确同意“按默认来”时才落回商务蓝，并写清原因供交付说明
+                resolved_theme = "商务蓝"
+                theme_reason = "用户已同意采用默认配色 → 商务蓝"
+            else:
+                suggested = str(choice.get("suggested") or "极简")
+                options = [
+                    {"theme": suggested, "label": "按内容气质推荐设计"},
+                    {"theme": "极简", "label": "极简黑白（克制、让内容说话）"},
+                    {"theme": "国风", "label": "国风宣纸（米白 + 朱砂 + 松绿）"},
+                    {"theme": "商务蓝", "label": "默认商务蓝（稳妥通用）"},
+                ]
+                seen_themes: set[str] = set()
+                deduped = []
+                for item in options:
+                    if item["theme"] in seen_themes:
+                        continue
+                    seen_themes.add(item["theme"])
+                    deduped.append(item)
+                return {
+                    "ok": False,
+                    "code": "needs_confirmation",
+                    "field": "theme",
+                    "question": "这份 PPT 的标题/内容偏抽象，还判断不出合适的配色方向。你希望采用哪套配色？",
+                    "options": deduped,
+                    "suggested": suggested,
+                    "reason": str(choice.get("reason") or ""),
+                    "_summary": "PPT 配色尚未确认，未生成文件；请先向用户确认配色（或明确说明采用默认商务蓝）",
+                }
         render_pptx(
-            doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=theme,
-            figures=ppt_figures,
+            doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
+            figures=ppt_figures, animate=animate,
         )
     else:
         # 只剩纯文本一种：md 已经从产物格式里摘掉了（不再承诺做不到的事）
@@ -2483,6 +2811,10 @@ def generate_report(
         # 有脚本体检数据时，产物里的数字才可信；没有就只是按正文猜的骨架
         "analyzed": bool(facts),
     }
+    if output_format == "pptx":
+        extra["theme"] = resolved_theme
+        if theme_reason:
+            extra["theme_reason"] = theme_reason
     # 预览策略：docx 落 HTML 预览；xlsx/pdf/pptx 落纯文本预览；其余文本格式直接读原文件
     if output_format == "docx":
         preview_path = ctx.storage.preview_path(path)

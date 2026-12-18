@@ -38,6 +38,7 @@ _DEFAULT_OPEN_HIGH_TOOLS: frozenset[str] = frozenset(
         "media.edit_image_ai",
         "media.edit_image_nl",
         "media.edit_video",
+        "media.create_video",
         "media.render_video",
     }
 )

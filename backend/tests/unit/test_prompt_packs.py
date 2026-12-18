@@ -23,9 +23,14 @@ def test_all_builtin_packs_are_loaded() -> None:
         "info-digest",
         "translation",
         "academic-format",
+        "ppt-design",
+        "video-production",
+        "media-sources",
+        "multimodal-analysis",
+        "mcp-tools",
     }
     listed = service.list_packs()
-    assert len(listed) == 9
+    assert len(listed) == 14
     assert all(item["chars"] > 100 for item in listed)
     # 正文一起返回：界面的「内置规范包」弹窗直接读它，不用再发一次请求
     assert all(len(item["body"]) == item["chars"] for item in listed)

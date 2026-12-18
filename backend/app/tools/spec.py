@@ -91,6 +91,8 @@ class ToolContext:
     `files`，同一份源码探两三次就白等一分多钟。键是排序后的 `path:sha1` 拼接，
     源码一改键就变，所以缓存不会返回过期结果。一轮结束随 ctx 一起丢掉。
     """
+    audio_outputs: list[str] = field(default_factory=list)
+    """本轮媒体工具生成过的音频本机路径（如 TTS 旁白），可被视频模板当作 BGM 引用。"""
 
     def note_knowledge(self, citations: list[dict[str, Any]]) -> int:
         """登记引用，按 chunk_id 去重；返回本次新增条数。"""

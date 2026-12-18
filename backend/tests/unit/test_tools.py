@@ -377,7 +377,7 @@ def test_other_formats_keep_the_material_structure(tmp_path: Path):
     from app.services import pptx_utils
 
     ctx2 = _doc_context(tmp_path, REFUND, ["退款率复盘.docx"])
-    generate_report(ctx2, template="weekly", format="pptx")
+    generate_report(ctx2, template="weekly", format="pptx", allow_defaults=True)
     pages = pptx_utils.extract_slides(Path(ctx2.artifacts.items[0].path))  # type: ignore[attr-defined]
     titles = [page["title"] for page in pages]
     assert "这周做了什么" in titles
@@ -495,7 +495,7 @@ def test_body_markdown_drives_every_output_format(tmp_path: Path):
 
     ctx = _doc_context(tmp_path / "pptx", ESSAY, ["随笔.docx"])
     (tmp_path / "pptx").mkdir(parents=True, exist_ok=True)
-    pptx = generate_report(ctx, body=body, format="pptx")
+    pptx = generate_report(ctx, body=body, format="pptx", allow_defaults=True)
     pages = pptx_utils.extract_slides(pptx["path"])
     titles = [page["title"] for page in pages]
     assert "进度" in titles

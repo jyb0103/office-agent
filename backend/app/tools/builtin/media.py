@@ -652,8 +652,10 @@ def edit_image_nl(
 @tool(
     "media.edit_image_ai",
     "按自然语言做语义级图片编辑：换背景、删/加元素、改风格、按描述重绘。"
-    "需要配置 OpenAI 兼容的 /images/edits 图像编辑模型（IMAGE_EDIT_BASE_URL / "
-    "IMAGE_EDIT_API_KEY / IMAGE_EDIT_MODEL）；未配置会明确报错，不会用滤镜冒充。"
+    "按 IMAGE_EDIT_PROVIDER 选择适配器：openai（OpenAI 兼容 /images/edits）、"
+    "volcengine（火山方舟 Seedream/SeedEdit）、gemini（Gemini 图像编辑）；"
+    "需要配置 IMAGE_EDIT_API_KEY 与 IMAGE_EDIT_MODEL（openai 还需 IMAGE_EDIT_BASE_URL）。"
+    "未配置会明确报错，不会用滤镜冒充。"
     "只改用户点名的内容，未提到的区域、文字和人物身份尽量保持；产物是新文件。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
@@ -682,8 +684,9 @@ def edit_image_ai(
             return {
                 "ok": False,
                 "code": "image_edit_provider_unavailable",
-                "error": "未配置语义图像编辑模型。请设置 IMAGE_EDIT_BASE_URL、IMAGE_EDIT_API_KEY、"
-                "IMAGE_EDIT_MODEL 后重试；本地风格编辑可用 media.edit_image_nl。",
+                "error": "未配置语义图像编辑模型。请设置 IMAGE_EDIT_API_KEY、IMAGE_EDIT_MODEL，"
+                "按需设置 IMAGE_EDIT_PROVIDER（openai/volcengine/gemini）与 IMAGE_EDIT_BASE_URL；"
+                "本地风格编辑可用 media.edit_image_nl。",
                 "fallback": "media.edit_image_nl",
                 "_summary": "语义图片编辑未配置模型，未生成图片",
             }

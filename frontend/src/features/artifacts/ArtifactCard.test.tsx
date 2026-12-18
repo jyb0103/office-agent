@@ -716,11 +716,17 @@ describe('ArtifactInlinePreview', () => {
 
     expect(await screen.findByTestId('preview-doc')).toBeTruthy();
     expect(screen.getByText('正文')).toBeInTheDocument();
+    // 三档按钮只展示文字，不带 480/560/620 这类用户看不懂的逻辑 px 数字
     expect(
-      screen.getByRole('button', { name: '右栏预览宽度：标准 560' }).getAttribute('aria-pressed'),
+      screen.getByRole('button', { name: '右栏预览宽度：标准' }).getAttribute('aria-pressed'),
     ).toBe('true');
+    expect(
+      Array.from(screen.getByTestId('preview-width-options').querySelectorAll('button')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['紧凑', '标准', '宽屏']);
 
-    fireEvent.click(screen.getByRole('button', { name: '右栏预览宽度：宽屏 620' }));
+    fireEvent.click(screen.getByRole('button', { name: '右栏预览宽度：宽屏' }));
     expect(onWidthChange).toHaveBeenCalledWith(620);
 
     const download = screen.getByRole('button', { name: '下载' });

@@ -119,11 +119,18 @@ class Settings(BaseSettings):
     qwen_base_url: str = ""
     glm_base_url: str = ""
     workbuddy_base_url: str = ""
-    # 语义图像编辑：OpenAI 兼容 /images/edits（换背景、删改元素、按描述重绘）
+    # 语义图像编辑：按 provider 切换适配器：
+    #   openai       OpenAI 兼容 /images/edits（默认，含硅基流动等兼容网关）
+    #   volcengine   火山方舟 Seedream / SeedEdit（/images/generations，JSON + 图片 data URL）
+    #   gemini       Google Gemini generateContent（inline_data 图片输入/输出）
+    image_edit_provider: str = "openai"
     image_edit_base_url: str = ""
     image_edit_api_key: str = ""
     image_edit_model: str = ""
     image_edit_timeout_seconds: float = 120.0
+    #: 图像编辑接口 429/5xx 重试次数（0 表示不重试，最多 3 次）与基础退避秒数
+    image_edit_max_retries: int = 2
+    image_edit_retry_backoff_seconds: float = 0.6
 
     # ---- 代理（统一 HTTP 客户端使用；解决 Windows NO_PROXY=[::1] 问题） ----
     https_proxy: str = ""

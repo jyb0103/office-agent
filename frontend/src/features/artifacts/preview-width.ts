@@ -1,13 +1,15 @@
-/** 右栏预览展开宽度：三档逻辑 px + localStorage 持久化（跨会话记住用户选择）。 */
+/** 右栏预览展开宽度：三档逻辑 px + localStorage 持久化（跨会话记住用户选择）。
+ *  数值只在内部与存储里使用，界面按钮只展示「紧凑 / 标准 / 宽屏」文字，
+ *  不把逻辑 px 数字暴露给用户。 */
 export type PreviewPanelWidth = 480 | 560 | 620;
 
 export const PREVIEW_WIDTH_OPTIONS: ReadonlyArray<{
   value: PreviewPanelWidth;
   label: string;
 }> = [
-  { value: 480, label: '紧凑 480' },
-  { value: 560, label: '标准 560' },
-  { value: 620, label: '宽屏 620' },
+  { value: 480, label: '紧凑' },
+  { value: 560, label: '标准' },
+  { value: 620, label: '宽屏' },
 ];
 
 export const PREVIEW_WIDTH_STORAGE_KEY = 'oa.previewWidth';

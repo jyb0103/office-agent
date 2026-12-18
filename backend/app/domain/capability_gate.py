@@ -36,7 +36,7 @@ _MEDIA_NEEDS: dict[str, frozenset[str]] = {
     "media.auto_edit_video": frozenset({KIND_VIDEO}),
 }
 _MEDIA_MUTATIONS: frozenset[str] = frozenset(
-    {*_MEDIA_NEEDS, "media.render_video"}
+    {*_MEDIA_NEEDS, "media.render_video", "media.create_video"}
 )
 #: 媒体后缀只认 `domain.media.MEDIA_EXTS` 那一份。手抄第二份曾经分过叉：
 #: 这里写的是带点的 `.png`，而 `extra["ext"]` 存的是不带点的 `png`，
@@ -291,7 +291,7 @@ def _check_media(
 ) -> CapabilityDecision:
     # 从代码渲染：不需要用户给素材，产物是新文件，直接放行。
     # 旧逻辑要求「先跑过 code.run_python」，而那个工具默认是关的 —— 等于永远不放行。
-    if name == "media.render_video":
+    if name in ("media.render_video", "media.create_video"):
         return _allow("render_from_code")
     need = _MEDIA_NEEDS.get(name) or frozenset({KIND_IMAGE, KIND_VIDEO})
     if _upload_kinds(uploads) & need:

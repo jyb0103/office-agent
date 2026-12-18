@@ -4,7 +4,6 @@ import { Button, IconButton } from '../../../shared/ui/primitives';
 import { OpenWithMenu } from './OpenWithMenu';
 import {
   PREVIEW_SLIDE_SETTLE_MS,
-  PREVIEW_SLIDE_MS,
   PREVIEW_WIDTH_OPTIONS,
   type PreviewPanelWidth,
 } from '../preview-width';
@@ -30,10 +29,8 @@ export function ArtifactInlinePreview({
   onWidthChange: (width: PreviewPanelWidth) => void;
   onClose: () => void;
 }) {
-  // 重型解析与预览 DOM 都等右栏宽度动画完全落位后再开始，避免和展开动画抢主线程
+// 重型解析与预览 DOM 都等右栏宽度动画完全落位后再开始，避免和展开动画抢主线程
   const preview = useArtifactPreview(artifact, { deferHeavyMs: PREVIEW_SLIDE_SETTLE_MS });
-  // 重型解析（docx/xlsx）等右栏宽度动画落位后再开始，避免动画中段与渲染抢主线程
-  const preview = useArtifactPreview(artifact, { deferHeavyMs: PREVIEW_SLIDE_MS + 20 });
   const { typeLabel, style, TypeIcon, notice, opening, download, openWithApp } = preview;
 
   return (
