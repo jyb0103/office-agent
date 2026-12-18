@@ -799,10 +799,222 @@ def _chrome_background(
     return shapes, sid
 
 
+def _infer_cover_motif(*texts: Any) -> str:
+    """按主题词推断封面装饰画。命中具体题材时不要退回抽象的柱状图仪表盘。
+
+    目前内置「新能源汽车」场景；其他题材仍走原有 dashboard/editorial，后续可按同样
+    方式扩展更多主题插画。用户上传了横向素材图时优先用真实图片，不走这里。
+    """
+    text = " ".join(str(item or "") for item in texts).strip().lower()
+    if not text:
+        return ""
+    auto_keywords = (
+        "新能源汽车", "新能源车", "电动汽车", "电动车", "智能汽车", "汽车行业", "汽车产业",
+        "车企", "整车", "车型", "充电桩", "充电站", "动力电池", "智能驾驶", "自动驾驶",
+        "汽车", "轿车", "suv", "bev", "phev", "ev",
+    )
+    if any(keyword in text for keyword in auto_keywords):
+        return "auto_ev"
+    return ""
+
+
+def _cover_motif_auto_ev(
+    sid: int, pal: dict[str, str], width: int, height: int, *, scale: float = 1.0
+) -> tuple[list[str], int]:
+    """新能源汽车主题封面插画：右侧珍珠白电动轿跑 + 充电桩 + 地面光影，全矢量可编辑。"""
+    accent = pal.get("accent2") or pal["accent"]
+    accent2 = pal.get("accent") or accent
+    shapes: list[str] = []
+
+    def alpha(value: int) -> int:
+        return max(0, int(value * scale))
+
+    # 背景光晕与圆环
+    glow = int(width * 0.47)
+    shapes.append(
+        _shape(sid, int(width * 0.575), int(height * 0.02), glow, glow, geom="ellipse",
+               fill=_solid(accent2, alpha(13000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.60), -int(height * 0.20), int(width * 0.52), int(width * 0.52),
+               geom="ellipse", fill="", line="FFFFFF", line_w=18000, line_alpha=alpha(14000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.84), int(height * 0.09), int(width * 0.23), int(width * 0.23),
+               geom="ellipse", fill="", line=accent, line_w=16000, line_alpha=alpha(48000))
+    )
+    sid += 1
+
+    # 充电桩（右侧细柱 + 屏幕 + 电量闪电）
+    px = int(width * 0.912)
+    py = int(height * 0.305)
+    pw = int(width * 0.020)
+    ph = int(height * 0.255)
+    shapes.append(
+        _shape(sid, px, py, pw, ph, geom="roundRect", adj=22000,
+               fill=_solid("FFFFFF", alpha(11000)), line="FFFFFF", line_w=12700,
+               line_alpha=alpha(30000), shadow=_soft_shadow("000000", alpha(18000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.18), py + int(ph * 0.07), int(pw * 0.64), int(ph * 0.24),
+               geom="roundRect", adj=16000, fill=_solid(accent, alpha(88000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.26), py + int(ph * 0.36), int(pw * 0.48), int(ph * 0.30),
+               geom="lightningBolt", fill=_solid("FFFFFF", alpha(82000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.18), py + int(ph * 0.80), int(pw * 0.64), max(30000, int(ph * 0.04)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(24000)))
+    )
+    sid += 1
+
+    # 地面：车底柔影 + 道路高光线
+    ground = int(height * 0.625)
+    car_x = int(width * 0.598)
+    car_w = int(width * 0.332)
+    car_h = int(car_w * 0.335)
+    body_y = ground - car_h
+    shapes.append(
+        _shape(sid, car_x - int(width * 0.02), ground - int(height * 0.012), car_w + int(width * 0.045),
+               int(height * 0.075), geom="ellipse", fill=_solid("000000", alpha(26000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.565), ground + int(height * 0.02), int(width * 0.39), max(32000, int(height * 0.006)),
+               geom="roundRect", adj=50000,
+               fill=_grad_stops([(0, accent, 0), (22000, accent, alpha(60000)), (78000, accent, alpha(45000)), (100000, accent, 0)], 0))
+    )
+    sid += 1
+    for dash_index, frac in enumerate((0.585, 0.665, 0.75)):
+        shapes.append(
+            _shape(sid, int(width * frac), ground + int(height * 0.07), int(width * 0.04), max(22000, int(height * 0.003)),
+                   geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(20000 + dash_index * 5000)))
+        )
+        sid += 1
+
+    # 座舱：梯形深色玻璃 + 车顶高光 + B 柱
+    cabin_w = int(car_w * 0.57)
+    cabin_x = car_x + int(car_w * 0.21)
+    cabin_top = body_y - int(car_w * 0.185)
+    cabin_h = body_y + int(car_h * 0.18) - cabin_top
+    shapes.append(
+        _shape(sid, cabin_x, cabin_top, cabin_w, cabin_h, geom="trapezoid",
+               fill=_grad_stops([(0, "0A1728", 92000), (100000, "22456C", 82000)], 5400000),
+               line="FFFFFF", line_w=12700, line_alpha=alpha(24000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, cabin_x + int(cabin_w * 0.16), cabin_top, int(cabin_w * 0.68), max(42000, int(car_w * 0.013)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(82000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, cabin_x + int(cabin_w * 0.50), cabin_top + int(cabin_h * 0.05), max(36000, int(car_w * 0.009)),
+               int(cabin_h * 0.95), geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(44000)))
+    )
+    sid += 1
+    # 挡风玻璃斜向反光
+    shapes.append(
+        _shape(sid, cabin_x + int(cabin_w * 0.66), cabin_top + int(cabin_h * 0.14), int(cabin_w * 0.08),
+               int(cabin_h * 0.62), geom="parallelogram", fill=_solid("DFF4FF", alpha(26000)))
+    )
+    sid += 1
+
+    # 车身：珍珠白渐变圆角车身 + 侧裙暗影
+    shapes.append(
+        _shape(sid, car_x, body_y, car_w, car_h, geom="roundRect", adj=24000,
+               fill=_grad_stops([(0, "FFFFFF", 95000), (100000, "B9C9DD", 76000)], 5400000),
+               line="FFFFFF", line_w=12700, line_alpha=alpha(35000), shadow=_soft_shadow("000000", alpha(22000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.04), ground - int(car_h * 0.13), int(car_w * 0.92), int(car_h * 0.11),
+               geom="roundRect", adj=45000, fill=_solid("0B1B30", alpha(18000)))
+    )
+    sid += 1
+    # 车肩高光线
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.05), body_y + int(car_h * 0.12), int(car_w * 0.90), max(28000, int(car_h * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(62000)))
+    )
+    sid += 1
+    # 前灯 / 尾灯
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.895), body_y + int(car_h * 0.21), int(car_w * 0.072), int(car_h * 0.13),
+               geom="roundRect", adj=50000, fill=_solid("E8FAFF", alpha(96000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.012), body_y + int(car_h * 0.24), int(car_w * 0.032), int(car_h * 0.12),
+               geom="roundRect", adj=50000, fill=_solid(accent, alpha(90000)))
+    )
+    sid += 1
+    # 车门上的电量闪电标识
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.480), body_y + int(car_h * 0.22), int(car_w * 0.052), int(car_h * 0.46),
+               geom="lightningBolt", fill=_solid(accent, alpha(82000)))
+    )
+    sid += 1
+    # 门把手细线
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.36), body_y + int(car_h * 0.30), int(car_w * 0.085), max(26000, int(car_h * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("6B7F96", alpha(36000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.62), body_y + int(car_h * 0.30), int(car_w * 0.085), max(26000, int(car_h * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("6B7F96", alpha(36000)))
+    )
+    sid += 1
+
+    # 轮毂：深色轮胎 + 银色轮辐 + 主题色中心
+    tire_d = int(car_w * 0.176)
+    tire_y = ground - int(tire_d * 0.84)
+    for wheel_x in (car_x + int(car_w * 0.205), car_x + int(car_w * 0.795)):
+        shapes.append(
+            _shape(sid, wheel_x - tire_d // 2, tire_y, tire_d, tire_d, geom="ellipse",
+                   fill=_solid("081120", alpha(98000)), line="FFFFFF", line_w=12700, line_alpha=alpha(16000))
+        )
+        sid += 1
+        hub_d = int(tire_d * 0.56)
+        shapes.append(
+            _shape(sid, wheel_x - hub_d // 2, tire_y + (tire_d - hub_d) // 2, hub_d, hub_d, geom="ellipse",
+                   fill=_solid("AFC0D4", alpha(90000)))
+        )
+        sid += 1
+        core_d = int(tire_d * 0.24)
+        shapes.append(
+            _shape(sid, wheel_x - core_d // 2, tire_y + (tire_d - core_d) // 2, core_d, core_d, geom="ellipse",
+                   fill=_solid(accent, alpha(95000)))
+        )
+        sid += 1
+
+    # 右上方能量脉冲小点，增加一点新能源/电流感但不喧宾夺主
+    for dot_i, (fx, fy, d) in enumerate((
+        (0.585, 0.33, 0.008), (0.575, 0.42, 0.006), (0.952, 0.25, 0.009),
+        (0.965, 0.42, 0.006), (0.94, 0.61, 0.007),
+    )):
+        dd = max(30000, int(width * d))
+        shapes.append(
+            _shape(sid, int(width * fx), int(height * fy), dd, dd, geom="ellipse",
+                   fill=_solid(accent if dot_i % 2 == 0 else "FFFFFF", alpha(45000 if dot_i % 2 == 0 else 28000)))
+        )
+        sid += 1
+    return shapes, sid
+
+
 def _cover_motif(
     sid: int, pal: dict[str, str], width: int, height: int, *, style: str = "dashboard", scale: float = 1.0
 ) -> tuple[list[str], int]:
-    """封面/分节页右侧的主题装饰画：抽象数据面板或圆环构图，全部矢量不依赖外部图片。"""
+    """封面/分节页右侧的主题装饰画：主题插画、抽象数据面板或圆环构图，全部矢量不依赖外部图片。"""
+    if style == "auto_ev":
+        return _cover_motif_auto_ev(sid, pal, width, height, scale=scale)
     accent2 = pal.get("accent2") or pal["accent"]
     shapes: list[str] = []
 
@@ -1043,7 +1255,7 @@ def _cover_backdrop(
     sid: int, pal: dict[str, str], width: int, height: int, *, image_rel: str = "", motif: str = "dashboard"
 ) -> tuple[list[str], int]:
     """封面/分节/结束页共用底：主题渐变 + 可选素材图 + 渐变压暗蒙版 + 右半主题装饰画。"""
-    style = motif if motif in ("dashboard", "rings", "editorial") else "dashboard"
+    style = motif if motif in ("dashboard", "rings", "editorial", "auto_ev") else "dashboard"
     grad_start, grad_end = pal["grad_start"], pal["grad_end"]
     shapes: list[str] = [
         _shape(
@@ -1253,7 +1465,9 @@ def _cover_slide(
     content_w = width - margin_x * 2
     image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
     motif = str(page.get("motif") or page.get("cover_style") or "").strip().lower()
-    if motif not in ("dashboard", "rings", "editorial"):
+    if (not motif or motif == "auto") and not image_rel:
+        motif = _infer_cover_motif(deck_title, page.get("title"), page.get("subtitle"), page.get("meta"))
+    if motif not in ("dashboard", "rings", "editorial", "auto_ev"):
         motif = "editorial" if pal["dark"] != "1" else "dashboard"
     shapes, sid = _cover_backdrop(2, pal, width, height, image_rel=image_rel, motif=motif)
     shapes.append(
@@ -1263,10 +1477,19 @@ def _cover_slide(
     sid += 1
     title = str(page.get("title") or deck_title or "演示文稿").strip()
     title_size = 4600 if len(title) <= 12 else (4100 if len(title) <= 18 else (3600 if len(title) <= 26 else 3200))
-    text_w = int(content_w * (0.56 if image_rel else 0.57))
+    auto_ev = motif == "auto_ev" and not image_rel
+    text_w = int(content_w * (0.53 if auto_ev else (0.56 if image_rel else 0.57)))
     if not image_rel and len(title) <= 12:
-        # 无封面图时右侧留给矢量数据面板，标题按可用宽度收一档，避免末字单独换行
+        # 无封面图时右侧留给主题插画/矢量面板，标题按可用宽度收一档，避免末字单独换行
         title_size = min(title_size, int(5.7 * 72 / max(len(title), 1) * 100))
+    # 长标题优先按词义均衡拆两行，避免 PowerPoint 自动折行把「行业」「新能源」劈开
+    title_lines, title_size = _fit_title_lines(
+        title, text_w, max_size=title_size, min_size=max(2400, title_size - 900)
+    )
+    title_paras = "".join(
+        _para(line, title_size, "FFFFFF", bold=True, line_pct=100000 if len(title_lines) > 1 else 96000)
+        for line in title_lines
+    )
     shapes.append(
         _text_box(
             sid,
@@ -1274,7 +1497,7 @@ def _cover_slide(
             int(height * 0.295),
             text_w,
             int(height * 0.29),
-            _para(title, title_size, "FFFFFF", bold=True, line_pct=96000),
+            title_paras,
             anchor="b",
         )
     )
@@ -1286,7 +1509,7 @@ def _cover_slide(
                 sid,
                 margin_x,
                 int(height * 0.635),
-                int(text_w * 1.04),
+                int(content_w * (0.50 if auto_ev else 0.60)),
                 int(height * 0.12),
                 _para(_clip(subtitle, 60), 1800, "EAF2FF", line_pct=112000),
                 anchor="t",
@@ -1374,9 +1597,15 @@ def _toc_slide(
                       anchor="ctr", deco=True)
         )
         sid += 1
+        # 目录条目允许均衡两行完整显示，不再把结论式标题截成「……」
+        toc_lines, toc_size = _fit_title_lines(item, col_w - 640000, max_size=1500, min_size=1250)
+        toc_paras = "".join(
+            _para(line, toc_size, pal["title"], bold=True,
+                  line_pct=108000 if len(toc_lines) > 1 else 100000)
+            for line in toc_lines
+        )
         shapes.append(
-            _text_box(sid, x + 640000, y, col_w - 640000, row_h,
-                      _para(_clip(item, 22), 1500, pal["title"], bold=True), anchor="ctr")
+            _text_box(sid, x + 640000, y, col_w - 640000, row_h, toc_paras, anchor="ctr")
         )
         sid += 1
         if row < per_col - 1:
@@ -1687,6 +1916,14 @@ def _two_col_slide(
     top = 2320000 if page.get("subtitle") else 2120000
     panel_h = height - top - 700000
     panel_w = (content_w - gap) // 2
+    # 两栏对比的标题字号统一取较小值，左右卡视觉一致；放不下时用均衡两行而不是省略号
+    col_title_fits: list[tuple[list[str], int]] = []
+    for col in cols:
+        t = str(col.get("title") or "").strip()
+        col_title_fits.append(
+            _fit_title_lines(t, panel_w - 620000, max_size=1900, min_size=1450) if t else ([], 1900)
+        )
+    shared_title_size = min((size for lines, size in col_title_fits if lines), default=1900)
     for i, col in enumerate(cols):
         x = margin_x + i * (panel_w + gap)
         accent = pal["accent"] if i == 1 else (pal.get("accent2") or pal["accent"])
@@ -1712,10 +1949,16 @@ def _two_col_slide(
                        fill=_solid(accent if right_band else _mix_hex(pal["surface"], accent, 0.16)))
             )
             sid += 1
+            # 对比卡标题用预计算结果：两栏同字号，拆两行均衡排版，不再硬截 20 字加省略号
+            ctitle_lines = col_title_fits[i][0] or [ctitle]
+            ctitle_paras = "".join(
+                _para(line, shared_title_size, "FFFFFF" if right_band else pal["title"], bold=True,
+                      line_pct=104000 if len(ctitle_lines) > 1 else 100000)
+                for line in ctitle_lines
+            )
             shapes.append(
                 _text_box(sid, x + 320000, top + 110000, panel_w - 620000, band_h - 120000,
-                          _para(_clip(ctitle, 20), 1900, "FFFFFF" if right_band else pal["title"], bold=True),
-                          anchor="ctr")
+                          ctitle_paras, anchor="ctr")
             )
             sid += 1
             shapes.append(_shape(sid, x + 320000, top + band_h + 60000, panel_w - 640000, 10000,
@@ -1729,10 +1972,19 @@ def _two_col_slide(
         start_y = content_top + max(0, (content_h - row_h * len(items)) // 2)
         for j, item in enumerate(items):
             y = start_y + j * row_h
-            shapes.append(_shape(sid, x + 330000, y + (row_h - 100000) // 2, 100000, 100000, geom="ellipse",
+            label, desc = _split_label(item)
+            dot_size = 100000
+            dot_y = y + (row_h - dot_size) // 2
+            if not label:
+                # 多行条目把圆点对齐首行中心，而不是整行高度中点
+                inner_w = panel_w - 840000
+                nlines = _wrapped_lines(item, inner_w / ((1520 / 100) * 12700))
+                line_h = int((1520 / 100) * 12700 * 1.18)
+                top_y = y + max(0, (row_h - line_h * nlines) // 2)
+                dot_y = top_y + line_h // 2 - dot_size // 2
+            shapes.append(_shape(sid, x + 330000, dot_y, dot_size, dot_size, geom="ellipse",
                                  fill=_solid(accent)))
             sid += 1
-            label, desc = _split_label(item)
             if label:
                 paras = _para(_clip(label, 24), 1600, pal["title"], bold=True, line_pct=115000)
                 paras += _para(_clip(desc, 68), 1320, pal["body"], line_pct=118000, space_before=260)
@@ -2173,6 +2425,93 @@ def _wrapped_lines(text: str, chars_per_line: float) -> int:
     for part in str(text or "").splitlines() or [""]:
         lines += max(1, math.ceil(_text_units(part) / max(chars_per_line, 2.0)))
     return max(lines, 1)
+
+
+#: 排版换行时尽量不拆开的常见双/多字词，避免「新能源汽/车」「行/业复盘」这类断词。
+_TITLE_GLUE_WORDS = (
+    "新能源", "电动车", "智能车", "行业", "产业", "汽车", "车企", "充电", "电池", "整车",
+    "复盘", "报告", "分析", "方案", "总结", "规划", "项目", "系统", "平台", "年度", "季度",
+    "月度", "增长", "市场", "品牌", "示例", "口径", "数据", "运营", "营销", "产品", "用户",
+)
+
+#: 标题后半段常见的「主题词」，优先在它们前面断行（「……新能源汽车 / 行业复盘」）。
+_TITLE_BREAK_BEFORE = (
+    "行业", "产业", "市场", "趋势", "洞察", "观察", "复盘", "报告", "分析", "方案",
+    "总结", "规划", "策略", "研究", "调研", "实践", "落地", "方案",
+)
+
+
+def _split_title_two_lines(text: str, max_units: float) -> list[str]:
+    """按视觉宽度把长标题拆成语义尽量完整、左右均衡的两行；拆不出时原样返回。"""
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    units = _text_units(clean)
+    if units <= max_units or len(clean) < 4:
+        return [clean]
+    target = units / 2.0
+    best: tuple[float, int] | None = None
+    for pos in range(1, len(clean)):
+        left_text, right_text = clean[:pos].rstrip(), clean[pos:].lstrip()
+        if not left_text or not right_text:
+            continue
+        left, right = _text_units(left_text), _text_units(right_text)
+        if left > max_units * 1.02 or right > max_units * 1.02:
+            continue
+        score = abs(left - target)
+        prev, nxt = clean[pos - 1], clean[pos]
+        if prev in "：:，,；;、":  # 标点后断行最自然
+            score -= 2.4
+        if nxt in "（(":  # 括号补充说明另起一行
+            score -= 2.2
+        if prev.isdigit() and nxt.isdigit():
+            score += 9.0
+        if prev.isascii() and prev.isalpha() and nxt.isascii() and nxt.isalpha():
+            score += 7.0
+        if nxt in "）)%％、，。；：":
+            score += 5.0
+        for word in _TITLE_BREAK_BEFORE:
+            if clean.startswith(word, pos):
+                score -= 2.4
+        for word in _TITLE_GLUE_WORDS:
+            start = clean.find(word)
+            while start != -1:
+                if start < pos < start + len(word):
+                    score += 4.0
+                start = clean.find(word, start + 1)
+        if best is None or score < best[0]:
+            best = (score, pos)
+    if best is None:
+        return [clean]
+    pos = best[1]
+    return [clean[:pos].strip(), clean[pos:].strip()]
+
+
+def _fit_title_lines(
+    text: str, box_w: int, *, max_size: int, min_size: int, max_lines: int = 2, safety: float = 0.94
+) -> tuple[list[str], int]:
+    """标题自适应：优先单行（必要时等比缩字号），仍放不下再拆成两行均衡排版。
+
+    统一用字号（pt×100）与 EMU 宽度计算，避免 PowerPoint 自动折行把「行业」「新能源」
+    这类词从中间劈开，或右侧对比卡标题被粗暴截成省略号。
+    """
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return [""], max_size
+
+    def capacity(size: int) -> float:
+        return box_w / ((size / 100.0) * 12700.0) * safety
+
+    units = _text_units(clean)
+    if units <= capacity(max_size):
+        return [clean], max_size
+    single_fit = int(box_w * 100.0 * safety / (units * 12700.0))
+    if single_fit >= min_size:
+        return [clean], max(min_size, min(max_size, (single_fit // 50) * 50))
+    if max_lines >= 2:
+        for size in (max_size, max(min_size, int((max_size + min_size) / 2)), min_size):
+            lines = _split_title_two_lines(clean, capacity(size))
+            if len(lines) > 1 and all(_text_units(line) <= capacity(size) * 1.03 for line in lines):
+                return lines, size
+    return [clean], min_size
 
 
 _NUMERIC_CELL_RE = re.compile(

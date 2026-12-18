@@ -138,7 +138,8 @@ class FakeRouter:
             "currency": "CNY",
         }
 
-    def begin_run(self, preferred: str | None = None) -> None:
+    def begin_run(self, preferred: str | None = None, *, reasoning_effort: str | None = None) -> None:
+        self.reasoning_effort = reasoning_effort
         self.requests = []
         self._usage = {
             **self._usage,

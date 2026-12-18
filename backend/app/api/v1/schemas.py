@@ -395,6 +395,13 @@ class RunRequestIn(BaseModel):
             "Agent 面向用户的回复都必须使用英文，自动会话标题也用英文生成"
         ),
     )
+    reasoning_effort: str | None = Field(
+        default=None,
+        description=(
+            "模型推理强度：low（默认）| high | max（兼容旧档 medium→high）。"
+            "DeepSeek 供应商会真实下发 reasoning_effort，其他供应商不支持时忽略"
+        ),
+    )
 
 
 class RunOut(BaseModel):

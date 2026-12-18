@@ -226,11 +226,14 @@ def test_spec_normalizes_style_camera_shot_transition_and_scenes() -> None:
     assert normalized["style_tokens"]["paper"] > 0
     assert normalized["palette"]["accent"].upper() == "#9E2F24"
     assert normalized["width"] == 1080 and normalized["height"] == 1920
-    assert normalized["transition"] == "zoom-blur"
+    # R74 起顶层复杂转场只保留给全片一个高潮镜头，不再全片套用
+    assert "transition" not in normalized
     by_type = {scene["type"]: scene for scene in normalized["scenes"]}
     montage = by_type["montage"]
+    assert montage.get("transition") == "zoom-blur"
     assert montage["camera"] == "push-in" and montage["shot"] == "close-up"
-    assert len(montage["clips"]) == 2 and montage["clips"][1]["transition"] == "flash"
+    assert len(montage["clips"]) == 2 and "transition" not in montage["clips"][1]
+    assert normalized["director"]["adjusted"] is True
     split = by_type["split"]
     assert split["left"]["asset"] == "a.jpg" and split["right"]["asset"] == "b.jpg"
     assert split["divider"] == "VS"
@@ -242,7 +245,10 @@ def test_video_transition_aliases_include_complex_ones() -> None:
               "左推": "push-left", "右推": "push-right", "上推": "push-up", "下推": "push-down"}
     for zh, en in tokens.items():
         spec = video_templates.normalize_spec("promo", {"style": "realistic", "aspect": "16:9", "transition": zh})
-        assert spec["transition"] == en, zh
+        # 别名仍可识别：复杂顶层转场被导演统筹落到一个高潮镜头，而不是丢弃或全片套用
+        assert "transition" not in spec
+        assert spec["scenes"][-1].get("transition") == en, zh
+        assert any(en in item for item in spec["director"]["kept"]), zh
 
 
 # ---------------- media.create_video 默认确认门禁 ----------------

@@ -433,3 +433,13 @@ def test_media_prompt_packs_select_and_render() -> None:
     rendered = service.render("帮我做一个新产品发布宣传片PPT")
     assert len(rendered) <= prompt_packs.MAX_INJECT_CHARS + 120
     assert "用户明确要求优先" in rendered
+
+
+def test_video_prompt_pack_reflects_director_and_single_asset_rules() -> None:
+    """R74 反思落盘：导演统筹之外，单素材多镜头必须先衍生不同景别，不能全片原样复用同一张图。"""
+    packs = {pack.id: pack for pack in prompt_packs.load_packs()}
+    body = packs["video-production"].body
+    assert "先做导演，再选技巧" in body
+    assert "单素材多镜头" in body
+    assert "不原样重复同一张" in body
+    assert len(body) < 3600

@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { errorMessage } from '../../../shared/lib/api';
+import {
+  REASONING_EFFORTS,
+  readReasoningEffort,
+  writeReasoningEffort,
+  type ReasoningEffort,
+} from '../../../shared/config/reasoning';
 import { IconCheck, IconChevronDown, IconChevronRight, IconSparkle } from '../../../shared/ui/Icons';
 import { Badge } from '../../../shared/ui/primitives';
 import { settingsApi } from '../../settings';
@@ -90,27 +96,6 @@ export function ComposerQuickAccess({
   );
 }
 
-/** 推理强度：四个档位，默认低。存本机偏好，不改后端设置。 */
-type ReasoningEffort = 'low' | 'medium' | 'high' | 'max';
-
-const REASONING_EFFORT_KEY = 'oa:reasoning-effort';
-
-const REASONING_EFFORTS: { key: ReasoningEffort; label: string; note: string }[] = [
-  { key: 'low', label: '低', note: '默认' },
-  { key: 'medium', label: '中', note: '更稳' },
-  { key: 'high', label: '高', note: '更细' },
-  { key: 'max', label: '极高', note: '最细' },
-];
-
-function readReasoningEffort(): ReasoningEffort {
-  try {
-    const saved = window.localStorage.getItem(REASONING_EFFORT_KEY);
-    if (saved === 'medium' || saved === 'high' || saved === 'max') return saved;
-  } catch {
-    // 隐私模式 / 禁用 localStorage：退回默认，不影响面板使用
-  }
-  return 'low';
-}
 
 const PANEL =
   // 窄屏把面板挂到触发点的中线上，不再死贴右边缘：触发按钮在手机上离右边缘很远，
@@ -145,11 +130,7 @@ function ModelPanel({
 
   const chooseEffort = (next: ReasoningEffort) => {
     setEffort(next);
-    try {
-      window.localStorage.setItem(REASONING_EFFORT_KEY, next);
-    } catch {
-      // 存不下也不影响本次选择
-    }
+    writeReasoningEffort(next);
   };
 
   useEffect(() => {
@@ -313,7 +294,7 @@ function ModelPanel({
         <div
           role="radiogroup"
           aria-label="推理强度"
-          className="mt-1.5 grid grid-cols-4 gap-1 rounded-control bg-surface-soft p-0.5"
+          className="mt-1.5 grid grid-cols-3 gap-1 rounded-control bg-surface-soft p-0.5"
         >
           {REASONING_EFFORTS.map((item) => {
             const on = effort === item.key;
@@ -336,7 +317,7 @@ function ModelPanel({
           })}
         </div>
         <p className="mt-1.5 text-[calc(10px*var(--font-scale))] text-faint">
-          偏好保存在本机，暂未接入模型调用
+          随下一轮请求发送给模型，真实改变思考强度
         </p>
       </section>
 

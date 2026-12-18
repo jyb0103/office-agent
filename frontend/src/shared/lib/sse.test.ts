@@ -231,6 +231,21 @@ describe('streamRun 正常流', () => {
     expect((init.headers as Record<string, string>).Accept).toBe('text/event-stream');
   });
 
+  it('推理强度随请求体发给后端', async () => {
+    const fetchMock = vi.fn(async () => sseResponse([frame('1', 'run.completed', '{}')]));
+    vi.stubGlobal('fetch', fetchMock);
+    await streamRun(
+      { threadId: 't1', message: 'x', reasoningEffort: 'max' },
+      { onFrame: () => undefined },
+    );
+    expect(
+      JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string),
+    ).toEqual({
+      message: 'x',
+      reasoning_effort: 'max',
+    });
+  });
+
   it('省略 mode / outputFormat 时不发送这两个字段', async () => {
     const fetchMock = vi.fn(async () => sseResponse([frame('1', 'run.completed', '{}')]));
     vi.stubGlobal('fetch', fetchMock);

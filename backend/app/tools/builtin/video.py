@@ -557,6 +557,8 @@ def render_video(
     "**style 视觉风格必填方向**（不写会触发追问）：cinematic 电影感 / realistic 写实实拍 / documentary 纪实 / "
     "pixel 像素复古 / ancient 古风国韵 / comic 漫画波普 / anime 日系动画 / watercolor 水彩手绘 / vintage 复古胶片 / "
     "cyberpunk 赛博朋克 / minimal 极简现代 / motion 动态图形 / children 儿童绘本动画；也可写中文如「电影感」「像素」「古风」「漫画」「赛博朋克」。"
+    "**edit_style 剪辑风格**（可选，建议按内容选）：cinematic_verite 人文纪实 / beat_pulse 节拍卡点 / travel_flash 旅拍闪白与画框分屏 / "
+    "street_grade 街头漫游调色 / creative_portal 创意蒙版转场 / tutorial_voice 教程口播；不写时按片型保守推断。"
     "scenes 每项一个镜头，支持 type：cover（封面，title/subtitle/asset）、point（要点，title/bullets）、"
     "stat（大数字，stat/title/label）、chart（数据条/环形图，title/items:[{label,value}]/chart_type）、"
     "image（全屏图片+图注，asset/title/caption）、video（全屏视频，asset/title）、"
@@ -564,9 +566,14 @@ def render_video(
     "timeline（时间线/步骤，title/items:[{time,title,desc}]）、quote（引用，quote/author）、"
     "montage（快剪蒙太奇：title/clips:[{asset,title,caption,transition}]，最多 6 段，可配图/视频或纯文字卡）、"
     "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle）。"
-    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/handheld 手持/orbit 环绕/static 固定）、"
+    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/handheld 手持/orbit 环绕/static 固定；pulse 卡点缩放只用于快剪）、"
     "shot 景别（wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro）和 transition 转场（fade/zoom/slide-*/whip-*/wipe-*/iris/cut/"
     "flip 翻转/spin 旋转/zoom-blur 模糊穿越/glitch 故障/blinds 百叶窗/flash 闪白/diagonal 对角擦除/push-left|right|up|down 整屏推挤）。"
+    "**导演统筹（很重要）**：技巧服务内容而不是炫技；默认以硬切/淡入/轻推/轻滑为主，复杂转场全片只留 1 个记忆点（表现型风格最多 2 个）且不相邻，文字/图表/信息页保持固定镜头，强运镜全片 1–2 次；过量技巧会被导演校验自动收敛并在返回的 director_note 说明。"
+    "**节奏快慢并进**：按内容分配镜头时长而不是平均切或全程快切；封面/图片≥2s、双屏/要点≥2.4s、片尾≥1.6s、快剪每段≥1.2s；总时长不够时减少镜头，别把每镜压到 1 秒多；过短镜头会被节奏校验自动托底并在 pacing_note 说明。"
+    "声音也是叙事的一部分：用户没指定旁白/配乐时在确认阶段一并问清楚，再决定 media.synthesize_voice / media.dub_video / audio 方案；"
+    "模板配乐自带 0.6s 淡入/1s 淡出。"
+    "**音乐卡点**：音乐驱动的快剪写 spec.beat_sync=true 并在 spec.audio/assets 给音频（可显式给 spec.bpm）；引擎会识别约 BPM 并把快剪每段对齐整数拍且≥1.2s，结果写入 beat_sync/beat_sync_note；识别不稳就保持原时长，不强行乱切。"
     "theme 可选 16 套：商务蓝/极简/深色/党政红/学术/极光/海盐/松林/暮霞/莓紫/暖砂/暗夜/赤金/国风/像素/霓虹；"
     "aspect 可选 16:9 / 9:16 / 1:1，不填跟模板默认。"
     "**默认确认**：template、style、aspect 任一未明确给出时会返回 `needs_confirmation`（不渲染、不扣时长），"
@@ -591,12 +598,17 @@ def create_video(
     allow_defaults: bool = False,
 ) -> dict[str, Any]:
     from ...services.media_render import RenderError, content_type_for, render_composition, runtime_ready
+    from ...services.video_editing import apply_beat_sync, beat_sync_summary, editing_summary
     from ...services.video_templates import (
         VideoTemplateError,
         build_template_project,
+        director_summary,
+        pacing_summary,
         preflight_defaults,
+        render_template_files,
         template_catalog,
     )
+    from ...services.video_director import apply_pacing_guard
 
     ready, reason = runtime_ready()
     if not ready:
@@ -657,6 +669,20 @@ def create_video(
         return {"ok": False, "code": "render_failed", "error": str(exc), "_summary": "视频准备失败"}
 
     normalized = project["spec"]
+    # 音乐卡点：要等素材解析拿到音频真实路径后再做 BPM 识别与快剪拍点对齐。
+    # 只有显式要求 beat_sync 或给了 bpm 才执行，普通带配乐视频不改变原时长。
+    audio_source = ""
+    if normalized.get("audio"):
+        wanted = f"assets/{normalized['audio']}"
+        for entry in render_assets:
+            if str(entry.get("path") or "") == wanted:
+                audio_source = str(entry.get("source") or "")
+                break
+    if normalized.get("beat_sync") is not None or normalized.get("bpm") is not None:
+        beat_sync = apply_beat_sync(normalized, audio_source or None)
+        if beat_sync.get("aligned"):
+            apply_pacing_guard(normalized)
+            project["files"] = render_template_files(normalized)
     suffix = ".png" if still else ".mp4"
     template_label = ""
     try:
@@ -717,12 +743,20 @@ def create_video(
                 "engine": "remotion_template",
                 "asset_manifest": manifest,
                 "palette": normalized["palette"].get("accent", ""),
+                "director": normalized.get("director") or {},
+                "pacing": normalized.get("pacing") or {},
+                "editing": normalized.get("editing") or {},
+                "beat_sync": normalized.get("beat_sync") or {},
             },
         )
     except Exception as exc:  # noqa: BLE001
         _cleanup_failed_output(target)
         return {"ok": False, "code": "render_failed", "error": f"登记产物失败：{exc}", "_summary": "视频产物登记失败"}
     style_label = str(normalized.get("style_name") or normalized.get("style") or "")
+    director_note = director_summary(normalized)
+    pacing_note = pacing_summary(normalized)
+    edit_note = editing_summary(normalized)
+    beat_note = beat_sync_summary(normalized)
     if still:
         summary = f"已按「{template_label} · {style_label}」风格渲染静帧 {result.output_path.name}"
     else:
@@ -730,6 +764,14 @@ def create_video(
             f"已按「{template_label} · {style_label}」风格生成 {result.duration_sec:.1f} 秒视频 {result.output_path.name}"
             f"（{result.width}×{result.height}，{len(normalized['scenes'])} 个镜头）"
         )
+    if director_note:
+        summary = f"{summary}；{director_note}"
+    if pacing_note:
+        summary = f"{summary}；{pacing_note}"
+    if edit_note:
+        summary = f"{summary}；{edit_note}"
+    if beat_note:
+        summary = f"{summary}；{beat_note}"
     return {
         "ok": True,
         "artifact_id": artifact.id,
@@ -746,6 +788,14 @@ def create_video(
         "scene_count": len(normalized["scenes"]),
         "elapsed_ms": result.elapsed_ms,
         "assets": manifest,
+        "director": normalized.get("director") or {},
+        "director_note": director_note,
+        "pacing": normalized.get("pacing") or {},
+        "pacing_note": pacing_note,
+        "editing": normalized.get("editing") or {},
+        "editing_note": edit_note,
+        "beat_sync": normalized.get("beat_sync") or {},
+        "beat_sync_note": beat_note,
         "_summary": summary,
     }
 

@@ -9,6 +9,7 @@ import {
   SSE_MAX_RECONNECTS,
   SSE_RECONNECT_BASE_DELAY_MS,
 } from '../../../shared/config/runtime';
+import { readReasoningEffort } from '../../../shared/config/reasoning';
 import { ApiError, endpointUnavailableMessage, errorMessage } from '../../../shared/lib/api';
 import { onArtifactsChanged } from '../../../shared/lib/artifacts-signal';
 import { getLang } from '../../../shared/i18n';
@@ -825,6 +826,7 @@ export function useWorkbench() {
             outputFormat,
             docStyle,
             locale: getLang(),
+            reasoningEffort: readReasoningEffort(),
             signal: controller.signal,
             ...(project ? { projectId: project.id, projectFiles: project.files } : {}),
             ...(approvalMode ? { approvalMode } : {}),

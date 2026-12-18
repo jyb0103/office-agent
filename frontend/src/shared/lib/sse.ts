@@ -34,6 +34,8 @@ export interface RunStreamInput {
   projectId?: string;
   /** 只带项目里的这些文件（相对路径）；不传则按最近修改取若干文档。 */
   projectFiles?: string[];
+  /** 推理强度：随请求发给后端（DeepSeek 真实 reasoning_effort 档位）。 */
+  reasoningEffort?: 'low' | 'high' | 'max';
   /** 本轮审批策略：always_ask / risky / all_allow；缺省由后端按设置决定。 */
   approvalMode?: string;
   /**
@@ -281,6 +283,7 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
             ? { doc_style: input.docStyle }
             : {}),
           ...(input.projectId ? { project_id: input.projectId } : {}),
+          ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
           ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
           ...(input.locale ? { locale: input.locale } : {}),
           ...(input.projectFiles && input.projectFiles.length > 0

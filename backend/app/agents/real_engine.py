@@ -1920,7 +1920,7 @@ class RealEngine:
         tool_ctx = self._tool_context(ctx)
         tool_ctx.knowledge_citations = ctx.knowledge_citations
         router = self.router
-        router.begin_run()
+        router.begin_run(reasoning_effort=ctx.reasoning_effort)
 
         def event(name: str, **data: Any) -> dict[str, Any]:
             if name == PLAN_UPDATED and not data.get("task_title"):
@@ -1955,6 +1955,7 @@ class RealEngine:
                 provider=provider,
                 started_at=now_iso(),
                 degraded=ctx.degraded,
+                reasoning_effort=ctx.reasoning_effort,
             ),
         )
 

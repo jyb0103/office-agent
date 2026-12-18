@@ -1468,45 +1468,57 @@ a:focus:not(:focus-visible),
     0 0 48px -14px color-mix(in srgb, var(--color-warn) 24%, transparent);
 }
 
-/* 语音输入：输入框自己发光，不在对话流里插「正在听」的文字。
-   颜色只取品牌蓝：亮缘是品牌蓝混白、底边是品牌蓝混 line，暗色下同一套变量
-   会自动变亮，不另开一套「录音专属色」。2px 边框 + 一道 3.2s 绕行的亮弧，
-   比整圈呼吸更容易被余光看见，又不会像彩色跑马灯那样抢正文。 */
+/* 语音输入：输入框亮起蓝色流光，不在对话流里插「正在听」的文字。
+   颜色只取品牌蓝：整圈是品牌蓝混 line 的常亮底环，一道白热头部的蓝色拖尾
+   2.4s 顺时针绕一圈；每 0.6s 走 1/4 圈，每一段都用强缓出（快起急停），
+   所以视觉上是贴着四个圆角一格一格「流」过去，而不是匀速转圈。
+   注意：必须画在 ::after 上；.wb-canvas .wb-composer::before 被 3724 行
+   统一 display:none（去顶沿白边），画在 ::before 上会被整条隐藏。 */
 @property --composer-voice-angle {
   syntax: '<angle>';
   inherits: false;
   initial-value: 0deg;
 }
 
-.composer-voice {
+.wb-canvas .wb-composer.composer-voice {
   border-color: transparent;
-  animation: composer-voice-aura 3.2s ease-in-out infinite;
+  border-radius: calc(20px / 0.9);
+  animation: none;
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 0.5px color-mix(in srgb, var(--color-brand) 30%, transparent),
+    0 0 22px -7px color-mix(in srgb, var(--color-brand) 40%, transparent),
+    0 0 56px -24px color-mix(in srgb, var(--color-brand) 46%, transparent);
 }
-.composer-voice::before {
+.wb-canvas .wb-composer.composer-voice::after {
   content: '';
   position: absolute;
   inset: -1px;
   z-index: 20;
-  padding: 2px;
-  border-radius: calc(var(--radius-panel, 1rem) + 1px);
-  background-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-line));
+  padding: 3px;
+  border-radius: calc(20px / 0.9 + 1px);
+  background-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-line));
   background-image: conic-gradient(
     from var(--composer-voice-angle),
-    transparent 0deg 170deg,
-    color-mix(in srgb, var(--color-brand) 26%, transparent) 230deg,
-    color-mix(in srgb, var(--color-brand) 76%, transparent) 290deg,
-    var(--color-brand) 318deg,
-    color-mix(in srgb, white 76%, var(--color-brand)) 331deg,
-    var(--color-brand) 344deg,
-    transparent 358deg 360deg
+    transparent 0deg 36deg,
+    color-mix(in srgb, var(--color-brand) 22%, transparent) 78deg,
+    color-mix(in srgb, var(--color-brand) 64%, transparent) 130deg,
+    var(--color-brand) 184deg,
+    #5aa8ff 216deg,
+    #ffffff 240deg,
+    #4d9bff 262deg,
+    color-mix(in srgb, var(--color-brand) 66%, transparent) 306deg,
+    transparent 342deg 360deg
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-brand) 42%, transparent));
-  animation: composer-voice-orbit 3.2s linear infinite;
+  filter:
+    drop-shadow(0 0 6px color-mix(in srgb, var(--color-brand) 82%, transparent))
+    drop-shadow(0 0 15px color-mix(in srgb, var(--color-brand) 45%, transparent));
+  animation: composer-voice-orbit 2.4s linear infinite;
   pointer-events: none;
 }
 .composer-voice [aria-label='语音输入'] {
@@ -1541,25 +1553,11 @@ a:focus:not(:focus-visible),
 }
 
 @keyframes composer-voice-orbit {
-  to {
-    --composer-voice-angle: 360deg;
+  0% {
+    --composer-voice-angle: 0deg;
   }
-}
-@keyframes composer-voice-aura {
-  0%,
   100% {
-    box-shadow:
-      var(--shadow-card),
-      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 24%, transparent),
-      0 0 22px -7px color-mix(in srgb, var(--color-brand) 36%, transparent),
-      0 0 56px -24px color-mix(in srgb, var(--color-brand) 44%, transparent);
-  }
-  50% {
-    box-shadow:
-      var(--shadow-card),
-      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 38%, transparent),
-      0 0 30px -7px color-mix(in srgb, var(--color-brand) 52%, transparent),
-      0 0 76px -24px color-mix(in srgb, var(--color-brand) 60%, transparent);
+    --composer-voice-angle: 360deg;
   }
 }
 @keyframes composer-voice-mic {
@@ -1574,18 +1572,18 @@ a:focus:not(:focus-visible),
 
 /* 系统要求减少动效时保留一圈静态极光蓝，不转、不呼吸，也不影响可读性。 */
 @media (prefers-reduced-motion: reduce) {
-  .composer-voice,
-  .composer-voice::before,
+  .wb-canvas .wb-composer.composer-voice,
+  .wb-canvas .wb-composer.composer-voice::after,
   .composer-voice [aria-label='语音输入'] {
     animation: none;
   }
-  .composer-voice {
+  .wb-canvas .wb-composer.composer-voice {
     box-shadow:
       var(--shadow-card),
       0 0 0 0.5px color-mix(in srgb, var(--color-brand) 28%, transparent),
       0 0 24px -8px color-mix(in srgb, var(--color-brand) 36%, transparent);
   }
-  .composer-voice::before {
+  .wb-canvas .wb-composer.composer-voice::after {
     background-image: none;
   }
 }

@@ -125,6 +125,9 @@ const COMPLEX_TRANSITIONS = new Set([
   "push-down",
 ]);
 
+const EXPRESSIVE_STYLES = new Set(["comic", "cyberpunk", "pixel", "motion"]);
+const TEXT_HEAVY_TYPES = new Set(["point", "stat", "chart", "timeline", "compare", "quote"]);
+
 function resolveTransition(scene: AnyRec, index: number, total: number): string {
   const raw = String(scene.transition || SPEC.transition || "auto").trim().toLowerCase();
   const mapped = TRANSITION_ALIASES[raw] || raw;
@@ -132,9 +135,14 @@ function resolveTransition(scene: AnyRec, index: number, total: number): string 
   if (index === 0) return "fade";
   const type = String(scene.type || "point");
   const template = String(SPEC.template || "promo");
+  const style = String(SPEC.style || "cinematic");
+  // 默认转场走克制路线：淡入、轻推、轻滑、硬切为主。
+  // 翻转/故障/模糊穿越等留给模型在情绪高潮处显式指定（由导演校验限量），
+  // 不在默认池里循环炫技。
   if (template === "social") {
-    const pool = ["whip-left", "zoom-blur", "slide-up", "flash", "glitch", "zoom"];
-    return pool[index % pool.length];
+    if (type === "montage") return "cut";
+    if (type === "cover" || type === "outro") return "fade";
+    return index % 4 === 0 ? "zoom" : "slide-up";
   }
   if (template === "data") {
     if (type === "chart" || type === "stat") return "slide-up";
@@ -142,23 +150,17 @@ function resolveTransition(scene: AnyRec, index: number, total: number): string 
     return "fade";
   }
   if (template === "story") {
-    if (type === "image") return index % 3 === 1 ? "flip" : "zoom";
-    if (type === "montage") return "flash";
+    if (type === "image" || type === "video") return "zoom";
     return "fade";
   }
   if (template === "tutorial") return type === "quote" ? "fade" : "slide-left";
-  // promo / 未知模板：按镜头语义给节奏，而不是全片一个淡入淡出
-  if (type === "video") return index % 2 === 0 ? "zoom" : "zoom-blur";
-  if (type === "image") return index % 3 === 1 ? "zoom-blur" : "wipe-left";
-  if (type === "montage") return "flash";
-  if (type === "split") return "flip";
-  if (type === "stat" || type === "chart") return "slide-up";
-  if (type === "point") {
-    const pool = ["slide-left", "zoom", "diagonal", "slide-up"];
-    return pool[index % pool.length];
-  }
-  if (type === "compare") return "slide-up";
-  if (type === "quote") return "iris";
+  // promo / 未知模板：按镜头语义给节奏，信息页稳定、画面页轻推、快剪用硬切/淡入
+  if (type === "video" || type === "image") return "zoom";
+  if (type === "montage") return EXPRESSIVE_STYLES.has(style) ? "slide-left" : "fade";
+  if (type === "split") return "fade";
+  if (type === "stat" || type === "chart" || type === "compare") return "slide-up";
+  if (type === "point") return index % 2 === 0 ? "slide-up" : "fade";
+  if (type === "quote") return "fade";
   return index >= total - 1 ? "fade" : "fade";
 }
 
@@ -255,16 +257,22 @@ function SlideIn({
   delay = 0,
   dx = 0,
   dy = 0,
+  fast = false,
   style,
 }: {
   children: any;
   delay?: number;
   dx?: number;
   dy?: number;
+  fast?: boolean;
   style?: any;
 }) {
+  const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const p = useEnter(fps, delay);
+  const springP = useEnter(fps, delay);
+  // fast：短片/时间紧张的双屏面板用 8 帧线性缓出进场，避免 0.6s 弹簧吃掉半个镜头
+  const fastP = interpolate(frame, [delay, delay + 8], [0, 1], { ...CLAMP, easing: EASE_OUT });
+  const p = fast ? Math.max(0, Math.min(1, fastP)) : springP;
   return (
     <div
       style={{
@@ -547,24 +555,31 @@ function Letterbox() {
 function cameraStyle(scene: AnyRec, index: number, progress: number, frame: number, u: number, width: number, height: number): string {
   const type = String(scene.type || "point");
   const rawMove = String(scene.camera || "").toLowerCase();
-  const fallbackMove = ["push-in", "pan-right", "pull-out", "pan-left"][index % 4];
-  const move = rawMove || (["cover", "image", "video", "split"].includes(type) ? fallbackMove : "static");
+  // 默认不每镜轮换四种运镜：封面慢推，其余画面页轻推/轻摇交替，信息页保持静止。
+  const fallbackMove = type === "cover" ? "push-in" : index % 2 === 0 ? "push-in" : "pan-right";
+  const move = rawMove || (["cover", "image", "video"].includes(type) ? fallbackMove : "static");
   const shot = String(scene.shot || "").toLowerCase();
   // 运镜只做“轻推/轻移”：整页文字会跟着外层 transform 一起缩放，
   // 放大超过 ~6% 就会把竖屏左侧留白顶出画外、裁掉标题首字和底部副题。
   const shotScale =
     shot === "extreme-close" ? 1.05 : shot === "close-up" ? 1.03 : shot === "macro" ? 1.06 : 1;
   const safeScale = (value: number) => Math.min(1.06, Math.max(1, value * shotScale));
-  if (move === "push-in") return `scale(${safeScale(1.015 + progress * 0.04)})`;
-  if (move === "pull-out") return `scale(${safeScale(1.055 - progress * 0.04)})`;
-  if (move === "pan-left") return `translateX(${(0.5 - progress) * width * 0.02}px) scale(${safeScale(1.035)})`;
-  if (move === "pan-right") return `translateX(${(progress - 0.5) * width * 0.02}px) scale(${safeScale(1.035)})`;
-  if (move === "tilt-up") return `translateY(${(0.5 - progress) * height * 0.018}px) scale(${safeScale(1.03)})`;
-  if (move === "tilt-down") return `translateY(${(progress - 0.5) * height * 0.018}px) scale(${safeScale(1.03)})`;
+  // 幅度整体收小：让画面有呼吸感，而不是一眼看出“在运镜”。
+  if (move === "push-in") return `scale(${safeScale(1.012 + progress * 0.028)})`;
+  if (move === "pull-out") return `scale(${safeScale(1.04 - progress * 0.028)})`;
+  if (move === "pan-left") return `translateX(${(0.5 - progress) * width * 0.014}px) scale(${safeScale(1.022)})`;
+  if (move === "pan-right") return `translateX(${(progress - 0.5) * width * 0.014}px) scale(${safeScale(1.022)})`;
+  if (move === "tilt-up") return `translateY(${(0.5 - progress) * height * 0.012}px) scale(${safeScale(1.018)})`;
+  if (move === "tilt-down") return `translateY(${(progress - 0.5) * height * 0.012}px) scale(${safeScale(1.018)})`;
   if (move === "handheld")
-    return `translate(${Math.sin(frame / 5.2) * 4 * u}px, ${Math.cos(frame / 6.4) * 3 * u}px) rotate(${Math.sin(frame / 7.5) * 0.35}deg) scale(${safeScale(1.02)})`;
+    return `translate(${Math.sin(frame / 5.2) * 2.2 * u}px, ${Math.cos(frame / 6.4) * 1.6 * u}px) rotate(${Math.sin(frame / 7.5) * 0.18}deg) scale(${safeScale(1.012)})`;
   if (move === "orbit")
-    return `scale(${safeScale(1.04)}) translateX(${Math.sin(progress * Math.PI) * width * 0.012}px) rotate(${(progress - 0.5) * 0.6}deg)`;
+    return `scale(${safeScale(1.022)}) translateX(${Math.sin(progress * Math.PI) * width * 0.008}px) rotate(${(progress - 0.5) * 0.18}deg)`;
+  if (move === "pulse") {
+    // 卡点缩放：镜头切点落在拍点上，开头轻顶一下迅速回落，不整段呼吸。
+    const kick = Math.max(0, 1 - frame / 9);
+    return `scale(${safeScale(1.012 + 0.04 * kick * kick)})`;
+  }
   return `scale(${safeScale(1)})`;
 }
 
@@ -582,7 +597,11 @@ function MontageScene({ scene }: { scene: AnyRec }) {
   const local = frame - idx * segLen;
   const clip: AnyRec = clips[idx] || {};
   const clipEnter = Math.min(1, local / Math.max(1, Math.min(11, segLen * 0.26)));
-  const clipTransition = String(clip.transition || ["zoom-blur", "slide-left", "flash", "glitch", "diagonal", "whip-left"][idx % 6]);
+  const expressiveClipPool = ["slide-left", "zoom", "cut", "zoom", "slide-left", "cut"];
+  const calmClipPool = ["fade", "zoom", "cut", "zoom", "fade", "cut"];
+  const defaultClipPool = EXPRESSIVE_STYLES.has(String(SPEC.style || "cinematic")) ? expressiveClipPool : calmClipPool;
+  // 快剪内部默认只在“淡入/轻推/硬切”里选，不默认轮换故障/闪白/模糊穿越等强刺激。
+  const clipTransition = String(clip.transition || defaultClipPool[idx % defaultClipPool.length]);
   let transform = "none";
   let filter = "none";
   let clipPath = "none";
@@ -620,17 +639,20 @@ function MontageScene({ scene }: { scene: AnyRec }) {
     }
   }
   const p = Math.max(0, Math.min(1, local / Math.max(1, segLen)));
-  const camMode = String(scene.camera || ["push-in", "pan-right", "pull-out", "pan-left"][idx % 4]);
+  // 快剪内部也不每段换机位：前两段轻推/固定，之后轻摇，幅度收小，避免像在炫运镜。
+  const camMode = String(scene.camera || ["push-in", "push-in", "pan-right", "pan-right"][idx % 4]);
   const camT =
     camMode === "push-in"
-      ? `scale(${1.05 + p * 0.09})`
+      ? `scale(${1.025 + p * 0.045})`
       : camMode === "pull-out"
-        ? `scale(${1.14 - p * 0.09})`
+        ? `scale(${1.07 - p * 0.045})`
         : camMode === "pan-right"
-          ? `translateX(${(p - 0.5) * 6}%) scale(1.1)`
+          ? `translateX(${(p - 0.5) * 3.4}%) scale(1.05)`
           : camMode === "pan-left"
-            ? `translateX(${(0.5 - p) * 6}%) scale(1.1)`
-            : `scale(${1.05 + p * 0.04})`;
+            ? `translateX(${(0.5 - p) * 3.4}%) scale(1.05)`
+            : camMode === "pulse"
+              ? `scale(${1.035 + 0.055 * Math.max(0, 1 - p * 3.4) ** 2})`
+              : `scale(${1.02 + p * 0.02})`;
   const fallbackAsset = String(
     (clips.find((item: AnyRec) => item.asset) || {}).asset || scene.asset || "",
   );
@@ -760,19 +782,23 @@ function SplitScene({ scene }: { scene: AnyRec }) {
     const panelPos = side === 0 ? "28% 32%" : "72% 66%";
     const dir = side === 0 ? -1 : 1;
     const move = String(scene.camera || "auto");
+    // 双屏默认只做很轻的呼吸式推近，不做左右大幅摇摆；两面板靠裁切位置区分。
     const baseCam =
       move === "push-in"
-        ? `scale(${1.05 + p * 0.08})`
+        ? `scale(${1.03 + p * 0.04})`
         : move === "pull-out"
-          ? `scale(${1.13 - p * 0.08})`
-          : `translateX(${(p - 0.5) * 7 * dir}%) scale(1.1)`;
+          ? `scale(${1.06 - p * 0.04})`
+          : move === "static"
+            ? "none"
+            : `scale(${1.012 + p * 0.022})`;
     const panelAsset = String(panel.asset || sceneAsset || "");
     const videoPanel = Boolean(panelAsset) && isVideoAsset(panelAsset);
     return (
       <SlideIn
         delay={delay}
-        dx={vertical ? 0 : dir * 76}
-        dy={vertical ? dir * 42 : 0}
+        fast
+        dx={vertical ? 0 : dir * 42}
+        dy={vertical ? dir * 24 : 0}
         style={{ flex: 1, minWidth: 0, minHeight: 0 }}
       >
         <div
@@ -869,7 +895,7 @@ function SplitScene({ scene }: { scene: AnyRec }) {
         }}
       >
         {panelNode(left, 0, palette.accent, 0)}
-        {panelNode(right, 1, palette.accent2, 9)}
+        {panelNode(right, 1, palette.accent2, vertical ? 2 : 3)}
       </div>
       <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none" }}>
         <div
@@ -938,10 +964,13 @@ function CoverScene({ scene }: { scene: AnyRec }) {
   const zoom = 1.05 + frame / Math.max(1, (scene.duration || 4.2) * fps) * 0.075;
   const hasAsset = Boolean(scene.asset);
   const isVideoAsset = /\.(mp4|mov|webm|m4v|mkv)$/i.test(String(scene.asset || ""));
+  // 有实拍/插画底图时统一用深色压暗 + 白字，避免浅色主题把整张图洗成奶白；
+  // 无底图时才使用主题前景色绘制在 Backdrop 上。
+  const onAsset = hasAsset;
   const drift = Math.sin(frame / 48) * 14;
   const coverKicker = scene.eyebrow || SPEC.brand || (IS_ZH ? "" : "PRESENTATION");
   return (
-    <AbsoluteFill style={{ fontFamily: FONT, color: palette.fg, overflow: "hidden" }}>
+    <AbsoluteFill style={{ fontFamily: FONT, color: onAsset ? "#FFFFFF" : palette.fg, overflow: "hidden" }}>
       {!hasAsset ? <Backdrop palette={palette} index={scene._index || 0} /> : null}
       <div
         style={{
@@ -1000,7 +1029,9 @@ function CoverScene({ scene }: { scene: AnyRec }) {
           )}
           <AbsoluteFill
             style={{
-              background: `linear-gradient(90deg, ${alpha(palette.bg, 0.94)} 0%, ${alpha(palette.bg, 0.72)} 48%, ${alpha(palette.bg, 0.25)} 100%)`,
+              background: vertical
+                ? "linear-gradient(180deg, rgba(6,9,16,0.14) 0%, rgba(6,9,16,0.30) 40%, rgba(6,9,16,0.86) 100%)"
+                : "linear-gradient(90deg, rgba(6,9,16,0.86) 0%, rgba(6,9,16,0.60) 46%, rgba(6,9,16,0.16) 100%)",
             }}
           />
         </>
@@ -1026,12 +1057,12 @@ function CoverScene({ scene }: { scene: AnyRec }) {
             marginBottom: coverKicker ? 34 * u : 18 * u,
             fontSize: 23 * u,
             letterSpacing: 4 * u,
-            color: palette.accent,
+            color: onAsset ? "#FFD8A8" : palette.accent,
             fontWeight: 700,
             minHeight: 5 * u,
           }}
         >
-          <span style={{ width: 56 * u, height: 5 * u, background: palette.accent, borderRadius: 99 }} />
+          <span style={{ width: 56 * u, height: 5 * u, background: onAsset ? "#FFD8A8" : palette.accent, borderRadius: 99 }} />
           {coverKicker ? <span>{coverKicker}</span> : null}
         </div>
         <div
@@ -1043,7 +1074,7 @@ function CoverScene({ scene }: { scene: AnyRec }) {
             maxWidth: vertical ? "100%" : 1380 * u,
             opacity: p,
             transform: `translateY(${(1 - p) * 52}px)`,
-            textShadow: hasAsset ? "0 10px 40px rgba(0,0,0,0.35)" : "none",
+            textShadow: hasAsset ? "0 10px 40px rgba(0,0,0,0.45)" : "none",
           }}
         >
           {scene.title || SPEC.title}
@@ -1063,7 +1094,7 @@ function CoverScene({ scene }: { scene: AnyRec }) {
               marginTop: 32 * u,
               fontSize: (vertical ? 32 : 34) * u,
               lineHeight: 1.55,
-              color: palette.muted,
+              color: onAsset ? "rgba(255,255,255,0.88)" : palette.muted,
               maxWidth: vertical ? "100%" : 1080 * u,
               opacity: p2,
               transform: `translateY(${(1 - p2) * 26}px)`,
@@ -2030,7 +2061,8 @@ function OutroScene({ scene }: { scene: AnyRec }) {
   const u = width >= height ? width / 1920 : width / 1080;
   const p = useEnter(fps, 0);
   const p2 = useEnter(fps, 8);
-  const fade = interpolate(frame, [0, 10], [0, 1], CLAMP);
+  // 退场/进场透明度交给 SceneSlot 的转场统一控制，片尾内部不再整层淡入，
+  // 否则在故障/推挤转场重叠窗口会透出上一镜，出现双层重影。
   const subline = scene.subtitle || SPEC.subtitle || "";
   const brandText = String(SPEC.brand || "").toUpperCase();
   const bottomMark = brandText && brandText !== String(subline).trim().toUpperCase()
@@ -2039,7 +2071,7 @@ function OutroScene({ scene }: { scene: AnyRec }) {
   const ringScale = 1 + Math.sin(frame / 22) * 0.025;
   const outroAsset = String(scene.asset || "");
   return (
-    <AbsoluteFill style={{ fontFamily: FONT, color: palette.fg, padding: height > width ? `${200 * u}px ${72 * u}px ${180 * u}px` : `${170 * u}px ${180 * u}px ${150 * u}px`, justifyContent: "center", opacity: fade, overflow: "hidden" }}>
+    <AbsoluteFill style={{ fontFamily: FONT, color: palette.fg, padding: height > width ? `${200 * u}px ${72 * u}px ${180 * u}px` : `${170 * u}px ${180 * u}px ${150 * u}px`, justifyContent: "center", overflow: "hidden" }}>
       {outroAsset ? (
         <>
           <Img
@@ -2202,11 +2234,11 @@ function SceneSlot({
     opacity = Math.min(1, enter * 2.8);
   } else if (kind === "glitch") {
     opacity = enter <= 0.001 ? 0 : 1;
-    const band = (1 - enter) * 30;
-    const odd = Math.floor(enter * 10) % 2 === 1;
+    const band = (1 - enter) * 16;
+    const odd = Math.floor(enter * 8) % 2 === 1;
     clipPath = `inset(${odd ? band : 0}% 0 ${odd ? 0 : band}% 0)`;
-    transform = `translateX(${(1 - enter) * (odd ? 18 : -14)}px) scale(${1 + 0.025 * (1 - enter)})`;
-    filter = "drop-shadow(8px 0 0 rgba(255,40,110,0.48)) drop-shadow(-8px 0 0 rgba(0,220,255,0.48))";
+    transform = `translateX(${(1 - enter) * (odd ? 10 : -8)}px) scale(${1 + 0.015 * (1 - enter)})`;
+    filter = "drop-shadow(5px 0 0 rgba(255,40,110,0.3)) drop-shadow(-5px 0 0 rgba(0,220,255,0.3))";
   } else if (kind === "blinds") {
     opacity = 1;
     const mask = "repeating-linear-gradient(90deg, #000 0 17%, transparent 17% 22%)";
@@ -2220,8 +2252,9 @@ function SceneSlot({
     };
   } else if (kind === "flash") {
     opacity = enter <= 0.001 ? 0 : 1;
-    transform = `scale(${1 + 0.04 * (1 - enter)})`;
-    flashOverlay = Math.max(0, Math.sin(Math.min(1, enter) * Math.PI) * 0.96);
+    transform = `scale(${1 + 0.025 * (1 - enter)})`;
+    // 闪白做成短促的相机闪光而非半秒白屏：峰值 0.55、快速起落
+    flashOverlay = Math.max(0, Math.pow(Math.sin(Math.min(1, enter) * Math.PI), 2) * 0.55);
   } else if (kind === "diagonal") {
     opacity = Math.max(0, exit);
     const q = enter * 100;
@@ -2243,11 +2276,16 @@ function SceneSlot({
   const localActive = Math.max(0, Math.min(dur, frame - leadBefore));
   const progress = Math.max(0, Math.min(1, (activeStart + localActive) / Math.max(1, totalFrames)));
   const camProgress = Math.max(0, Math.min(1, localActive / Math.max(1, dur)));
+  const rawCamera = String(scene.camera || "").toLowerCase();
+  const textStrongCamera =
+    TEXT_HEAVY_TYPES.has(sceneType) &&
+    ["orbit", "handheld", "pulse", "pan-left", "pan-right", "tilt-up", "tilt-down"].includes(rawCamera);
   const useOuterCam =
     ["cover", "image", "video"].includes(sceneType) ||
-    (Boolean(scene.camera) && !["split", "montage"].includes(sceneType));
+    (Boolean(rawCamera) && rawCamera !== "static" && !textStrongCamera && !["split", "montage"].includes(sceneType));
+  const camScene = textStrongCamera ? { ...scene, camera: "static" } : scene;
   const camTransform = useOuterCam
-    ? cameraStyle(scene, index, camProgress, frame, u, width, height)
+    ? cameraStyle(camScene, index, camProgress, frame, u, width, height)
     : "none";
   return (
     <AbsoluteFill style={{ transform: outTransform, overflow: "hidden" }}>
@@ -2294,8 +2332,9 @@ function frameList() {
   const kinds = scenes.map((scene, i) => resolveTransition(scene, i, scenes.length));
   const leads = scenes.map((_, i) => {
     if (i === 0 || kinds[i] === "cut") return 0;
-    const base = COMPLEX_TRANSITIONS.has(kinds[i]) ? Math.round(FPS * 0.5) : Math.round(FPS * 0.36);
-    return Math.min(18, Math.max(7, base));
+    // 转场时长克制：复杂转场 0.3s、基础转场 0.27-0.3s，不再用半秒长特效盖住内容
+    const base = COMPLEX_TRANSITIONS.has(kinds[i]) ? Math.round(FPS * 0.3) : Math.round(FPS * 0.28);
+    return Math.min(12, Math.max(7, base));
   });
   let active = 0;
   return scenes.map((scene, i) => {
@@ -2303,7 +2342,9 @@ function frameList() {
     const leadBefore = leads[i];
     const leadAfter = i < scenes.length - 1 ? leads[i + 1] : 0;
     const from = Math.max(0, active - leadBefore);
-    const frames = dur + leadBefore + leadAfter;
+    // 下一镜会在 active - leadBefore 处提前进场做转场，本镜只需要覆盖到 active 结束；
+    // leadAfter 只用于 fade 退场的关键帧，不能再额外拉长画面，否则两镜会重叠 2×lead 秒。
+    const frames = Math.max(1, dur + leadBefore);
     const item = { scene, from, frames, dur, activeStart: active, leadBefore, leadAfter, kind: kinds[i], nextKind: kinds[i + 1] || "" };
     active += dur;
     return item;
@@ -2313,6 +2354,12 @@ function frameList() {
 function Deck() {
   const timeline = useMemo(() => frameList(), []);
   const totalFrames = useMemo(() => timeline.reduce((max, item) => Math.max(max, item.from + item.frames), 0), [timeline]);
+  // 配乐不硬起硬落：0.6s 淡入、末尾 1s 淡出，给剪辑留呼吸，也避免收尾突然截断。
+  const audioVolume = (f: number) => {
+    const fadeIn = Math.min(1, f / Math.max(1, FPS * 0.6));
+    const fadeOut = Math.min(1, (totalFrames - f) / Math.max(1, FPS * 1.0));
+    return 0.32 * Math.max(0, Math.min(fadeIn, fadeOut));
+  };
   return (
     <AbsoluteFill style={{ backgroundColor: SPEC.palette.bg, fontFamily: FONT }}>
       <Backdrop palette={SPEC.palette} index={0} />
@@ -2333,7 +2380,7 @@ function Deck() {
         </Sequence>
       ))}
       <StyleAtmosphere />
-      {SPEC.audio ? <Audio src={staticFile("assets/" + SPEC.audio)} volume={0.32} /> : null}
+      {SPEC.audio ? <Audio src={staticFile("assets/" + SPEC.audio)} volume={audioVolume} /> : null}
     </AbsoluteFill>
   );
 }

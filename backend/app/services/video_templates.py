@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from .slide_lexicon import THEMES, explain_theme, infer_theme_choice, resolve_theme
+from .video_director import apply_director_guard, apply_pacing_guard, director_summary, pacing_summary
+from .video_editing import beat_sync_summary, editing_summary, resolve_editing_profile
 
 _TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "video" / "deck_root.tsx"
 
@@ -29,10 +31,14 @@ __all__ = [
     "VIDEO_TEMPLATES",
     "VIDEO_STYLES",
     "VideoTemplateError",
+    "beat_sync_summary",
     "build_template_project",
+    "director_summary",
+    "editing_summary",
     "normalize_template",
     "normalize_spec",
     "preflight_defaults",
+    "render_template_files",
     "resolve_video_style",
     "style_catalog",
     "template_catalog",
@@ -462,8 +468,9 @@ _TRANSITION_ALIASES: dict[str, str] = {
 }
 
 #: 运镜（镜头内摄像机运动）与景别；不写时 TSX 按片型/场景自动安排，写了按指定执行。
-_CAMERA_MOVES = {"push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "tilt-down", "handheld", "orbit", "static", "auto"}
+_CAMERA_MOVES = {"push-in", "pull-out", "pan-left", "pan-right", "tilt-up", "tilt-down", "handheld", "orbit", "pulse", "static", "auto"}
 _CAMERA_ALIASES: dict[str, str] = {
+    "pulse": "pulse", "卡点缩放": "pulse", "节拍缩放": "pulse", "beat-pulse": "pulse", "zoom-pulse": "pulse",
     "push-in": "push-in", "推近": "push-in", "推进": "push-in", "slow-push": "push-in", "zoom-in": "push-in",
     "pull-out": "pull-out", "拉远": "pull-out", "后拉": "pull-out", "zoom-out": "pull-out", "reveal": "pull-out",
     "pan-left": "pan-left", "左摇": "pan-left", "左移": "pan-left", "panleft": "pan-left",
@@ -652,6 +659,7 @@ def preflight_defaults(template: str | None, spec: Any) -> dict[str, Any]:
     question = (
         "这支视频的创作方向还没明确：" + "；".join(parts)
         + "。要按这组建议来做吗？也可以直接告诉我想要的方向，比如像素/古风/漫画/赛博朋克，或竖屏 9:16。"
+        + "另外声音方案想怎么做：要人声旁白、背景音乐，还是保持无声/现场声？（声音和画面是一起设计的）"
     )
     return {
         "missing": missing,
@@ -802,7 +810,9 @@ def _normalize_scene(raw: Any, *, index: int) -> dict[str, Any] | None:
     if raw.get("duration") is not None:
         try:
             duration = float(raw.get("duration"))
-            if 1.5 <= duration <= 15:
+            # 1.0–15s 都算模型的显式节奏意图（快剪短片里封面/片尾常写 1.0–1.4s）；
+            # 旧下限 1.5 会把这些短镜头静默丢弃并按模板默认 3s+ 放大，导致 6–8s 的 brief 被拉到 9–13s。
+            if 1.0 <= duration <= 15:
                 scene["duration"] = round(duration, 2)
         except (TypeError, ValueError):
             pass
@@ -1214,11 +1224,37 @@ def normalize_spec(
         normalized["transition"] = root_transition
     if audio:
         normalized["audio"] = audio
+    # 剪辑风格档位：把参考片里可复用的剪辑语法（镜头呼吸、文字密度、声音策略）
+    # 挂到 spec["editing"]，供工具展示与模型下一轮参考；不写 edit_style 时按片型保守推断。
+    normalized["editing"] = resolve_editing_profile(spec, template=template_id, style_id=style_id)
+    # 音乐卡点请求先原样带下去，等素材解析拿到音频路径后由 create_video 对齐节拍。
+    raw_bpm = spec.get("bpm")
+    if raw_bpm not in (None, ""):
+        try:
+            bpm_value = float(raw_bpm)
+            if 40.0 <= bpm_value <= 220.0:
+                normalized["bpm"] = bpm_value
+        except (TypeError, ValueError):
+            pass
+    if spec.get("beat_sync") is not None:
+        normalized["beat_sync"] = spec.get("beat_sync")
+    # 节奏保护：过短的镜头托到可读停留之上，快剪仍保持全片最快，但不允许 0.8s 一闪而过。
+    # 结果写入 normalized["pacing"]，被抬过时长的镜头在 pacing.notes 里逐条说明。
+    apply_pacing_guard(normalized)
+    # 导演统筹：技巧是标点不是装饰。收敛过量的炫技转场与信息页强运镜，
+    # 结果写入 normalized["director"]（notes 可透传给模型/工具结果）。
+    apply_director_guard(normalized, template=template_id, style_id=style_id)
     total = sum(float(scene.get("duration") or 0) for scene in scenes)
     if total > 150:
         raise VideoTemplateError(f"分镜总时长 {total:.0f} 秒太长了（上限 150 秒）；请合并镜头或缩短单镜头 duration")
     if total < 6:
-        normalized["scenes"][0]["duration"] = round(float(normalized["scenes"][0]["duration"]) + (6 - total), 2)
+        extra = 6 - total
+        normalized["scenes"][0]["duration"] = round(float(normalized["scenes"][0]["duration"]) + extra, 2)
+        pacing = normalized.get("pacing")
+        if isinstance(pacing, dict):
+            durations = [float(scene.get("duration") or 0) for scene in scenes]
+            pacing["rhythm"] = [round(value, 2) for value in durations]
+            pacing["total_seconds"] = round(sum(durations), 2)
     return normalized
 
 
@@ -1228,6 +1264,15 @@ def _render_root_tsx(spec: dict[str, Any]) -> str:
         raise VideoTemplateError("视频模板文件损坏：缺少 __SPEC__ 占位符")
     embedded = json.dumps(spec, ensure_ascii=False, separators=(",", ":")).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     return source.replace("__SPEC__", embedded, 1)
+
+
+def render_template_files(spec: dict[str, Any]) -> list[dict[str, str]]:
+    """按已归一化的 spec 重写 Root.tsx（节拍对齐改时长后重新生成工程用）。"""
+    try:
+        content = _render_root_tsx(spec)
+    except OSError as exc:
+        raise VideoTemplateError(f"读取视频模板失败：{exc}") from exc
+    return [{"path": "Root.tsx", "content": content}]
 
 
 def build_template_project(template: str, spec: Any) -> dict[str, Any]:
