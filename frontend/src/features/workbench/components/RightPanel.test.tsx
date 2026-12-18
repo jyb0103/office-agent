@@ -195,7 +195,7 @@ describe('RightPanel', () => {
     expect(screen.getByText('视频')).toBeTruthy();
   });
 
-  it('点缩略图直接在右栏内嵌预览，不再弹居中弹窗', () => {
+  it('点缩略图直接在右栏内嵌预览，不再弹居中弹窗', async () => {
     const onPreviewOpenChange = vi.fn();
     renderPanel({
       artifacts: [makeArtifact({ artifact_id: 'ar_vid', type: 'video', filename: '演示.mp4' })],
@@ -207,12 +207,16 @@ describe('RightPanel', () => {
     expect(onPreviewOpenChange).toHaveBeenLastCalledWith(true);
 
     fireEvent.click(screen.getByRole('button', { name: '关闭预览' }));
-    expect(screen.queryByTestId('inline-preview')).toBeNull();
-    expect(screen.getByText('产物仓库')).toBeTruthy();
+    // R67：关闭时保留预览画面等右栏缩回结束，再切回仓库列表
+    expect(screen.getByTestId('inline-preview')).toBeTruthy();
     expect(onPreviewOpenChange).toHaveBeenLastCalledWith(false);
+    await waitFor(() => expect(screen.queryByTestId('inline-preview')).toBeNull(), {
+      timeout: 1000,
+    });
+    expect(screen.getByText('产物仓库')).toBeTruthy();
   });
 
-  it('点文档行同样进入右栏内嵌预览，Esc 关闭后回到仓库列表', () => {
+  it('点文档行同样进入右栏内嵌预览，Esc 关闭后回到仓库列表', async () => {
     renderPanel({
       artifacts: [makeArtifact()],
       previewWidth: 620,
@@ -221,7 +225,10 @@ describe('RightPanel', () => {
     expect(screen.getByTestId('inline-preview').getAttribute('data-width')).toBe('620');
 
     fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('inline-preview')).toBeNull();
+    expect(screen.getByTestId('inline-preview')).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId('inline-preview')).toBeNull(), {
+      timeout: 1000,
+    });
     expect(screen.getByText('产物仓库')).toBeTruthy();
   });
 
