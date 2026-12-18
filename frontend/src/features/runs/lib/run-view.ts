@@ -64,7 +64,7 @@ export function useNotice(): [string | null, (text: string | null) => void] {
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(null), 6000);
+    const timer = window.setTimeout(() => setNotice(null), 2000);
     return () => window.clearTimeout(timer);
   }, [notice]);
   return [notice, setNotice];

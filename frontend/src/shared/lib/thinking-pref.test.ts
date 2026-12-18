@@ -9,11 +9,11 @@ import {
 describe('思考过程显示偏好', () => {
   beforeEach(() => {
     window.localStorage.clear();
-    setThinkingView('full');
+    resetThinkingView();
   });
 
-  it('默认完全显示：不设也能用，且不乱改用户的对话', () => {
-    expect(getThinkingView()).toBe('full');
+  it('默认只看主要步骤：过程明细与深度思考默认收起', () => {
+    expect(getThinkingView()).toBe('brief');
   });
 
   it('切换后落到 localStorage，下次打开还是这档', () => {
@@ -22,17 +22,17 @@ describe('思考过程显示偏好', () => {
     expect(window.localStorage.getItem('oa.thinking_view')).toBe('brief');
   });
 
-  it('恢复默认回到完全显示', () => {
+  it('恢复默认回到「只看主要步骤」', () => {
     setThinkingView('off');
     resetThinkingView();
-    expect(getThinkingView()).toBe('full');
+    expect(getThinkingView()).toBe('brief');
   });
 
   it('存了脏值不炸，退回默认', () => {
     window.localStorage.setItem('oa.thinking_view', 'super-detailed');
     // 直接调用也走同一套校验
     setThinkingView('super-detailed' as never);
-    expect(getThinkingView()).toBe('full');
+    expect(getThinkingView()).toBe('brief');
   });
 
   it('三档都在选项里，顺序是「全量 → 精简 → 关闭」', () => {

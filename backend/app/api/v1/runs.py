@@ -84,6 +84,14 @@ def stream_run(
         supported = " / ".join(sorted(OUTPUT_FORMATS))
         raise AppError(ErrorCode.BAD_REQUEST, f"output_format 仅支持：{supported}")
 
+    if body.reasoning_effort is not None and body.reasoning_effort.strip().lower() not in {
+        "low",
+        "medium",
+        "high",
+        "max",
+    }:
+        raise AppError(ErrorCode.BAD_REQUEST, "reasoning_effort 仅支持：low / high / max")
+
     if body.run_id:
         run = container.runs.get_run(body.run_id)
         if run.thread_id != thread_id:
@@ -114,6 +122,7 @@ def stream_run(
             attachment_ids=body.attachment_ids,
             doc_style=body.doc_style,
             locale=body.locale,
+            reasoning_effort=body.reasoning_effort,
         ),
         request.state.trace_id,
     )

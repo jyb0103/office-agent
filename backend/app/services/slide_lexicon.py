@@ -27,9 +27,14 @@ __all__ = [
     "SLIDE_TYPES",
     "THEMES",
     "THEME_NAMES",
+    "DESIGN_FAMILIES",
+    "FAMILY_NAMES",
+    "THEME_FAMILY",
     "layout_spec",
     "resolve_layout",
     "resolve_theme",
+    "resolve_family",
+    "explain_family",
     "infer_theme",
     "explain_theme",
     "slide_size",
@@ -718,3 +723,115 @@ def infer_theme_choice(text: str | None) -> dict[str, object]:
         "confident": False,
         "suggested": "极简",
     }
+
+
+# --------------------------------------------------------------------------- #
+# 六、版式家族（2026-12-18）
+# --------------------------------------------------------------------------- #
+#: 版式家族 ≠ 主题配色。主题只换颜色；家族换的是整套页面结构：底纹怎么铺、
+#: 页眉页脚怎么排、标题放哪、卡片是圆角浮卡还是直角网格、封面怎么构图。
+#: 同一家族可以搭任意主题色，但「县域电商」与「新能源」这类不同题材的稿子
+#: 不应只差一个色相——所以默认按主题落到不同的家族上（见 THEME_FAMILY）。
+DESIGN_FAMILIES: dict[str, dict[str, str]] = {
+    "editorial": {
+        "label": "杂志光斑",
+        "desc": "渐变底 + 光斑圆环 + 左侧色条 + 圆角浮卡，带一点编辑杂志的柔和气",
+    },
+    "swiss": {
+        "label": "瑞士网格",
+        "desc": "白纸直角 + 细分栏网格线 + 细线页眉 + 大号序号，克制、评审感强",
+    },
+    "banner": {
+        "label": "通栏海报",
+        "desc": "深色通栏标题带 + 实色块卡片 + 底部反白信息带，发布会/动员/科技感强",
+    },
+    "ink": {
+        "label": "宣纸国风",
+        "desc": "宣纸底 + 双线边框 + 朱砂印 + 淡墨远山 + 楷体，传统/文化题材专用",
+    },
+}
+
+FAMILY_NAMES: tuple[str, ...] = tuple(DESIGN_FAMILIES)
+
+#: 中文/口语写法 → 家族 id。
+_FAMILY_ALIASES: dict[str, str] = {
+    "杂志": "editorial",
+    "杂志感": "editorial",
+    "光斑": "editorial",
+    "柔和": "editorial",
+    "网格": "swiss",
+    "瑞士": "swiss",
+    "瑞士网格": "swiss",
+    "极简网格": "swiss",
+    "期刊": "swiss",
+    "评审": "swiss",
+    "海报": "banner",
+    "通栏": "banner",
+    "通栏海报": "banner",
+    "发布": "banner",
+    "发布会": "banner",
+    "科技": "banner",
+    "动员": "banner",
+    "国风": "ink",
+    "宣纸": "ink",
+    "水墨": "ink",
+    "中式": "ink",
+    "古风": "ink",
+}
+
+#: 主题 → 默认家族。刻意让常见的两类稿子拉开差距：
+#: 极简/学术/商务蓝（评审、复盘、答辩）走瑞士网格；深色/党政红/赤金/霓虹/像素（发布、动员）走通栏海报；
+#: 国风走宣纸国风；松林/海盐/暖砂/极光/暮霞/莓紫等偏温润的汇报题材保留杂志光斑。
+THEME_FAMILY: dict[str, str] = {
+    "极简": "swiss",
+    "学术": "swiss",
+    "商务蓝": "swiss",
+    "深色": "banner",
+    "暗夜": "banner",
+    "党政红": "banner",
+    "赤金": "banner",
+    "霓虹": "banner",
+    "像素": "banner",
+    "国风": "ink",
+    "松林": "editorial",
+    "海盐": "editorial",
+    "暖砂": "editorial",
+    "极光": "editorial",
+    "暮霞": "editorial",
+    "莓紫": "editorial",
+}
+
+
+def resolve_family(name: str | None = None, theme: str | None = None) -> str:
+    """家族名（可中文）→ 家族 id。
+
+    1. 明确点名（`swiss` / `网格` / `国风` …）优先；
+    2. 没点名就按主题查 `THEME_FAMILY`；
+    3. 主题也认不出时落回 `editorial`（与历史版本一致）。
+    """
+    raw = str(name or "").strip()
+    if raw:
+        low = raw.lower()
+        if low in DESIGN_FAMILIES:
+            return low
+        if raw in _FAMILY_ALIASES:
+            return _FAMILY_ALIASES[raw]
+        if low in _FAMILY_ALIASES:
+            return _FAMILY_ALIASES[low]
+    theme_key = str(theme or "").strip()
+    theme_key = _THEME_ALIASES.get(theme_key, theme_key)
+    return THEME_FAMILY.get(theme_key, "editorial")
+
+
+def explain_family(family: str | None, theme: str | None = None) -> str:
+    """一句人能看懂的话：这份稿子为什么用了这个版式家族。"""
+    raw = str(family or "").strip()
+    key = resolve_family(family, theme)
+    label = DESIGN_FAMILIES.get(key, {}).get("label", key)
+    theme_key = str(theme or "").strip()
+    theme_key = _THEME_ALIASES.get(theme_key, theme_key)
+    if raw and (raw.lower() in DESIGN_FAMILIES or raw in _FAMILY_ALIASES or raw.lower() in _FAMILY_ALIASES):
+        return f"指定版式家族「{label}」"
+    if theme_key in THEME_FAMILY:
+        return f"主题「{theme_key}」配默认版式家族「{label}」"
+    return f"默认版式家族「{label}」"

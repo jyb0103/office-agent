@@ -1920,7 +1920,7 @@ class RealEngine:
         tool_ctx = self._tool_context(ctx)
         tool_ctx.knowledge_citations = ctx.knowledge_citations
         router = self.router
-        router.begin_run()
+        router.begin_run(reasoning_effort=ctx.reasoning_effort)
 
         def event(name: str, **data: Any) -> dict[str, Any]:
             if name == PLAN_UPDATED and not data.get("task_title"):
@@ -1955,6 +1955,7 @@ class RealEngine:
                 provider=provider,
                 started_at=now_iso(),
                 degraded=ctx.degraded,
+                reasoning_effort=ctx.reasoning_effort,
             ),
         )
 
@@ -2360,6 +2361,16 @@ class RealEngine:
                 ctx, event, final_text, self._message_id(ctx, "final")
             ):
                 yield engine_event
+        elif self._stop_reason in ("token_budget", "max_steps", "no_progress"):
+            # 模型自己说过话，但这一轮是撞着上限 / 空转停的：它那句「做好了」未必成立。
+            # 2026-12-18 的真实事故：预算耗尽后模型已经放过话，引擎因为「说过话」就不再补
+            # 任何说明，用户拿着半成品当真。说过话也要补一句为什么停。
+            note = self._closing_note()
+            if note:
+                async for engine_event in self._stream_text(
+                    ctx, event, note, self._message_id(ctx, "final")
+                ):
+                    yield engine_event
 
         async for depth_event in self._settle_batched_reasoning(
             ctx, event, fallback_batch_task
@@ -4444,13 +4455,20 @@ class RealEngine:
         补的这句来自 `_closing_note()`，只讲结果和下一步，不出现步数 / 预算 / token
         之类的自家计量——那些只进日志（见 `run_step_cap` / `run_token_budget`）。
         """
+        note = self._closing_note()
+        said = (last_text or "").strip()
+        truncated = self._stop_reason in ("token_budget", "max_steps", "no_progress")
         if tool_ctx.artifact_ids:
             artifact = tool_ctx.artifacts.get(tool_ctx.artifact_ids[-1])
             name = f"《{artifact.filename}》" if artifact else "文件"
+            if truncated:
+                # 撞着上限 / 空转停的：手上这点产物是半成品，不能说「做好了」。
+                # 2026-12-18 的真实事故：预算耗尽时最后登记的产物是一张调试抽帧，
+                # 引擎却照着「有产物」回了「做好了，《_probe_c_2s_frame.png》已经放进产物仓库」。
+                head = f"这一轮没做完就停了，目前只出了 {name}，剩下的部分没完成。"
+                return f"{head}\n\n{note}" if note else head
             return f"做好了，{name}已经放进产物仓库。"
 
-        said = (last_text or "").strip()
-        note = self._closing_note()
         if said and note:
             return f"{said}\n\n{note}"
         if said:

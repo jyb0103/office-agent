@@ -136,6 +136,36 @@ def test_edit_video_can_extract_a_frame(tmp_path: Path) -> None:
     assert result["filename"].endswith(".png")
 
 
+def test_edit_video_refuses_self_check_frame(tmp_path: Path) -> None:
+    """自用的检查帧不落盘、不登记：2026-12-18 那轮它污染了产物仓库，还被写进最终回复。"""
+    imageio_ffmpeg = pytest.importorskip("imageio_ffmpeg")
+    ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+    video = tmp_path / "clip.mp4"
+    subprocess.run(  # noqa: S603 - 测试固定调用本机 ffmpeg，无 shell
+        [
+            ffmpeg, "-y", "-f", "lavfi", "-i", "color=c=0x20242b:s=320x200:d=1",
+            "-pix_fmt", "yuv420p", str(video),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    upload = UploadInfo(
+        artifact_id="art_vid",
+        filename="clip.mp4",
+        path=str(video),
+        ext="mp4",
+        chars=0,
+        parsed=True,
+    )
+    ctx = _context(tmp_path, [upload])
+    result = edit_video(
+        ctx, source="clip.mp4", extract_frame_at=0.4, output_name="_probe_c_2s_frame.png"
+    )
+    assert result["ok"] is False and result["code"] == "debug_frame_refused"
+    assert "media.inspect" in result["error"]
+    assert ctx.artifacts.items == []  # type: ignore[attr-defined]
+
+
 def test_edit_image_nl_applies_local_style(tmp_path: Path) -> None:
     ctx = _context(tmp_path, [_image_upload(tmp_path)])
     result = edit_image_nl(

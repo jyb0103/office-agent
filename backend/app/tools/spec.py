@@ -93,6 +93,21 @@ class ToolContext:
     """
     audio_outputs: list[str] = field(default_factory=list)
     """本轮媒体工具生成过的音频本机路径（如 TTS 旁白），可被视频模板当作 BGM 引用。"""
+    asset_fetch_failures: int = 0
+    """本轮 `media.fetch_asset` 整次调用一个素材都没取到的次数。
+
+    2026-12-18 的真实事故：视频2（无素材）连着试了 12 轮下载、换了一堆代理站，
+    把 100 万 token 预算烧光，最后交出 3 张图还回复「做好了」。联网取素材失败
+    绝大多数是**环境问题**（搜索不可用、目标站点连不上），再试一百次也一样；
+    所以这里记失败次数，够三次就让工具直接喊停，让模型回头跟用户说清楚卡在哪。
+    """
+    video_render_failures: int = 0
+    """本轮 `media.create_video` 连续渲染失败的次数（不含参数校验类拒绝）。
+
+    2026-12-18 的真实事故：素材名解析有 bug 时模型连调 6 次 create_video，其中一次
+    still 渲染干等 300 秒才超时，整轮卡死 8 分钟。连续两次渲染失败后就熔断，
+    第三次调用直接拒绝并让模型停手、把错误告诉用户。渲染成功清零。
+    """
 
     def note_knowledge(self, citations: list[dict[str, Any]]) -> int:
         """登记引用，按 chunk_id 去重；返回本次新增条数。"""

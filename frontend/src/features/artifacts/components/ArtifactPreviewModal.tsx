@@ -1138,22 +1138,25 @@ export function ArtifactPreviewContent({
           actions={fallbackActions}
         />
       ) : kind === 'image' ? (
+        // 图片按比例铺满可用区（object-contain）：大的自动缩小、小的适度放大填满留白，
+        // 不裁切也不拉伸。2026-12-18 用户反馈：预览窗 840px 宽时竖图四周全是空白，
+        // 旁边的预览空间完全没利用上——窗放大 + 图片填满可用区一起解决。
         <div
-          className={`flex min-h-0 flex-1 items-center justify-center overflow-auto ${
-            inline ? 'p-3' : 'p-4 sm:p-8'
+          className={`flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden ${
+            inline ? 'p-2.5' : 'p-3 sm:p-5'
           }`}
         >
           <img
             src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
             alt={artifact.filename}
-            className="max-h-full max-w-full rounded-control border border-line bg-surface object-contain shadow-sm"
+            draggable={false}
+            className="h-full w-full min-h-0 min-w-0 object-contain"
           />
         </div>
       ) : kind === 'video' ? (
-        // 舞台铺满这块空地，画面由 `<video>` 的 object-fit: cover 裁切填满
-        // （2026-12-12 用户两次要求：小预览和全窗口都要全覆盖，不留一圈底色）。
-        // 所以这里不再留 padding —— 留一点就露出一圈窗体底色，正是他要改掉的。
-        <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden">
+        // 视频舞台由 VideoPreview 按片子比例求内接矩形（contain）：
+        // 竖版 9:16 在宽屏里居中显示完整画面，不再用 object-fit: cover 裁掉上下左右。
+        <div className="flex min-h-0 w-full flex-1 items-center justify-center overflow-hidden bg-black">
           <VideoPreview
             src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
             label={artifact.filename}

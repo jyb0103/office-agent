@@ -50,7 +50,6 @@ export function MicroThinking({
       ? items.slice(-VISIBLE_LIMIT)
       : items.slice(0, VISIBLE_LIMIT);
   const hidden = items.length - VISIBLE_LIMIT;
-  const newestId = active ? items[items.length - 1]?.id : undefined;
 
   const toggle = () => setExpanded((value) => !value);
 
@@ -71,13 +70,13 @@ export function MicroThinking({
         </div>
 
         <ol className="flex flex-col gap-1.5" data-testid="micro-thought-list">
-          {shown.map((item) => (
+          {shown.map((item, index) => (
             <MicroRow
               key={item.id}
               item={item}
               actions={actions[item.id]}
               clamp={!expanded}
-              fresh={item.id === newestId}
+              index={index}
             />
           ))}
         </ol>
@@ -118,16 +117,19 @@ function MicroRow({
   item,
   actions,
   clamp,
-  fresh,
+  index,
 }: {
   item: MicroItem;
   actions?: string[];
   clamp: boolean;
-  fresh: boolean;
+  index: number;
 }) {
   return (
     <li
-      className={`flex gap-2 text-[12.9px] leading-[1.66] text-ink ${fresh ? 'deep-thought-line' : ''}`}
+      // 两条思路同时到时错开 170ms 淡入：以前只有最新那条带动画，另一条是硬插入，
+      // 两条看起来是同一帧「啪」出来的（2026-12-18 用户反馈）。
+      className="trace-row-in flex gap-2 text-[12.9px] leading-[1.66] text-ink"
+      style={{ animationDelay: `${Math.min(index, 8) * 170}ms` }}
     >
       <MicroRowBody item={item} actions={actions} clamp={clamp} />
     </li>

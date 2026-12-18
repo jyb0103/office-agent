@@ -33,6 +33,34 @@ class HealthOut(BaseModel):
         default="",
         description="仓库当前 HEAD；与 git_sha 不同说明后端进程比代码旧，需要重启",
     )
+    src_fp_frontend: str = Field(
+        default="",
+        description="前端源码内容指纹（进程启动时的快照）；拿不到为空串",
+    )
+    src_fp_backend: str = Field(
+        default="",
+        description="后端源码内容指纹（进程启动时的快照）；拿不到为空串",
+    )
+    src_fp_frontend_live: str = Field(
+        default="",
+        description="前端源码内容指纹（现读）；与前端构建时带进产物的指纹不同 = 界面该重建",
+    )
+    src_fp_backend_live: str = Field(
+        default="",
+        description="后端源码内容指纹（现读）；与启动快照不同 = 后端进程该重启",
+    )
+    dist_newer_than_src: bool = Field(
+        default=False,
+        description="frontend/dist 是否不比任何前端源码旧；指纹对不上但它为 true 时不提示（避免误报）",
+    )
+    dist_built_at: float | None = Field(
+        default=None,
+        description="frontend/dist/index.html 的修改时间（epoch 秒）；没有产物时为 null",
+    )
+    src_last_modified_at: float | None = Field(
+        default=None,
+        description="前端源码里最新一个文件的修改时间（epoch 秒）；用于把「构建几点、源码几点改的」摆给用户看",
+    )
     mode: str = Field(description="mock | real")
     provider: str = Field(description="当前模型供应商")
     model: str = Field(description="当前模型名")
@@ -393,6 +421,13 @@ class RunRequestIn(BaseModel):
         description=(
             "界面语言：zh | en。英文界面下，无论用户消息用中文还是英文，"
             "Agent 面向用户的回复都必须使用英文，自动会话标题也用英文生成"
+        ),
+    )
+    reasoning_effort: str | None = Field(
+        default=None,
+        description=(
+            "模型推理强度：low（默认）| high | max（兼容旧档 medium→high）。"
+            "DeepSeek 供应商会真实下发 reasoning_effort，其他供应商不支持时忽略"
         ),
     )
 

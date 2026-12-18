@@ -46,12 +46,14 @@ try:  # 脚本工作目录里 *_utils.py 是平铺复制的，没有包结构，
         FONT_SIZES,
         MAX_BULLETS_PER_SLIDE,
         SLIDE_SIZES,
+        resolve_family,
     )
 except ImportError:  # pragma: no cover - 沙箱里平铺运行时走这条
     from slide_lexicon import (  # type: ignore[no-redef]
         FONT_SIZES,
         MAX_BULLETS_PER_SLIDE,
         SLIDE_SIZES,
+        resolve_family,
     )
 
 __all__ = [
@@ -78,6 +80,20 @@ _NS_P = "http://schemas.openxmlformats.org/presentationml/2006/main"
 
 _FONT = "Microsoft YaHei"
 _XML_DECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+
+#: 版式家族 → 正文字体。国风用楷体（Windows 自带 KaiTi），其余沿用微软雅黑。
+_FAMILY_FONT = {
+    "editorial": _FONT,
+    "swiss": _FONT,
+    "banner": _FONT,
+    "ink": "KaiTi",
+}
+
+
+def _pal_family(pal: dict[str, str]) -> str:
+    """取当前调色板绑定的版式家族；直接调单页函数的旧调用没有这个键，按 editorial 走。"""
+    fam = str(pal.get("_family") or "editorial")
+    return fam if fam in _FAMILY_FONT else "editorial"
 
 #: 版面留白与标题区高度（EMU）。
 _MARGIN_X = 838200  # 0.92 英寸
@@ -710,6 +726,13 @@ def _chrome_background(
     sid: int, pal: dict[str, str], width: int, height: int
 ) -> tuple[list[str], int]:
     """内容页统一底：主题色调三停渐变 + 低饱和光晕/圆环/点阵，保证所有内容页同一套视觉气质。"""
+    fam = _pal_family(pal)
+    if fam == "swiss":
+        return _chrome_swiss(sid, pal, width, height)
+    if fam == "banner":
+        return _chrome_banner(sid, pal, width, height)
+    if fam == "ink":
+        return _chrome_ink(sid, pal, width, height)
     dark = str(pal.get("dark") or "0") == "1"
     accent = pal["accent"]
     accent2 = pal.get("accent2") or accent
@@ -799,10 +822,301 @@ def _chrome_background(
     return shapes, sid
 
 
+# --------------------------------------------------------------------------- #
+# 版式家族底纹 / 页眉 / 页脚（2026-12-18）：不再是「换一套颜色重画同一张底」
+# --------------------------------------------------------------------------- #
+#: 通栏海报家族的顶部标题带高度（EMU）。页眉白字、副题、正文起始线都对着它排。
+_BANNER_BAND_H = 1_150_000
+
+
+def _chrome_swiss(sid: int, pal: dict[str, str], width: int, height: int) -> tuple[list[str], int]:
+    """瑞士网格底：白纸 + 六栏细分隔线 + 顶墨条 / 底强调条，不用渐变和光斑。"""
+    paper = _mix_hex(pal["bg"], "FFFFFF", 0.55)
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    shapes = [_shape(sid, 0, 0, width, height, fill=_solid(paper))]
+    sid += 1
+    cols = 6
+    for k in range(1, cols):
+        x = margin_x + k * content_w // cols
+        shapes.append(_shape(sid, x, 0, 6350, height, fill=_solid(pal["line"], 58000)))
+        sid += 1
+    shapes.append(_shape(sid, 0, 0, width, 46000, fill=_solid(pal["title"])))
+    sid += 1
+    shapes.append(_shape(sid, 0, height - 84000, width, 52000, fill=_solid(pal["accent"])))
+    sid += 1
+    return shapes, sid
+
+
+def _chrome_banner(sid: int, pal: dict[str, str], width: int, height: int) -> tuple[list[str], int]:
+    """通栏海报底：浅色正文场 + 顶部通栏深色标题带 + 带下强调线 + 底边色条。"""
+    shapes = [_shape(sid, 0, 0, width, height, fill=_solid(pal["bg"]))]
+    sid += 1
+    shapes.append(
+        _shape(sid, 0, 0, width, _BANNER_BAND_H, fill=_grad(pal["grad_start"], pal["grad_end"], 0))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, 0, _BANNER_BAND_H, width, 56000, fill=_solid(pal.get("accent2") or pal["accent"]))
+    )
+    sid += 1
+    shapes.append(_shape(sid, 0, height - 60000, width, 60000, fill=_solid(pal["grad_start"])))
+    sid += 1
+    return shapes, sid
+
+
+def _chrome_ink(sid: int, pal: dict[str, str], width: int, height: int) -> tuple[list[str], int]:
+    """宣纸国风底：纸色 + 淡墨远山 + 双线边框 + 朱砂小印。"""
+    ink = pal["title"]
+    shapes = [_shape(sid, 0, 0, width, height, fill=_solid(pal["bg"]))]
+    sid += 1
+    for fx, fy, fw, alpha in ((0.50, 0.775, 0.54, 7000), (0.65, 0.825, 0.48, 9000), (0.38, 0.865, 0.42, 6000)):
+        d = int(width * fw)
+        shapes.append(
+            _shape(
+                sid, int(width * fx), int(height * fy), d, int(d * 0.55), geom="ellipse",
+                fill=_solid(pal.get("accent2") or pal["accent"], alpha),
+            )
+        )
+        sid += 1
+    shapes.append(
+        _shape(sid, 170000, 150000, width - 340000, height - 300000, fill="", line=ink,
+               line_w=12700, line_alpha=42000)
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, 260000, 240000, width - 520000, height - 480000, fill="", line=ink,
+               line_w=6350, line_alpha=26000)
+    )
+    sid += 1
+    seal = 300000
+    sx, sy = width - 250000 - seal, 240000 + 90000
+    shapes.append(_shape(sid, sx, sy, seal, seal, fill=_solid(pal["accent"])))
+    sid += 1
+    shapes.append(
+        _shape(sid, sx + 42000, sy + 42000, seal - 84000, seal - 84000, fill="", line="FFFFFF",
+               line_w=12700, line_alpha=78000)
+    )
+    sid += 1
+    return shapes, sid
+
+
+def _infer_cover_motif(*texts: Any) -> str:
+    """按主题词推断封面装饰画。命中具体题材时不要退回抽象的柱状图仪表盘。
+
+    目前内置「新能源汽车」场景；其他题材仍走原有 dashboard/editorial，后续可按同样
+    方式扩展更多主题插画。用户上传了横向素材图时优先用真实图片，不走这里。
+    """
+    text = " ".join(str(item or "") for item in texts).strip().lower()
+    if not text:
+        return ""
+    auto_keywords = (
+        "新能源汽车", "新能源车", "电动汽车", "电动车", "智能汽车", "汽车行业", "汽车产业",
+        "车企", "整车", "车型", "充电桩", "充电站", "动力电池", "智能驾驶", "自动驾驶",
+        "汽车", "轿车", "suv", "bev", "phev", "ev",
+    )
+    if any(keyword in text for keyword in auto_keywords):
+        return "auto_ev"
+    return ""
+
+
+def _cover_motif_auto_ev(
+    sid: int, pal: dict[str, str], width: int, height: int, *, scale: float = 1.0
+) -> tuple[list[str], int]:
+    """新能源汽车主题封面插画：右侧珍珠白电动轿跑 + 充电桩 + 地面光影，全矢量可编辑。"""
+    accent = pal.get("accent2") or pal["accent"]
+    accent2 = pal.get("accent") or accent
+    shapes: list[str] = []
+
+    def alpha(value: int) -> int:
+        return max(0, int(value * scale))
+
+    # 背景光晕与圆环
+    glow = int(width * 0.47)
+    shapes.append(
+        _shape(sid, int(width * 0.575), int(height * 0.02), glow, glow, geom="ellipse",
+               fill=_solid(accent2, alpha(13000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.60), -int(height * 0.20), int(width * 0.52), int(width * 0.52),
+               geom="ellipse", fill="", line="FFFFFF", line_w=18000, line_alpha=alpha(14000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.84), int(height * 0.09), int(width * 0.23), int(width * 0.23),
+               geom="ellipse", fill="", line=accent, line_w=16000, line_alpha=alpha(48000))
+    )
+    sid += 1
+
+    # 充电桩（右侧细柱 + 屏幕 + 电量闪电）
+    px = int(width * 0.912)
+    py = int(height * 0.305)
+    pw = int(width * 0.020)
+    ph = int(height * 0.255)
+    shapes.append(
+        _shape(sid, px, py, pw, ph, geom="roundRect", adj=22000,
+               fill=_solid("FFFFFF", alpha(11000)), line="FFFFFF", line_w=12700,
+               line_alpha=alpha(30000), shadow=_soft_shadow("000000", alpha(18000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.18), py + int(ph * 0.07), int(pw * 0.64), int(ph * 0.24),
+               geom="roundRect", adj=16000, fill=_solid(accent, alpha(88000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.26), py + int(ph * 0.36), int(pw * 0.48), int(ph * 0.30),
+               geom="lightningBolt", fill=_solid("FFFFFF", alpha(82000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, px + int(pw * 0.18), py + int(ph * 0.80), int(pw * 0.64), max(30000, int(ph * 0.04)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(24000)))
+    )
+    sid += 1
+
+    # 地面：车底柔影 + 道路高光线
+    ground = int(height * 0.625)
+    car_x = int(width * 0.598)
+    car_w = int(width * 0.332)
+    car_h = int(car_w * 0.335)
+    body_y = ground - car_h
+    shapes.append(
+        _shape(sid, car_x - int(width * 0.02), ground - int(height * 0.012), car_w + int(width * 0.045),
+               int(height * 0.075), geom="ellipse", fill=_solid("000000", alpha(26000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.565), ground + int(height * 0.02), int(width * 0.39), max(32000, int(height * 0.006)),
+               geom="roundRect", adj=50000,
+               fill=_grad_stops([(0, accent, 0), (22000, accent, alpha(60000)), (78000, accent, alpha(45000)), (100000, accent, 0)], 0))
+    )
+    sid += 1
+    for dash_index, frac in enumerate((0.585, 0.665, 0.75)):
+        shapes.append(
+            _shape(sid, int(width * frac), ground + int(height * 0.07), int(width * 0.04), max(22000, int(height * 0.003)),
+                   geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(20000 + dash_index * 5000)))
+        )
+        sid += 1
+
+    # 座舱：梯形深色玻璃 + 车顶高光 + B 柱
+    cabin_w = int(car_w * 0.57)
+    cabin_x = car_x + int(car_w * 0.21)
+    cabin_top = body_y - int(car_w * 0.185)
+    cabin_h = body_y + int(car_h * 0.18) - cabin_top
+    shapes.append(
+        _shape(sid, cabin_x, cabin_top, cabin_w, cabin_h, geom="trapezoid",
+               fill=_grad_stops([(0, "0A1728", 92000), (100000, "22456C", 82000)], 5400000),
+               line="FFFFFF", line_w=12700, line_alpha=alpha(24000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, cabin_x + int(cabin_w * 0.16), cabin_top, int(cabin_w * 0.68), max(42000, int(car_w * 0.013)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(82000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, cabin_x + int(cabin_w * 0.50), cabin_top + int(cabin_h * 0.05), max(36000, int(car_w * 0.009)),
+               int(cabin_h * 0.95), geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(44000)))
+    )
+    sid += 1
+    # 挡风玻璃斜向反光
+    shapes.append(
+        _shape(sid, cabin_x + int(cabin_w * 0.66), cabin_top + int(cabin_h * 0.14), int(cabin_w * 0.08),
+               int(cabin_h * 0.62), geom="parallelogram", fill=_solid("DFF4FF", alpha(26000)))
+    )
+    sid += 1
+
+    # 车身：珍珠白渐变圆角车身 + 侧裙暗影
+    shapes.append(
+        _shape(sid, car_x, body_y, car_w, car_h, geom="roundRect", adj=24000,
+               fill=_grad_stops([(0, "FFFFFF", 95000), (100000, "B9C9DD", 76000)], 5400000),
+               line="FFFFFF", line_w=12700, line_alpha=alpha(35000), shadow=_soft_shadow("000000", alpha(22000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.04), ground - int(car_h * 0.13), int(car_w * 0.92), int(car_h * 0.11),
+               geom="roundRect", adj=45000, fill=_solid("0B1B30", alpha(18000)))
+    )
+    sid += 1
+    # 车肩高光线
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.05), body_y + int(car_h * 0.12), int(car_w * 0.90), max(28000, int(car_h * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("FFFFFF", alpha(62000)))
+    )
+    sid += 1
+    # 前灯 / 尾灯
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.895), body_y + int(car_h * 0.21), int(car_w * 0.072), int(car_h * 0.13),
+               geom="roundRect", adj=50000, fill=_solid("E8FAFF", alpha(96000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.012), body_y + int(car_h * 0.24), int(car_w * 0.032), int(car_h * 0.12),
+               geom="roundRect", adj=50000, fill=_solid(accent, alpha(90000)))
+    )
+    sid += 1
+    # 车门上的电量闪电标识
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.480), body_y + int(car_h * 0.22), int(car_w * 0.052), int(car_h * 0.46),
+               geom="lightningBolt", fill=_solid(accent, alpha(82000)))
+    )
+    sid += 1
+    # 门把手细线
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.36), body_y + int(car_h * 0.30), int(car_w * 0.085), max(26000, int(car_h * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("6B7F96", alpha(36000)))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, car_x + int(car_w * 0.62), body_y + int(car_h * 0.30), int(car_w * 0.085), max(26000, int(car_h * 0.035)),
+               geom="roundRect", adj=50000, fill=_solid("6B7F96", alpha(36000)))
+    )
+    sid += 1
+
+    # 轮毂：深色轮胎 + 银色轮辐 + 主题色中心
+    tire_d = int(car_w * 0.176)
+    tire_y = ground - int(tire_d * 0.84)
+    for wheel_x in (car_x + int(car_w * 0.205), car_x + int(car_w * 0.795)):
+        shapes.append(
+            _shape(sid, wheel_x - tire_d // 2, tire_y, tire_d, tire_d, geom="ellipse",
+                   fill=_solid("081120", alpha(98000)), line="FFFFFF", line_w=12700, line_alpha=alpha(16000))
+        )
+        sid += 1
+        hub_d = int(tire_d * 0.56)
+        shapes.append(
+            _shape(sid, wheel_x - hub_d // 2, tire_y + (tire_d - hub_d) // 2, hub_d, hub_d, geom="ellipse",
+                   fill=_solid("AFC0D4", alpha(90000)))
+        )
+        sid += 1
+        core_d = int(tire_d * 0.24)
+        shapes.append(
+            _shape(sid, wheel_x - core_d // 2, tire_y + (tire_d - core_d) // 2, core_d, core_d, geom="ellipse",
+                   fill=_solid(accent, alpha(95000)))
+        )
+        sid += 1
+
+    # 右上方能量脉冲小点，增加一点新能源/电流感但不喧宾夺主
+    for dot_i, (fx, fy, d) in enumerate((
+        (0.585, 0.33, 0.008), (0.575, 0.42, 0.006), (0.952, 0.25, 0.009),
+        (0.965, 0.42, 0.006), (0.94, 0.61, 0.007),
+    )):
+        dd = max(30000, int(width * d))
+        shapes.append(
+            _shape(sid, int(width * fx), int(height * fy), dd, dd, geom="ellipse",
+                   fill=_solid(accent if dot_i % 2 == 0 else "FFFFFF", alpha(45000 if dot_i % 2 == 0 else 28000)))
+        )
+        sid += 1
+    return shapes, sid
+
+
 def _cover_motif(
     sid: int, pal: dict[str, str], width: int, height: int, *, style: str = "dashboard", scale: float = 1.0
 ) -> tuple[list[str], int]:
-    """封面/分节页右侧的主题装饰画：抽象数据面板或圆环构图，全部矢量不依赖外部图片。"""
+    """封面/分节页右侧的主题装饰画：主题插画、抽象数据面板或圆环构图，全部矢量不依赖外部图片。"""
+    if style == "auto_ev":
+        return _cover_motif_auto_ev(sid, pal, width, height, scale=scale)
     accent2 = pal.get("accent2") or pal["accent"]
     shapes: list[str] = []
 
@@ -1043,7 +1357,7 @@ def _cover_backdrop(
     sid: int, pal: dict[str, str], width: int, height: int, *, image_rel: str = "", motif: str = "dashboard"
 ) -> tuple[list[str], int]:
     """封面/分节/结束页共用底：主题渐变 + 可选素材图 + 渐变压暗蒙版 + 右半主题装饰画。"""
-    style = motif if motif in ("dashboard", "rings", "editorial") else "dashboard"
+    style = motif if motif in ("dashboard", "rings", "editorial", "auto_ev") else "dashboard"
     grad_start, grad_end = pal["grad_start"], pal["grad_end"]
     shapes: list[str] = [
         _shape(
@@ -1137,6 +1451,13 @@ def _header(
     subtitle: str = "",
 ) -> tuple[list[str], int]:
     """内容页页头：小序号 + 标题 + 可选副题。形状顺序固定，标题永远是本页第一个带字的形状。"""
+    fam = _pal_family(pal)
+    if fam == "swiss":
+        return _header_swiss(sid, pal, width, title, kicker=kicker, subtitle=subtitle)
+    if fam == "banner":
+        return _header_banner(sid, pal, width, title, kicker=kicker, subtitle=subtitle)
+    if fam == "ink":
+        return _header_ink(sid, pal, width, title, kicker=kicker, subtitle=subtitle)
     margin_x = _MARGIN_X
     content_w = width - margin_x * 2
     shapes: list[str] = []
@@ -1214,6 +1535,13 @@ def _footer(
     page_no: str,
     deck_title: str,
 ) -> tuple[list[str], int]:
+    fam = _pal_family(pal)
+    if fam == "swiss":
+        return _footer_swiss(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+    if fam == "banner":
+        return _footer_banner(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+    if fam == "ink":
+        return _footer_ink(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
     margin_x = _MARGIN_X
     shapes: list[str] = []
     if deck_title:
@@ -1246,14 +1574,239 @@ def _footer(
     return shapes, sid
 
 
+#: 各家族页眉里「标题字号上限 / 下限」，banner 在通栏色带里排、ink 居中排。
+def _header_swiss(
+    sid: int, pal: dict[str, str], width: int, title: str, *, kicker: str = "", subtitle: str = ""
+) -> tuple[list[str], int]:
+    """瑞士网格页眉：左上角主题色小方块 + 序号，左对齐墨色大标题，底部一条细墨线收口。"""
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    shapes: list[str] = []
+    if kicker.strip():
+        shapes.append(_shape(sid, margin_x, 330000, 150000, 150000, fill=_solid(pal["accent"])))
+        sid += 1
+        shapes.append(
+            _text_box(sid, margin_x + 220000, 295000, 1400000, 220000,
+                      _para(kicker.strip().upper(), 1150, pal["accent"], bold=True, spc=120),
+                      anchor="ctr", deco=True)
+        )
+        sid += 1
+    if len(title) <= 16:
+        title_size = 3200
+    elif len(title) <= 24:
+        title_size = 2900
+    else:
+        title_size = 2600
+    avail_pt = max(content_w / 12700.0 * 0.94, 120.0)
+    units = max(sum(1.0 if ord(ch) > 0x2E80 else 0.56 for ch in title), 1.0)
+    fit_single = int(avail_pt / units * 100)
+    if units * (title_size / 100.0) <= avail_pt:
+        title_lines = 1
+    elif fit_single >= 2200:
+        title_size = min(title_size, fit_single)
+        title_lines = 1
+    else:
+        title_size = max(2100, min(title_size, int(avail_pt * 2 / units * 100)))
+        title_lines = max(1, math.ceil(units * (title_size / 100.0) / avail_pt))
+    line_h = int(title_size * 127 * 0.98)
+    title_box_h = max(620000, title_lines * line_h + 80000)
+    title_y = 560000
+    shapes.append(
+        _text_box(sid, margin_x, title_y, content_w, title_box_h,
+                  _para(title, title_size, pal["title"], bold=True, line_pct=96000), anchor="t")
+    )
+    sid += 1
+    bottom = title_y + title_box_h
+    if subtitle:
+        sub_y = max(bottom + 40000, 1_150_000)
+        shapes.append(
+            _text_box(sid, margin_x, sub_y, content_w, 360000,
+                      _para(_clip(subtitle, 72), 1300, pal["muted"], line_pct=110000), anchor="t")
+        )
+        sid += 1
+        bottom = sub_y + 360000
+    rule_y = min(max(bottom + 110000, 1_820_000), 2_040_000)
+    shapes.append(_shape(sid, margin_x, rule_y, content_w, 12700, fill=_solid(pal["title"])))
+    sid += 1
+    return shapes, sid
+
+
+def _header_banner(
+    sid: int, pal: dict[str, str], width: int, title: str, *, kicker: str = "", subtitle: str = ""
+) -> tuple[list[str], int]:
+    """通栏海报页眉：标题反白压在顶部深色通栏色带里，副题落在带下浅色区。"""
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    band_h = _BANNER_BAND_H
+    shapes: list[str] = []
+    soft = _mix_hex("FFFFFF", pal.get("grad_end") or pal["accent"], 0.30)
+    has_kicker = bool(kicker.strip())
+    title_w = content_w - (1500000 if has_kicker else 0)
+    if len(title) <= 16:
+        title_size = 3000
+    elif len(title) <= 26:
+        title_size = 2600
+    else:
+        title_size = 2300
+    lines, title_size = _fit_title_lines(title, title_w, max_size=title_size, min_size=1900)
+    title_paras = "".join(
+        _para(line, title_size, "FFFFFF", bold=True, line_pct=96000 if len(lines) == 1 else 92000)
+        for line in lines
+    )
+    shapes.append(
+        _text_box(sid, margin_x, 110000, title_w, band_h - 190000, title_paras, anchor="ctr")
+    )
+    sid += 1
+    if has_kicker:
+        shapes.append(
+            _text_box(sid, width - margin_x - 1300000, 150000, 1300000, band_h - 300000,
+                      _para(kicker.strip().upper(), 1100, soft, bold=True, align="r", spc=120),
+                      anchor="ctr", deco=True)
+        )
+        sid += 1
+    if subtitle:
+        shapes.append(_shape(sid, margin_x, band_h + 170000, 160000, 42000, fill=_solid(pal["accent"])))
+        sid += 1
+        shapes.append(
+            _text_box(sid, margin_x + 260000, band_h + 110000, content_w - 260000, 360000,
+                      _para(_clip(subtitle, 74), 1300, pal["muted"], line_pct=110000), anchor="ctr")
+        )
+        sid += 1
+    return shapes, sid
+
+
+def _header_ink(
+    sid: int, pal: dict[str, str], width: int, title: str, *, kicker: str = "", subtitle: str = ""
+) -> tuple[list[str], int]:
+    """宣纸国风页眉：标题居中、上方朱砂「— 01 —」小标、下方一枚朱砂短线。"""
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    text_w = int(content_w * 0.78)
+    tx = margin_x + (content_w - text_w) // 2
+    shapes: list[str] = []
+    if len(title) <= 12:
+        title_size = 3400
+    elif len(title) <= 20:
+        title_size = 3000
+    else:
+        title_size = 2600
+    lines, title_size = _fit_title_lines(title, text_w, max_size=title_size, min_size=2100)
+    title_paras = "".join(
+        _para(line, title_size, pal["title"], bold=True, align="c", line_pct=98000) for line in lines
+    )
+    line_h = int(title_size * 127 * 0.98)
+    title_h = max(600000, len(lines) * line_h + 100000)
+    title_y = 660000
+    shapes.append(_text_box(sid, tx, title_y, text_w, title_h, title_paras, anchor="t"))
+    sid += 1
+    if kicker.strip():
+        shapes.append(
+            _text_box(sid, tx, 400000, text_w, 240000,
+                      _para(f"— {kicker.strip()} —", 1100, pal["accent"], bold=True, align="c", spc=160),
+                      anchor="ctr", deco=True)
+        )
+        sid += 1
+    bottom = title_y + title_h
+    if subtitle:
+        sub_y = bottom + 30000
+        shapes.append(
+            _text_box(sid, tx, sub_y, text_w, 340000,
+                      _para(_clip(subtitle, 60), 1250, pal["muted"], align="c", line_pct=112000), anchor="t")
+        )
+        sid += 1
+        bottom = sub_y + 340000
+    orn_y = min(max(bottom + 80000, 1_800_000), 2_040_000)
+    shapes.append(_shape(sid, width // 2 - 300000, orn_y, 600000, 22000, fill=_solid(pal["accent"])))
+    sid += 1
+    return shapes, sid
+
+
+def _footer_swiss(
+    sid: int, pal: dict[str, str], width: int, height: int, *, page_no: str, deck_title: str
+) -> tuple[list[str], int]:
+    margin_x = _MARGIN_X
+    shapes: list[str] = []
+    if deck_title:
+        shapes.append(
+            _text_box(sid, margin_x, height - 430000, 5600000, 240000,
+                      _para(_clip(deck_title, 28), 900, pal["muted"]), anchor="ctr", deco=True)
+        )
+        sid += 1
+    shapes.append(
+        _text_box(sid, width - margin_x - 1500000, height - 430000, 1500000, 240000,
+                  _para(f"— {page_no}", 950, pal["title"], bold=True, align="r"), anchor="ctr", deco=True)
+    )
+    sid += 1
+    return shapes, sid
+
+
+def _footer_banner(
+    sid: int, pal: dict[str, str], width: int, height: int, *, page_no: str, deck_title: str
+) -> tuple[list[str], int]:
+    margin_x = _MARGIN_X
+    shapes: list[str] = []
+    if deck_title:
+        shapes.append(
+            _text_box(sid, margin_x, height - 400000, 5200000, 220000,
+                      _para(_clip(deck_title, 26), 900, pal["muted"]), anchor="ctr", deco=True)
+        )
+        sid += 1
+    shapes.append(
+        _text_box(sid, width - margin_x - 1500000, height - 400000, 1500000, 220000,
+                  _para(page_no, 1000, pal["accent"], bold=True, align="r"), anchor="ctr", deco=True)
+    )
+    sid += 1
+    return shapes, sid
+
+
+def _footer_ink(
+    sid: int, pal: dict[str, str], width: int, height: int, *, page_no: str, deck_title: str
+) -> tuple[list[str], int]:
+    shapes: list[str] = []
+    if deck_title:
+        shapes.append(
+            _text_box(sid, 420000, height - 500000, 4600000, 240000,
+                      _para(_clip(deck_title, 24), 900, pal["muted"]), anchor="ctr", deco=True)
+        )
+        sid += 1
+    shapes.append(
+        _text_box(sid, width // 2 - 700000, height - 500000, 1400000, 240000,
+                  _para(f"· {page_no} ·", 900, pal["muted"], align="c"), anchor="ctr", deco=True)
+    )
+    sid += 1
+    return shapes, sid
+
+
 def _cover_slide(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, deck_title: str
+) -> str:
+    """封面入口：按版式家族分发；带主题插画（auto_ev）的封面沿用杂志家族那套矢量场景。"""
+    fam = _pal_family(pal)
+    if fam != "editorial":
+        image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
+        motif = str(page.get("motif") or page.get("cover_style") or "").strip().lower()
+        if (not motif or motif == "auto") and not image_rel:
+            motif = _infer_cover_motif(deck_title, page.get("title"), page.get("subtitle"), page.get("meta"))
+        if not (motif == "auto_ev" and not image_rel):
+            if fam == "swiss":
+                return _cover_swiss(page, pal, width, height, deck_title=deck_title)
+            if fam == "banner":
+                return _cover_banner(page, pal, width, height, deck_title=deck_title)
+            if fam == "ink":
+                return _cover_ink(page, pal, width, height, deck_title=deck_title)
+    return _cover_slide_editorial(page, pal, width, height, deck_title=deck_title)
+
+
+def _cover_slide_editorial(
     page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, deck_title: str
 ) -> str:
     margin_x = _MARGIN_X
     content_w = width - margin_x * 2
     image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
     motif = str(page.get("motif") or page.get("cover_style") or "").strip().lower()
-    if motif not in ("dashboard", "rings", "editorial"):
+    if (not motif or motif == "auto") and not image_rel:
+        motif = _infer_cover_motif(deck_title, page.get("title"), page.get("subtitle"), page.get("meta"))
+    if motif not in ("dashboard", "rings", "editorial", "auto_ev"):
         motif = "editorial" if pal["dark"] != "1" else "dashboard"
     shapes, sid = _cover_backdrop(2, pal, width, height, image_rel=image_rel, motif=motif)
     shapes.append(
@@ -1263,10 +1816,19 @@ def _cover_slide(
     sid += 1
     title = str(page.get("title") or deck_title or "演示文稿").strip()
     title_size = 4600 if len(title) <= 12 else (4100 if len(title) <= 18 else (3600 if len(title) <= 26 else 3200))
-    text_w = int(content_w * (0.56 if image_rel else 0.57))
+    auto_ev = motif == "auto_ev" and not image_rel
+    text_w = int(content_w * (0.53 if auto_ev else (0.56 if image_rel else 0.57)))
     if not image_rel and len(title) <= 12:
-        # 无封面图时右侧留给矢量数据面板，标题按可用宽度收一档，避免末字单独换行
+        # 无封面图时右侧留给主题插画/矢量面板，标题按可用宽度收一档，避免末字单独换行
         title_size = min(title_size, int(5.7 * 72 / max(len(title), 1) * 100))
+    # 长标题优先按词义均衡拆两行，避免 PowerPoint 自动折行把「行业」「新能源」劈开
+    title_lines, title_size = _fit_title_lines(
+        title, text_w, max_size=title_size, min_size=max(2400, title_size - 900)
+    )
+    title_paras = "".join(
+        _para(line, title_size, "FFFFFF", bold=True, line_pct=100000 if len(title_lines) > 1 else 96000)
+        for line in title_lines
+    )
     shapes.append(
         _text_box(
             sid,
@@ -1274,7 +1836,7 @@ def _cover_slide(
             int(height * 0.295),
             text_w,
             int(height * 0.29),
-            _para(title, title_size, "FFFFFF", bold=True, line_pct=96000),
+            title_paras,
             anchor="b",
         )
     )
@@ -1286,7 +1848,7 @@ def _cover_slide(
                 sid,
                 margin_x,
                 int(height * 0.635),
-                int(text_w * 1.04),
+                int(content_w * (0.50 if auto_ev else 0.60)),
                 int(height * 0.12),
                 _para(_clip(subtitle, 60), 1800, "EAF2FF", line_pct=112000),
                 anchor="t",
@@ -1304,10 +1866,218 @@ def _cover_slide(
                          shapes="".join(shapes))
 
 
+def _cover_swiss(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, deck_title: str
+) -> str:
+    """瑞士网格封面：白纸 + 分栏网格，左对齐墨色大标题；右侧 32% 为墨色实块或封面图。"""
+    margin_x = _MARGIN_X
+    image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
+    shapes, sid = _chrome_swiss(2, pal, width, height)
+    panel_x = int(width * 0.68)
+    if image_rel:
+        shapes.append(
+            _PIC.format(sid=sid, rid=image_rel, x=panel_x, y=0, cx=width - panel_x, cy=height,
+                        line=pal["title"], shadow="")
+        )
+        sid += 1
+    else:
+        shapes.append(
+            _shape(sid, panel_x, 0, width - panel_x, height,
+                   fill=_grad(pal["grad_start"], pal["grad_end"], 5400000))
+        )
+        sid += 1
+        shapes.append(_shape(sid, panel_x + 440000, int(height * 0.24), 560000, 56000,
+                             fill=_solid("FFFFFF", 82000)))
+        sid += 1
+        for k, alpha in enumerate((30000, 19000, 11000)):
+            shapes.append(
+                _shape(sid, panel_x + 440000, int(height * (0.54 + k * 0.045)),
+                       int((width - panel_x) * 0.62), 12700, fill=_solid("FFFFFF", alpha))
+            )
+            sid += 1
+    title = str(page.get("title") or deck_title or "演示文稿").strip()
+    subtitle = str(page.get("subtitle") or "").strip()
+    meta = str(page.get("meta") or "").strip()
+    text_w = int(width * 0.54)
+    title_size = 5000 if len(title) <= 10 else (4300 if len(title) <= 16 else (3600 if len(title) <= 24 else 3000))
+    lines, title_size = _fit_title_lines(title, text_w, max_size=title_size, min_size=2400)
+    line_h = int(title_size * 127 * 0.98)
+    title_h = max(700000, len(lines) * line_h + 140000)
+    title_y = int(height * 0.30)
+    shapes.append(_shape(sid, margin_x, title_y - 180000, 520000, 56000, fill=_solid(pal["accent"])))
+    sid += 1
+    title_paras = "".join(
+        _para(line, title_size, pal["title"], bold=True, line_pct=94000 if len(lines) == 1 else 90000)
+        for line in lines
+    )
+    shapes.append(_text_box(sid, margin_x, title_y, text_w, title_h, title_paras, anchor="t"))
+    sid += 1
+    cursor = title_y + title_h + 120000
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x, cursor, int(width * 0.46), int(height * 0.16),
+                      _para(_clip(subtitle, 60), 1700, pal["muted"], line_pct=116000), anchor="t")
+        )
+        sid += 1
+    if meta:
+        shapes.append(
+            _text_box(sid, margin_x, height - 470000, int(width * 0.5), 260000,
+                      _para(_clip(meta, 60), 1000, pal["muted"]), anchor="ctr")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _cover_banner(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, deck_title: str
+) -> str:
+    """通栏海报封面：全幅深色渐变（或封面图压暗）+ 反白大字 + 底部反白信息带。"""
+    margin_x = _MARGIN_X
+    image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
+    grad_start = pal["grad_start"]
+    grad_end = pal["grad_end"]
+    shapes: list[str] = []
+    sid = 2
+    if image_rel:
+        shapes.append(
+            _PIC.format(sid=sid, rid=image_rel, x=0, y=0, cx=width, cy=height, line=grad_start, shadow="")
+        )
+        sid += 1
+        shapes.append(
+            _shape(sid, 0, 0, width, height, fill=_grad_stops(
+                [(0, grad_start, 93000), (42000, grad_start, 78000), (76000, grad_start, 62000), (100000, grad_start, 52000)], 0))
+        )
+        sid += 1
+    else:
+        shapes.append(_shape(sid, 0, 0, width, height, fill=_grad(grad_start, grad_end, 4500000)))
+        sid += 1
+    ring = int(width * 0.52)
+    shapes.append(
+        _shape(sid, width - int(ring * 0.62), -int(ring * 0.34), ring, ring, geom="ellipse",
+               fill="", line="FFFFFF", line_w=18000, line_alpha=13000)
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.56), int(height * 0.16), int(width * 0.30), int(width * 0.30),
+               geom="ellipse", fill=_solid(pal.get("accent2") or pal["accent"], 12000))
+    )
+    sid += 1
+    band_h = 980000
+    shapes.append(_shape(sid, 0, height - band_h, width, band_h, fill=_solid("FFFFFF")))
+    sid += 1
+    shapes.append(_shape(sid, 0, height - band_h, int(width * 0.16), 64000, fill=_solid(pal["accent"])))
+    sid += 1
+    title = str(page.get("title") or deck_title or "演示文稿").strip()
+    subtitle = str(page.get("subtitle") or "").strip()
+    meta = str(page.get("meta") or "").strip()
+    title_size = 5400 if len(title) <= 10 else (4600 if len(title) <= 16 else (3900 if len(title) <= 24 else 3180))
+    lines, title_size = _fit_title_lines(title, int(width * 0.80), max_size=title_size, min_size=2500)
+    title_paras = "".join(
+        _para(line, title_size, "FFFFFF", bold=True, line_pct=96000 if len(lines) == 1 else 90000)
+        for line in lines
+    )
+    title_bottom = int(height * 0.62)
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.20), int(width * 0.80), title_bottom - int(height * 0.20),
+                  title_paras, anchor="b")
+    )
+    sid += 1
+    shapes.append(_shape(sid, margin_x, int(height * 0.665), 640000, 62000, fill=_solid(pal.get("accent2") or pal["accent"])))
+    sid += 1
+    soft = _mix_hex("FFFFFF", grad_end, 0.18)
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x, int(height * 0.70), int(width * 0.72), int(height * 0.10),
+                      _para(_clip(subtitle, 60), 1700, soft, line_pct=114000), anchor="t")
+        )
+        sid += 1
+    band_text = meta or deck_title
+    if band_text:
+        shapes.append(
+            _text_box(sid, margin_x, height - band_h, int(width * 0.72), band_h, 
+                      _para(_clip(band_text, 64), 1200, pal["grad_start"], bold=True), anchor="ctr")
+        )
+        sid += 1
+    shapes.append(
+        _shape(sid, width - margin_x - 260000, height - band_h + (band_h - 260000) // 2, 260000, 260000,
+               fill=_solid(pal["accent"]))
+    )
+    sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _cover_ink(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, deck_title: str
+) -> str:
+    """宣纸国风封面：双线框 + 右上淡月 + 左侧朱砂竖条 + 墨色大字。"""
+    margin_x = _MARGIN_X
+    image_rel = str(page.get("_cover_rel") or page.get("_cover_image_rel") or "").strip()
+    shapes, sid = _chrome_ink(2, pal, width, height)
+    if image_rel:
+        shapes.append(
+            _PIC.format(sid=sid, rid=image_rel, x=0, y=0, cx=width, cy=height, line=pal["title"], shadow="")
+        )
+        sid += 1
+        shapes.append(_shape(sid, 0, 0, width, height, fill=_solid(pal["bg"], 80000)))
+        sid += 1
+    moon = int(height * 0.32)
+    shapes.append(
+        _shape(sid, int(width * 0.72), int(height * 0.16), moon, moon, geom="ellipse",
+               fill=_solid(pal["tint"], 85000))
+    )
+    sid += 1
+    shapes.append(
+        _shape(sid, int(width * 0.72), int(height * 0.16), moon, moon, geom="ellipse",
+               fill="", line=pal["accent"], line_w=12700, line_alpha=32000)
+    )
+    sid += 1
+    title = str(page.get("title") or deck_title or "演示文稿").strip()
+    subtitle = str(page.get("subtitle") or "").strip()
+    meta = str(page.get("meta") or "").strip()
+    text_w = int(width * 0.56)
+    title_size = 4800 if len(title) <= 10 else (4200 if len(title) <= 16 else (3600 if len(title) <= 24 else 3000))
+    lines, title_size = _fit_title_lines(title, text_w, max_size=title_size, min_size=2400)
+    line_h = int(title_size * 127 * 0.98)
+    title_h = max(720000, len(lines) * line_h + 140000)
+    title_y = int(height * 0.30)
+    shapes.append(_shape(sid, margin_x, title_y + 60000, 46000, title_h - 120000, fill=_solid(pal["accent"])))
+    sid += 1
+    title_paras = "".join(
+        _para(line, title_size, pal["title"], bold=True, line_pct=96000 if len(lines) == 1 else 92000)
+        for line in lines
+    )
+    shapes.append(_text_box(sid, margin_x + 180000, title_y, text_w - 180000, title_h, title_paras, anchor="t"))
+    sid += 1
+    cursor = title_y + title_h + 110000
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x + 180000, cursor, int(width * 0.46), int(height * 0.14),
+                      _para(_clip(subtitle, 56), 1650, pal["muted"], line_pct=118000), anchor="t")
+        )
+        sid += 1
+    if meta:
+        shapes.append(
+            _text_box(sid, margin_x + 180000, height - 560000, int(width * 0.5), 260000,
+                      _para(_clip(meta, 60), 1000, pal["muted"]), anchor="ctr")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
 def _section_slide(
     page: dict[str, Any], pal: dict[str, str], width: int, height: int, *,
     ordinal: str, total: str, deck_title: str
 ) -> str:
+    fam = _pal_family(pal)
+    if fam == "swiss":
+        return _section_swiss(page, pal, width, height, ordinal=ordinal)
+    if fam == "banner":
+        return _section_banner(page, pal, width, height, ordinal=ordinal)
+    if fam == "ink":
+        return _section_ink(page, pal, width, height, ordinal=ordinal)
     margin_x = _MARGIN_X
     shapes, sid = _cover_backdrop(2, pal, width, height, motif="rings")
     shapes.append(
@@ -1347,6 +2117,124 @@ def _section_slide(
                          shapes="".join(shapes))
 
 
+def _section_swiss(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, ordinal: str
+) -> str:
+    """瑞士网格章节页：左半巨号序号，右侧竖线分隔放标题与副题。"""
+    margin_x = _MARGIN_X
+    shapes, sid = _chrome_swiss(2, pal, width, height)
+    number = ordinal or "01"
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.22), int(width * 0.34), int(height * 0.5),
+                  _para(number, 9000, pal["accent"], bold=True), anchor="ctr")
+    )
+    sid += 1
+    div_x = margin_x + int(width * 0.36)
+    shapes.append(_shape(sid, div_x, int(height * 0.26), 16000, int(height * 0.46), fill=_solid(pal["title"])))
+    sid += 1
+    title = str(page.get("title") or "").strip()
+    lines, tsize = _fit_title_lines(title, int(width * 0.50), max_size=3800, min_size=2400)
+    tparas = "".join(
+        _para(line, tsize, pal["title"], bold=True, line_pct=98000 if len(lines) == 1 else 92000)
+        for line in lines
+    )
+    shapes.append(
+        _text_box(sid, div_x + 300000, int(height * 0.26), int(width * 0.50), int(height * 0.30),
+                  tparas, anchor="ctr")
+    )
+    sid += 1
+    subtitle = str(page.get("subtitle") or "").strip()
+    if subtitle:
+        shapes.append(
+            _text_box(sid, div_x + 300000, int(height * 0.60), int(width * 0.46), 480000,
+                      _para(_clip(subtitle, 44), 1400, pal["muted"]), anchor="t")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _section_banner(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, ordinal: str
+) -> str:
+    """通栏海报章节页：整版深色渐变，右侧半透明巨号序号，左侧反白标题 + 强调短线。"""
+    margin_x = _MARGIN_X
+    grad_start, grad_end = pal["grad_start"], pal["grad_end"]
+    shapes: list[str] = [
+        _shape(2, 0, 0, width, height, fill=_grad(grad_start, grad_end, 4500000)),
+        _shape(3, width - int(width * 0.36), -int(height * 0.14), int(width * 0.5), int(width * 0.5),
+               geom="ellipse", fill="", line="FFFFFF", line_w=18000, line_alpha=11000),
+    ]
+    sid = 4
+    number = ordinal or "01"
+    shapes.append(
+        _text_box(sid, width - int(width * 0.36) - margin_x, int(height * 0.12), int(width * 0.36),
+                  int(height * 0.76),
+                  _para(number, 11000, _mix_hex("FFFFFF", grad_end, 0.70), bold=True, align="r"),
+                  anchor="ctr", deco=True)
+    )
+    sid += 1
+    title = str(page.get("title") or "").strip()
+    lines, tsize = _fit_title_lines(title, int(width * 0.56), max_size=3900, min_size=2400)
+    tparas = "".join(
+        _para(line, tsize, "FFFFFF", bold=True, line_pct=98000 if len(lines) == 1 else 92000)
+        for line in lines
+    )
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.26), int(width * 0.58), int(height * 0.26), tparas, anchor="b")
+    )
+    sid += 1
+    shapes.append(_shape(sid, margin_x, int(height * 0.55), 760000, 62000, fill=_solid(pal.get("accent2") or pal["accent"])))
+    sid += 1
+    subtitle = str(page.get("subtitle") or "").strip()
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x, int(height * 0.60), int(width * 0.52), 480000,
+                      _para(_clip(subtitle, 44), 1500, _mix_hex("FFFFFF", grad_end, 0.20)), anchor="t")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _section_ink(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int, *, ordinal: str
+) -> str:
+    """宣纸国风章节页：居中朱砂序号 + 墨色大字 + 朱砂短线。"""
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    shapes, sid = _chrome_ink(2, pal, width, height)
+    number = ordinal or "01"
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.235), content_w, 300000,
+                  _para(f"— {number} —", 1300, pal["accent"], bold=True, align="c", spc=160),
+                  anchor="ctr")
+    )
+    sid += 1
+    title = str(page.get("title") or "").strip()
+    lines, tsize = _fit_title_lines(title, int(content_w * 0.72), max_size=4000, min_size=2500)
+    tparas = "".join(
+        _para(line, tsize, pal["title"], bold=True, align="c", line_pct=98000 if len(lines) == 1 else 92000)
+        for line in lines
+    )
+    shapes.append(
+        _text_box(sid, margin_x + int(content_w * 0.14), int(height * 0.335), int(content_w * 0.72),
+                  int(height * 0.22), tparas, anchor="ctr")
+    )
+    sid += 1
+    shapes.append(_shape(sid, width // 2 - 340000, int(height * 0.585), 680000, 22000, fill=_solid(pal["accent"])))
+    sid += 1
+    subtitle = str(page.get("subtitle") or "").strip()
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x + int(content_w * 0.18), int(height * 0.635), int(content_w * 0.64), 420000,
+                      _para(_clip(subtitle, 40), 1400, pal["muted"], align="c"), anchor="t")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
 def _toc_slide(
     page: dict[str, Any], pal: dict[str, str], width: int, height: int, *,
     page_no: str, deck_title: str
@@ -1374,9 +2262,15 @@ def _toc_slide(
                       anchor="ctr", deco=True)
         )
         sid += 1
+        # 目录条目允许均衡两行完整显示，不再把结论式标题截成「……」
+        toc_lines, toc_size = _fit_title_lines(item, col_w - 640000, max_size=1500, min_size=1250)
+        toc_paras = "".join(
+            _para(line, toc_size, pal["title"], bold=True,
+                  line_pct=108000 if len(toc_lines) > 1 else 100000)
+            for line in toc_lines
+        )
         shapes.append(
-            _text_box(sid, x + 640000, y, col_w - 640000, row_h,
-                      _para(_clip(item, 22), 1500, pal["title"], bold=True), anchor="ctr")
+            _text_box(sid, x + 640000, y, col_w - 640000, row_h, toc_paras, anchor="ctr")
         )
         sid += 1
         if row < per_col - 1:
@@ -1425,6 +2319,80 @@ def _bullets_slide(
     editorial = variant in ("", "0", "editorial", "cards", "list")
     shadow = _soft_shadow("000000" if pal["dark"] == "1" else "0F172A",
                           16000 if pal["dark"] == "1" else 8000)
+    fam = _pal_family(pal)
+    if fam in ("swiss", "banner", "ink"):
+        for i, item in enumerate(bullets):
+            y = start_y + i * (row_h + gap)
+            label, desc = _split_label(item)
+            base_size = 2100 if n <= 3 else (1880 if n <= 5 else 1720)
+            if not label and len(item) > 70:
+                base_size = max(1560, base_size - 200)
+            strong = pal["accent"] if i % 2 == 0 else (pal.get("accent2") or pal["accent"])
+            if fam == "swiss":
+                # 网格表格式：行顶一条细墨线，左栏大号序号，右栏墨色正文，不铺任何卡片
+                shapes.append(_shape(sid, margin_x, y, content_w, 12700, fill=_solid(pal["title"], 55000)))
+                sid += 1
+                shapes.append(
+                    _text_box(sid, margin_x, y + 40000, 920000, row_h - 120000,
+                              _para(f"{i + 1:02d}", 2600 if n <= 4 else 2200, pal["accent"], bold=True),
+                              anchor="ctr", deco=True)
+                )
+                sid += 1
+                text_x = margin_x + 1_000_000
+                text_w = content_w - 1_000_000
+            elif fam == "banner":
+                # 左侧整块实色序号块 + 右侧浅底正文，直角硬边
+                block_w = 1_080_000
+                shapes.append(_shape(sid, margin_x, y, block_w, row_h - 90000, fill=_solid(strong)))
+                sid += 1
+                shapes.append(
+                    _text_box(sid, margin_x, y, block_w, row_h - 90000,
+                              _para(f"{i + 1:02d}", 2800 if n <= 4 else 2300, "FFFFFF", bold=True, align="c"),
+                              anchor="ctr", deco=True)
+                )
+                sid += 1
+                shapes.append(
+                    _sp_xml(sid, margin_x + block_w + 60000, y, content_w - block_w - 60000, row_h - 90000,
+                            geom="rect", fill=_solid(pal["surface"]))
+                )
+                sid += 1
+                text_x = margin_x + block_w + 320000
+                text_w = content_w - block_w - 620000
+            else:  # ink
+                shapes.append(
+                    _shape(sid, margin_x + 40000, y + 150000, 40000, max(200000, row_h - 400000),
+                           fill=_solid(pal["accent"]))
+                )
+                sid += 1
+                shapes.append(
+                    _text_box(sid, margin_x + 200000, y, 760000, row_h - 90000,
+                              _para(f"{i + 1:02d}", 2200, pal["accent"], bold=True), anchor="ctr", deco=True)
+                )
+                sid += 1
+                text_x = margin_x + 980000
+                text_w = content_w - 980000
+                shapes.append(_shape(sid, margin_x, y + row_h - 40000, content_w, 9525, fill=_solid(pal["line"])))
+                sid += 1
+            if label:
+                desc_size = 1600 if n <= 4 else 1450
+                paras = (
+                    _para(_clip(label, 22), base_size, pal["title"], bold=True, line_pct=105000)
+                    + _para(_clip(desc, 118), desc_size, pal["body"], line_pct=118000, space_before=260)
+                )
+            else:
+                paras = _para(_clip(item, 126), base_size, pal["body"], line_pct=116000)
+            shapes.append(_text_box(sid, text_x, y, max(600000, text_w), row_h - 90000, paras, anchor="ctr"))
+            sid += 1
+        if fam == "swiss":
+            shapes.append(
+                _shape(sid, margin_x, start_y + total_h - 30000, content_w, 12700,
+                       fill=_solid(pal["title"], 55000))
+            )
+            sid += 1
+        foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+        shapes.extend(foot)
+        return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                             shapes="".join(shapes))
     for i, item in enumerate(bullets):
         y = start_y + i * (row_h + gap)
         cy = max(380000, row_h - 80000)
@@ -1518,6 +2486,76 @@ def _cards_slide(
         card_h = min(card_h, 2800000)
     label_size = 2000 if n <= 4 else 1700
     desc_size = 1520 if n <= 4 else 1300
+    fam = _pal_family(pal)
+    if fam in ("swiss", "banner", "ink"):
+        for i, item in enumerate(items):
+            r, c = divmod(i, cols)
+            x = margin_x + c * (card_w + gap)
+            y = top + r * (card_h + gap)
+            card_h_eff = min(card_h, bottom - top)
+            accent = pal["accent"] if i % 2 == 0 else (pal.get("accent2") or pal["accent"])
+            label, desc = _split_label(item)
+            if not label:
+                desc = item
+            label = label or _clip(desc, 16)
+            if fam == "swiss":
+                # 直角细边框卡片：顶边墨条 + 左上大号序号，不用圆角、不用阴影、不用彩色圆章
+                shapes.append(
+                    _sp_xml(sid, x, y, card_w, card_h_eff, geom="rect", fill=_solid(pal["surface"]),
+                            line=pal["title"], line_w=12700, line_alpha=38000)
+                )
+                sid += 1
+                shapes.append(_shape(sid, x, y, card_w, 56000, fill=_solid(pal["title"])))
+                sid += 1
+                shapes.append(
+                    _text_box(sid, x + 300000, y + 240000, 760000, 560000,
+                              _para(f"{i + 1:02d}", 3000 if n <= 4 else 2400, pal["accent"], bold=True),
+                              anchor="t")
+                )
+                sid += 1
+                text_y = y + 900000
+                text_h = max(480000, card_h_eff - 1080000)
+            elif fam == "banner":
+                # 顶部实色标题条放序号，正文压在白色直角块里
+                shapes.append(_sp_xml(sid, x, y, card_w, card_h_eff, geom="rect", fill=_solid(pal["surface"])))
+                sid += 1
+                shapes.append(_shape(sid, x, y, card_w, 640000, fill=_solid(accent)))
+                sid += 1
+                shapes.append(
+                    _text_box(sid, x + 260000, y, 760000, 640000,
+                              _para(f"{i + 1:02d}", 2200, "FFFFFF", bold=True), anchor="ctr")
+                )
+                sid += 1
+                text_y = y + 760000
+                text_h = max(480000, card_h_eff - 900000)
+            else:  # ink
+                shapes.append(_shape(sid, x, y, 36000, card_h_eff, fill=_solid(pal["accent"])))
+                sid += 1
+                shapes.append(_shape(sid, x + 260000, y + 270000, 120000, 120000, fill=_solid(pal["accent"])))
+                sid += 1
+                shapes.append(
+                    _text_box(sid, x + 460000, y + 160000, 700000, 360000,
+                              _para(f"{i + 1:02d}", 1400, pal["accent"], bold=True), anchor="ctr")
+                )
+                sid += 1
+                shapes.append(
+                    _shape(sid, x + 260000, y + card_h_eff - 160000, card_w - 520000, 9525,
+                           fill=_solid(pal["line"]))
+                )
+                sid += 1
+                text_y = y + 580000
+                text_h = max(480000, card_h_eff - 720000)
+            if not label:
+                continue
+            body = _para(_clip(label, 20), label_size, pal["title"], bold=True, line_pct=108000)
+            if desc and desc != label:
+                body += _para(_clip(desc, 96 if n <= 4 else 78), desc_size, pal["body"], line_pct=120000, space_before=560)
+            shapes.append(_text_box(sid, x + 280000, text_y, card_w - 560000, text_h, body, anchor="t"))
+            sid += 1
+        foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+        shapes.extend(foot)
+        return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                             shapes="".join(shapes))
     for i, item in enumerate(items):
         r, c = divmod(i, cols)
         x = margin_x + c * (card_w + gap)
@@ -1625,6 +2663,56 @@ def _kpi_slide(
     )
     fit_size = int(inner_pt / max(max_units, 1.0) * 100)
     value_size = max(2200, min(value_size, fit_size))
+    fam = _pal_family(pal)
+    if fam in ("swiss", "banner", "ink"):
+        for i, (value, label) in enumerate(metrics):
+            x = margin_x + i * (card_w + gap)
+            accent = pal["accent"] if i % 2 == 0 else (pal.get("accent2") or pal["accent"])
+            head_label, note = _split_label(label)
+            if fam == "swiss":
+                # 网格指标：左侧细竖线分隔 + 顶部主题色短线 + 墨色大数字，不铺卡片
+                shapes.append(_shape(sid, x, top, 12700, card_h, fill=_solid(pal["line"])))
+                sid += 1
+                shapes.append(_shape(sid, x + 240000, top + 320000, 320000, 46000, fill=_solid(accent)))
+                sid += 1
+                value_color, label_color, note_color = pal["title"], pal["title"], pal["muted"]
+                text_x, text_w, text_y = x + 240000, card_w - 340000, top + 400000
+            elif fam == "banner":
+                # 深色实心指标块：白字数字 + 顶部主题色细条
+                shapes.append(
+                    _sp_xml(sid, x, top, card_w, card_h, geom="rect",
+                            fill=_grad(pal["grad_start"], pal["grad_end"], 5400000))
+                )
+                sid += 1
+                shapes.append(_shape(sid, x, top, card_w, 64000, fill=_solid(pal.get("accent2") or accent)))
+                sid += 1
+                value_color, label_color = "FFFFFF", "FFFFFF"
+                note_color = _mix_hex("FFFFFF", pal["grad_end"], 0.30)
+                text_x, text_w, text_y = x + 300000, card_w - 600000, top + 320000
+            else:  # ink
+                shapes.append(_shape(sid, x, top + 300000, 190000, 190000, fill=_solid(pal["accent"])))
+                sid += 1
+                shapes.append(_shape(sid, x, top, 9525, card_h, fill=_solid(pal["line"])))
+                sid += 1
+                value_color, label_color, note_color = pal["accent"], pal["title"], pal["muted"]
+                text_x, text_w, text_y = x + 220000, card_w - 320000, top + 300000
+            if value:
+                paras = _para(_clip(value, 12), value_size, value_color, bold=True, line_pct=96000)
+                paras += _para(_clip(head_label or label, 30), 1800 if n <= 3 else 1550, label_color, bold=True,
+                               line_pct=115000, space_before=1600)
+                if head_label and note:
+                    note_size = 1250 if n <= 3 else 1050
+                    paras += _para(_clip(note, 62), note_size, note_color, line_pct=120000, space_before=600)
+            else:
+                paras = _para(_clip(label, 84), 1750, label_color, bold=True, line_pct=122000)
+            shapes.append(
+                _text_box(sid, text_x, text_y, text_w, max(600000, card_h - 560000), paras, anchor="ctr")
+            )
+            sid += 1
+        foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
+        shapes.extend(foot)
+        return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                             shapes="".join(shapes))
     for i, (value, label) in enumerate(metrics):
         x = margin_x + i * (card_w + gap)
         accent = pal["accent"] if i % 2 == 0 else (pal.get("accent2") or pal["accent"])
@@ -1687,6 +2775,14 @@ def _two_col_slide(
     top = 2320000 if page.get("subtitle") else 2120000
     panel_h = height - top - 700000
     panel_w = (content_w - gap) // 2
+    # 两栏对比的标题字号统一取较小值，左右卡视觉一致；放不下时用均衡两行而不是省略号
+    col_title_fits: list[tuple[list[str], int]] = []
+    for col in cols:
+        t = str(col.get("title") or "").strip()
+        col_title_fits.append(
+            _fit_title_lines(t, panel_w - 620000, max_size=1900, min_size=1450) if t else ([], 1900)
+        )
+    shared_title_size = min((size for lines, size in col_title_fits if lines), default=1900)
     for i, col in enumerate(cols):
         x = margin_x + i * (panel_w + gap)
         accent = pal["accent"] if i == 1 else (pal.get("accent2") or pal["accent"])
@@ -1712,10 +2808,16 @@ def _two_col_slide(
                        fill=_solid(accent if right_band else _mix_hex(pal["surface"], accent, 0.16)))
             )
             sid += 1
+            # 对比卡标题用预计算结果：两栏同字号，拆两行均衡排版，不再硬截 20 字加省略号
+            ctitle_lines = col_title_fits[i][0] or [ctitle]
+            ctitle_paras = "".join(
+                _para(line, shared_title_size, "FFFFFF" if right_band else pal["title"], bold=True,
+                      line_pct=104000 if len(ctitle_lines) > 1 else 100000)
+                for line in ctitle_lines
+            )
             shapes.append(
                 _text_box(sid, x + 320000, top + 110000, panel_w - 620000, band_h - 120000,
-                          _para(_clip(ctitle, 20), 1900, "FFFFFF" if right_band else pal["title"], bold=True),
-                          anchor="ctr")
+                          ctitle_paras, anchor="ctr")
             )
             sid += 1
             shapes.append(_shape(sid, x + 320000, top + band_h + 60000, panel_w - 640000, 10000,
@@ -1729,10 +2831,19 @@ def _two_col_slide(
         start_y = content_top + max(0, (content_h - row_h * len(items)) // 2)
         for j, item in enumerate(items):
             y = start_y + j * row_h
-            shapes.append(_shape(sid, x + 330000, y + (row_h - 100000) // 2, 100000, 100000, geom="ellipse",
+            label, desc = _split_label(item)
+            dot_size = 100000
+            dot_y = y + (row_h - dot_size) // 2
+            if not label:
+                # 多行条目把圆点对齐首行中心，而不是整行高度中点
+                inner_w = panel_w - 840000
+                nlines = _wrapped_lines(item, inner_w / ((1520 / 100) * 12700))
+                line_h = int((1520 / 100) * 12700 * 1.18)
+                top_y = y + max(0, (row_h - line_h * nlines) // 2)
+                dot_y = top_y + line_h // 2 - dot_size // 2
+            shapes.append(_shape(sid, x + 330000, dot_y, dot_size, dot_size, geom="ellipse",
                                  fill=_solid(accent)))
             sid += 1
-            label, desc = _split_label(item)
             if label:
                 paras = _para(_clip(label, 24), 1600, pal["title"], bold=True, line_pct=115000)
                 paras += _para(_clip(desc, 68), 1320, pal["body"], line_pct=118000, space_before=260)
@@ -2137,6 +3248,13 @@ def _statement_slide(
 def _closing_slide(
     page: dict[str, Any], pal: dict[str, str], width: int, height: int
 ) -> str:
+    fam = _pal_family(pal)
+    if fam == "swiss":
+        return _closing_swiss(page, pal, width, height)
+    if fam == "banner":
+        return _closing_banner(page, pal, width, height)
+    if fam == "ink":
+        return _closing_ink(page, pal, width, height)
     margin_x = _MARGIN_X
     content_w = width - margin_x * 2
     shapes, sid = _cover_backdrop(2, pal, width, height, motif="dashboard")
@@ -2160,6 +3278,88 @@ def _closing_slide(
                          shapes="".join(shapes))
 
 
+def _closing_swiss(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int
+) -> str:
+    margin_x = _MARGIN_X
+    shapes, sid = _chrome_swiss(2, pal, width, height)
+    shapes.append(_shape(sid, margin_x, int(height * 0.28), 620000, 60000, fill=_solid(pal["accent"])))
+    sid += 1
+    title = str(page.get("title") or "谢谢").strip()
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.34), int(width * 0.60), int(height * 0.22),
+                  _para(_clip(title, 24), 4600, pal["title"], bold=True, line_pct=96000), anchor="b")
+    )
+    sid += 1
+    subtitle = str(page.get("subtitle") or "").strip()
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x, int(height * 0.60), int(width * 0.52), 560000,
+                      _para(_clip(subtitle, 56), 1500, pal["muted"], line_pct=122000), anchor="t")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _closing_banner(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int
+) -> str:
+    margin_x = _MARGIN_X
+    grad_start, grad_end = pal["grad_start"], pal["grad_end"]
+    shapes: list[str] = [
+        _shape(2, 0, 0, width, height, fill=_grad(grad_start, grad_end, 4500000)),
+        _shape(3, int(width * 0.64), -int(height * 0.26), int(width * 0.46), int(width * 0.46),
+               geom="ellipse", fill="", line="FFFFFF", line_w=18000, line_alpha=12000),
+        _shape(4, 0, height - 980000, width, 980000, fill=_solid("FFFFFF")),
+        _shape(5, 0, height - 980000, int(width * 0.16), 64000, fill=_solid(pal["accent"])),
+    ]
+    sid = 6
+    title = str(page.get("title") or "谢谢").strip()
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.26), int(width * 0.66), int(height * 0.26),
+                  _para(_clip(title, 24), 4800, "FFFFFF", bold=True, line_pct=96000), anchor="b")
+    )
+    sid += 1
+    shapes.append(_shape(sid, margin_x, int(height * 0.545), 640000, 62000, fill=_solid(pal.get("accent2") or pal["accent"])))
+    sid += 1
+    subtitle = str(page.get("subtitle") or "").strip()
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x, int(height * 0.59), int(width * 0.56), 520000,
+                      _para(_clip(subtitle, 56), 1600, _mix_hex("FFFFFF", grad_end, 0.20), line_pct=118000),
+                      anchor="t")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
+def _closing_ink(
+    page: dict[str, Any], pal: dict[str, str], width: int, height: int
+) -> str:
+    margin_x = _MARGIN_X
+    content_w = width - margin_x * 2
+    shapes, sid = _chrome_ink(2, pal, width, height)
+    title = str(page.get("title") or "谢谢").strip()
+    shapes.append(
+        _text_box(sid, margin_x, int(height * 0.32), content_w, int(height * 0.22),
+                  _para(_clip(title, 24), 4600, pal["title"], bold=True, align="c", line_pct=98000), anchor="b")
+    )
+    sid += 1
+    shapes.append(_shape(sid, width // 2 - 340000, int(height * 0.565), 680000, 22000, fill=_solid(pal["accent"])))
+    sid += 1
+    subtitle = str(page.get("subtitle") or "").strip()
+    if subtitle:
+        shapes.append(
+            _text_box(sid, margin_x, int(height * 0.61), content_w, 520000,
+                      _para(_clip(subtitle, 48), 1500, pal["muted"], align="c", line_pct=118000), anchor="t")
+        )
+        sid += 1
+    return _SLIDE.format(decl=_XML_DECL, a=_NS_A, r=_NS_R, p=_NS_P, tree_head=_TREE_HEAD,
+                         shapes="".join(shapes))
+
+
 def _text_units(text: str) -> float:
     """估算文字宽度：中文按 1，英文数字按 0.56。"""
     total = 0.0
@@ -2173,6 +3373,93 @@ def _wrapped_lines(text: str, chars_per_line: float) -> int:
     for part in str(text or "").splitlines() or [""]:
         lines += max(1, math.ceil(_text_units(part) / max(chars_per_line, 2.0)))
     return max(lines, 1)
+
+
+#: 排版换行时尽量不拆开的常见双/多字词，避免「新能源汽/车」「行/业复盘」这类断词。
+_TITLE_GLUE_WORDS = (
+    "新能源", "电动车", "智能车", "行业", "产业", "汽车", "车企", "充电", "电池", "整车",
+    "复盘", "报告", "分析", "方案", "总结", "规划", "项目", "系统", "平台", "年度", "季度",
+    "月度", "增长", "市场", "品牌", "示例", "口径", "数据", "运营", "营销", "产品", "用户",
+)
+
+#: 标题后半段常见的「主题词」，优先在它们前面断行（「……新能源汽车 / 行业复盘」）。
+_TITLE_BREAK_BEFORE = (
+    "行业", "产业", "市场", "趋势", "洞察", "观察", "复盘", "报告", "分析", "方案",
+    "总结", "规划", "策略", "研究", "调研", "实践", "落地", "方案",
+)
+
+
+def _split_title_two_lines(text: str, max_units: float) -> list[str]:
+    """按视觉宽度把长标题拆成语义尽量完整、左右均衡的两行；拆不出时原样返回。"""
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    units = _text_units(clean)
+    if units <= max_units or len(clean) < 4:
+        return [clean]
+    target = units / 2.0
+    best: tuple[float, int] | None = None
+    for pos in range(1, len(clean)):
+        left_text, right_text = clean[:pos].rstrip(), clean[pos:].lstrip()
+        if not left_text or not right_text:
+            continue
+        left, right = _text_units(left_text), _text_units(right_text)
+        if left > max_units * 1.02 or right > max_units * 1.02:
+            continue
+        score = abs(left - target)
+        prev, nxt = clean[pos - 1], clean[pos]
+        if prev in "：:，,；;、":  # 标点后断行最自然
+            score -= 2.4
+        if nxt in "（(":  # 括号补充说明另起一行
+            score -= 2.2
+        if prev.isdigit() and nxt.isdigit():
+            score += 9.0
+        if prev.isascii() and prev.isalpha() and nxt.isascii() and nxt.isalpha():
+            score += 7.0
+        if nxt in "）)%％、，。；：":
+            score += 5.0
+        for word in _TITLE_BREAK_BEFORE:
+            if clean.startswith(word, pos):
+                score -= 2.4
+        for word in _TITLE_GLUE_WORDS:
+            start = clean.find(word)
+            while start != -1:
+                if start < pos < start + len(word):
+                    score += 4.0
+                start = clean.find(word, start + 1)
+        if best is None or score < best[0]:
+            best = (score, pos)
+    if best is None:
+        return [clean]
+    pos = best[1]
+    return [clean[:pos].strip(), clean[pos:].strip()]
+
+
+def _fit_title_lines(
+    text: str, box_w: int, *, max_size: int, min_size: int, max_lines: int = 2, safety: float = 0.94
+) -> tuple[list[str], int]:
+    """标题自适应：优先单行（必要时等比缩字号），仍放不下再拆成两行均衡排版。
+
+    统一用字号（pt×100）与 EMU 宽度计算，避免 PowerPoint 自动折行把「行业」「新能源」
+    这类词从中间劈开，或右侧对比卡标题被粗暴截成省略号。
+    """
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return [""], max_size
+
+    def capacity(size: int) -> float:
+        return box_w / ((size / 100.0) * 12700.0) * safety
+
+    units = _text_units(clean)
+    if units <= capacity(max_size):
+        return [clean], max_size
+    single_fit = int(box_w * 100.0 * safety / (units * 12700.0))
+    if single_fit >= min_size:
+        return [clean], max(min_size, min(max_size, (single_fit // 50) * 50))
+    if max_lines >= 2:
+        for size in (max_size, max(min_size, int((max_size + min_size) / 2)), min_size):
+            lines = _split_title_two_lines(clean, capacity(size))
+            if len(lines) > 1 and all(_text_units(line) <= capacity(size) * 1.03 for line in lines):
+                return lines, size
+    return [clean], min_size
 
 
 _NUMERIC_CELL_RE = re.compile(
@@ -3362,6 +4649,29 @@ def _apply_slide_motion(slide_xml: str, layout: str, width: int, height: int) ->
     return slide_xml
 
 
+_ROUND_RECT_RE = re.compile(
+    r'<a:prstGeom prst="roundRect"><a:avLst>(?:<a:gd name="adj" fmla="val \d+"/>)?</a:avLst></a:prstGeom>'
+)
+_SHADOW_RE = re.compile(r"<a:effectLst>.*?</a:effectLst>", re.S)
+
+
+def _family_postprocess(slide_xml: str, pal: dict[str, str]) -> str:
+    """版式家族统一收口：直角 / 去阴影 / 换字体这类样式改写，一次作用在这一页全部形状上。
+
+    - swiss / banner：圆角收成直角、卡片不再带投影（平、硬、像印刷网格）；
+    - ink：字体换楷体，同样去投影；
+    - editorial：保持原样（圆角浮卡 + 轻投影）。
+    """
+    fam = _pal_family(pal)
+    if fam in ("swiss", "banner"):
+        slide_xml = _ROUND_RECT_RE.sub('<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>', slide_xml)
+        slide_xml = _SHADOW_RE.sub("", slide_xml)
+    elif fam == "ink":
+        slide_xml = slide_xml.replace(f'typeface="{_FONT}"', f'typeface="{_FAMILY_FONT["ink"]}"')
+        slide_xml = _SHADOW_RE.sub("", slide_xml)
+    return slide_xml
+
+
 def write_deck(
     path: str | Path,
     slides: Iterable[dict[str, Any]],
@@ -3369,6 +4679,7 @@ def write_deck(
     size: tuple[int, int] = SLIDE_16_9,
     title: str = "",
     theme: str = "",
+    family: str = "",
     figures: Iterable[Any] | None = None,
 ) -> Path:
     """写一份 .pptx。
@@ -3380,13 +4691,17 @@ def write_deck(
     `image={data|path, caption}`、`quote`、`statement`、`subtitle`、`kicker`、
     `meta`、`items`。每页自动配演讲备注与淡入切换。
     `theme` 是主题名（商务蓝 / 极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 极简 /
-    党政红 / 赤金 / 深色 / 学术）。
+    党政红 / 赤金 / 深色 / 学术 / 国风 / 像素 / 霓虹）。
+    `family` 是版式家族：editorial（杂志光斑）/ swiss（瑞士网格）/ banner（通栏海报）/
+    ink（宣纸国风），不传就按主题自动落一套（见 slide_lexicon.THEME_FAMILY）——
+    家族换的是整套页面结构而不只是配色。
     `figures`（`{data|path, caption}` 列表）在正文末尾、收尾页之前自动补成图文页。
     返回写好的路径。
     """
     path = Path(path)
     width, height = size
     pal = _palette(theme)
+    pal["_family"] = resolve_family(family, theme)
     drafted: list[dict[str, Any]] = []
     for index, page in enumerate(slides):
         raw = dict(page)
@@ -3744,7 +5059,7 @@ def write_deck(
         )
         archive.writestr(
             "ppt/theme/theme1.xml",
-            _THEME.format(decl=_XML_DECL, a=_NS_A, font=_FONT)
+            _THEME.format(decl=_XML_DECL, a=_NS_A, font=_FAMILY_FONT.get(pal["_family"], _FONT))
             .replace('val="2563EB"', f'val="{pal["accent"]}"')
             .replace('val="0F766E"', f'val="{pal.get("accent2", pal["accent"])}"'),
         )
@@ -3759,6 +5074,7 @@ def write_deck(
             slide_xml = _slide_from_page(
                 page, pal, width, height, index=index, total=count, deck_title=deck_title
             )
+            slide_xml = _family_postprocess(slide_xml, pal)
             if page.get("animate") is not False:
                 slide_xml = _apply_slide_motion(slide_xml, str(page.get("layout") or ""), width, height)
             archive.writestr(f"ppt/slides/slide{index}.xml", slide_xml)

@@ -615,7 +615,7 @@ export function Modal({
   /**
    * sm：确认类小弹窗；md：带说明/示例的引导类弹窗（太窄会把每行都挤断）；
    * lg：文档预览这类需要横向空间的内容；
-   * preview：产物预览专用——比 lg 略窄、矮一圈并给上下留出余量，保证整扇窗在屏内完整露出；
+   * preview：产物预览专用——大窗（最高 1200px 宽、接近整屏高），图片 / 视频 / 文档都能看全；
    * reader：左目录 + 右正文的阅读器（技能 / 插件详情），左栏要占掉两百多像素，
    *   正文才不会被挤成一列窄字。
    */
@@ -737,9 +737,10 @@ export function Modal({
             ? 'h-full max-h-none max-w-none rounded-none border-0'
             : `rounded-card border border-line shadow-pop ${
                 size === 'preview'
-                  ? // 预览窗不再贴着屏底：高度比可用区域再收 2rem，宽度从 900 收到 840，
-                    // 标题栏、内容、底部按钮整扇窗在屏内完整露出，不用靠上下裁切。
-                    'h-[min(calc(100dvh-var(--titlebar-h,0px)-4rem),48rem)] max-h-[calc(100dvh-var(--titlebar-h,0px)-4rem)] max-w-[840px]'
+                  ? // 预览窗改用大窗（2026-12-18 用户反馈 840px 宽时图片四周留白太多）：
+                    // 宽度最多 1200px（窄屏 94vw），高度吃掉除标题栏外整屏再留 2.5rem 呼吸边。
+                    // 图片 / 视频按比例 contain 铺满窗口内部，文档也能多显示几行。
+                    'h-[calc(100dvh-var(--titlebar-h,0px)-2.5rem)] max-h-none max-w-[min(94vw,1200px)]'
                   : `max-h-[calc(100dvh-2rem)] ${
                       /*
                         宽档也给固定像素：文档预览要在弹窗里留出「桌面上一张纸」的关系，

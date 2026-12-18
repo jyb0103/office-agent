@@ -156,14 +156,14 @@ describe('ComposerQuickAccess', () => {
     expect(screen.getByRole('link', { name: /前往设置管理/ })).toHaveAttribute('href', '/settings');
   });
 
-  it('推理强度四档可选，默认低，选了写进本机', async () => {
+  it('推理强度按 DeepSeek 真实三档可选，默认低，选了写进本机', async () => {
     renderAccess({ model: 'deepseek-chat' });
     fireEvent.click(trigger());
 
     const panel = screen.getByRole('dialog', { name: '模型与用量' });
     await screen.findByText('deepseek-chat');
     const radios = within(panel).getAllByRole('radio');
-    expect(radios.map((node) => node.textContent)).toEqual(['低', '中', '高', '极高']);
+    expect(radios.map((node) => node.textContent)).toEqual(['低', '高', '极高']);
     expect(within(panel).getByRole('radio', { name: '低' })).toHaveAttribute(
       'aria-checked',
       'true',
@@ -179,6 +179,20 @@ describe('ComposerQuickAccess', () => {
       'false',
     );
     expect(window.localStorage.getItem('oa:reasoning-effort')).toBe('high');
+    expect(panel).toHaveTextContent('随下一轮请求发送给模型');
+  });
+
+  it('旧版存的中档按高档处理，不再出现同效双按钮', () => {
+    window.localStorage.setItem('oa:reasoning-effort', 'medium');
+    renderAccess({ model: 'deepseek-chat' });
+    fireEvent.click(trigger());
+
+    const panel = screen.getByRole('dialog', { name: '模型与用量' });
+    expect(within(panel).getByRole('radio', { name: '高' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(within(panel).queryByRole('radio', { name: '中' })).toBeNull();
   });
 
   it('当前用的是哪个一眼能看出来：深底色 + 描边，已配置的写绿', async () => {

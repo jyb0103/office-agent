@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  IconBook,
-  IconCheck,
-  IconChevronDown,
-  IconSparkle,
-  IconTerminal,
-} from '../../../shared/ui/Icons';
 import { formatDuration, toolLabel } from '../../../shared/lib/format';
+import { IconCheck, IconChevronDown, IconSparkle } from '../../../shared/ui/Icons';
+import { hasToolActionLabel, toolActionLabel } from '../state/thinking';
 import { DeepThought } from './DeepThought';
 import { MicroThinking } from './MicroThinking';
+import { PlanTraceRows } from './PlanTraceRows';
 import { SiteMark } from './SiteMark';
-import { TaskProgress } from './TaskProgress';
 import { collectWebEvidence, WebEvidence } from './WebEvidence';
-import { hasToolActionLabel, toolActionLabel } from '../state/thinking';
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { PlanSnapshot } from '../../../shared/types/view';
 import type { TimelineItem } from '../state/workbench';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 
 type ThinkingLine = Extract<TimelineItem, { kind: 'thinking' }>;
 
@@ -53,7 +47,7 @@ interface TraceRow {
   engines: string[];
 }
 
-export type TracePhase = 'running' | 'waiting' | 'done';
+export type TracePhase = 'running' | 'waiting' | 'done' | 'failed';
 
 /** 引擎名只在内部是 bing，界面上得说人话。 */
 const ENGINE_LABELS: Record<string, string> = {
@@ -189,7 +183,20 @@ function truncate(text: string, limit = 46): string {
   return clean.length > limit ? `${clean.slice(0, limit)}…` : clean;
 }
 
-/** 运行中的一行动态说明：按时间线取最后一个「思路 / 工具」动作，和蓝框下面的步骤对齐。 */
+/** 当前计划正在做/下一步要做的那一条，用于计划更新后立刻替换当前动作行。 */
+function planFocusText(items: TimelineItem[]): string {
+  for (const item of [...items].reverse()) {
+    if (item.kind !== 'plan') continue;
+    const todos = item.plan.todos ?? [];
+    const focus = todos.find((todo) => todo.status === 'in_progress')
+      ?? todos.find((todo) => todo.status === 'pending');
+    if (focus?.content.trim()) return focus.content.trim();
+    break;
+  }
+  return '';
+}
+
+/** 运行中的一行动态说明：始终只取时间线上最后发生的一件事，新动作直接顶掉旧行。 */
 function latestActivity(
   items: TimelineItem[],
   micros: ThinkingLine[],
@@ -202,8 +209,13 @@ function latestActivity(
       .find(
         (item) =>
           item.kind === 'tool' ||
+          item.kind === 'plan' ||
           (item.kind === 'thinking' && item.thinking.kind === 'micro'),
       );
+    if (last?.kind === 'plan') {
+      const focus = planFocusText([last]);
+      if (focus) return truncate(focus, 36);
+    }
     if (last?.kind === 'tool') {
       const label = toolActionLabel(last.tool.tool);
       // 未登记的工具名不要直接把 list_inputs 这类原始 id 摆给用户，
@@ -213,9 +225,6 @@ function latestActivity(
       return label || '正在整理这一步';
     }
     if (last?.kind === 'thinking' && last.thinking.kind === 'micro') {
-      // 蓝框写的是「当前执行到的函数」，不是最后一句思考原文。
-      // 新思路刚出现、工具已经跑过时，仍应显示最近一次动作（如「读取网页」），
-      // 这样和展开后红框里挂在思路下面的动作行对得上。
       for (const micro of [...micros].reverse()) {
         const actions = microActions[micro.id] ?? [];
         const action = actions[actions.length - 1];
@@ -228,11 +237,13 @@ function latestActivity(
   for (const micro of [...micros].reverse()) {
     const actions = microActions[micro.id] ?? [];
     // 有工具动作时，动作名才是当前真正执行到的函数（例如「读取网页」）；
-    // 只写思路原文会让蓝框和下面的执行动作对不上。
+    // 只写思路原文会让当前动作和展开后的明细对不上。
     const action = actions[actions.length - 1];
     if (action) return truncate(action, 36);
     if (micro.thinking.content.trim()) return truncate(micro.thinking.content);
   }
+  const focus = planFocusText(timeItems ?? items);
+  if (focus) return truncate(focus, 36);
   const note = [...items].reverse().find((item) => item.kind === 'note' && item.note.content.trim());
   if (note?.kind === 'note') return truncate(note.note.content);
   const tool = [...items]
@@ -242,18 +253,6 @@ function latestActivity(
   return '正在整理这一步';
 }
 
-/**
- * 当前动作前的图标：检索/阅读类动作给书本，其余（运行、生成、打开文件）
- * 给终端。只按动作文本分流，不需要后端额外传类型。
- */
-function ActivityIcon({ text }: { text: string }) {
-  const reading = /(搜|查|检索|网页|来源|阅读|资料|核对|打开)/.test(text);
-  return reading ? (
-    <IconBook size={13} className="shrink-0 text-faint" />
-  ) : (
-    <IconTerminal size={13} className="shrink-0 text-faint" />
-  );
-}
 
 function DeepThoughtCard({
   reasoning,
@@ -377,10 +376,18 @@ function DeepThoughtCard({
             下滑
           </span>
         ) : null}
-        <IconChevronDown
-          size={11}
-          className={`shrink-0 text-faint transition-transform ${open ? (canScroll ? 'ml-1.5' : 'ml-auto') : 'ml-auto -rotate-90'}`}
-        />
+        {/* 展开/收起要写在脸上：只给一个箭头，用户不知道这一行能点（2026-12-18 反馈）。 */}
+        <span
+          className={`inline-flex shrink-0 items-center gap-1 text-[11px] text-faint transition-colors group-hover:text-ink-soft ${
+            open && canScroll ? 'ml-1.5' : 'ml-auto'
+          }`}
+        >
+          {open ? '收起' : '展开'}
+          <IconChevronDown
+            size={11}
+            className={`shrink-0 transition-transform ${open ? '' : '-rotate-90'}`}
+          />
+        </span>
       </button>
 
       {open ? (
@@ -511,7 +518,7 @@ export function ExecutionTrace({
   micros = [],
   microActions = {},
   phase = 'done',
-  taskTitle,
+  errorText,
 }: {
   /** 已裁剪过的过程条目：计划、工具、子智能体、旁白、推理原文。 */
   items: TimelineItem[];
@@ -523,15 +530,17 @@ export function ExecutionTrace({
   micros?: ThinkingLine[];
   microActions?: Record<string, string[]>;
   phase?: TracePhase;
-  /** 当前会话标题：后端没给 task_title 时的退路，不把「新的会话」当成任务名。 */
+  /** 当前会话标题：保留调用方兼容字段；运行中单行动作不再用会话标题兜底。 */
   taskTitle?: string;
+  /** 这一轮中断的原因（phase='failed' 时给一句人话，别让用户只看到一个「已中断」）。 */
+  errorText?: string;
 }) {
-  const active = phase !== 'done';
-  const [expanded, setExpanded] = useState(false);
-  // 运行中默认摊开：用户此刻要看的就是「在计划什么、想到哪一步、查到了什么」，
-  // 只留一行状态等于把这三块都藏起来（以前要自己点一下才看得见，于是「思路
-  // 怎么只有一条」）。跑完之后这次运行会收起成「已完成 + 计时」，不占正文。
-  const [activityOpen, setActivityOpen] = useState(active);
+  const active = phase === 'running' || phase === 'waiting';
+  const failed = phase === 'failed';
+  const [expanded, setExpanded] = useState(failed);
+  // 运行中默认只露一行当前动作（2026-12-22 按参考视频调整：不再默认铺计划步骤清单）。
+  // 新动作/新计划步骤直接替换旧行；完整计划、思路与明细点「展开过程」再看。
+  const [activityOpen, setActivityOpen] = useState(false);
   /** 工具明细默认按工具类型收敛；用户点「展开全部」才看重复检索行。 */
   const [detailsOpen, setDetailsOpen] = useState(false);
   /** 完成态「执行明细」这一层：默认折叠成一行，点开才铺开工具行。 */
@@ -545,7 +554,9 @@ export function ExecutionTrace({
     if (previousPhase.current === phase) return;
     previousPhase.current = phase;
     setActivityOpen(false);
-    setExpanded(false);
+    // 中断的那一轮默认摊开：用户此刻最想看的是「它做到哪、为什么停了」，
+    // 收成一行「已完成」等于把整段过程藏起来（2026-12-18 用户反馈的「崩盘」观感）。
+    setExpanded(phase === 'failed');
     setDeepOpen(false);
     setDetailsOpen(false);
     setDetailPanelOpen(false);
@@ -618,11 +629,7 @@ export function ExecutionTrace({
     return undefined;
   }, [items]);
 
-  const usableTaskTitle = useMemo(() => {
-    const title = (taskTitle || '').trim();
-    return title && !/^(新的会话|新会话|未命名|new chat)$/i.test(title) ? title : undefined;
-  }, [taskTitle]);
-
+  
   const hasActivity = micros.length > 0 || details.length > 0;
   /** 展开层里到底有没有东西可看：没有就别给一个点了没反应的箭头。 */
   const hasBody = Boolean(reasoning) || hasActivity || hasWeb;
@@ -678,8 +685,14 @@ export function ExecutionTrace({
             details.length > 4 ? 'max-h-[236px] overflow-y-auto overscroll-contain pr-1' : ''
           }`}
         >
-          {rows.map((row) => (
-            <div key={row.key}>
+          {rows.map((row, index) => (
+            <div
+              key={row.key}
+              // 明细行错峰淡入：展开「执行明细」时几行同时挂载，不错峰就是「啪」一下全出来
+              // （2026-12-18 用户反馈）。内容仍在 DOM 里，只是各自晚一点出现。
+              className="trace-row-in"
+              style={{ animationDelay: `${Math.min(index, 8) * 140}ms` }}
+            >
               {row.detail.site ? <SiteTraceRow row={row} /> : row.detail.node}
             </div>
           ))}
@@ -688,7 +701,9 @@ export function ExecutionTrace({
     );
   };
 
-  if (!reasoning && !hasActivity && !hasWeb && !active) return null;
+  // 中断的那一轮即使一条过程都没有，也要留下「已中断 + 原因」：
+  // 什么都不显示等于这一轮凭空消失，用户只会觉得「思维链崩了」。
+  if (!reasoning && !hasActivity && !hasWeb && !active && !failed) return null;
 
   if (active) {
     return (
@@ -718,19 +733,8 @@ export function ExecutionTrace({
           ) : null}
         </div>
 
-        <div className="h-1 w-full" />
-
-        {/* 深度思考默认折叠时，这里补的是一眼可读的“做到哪一步”，不是推理原文。
-            计划超过三步会合并前序，最多只露三行。 */}
-        {latestPlan ? (
-          <TaskProgress
-            plan={latestPlan}
-            taskTitle={latestPlan.task_title || usableTaskTitle}
-            activity={activity}
-            waiting={phase === 'waiting'}
-          />
-        ) : null}
-
+        {/* 默认只留一行当前动作：新动作/新计划步骤到达时直接顶掉旧的一行；
+            完整计划、思路和明细都收在「展开过程」里，默认不铺步骤清单。 */}
         <button
           type="button"
           onClick={() => {
@@ -738,29 +742,33 @@ export function ExecutionTrace({
           }}
           aria-expanded={hasBody ? activityOpen : undefined}
           title={hasBody ? (activityOpen ? '收起执行过程' : '展开执行过程') : undefined}
-          className="group flex min-h-[30px] w-full items-center gap-2 rounded-[7px] px-0.5 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/35"
+          className="group flex min-h-[30px] w-full max-w-[600px] items-center gap-2 rounded-[7px] px-0.5 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand/35"
         >
-          <ActivityIcon text={activity} />
+          <span aria-hidden className="shrink-0 font-mono text-[13px] leading-none text-faint">
+            &lt;/&gt;
+          </span>
           <span
             aria-live="polite"
-            className="min-w-0 flex-1 truncate text-[11.5px] text-ink-soft"
+            className="min-w-0 flex-1 truncate text-[12.8px] leading-[18px] text-ink-soft"
             title={activity}
           >
             {hasBody ? activity : '正在理解你的要求'}
           </span>
-          {/* 默认不露箭头：鼠标移入或键盘聚焦才浮出来，点击整行展开过程。 */}
+          {/* 「展开过程」常显：箭头原来要鼠标移上去才浮出来，用户根本不知道这一行能点。 */}
           {hasBody ? (
-            <IconChevronDown
-              size={12}
-              className={`ml-auto shrink-0 text-faint opacity-0 transition-all group-hover:opacity-100 group-focus-visible:opacity-100 ${
-                activityOpen ? 'rotate-180' : ''
-              }`}
-            />
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] text-faint transition-colors group-hover:text-ink-soft">
+              {activityOpen ? '收起过程' : '展开过程'}
+              <IconChevronDown
+                size={12}
+                className={`shrink-0 transition-transform ${activityOpen ? 'rotate-180' : ''}`}
+              />
+            </span>
           ) : null}
         </button>
 
         {activityOpen ? (
-          <div className="mt-2 flex w-full flex-col gap-3 pl-0.5 pr-1">
+          <div className="mt-2 flex w-full max-w-[600px] flex-col gap-2.5 pl-0.5 pr-1">
+            {latestPlan ? <PlanTraceRows plan={latestPlan} /> : null}
             {micros.length > 0 ? (
               <MicroThinking items={micros} active actions={microActions} flush />
             ) : null}
@@ -787,22 +795,46 @@ export function ExecutionTrace({
         type="button"
         onClick={toggleExpanded}
         aria-expanded={expanded}
-        className="inline-flex h-8 max-w-full items-center gap-2 rounded-[7px] px-1 text-left transition-colors"
+        className="group inline-flex h-8 max-w-full items-center gap-2 rounded-[7px] px-1 text-left transition-colors"
       >
-        <span className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border border-[#8f9dff]/30 bg-[#8f9dff]/10 text-[#8f9dff]">
+        <span
+          className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border ${
+            failed
+              ? 'border-warn/35 bg-warn/10 text-warn'
+              : 'border-[#8f9dff]/30 bg-[#8f9dff]/10 text-[#8f9dff]'
+          }`}
+        >
           <IconCheck size={10} />
         </span>
-        <span className="shrink-0 text-[12.8px] font-semibold tracking-[0.1px] text-[#8f9dff]">已完成</span>
+        <span
+          className={`shrink-0 text-[12.8px] font-semibold tracking-[0.1px] ${
+            failed ? 'text-warn' : 'text-[#8f9dff]'
+          }`}
+        >
+          {failed ? '已中断' : '已完成'}
+        </span>
         {duration != null ? (
           <span className="shrink-0 text-[12px] tabular-nums text-muted">
             {formatRunDuration(duration)}
           </span>
         ) : null}
-        <IconChevronDown
-          size={12}
-          className={`shrink-0 text-faint transition-transform ${expanded ? '' : '-rotate-90'}`}
-        />
+        {/* 这一行能点开看过程，提示要常显：以前只有箭头，用户以为过程没了。 */}
+        <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-faint transition-colors group-hover:text-ink-soft">
+          {expanded ? '收起过程' : '查看过程'}
+          <IconChevronDown
+            size={12}
+            className={`shrink-0 transition-transform ${expanded ? '' : '-rotate-90'}`}
+          />
+        </span>
       </button>
+
+      {/* 中断原因直接写在这一轮下面：不然用户只看到「已中断」，不知道是服务重启、
+          模型超时还是自己点了停止。 */}
+      {failed && errorText ? (
+        <p className="mt-0.5 max-w-full pl-1 text-[11.6px] leading-[1.6] text-faint">
+          {errorText}
+        </p>
+      ) : null}
 
       {expanded ? (
         <div className="mb-2 flex w-full flex-col items-start gap-2">
@@ -829,12 +861,15 @@ export function ExecutionTrace({
                   执行明细
                 </span>
                 <span className="text-[11.5px] tabular-nums text-faint">{details.length} 次</span>
-                <IconChevronDown
-                  size={11}
-                  className={`ml-auto shrink-0 text-faint transition-transform ${
-                    detailPanelOpen ? '' : '-rotate-90'
-                  }`}
-                />
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] text-faint transition-colors group-hover:text-ink-soft">
+                  {detailPanelOpen ? '收起' : '展开'}
+                  <IconChevronDown
+                    size={11}
+                    className={`shrink-0 transition-transform ${
+                      detailPanelOpen ? '' : '-rotate-90'
+                    }`}
+                  />
+                </span>
               </button>
               {detailPanelOpen ? (
                 <div className="mt-1.5">{renderDetails(false, false)}</div>

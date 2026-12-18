@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { execSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
@@ -23,6 +25,83 @@ function gitShortSha(): string {
   } catch {
     return 'nogit';
   }
+}
+
+/**
+ * 前端源码内容指纹：必须与 `backend/app/core/fingerprint.py` 逐字节等价。
+ *
+ * 2026-12-18 之前界面只比 git sha：元数据被重写（amend / filter-branch）时 sha 变了、
+ * 内容一个字节没变，用户明明重新 `npm run build` 过，黄条还是弹「前端和后端都不是这份
+ * 代码」。改成比内容指纹后这种误报从根上没了。
+ *
+ * 两边一致的约定（改任何一边都必须同步改另一边）：
+ * - 文件集合：`frontend/src` 下所有文件 + 下面四个固定文件（存在才算）；
+ * - 跳过 `__pycache__` / `node_modules` / `.git` 目录与 `.pyc` / `.pyo`；
+ * - 只收 ASCII 相对路径（posix 分隔），按码点序排序；
+ * - 依次喂 `路径 + \0 + 内容 + \0` 进 sha256，取前 16 位；
+ * - 一个文件都没有时返回空串，界面按「拿不到指纹」处理，不做判断。
+ */
+const FINGERPRINT_SKIP_DIRS = new Set(['__pycache__', 'node_modules', '.git']);
+const FINGERPRINT_SKIP_SUFFIXES = ['.pyc', '.pyo'];
+const FINGERPRINT_ROOT_FILES = [
+  'frontend/index.html',
+  'frontend/vite.config.ts',
+  'frontend/package.json',
+  'frontend/tsconfig.json',
+];
+
+function sourceFingerprint(): string {
+  const frontendDir = fileURLToPath(new URL('.', import.meta.url));
+  const repoRoot = fileURLToPath(new URL('..', import.meta.url));
+  const rels: string[] = [];
+
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (FINGERPRINT_SKIP_DIRS.has(entry.name)) continue;
+        walk(full);
+        continue;
+      }
+      let isFile = entry.isFile();
+      if (!isFile && entry.isSymbolicLink()) {
+        try {
+          isFile = statSync(full).isFile();
+        } catch {
+          isFile = false;
+        }
+      }
+      if (!isFile) continue;
+      if (FINGERPRINT_SKIP_SUFFIXES.some((suffix) => entry.name.endsWith(suffix))) continue;
+      rels.push(relative(repoRoot, full).split(sep).join('/'));
+    }
+  };
+
+  try {
+    walk(join(frontendDir, 'src'));
+  } catch {
+    // 没有 src 目录：下面会因列表为空返回空串
+  }
+  for (const rel of FINGERPRINT_ROOT_FILES) {
+    if (existsSync(join(repoRoot, rel))) rels.push(rel);
+  }
+
+  // eslint-disable-next-line no-control-regex -- 只留 ASCII，避免两边排序规则不同
+  const ascii = rels.filter((rel) => /^[\x00-\x7F]*$/.test(rel)).sort();
+  if (ascii.length === 0) return '';
+
+  const hash = createHash('sha256');
+  for (const rel of ascii) {
+    hash.update(Buffer.from(rel, 'ascii'));
+    hash.update(Buffer.from([0]));
+    try {
+      hash.update(readFileSync(join(repoRoot, rel)));
+    } catch {
+      continue;
+    }
+    hash.update(Buffer.from([0]));
+  }
+  return hash.digest('hex').slice(0, 16);
 }
 
 function stamp(): string {
@@ -79,6 +158,7 @@ export default defineConfig(({ mode, command }) => {
   const env = loadEnv(mode, '.', '');
   const apiTarget = env.VITE_API_TARGET || 'http://127.0.0.1:8000';
   const buildId = `${gitShortSha()}-${stamp()}`;
+  const buildFp = sourceFingerprint();
 
   if (command === 'serve') {
     // 启动时把真实代理目标打出来。换了后端端口却忘记同步 VITE_API_TARGET 时，
@@ -93,6 +173,7 @@ export default defineConfig(({ mode, command }) => {
     plugins: [react(), tailwindcss(), swVersionPlugin(buildId), welcomeRoutePlugin()],
     define: {
       __BUILD_ID__: JSON.stringify(buildId),
+      __BUILD_FP__: JSON.stringify(buildFp),
     },
     build: {
       // 保留旧构建的 /assets/*：入口带内容哈希，每次构建换名。清空目录时，

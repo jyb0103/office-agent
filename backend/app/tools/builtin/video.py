@@ -39,9 +39,66 @@ def _safe_name(raw: str, fallback: str) -> str:
     return name[:120]
 
 
+#: 这些片型 / 风格没有真实画面就站不住：宣传片、故事片、竖屏短视频靠的是画面本身。
+#: 数据汇报（data）和教程讲解（tutorial）本来就靠文字与图表，纯文字片是合理的。
+#: 注意竖屏短视频（social）的默认风格是 motion，所以不能按「图形风格」开豁免——
+#: 2026-12-18 那支纯文字的河南美食竖屏宣传片正是这个组合。
+_FOOTAGE_TEMPLATES = frozenset({"promo", "story", "social"})
+_FOOTAGE_STYLES = frozenset({"cinematic", "realistic", "documentary"})
+
+#: 同一轮里渲染连续失败到这个次数，工具直接熔断，不再让模型一次次重试。
+#: 2026-12-18 实测：素材路径解析有 bug 时，模型连调 6 次 create_video，其中一次
+#: still 渲染干等 300 秒才超时，整轮卡了 8 分钟。渲染失败多半不是改几个字就能好，
+#: 连续两次失败后就该停手，把错误如实告诉用户。
+MAX_RENDER_FAILURES = 2
+#: still（单帧 PNG）渲染的超时上限（秒）。单帧正常十几秒，超过这个数就是卡死了。
+_STILL_MAX_TIMEOUT_SEC = 120
+
+
+def _render_failure_count(ctx: ToolContext) -> int:
+    return int(getattr(ctx, "video_render_failures", 0) or 0)
+
+
+def _note_render_failure(ctx: ToolContext) -> int:
+    count = _render_failure_count(ctx) + 1
+    setattr(ctx, "video_render_failures", count)
+    return count
+
+
+def _note_render_success(ctx: ToolContext) -> None:
+    if _render_failure_count(ctx):
+        setattr(ctx, "video_render_failures", 0)
+
+
+def _circuit_open_result(ctx: ToolContext) -> dict[str, Any] | None:
+    """连续渲染失败已达上限：返回熔断结果，否则 None。"""
+    count = _render_failure_count(ctx)
+    if count < MAX_RENDER_FAILURES:
+        return None
+    return {
+        "ok": False,
+        "code": "render_circuit_open",
+        "error": (
+            f"本轮视频渲染已经连续失败 {count} 次，已停止继续尝试。"
+            "不要再调用任何视频渲染工具：把失败原因（上面工具返回的 error）原样告诉用户，"
+            "说明卡在哪一步、需要用户怎么配合（换素材 / 改需求），然后结束本轮。"
+        ),
+        "_summary": f"视频渲染连续失败 {count} 次，已熔断，停止重试",
+    }
+
+
+def _expects_footage(template: str, spec: dict[str, Any]) -> bool:
+    """这支片子是不是「必须有真实画面素材」的类型。"""
+    name = str(spec.get("template") or template or "").strip().lower()
+    if name in _FOOTAGE_TEMPLATES:
+        return True
+    return str(spec.get("style") or "").strip().lower() in _FOOTAGE_STYLES
+
+
 def _parse_files(raw: Any) -> list[dict[str, Any]]:
     """files 允许两种写法：JSON 字符串或已经解析好的列表。"""
     from ...services.media_render import RenderError
+
 
     if raw is None:
         return []
@@ -421,7 +478,15 @@ def render_video(
 
     try:
         frame_n = _strict_int_arg(frame, default=0, minimum=0, maximum=1_000_000, field="frame")
-        timeout_n = _strict_int_arg(timeout_sec, default=300, minimum=10, maximum=1800, field="timeout_sec")
+        timeout_n = _strict_int_arg(
+            timeout_sec,
+            default=90 if still else 300,
+            minimum=10,
+            maximum=1800,
+            field="timeout_sec",
+        )
+        if still:
+            timeout_n = min(timeout_n, _STILL_MAX_TIMEOUT_SEC)
         width_n = _strict_int_arg(width, default=0, minimum=0, maximum=10000, field="width")
         height_n = _strict_int_arg(height, default=0, minimum=0, maximum=10000, field="height")
         fps_n = _strict_int_arg(fps, default=0, minimum=0, maximum=240, field="fps")
@@ -557,16 +622,23 @@ def render_video(
     "**style 视觉风格必填方向**（不写会触发追问）：cinematic 电影感 / realistic 写实实拍 / documentary 纪实 / "
     "pixel 像素复古 / ancient 古风国韵 / comic 漫画波普 / anime 日系动画 / watercolor 水彩手绘 / vintage 复古胶片 / "
     "cyberpunk 赛博朋克 / minimal 极简现代 / motion 动态图形 / children 儿童绘本动画；也可写中文如「电影感」「像素」「古风」「漫画」「赛博朋克」。"
+    "**edit_style 剪辑风格**（可选，建议按内容选）：cinematic_verite 人文纪实 / beat_pulse 节拍卡点 / travel_flash 旅拍闪白与画框分屏 / "
+    "street_grade 街头漫游调色 / creative_portal 创意蒙版转场 / tutorial_voice 教程口播；不写时按片型保守推断。"
     "scenes 每项一个镜头，支持 type：cover（封面，title/subtitle/asset）、point（要点，title/bullets）、"
     "stat（大数字，stat/title/label）、chart（数据条/环形图，title/items:[{label,value}]/chart_type）、"
     "image（全屏图片+图注，asset/title/caption）、video（全屏视频，asset/title）、"
     "compare（左右对比，title/left:{title,items}/right:{title,items}）、"
     "timeline（时间线/步骤，title/items:[{time,title,desc}]）、quote（引用，quote/author）、"
     "montage（快剪蒙太奇：title/clips:[{asset,title,caption,transition}]，最多 6 段，可配图/视频或纯文字卡）、"
-    "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle）。"
-    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/handheld 手持/orbit 环绕/static 固定）、"
+    "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle；**不要默认加**，写了就要写这支片子自己的落版文案，不写「完 / 谢谢观看」）。"
+    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/handheld 手持/orbit 环绕/static 固定；pulse 卡点缩放只用于快剪）、"
     "shot 景别（wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro）和 transition 转场（fade/zoom/slide-*/whip-*/wipe-*/iris/cut/"
     "flip 翻转/spin 旋转/zoom-blur 模糊穿越/glitch 故障/blinds 百叶窗/flash 闪白/diagonal 对角擦除/push-left|right|up|down 整屏推挤）。"
+    "**导演统筹（很重要）**：技巧服务内容而不是炫技；默认以硬切/淡入/轻推/轻滑为主，复杂转场全片只留 1 个记忆点（表现型风格最多 2 个）且不相邻，文字/图表/信息页保持固定镜头，强运镜全片 1–2 次；过量技巧会被导演校验自动收敛并在返回的 director_note 说明。"
+    "**节奏快慢并进**：按内容分配镜头时长而不是平均切或全程快切；封面/图片≥2s、双屏/要点≥2.4s、片尾≥1.6s、快剪每段≥1.2s；总时长不够时减少镜头，别把每镜压到 1 秒多；过短镜头会被节奏校验自动托底并在 pacing_note 说明。"
+    "声音也是叙事的一部分：用户没指定旁白/配乐时在确认阶段一并问清楚，再决定 media.synthesize_voice / media.dub_video / audio 方案；"
+    "模板配乐自带 0.6s 淡入/1s 淡出。"
+    "**音乐卡点**：音乐驱动的快剪写 spec.beat_sync=true 并在 spec.audio/assets 给音频（可显式给 spec.bpm）；引擎会识别约 BPM 并把快剪每段对齐整数拍且≥1.2s，结果写入 beat_sync/beat_sync_note；识别不稳就保持原时长，不强行乱切。"
     "theme 可选 16 套：商务蓝/极简/深色/党政红/学术/极光/海盐/松林/暮霞/莓紫/暖砂/暗夜/赤金/国风/像素/霓虹；"
     "aspect 可选 16:9 / 9:16 / 1:1，不填跟模板默认。"
     "**默认确认**：template、style、aspect 任一未明确给出时会返回 `needs_confirmation`（不渲染、不扣时长），"
@@ -574,8 +646,17 @@ def render_video(
     "若用户前面已经明确说了片型/风格/画幅，直接把这些值补进 template/spec 重试，不要重复问。不得未经用户同意静默默认。"
     "asset 直接写当前会话上传的图片/视频文件名（或 artifact_id），或通过 assets 参数把别名映射到会话素材："
     "assets={\"封面图\":\"上传文件名\"}；模板会把素材复制进渲染工程并用静态图/实拍视频呈现。"
+    "**会话里没有素材时不要做纯文字片**：先问用户有没有素材；用户没有或说「你找」时，用 web.search 找可直链的公开图片，"
+    "再用 media.fetch_asset 下载成会话素材，把返回的 name 写进 assets / 分镜 asset。"
+    "**分镜里一个画面素材都没有、而片型是宣传片 / 故事片 / 竖屏短视频（或风格是写实 / 纪实 / 电影感）时，本工具会直接拒绝渲染**"
+    "（返回 no_media），因为那必然是一支纯文字片——这时回去找素材，不要改成纯文字分镜硬凑。"
+    "**同名成片不会重复渲染**：会话里已经有同名 mp4 时直接复用并返回 reused=true；确实要重做一版才传 overwrite=true。"
+    "**不要自动加片尾**：分镜里没写 outro 就不会多出片尾卡，收尾方式由内容决定。"
     "可传 audio 或 assets 里的音频名作为背景音乐（可选，音量已压低）。"
-    "先传 still=true + frame 指定帧号可秒出 PNG 预览，确认画面后再整片渲染。",
+    "先传 still=true + frame 指定帧号可秒出 PNG 预览，确认画面后再整片渲染；"
+    "still 单帧超时上限 120 秒（默认 90 秒）。"
+    "**同一轮连续 2 次渲染失败后本工具会熔断**：再调直接返回 render_circuit_open，"
+    "这时不要再试，把失败原因如实告诉用户并问下一步怎么处理。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
 )
@@ -589,14 +670,20 @@ def create_video(
     frame: int = 0,
     timeout_sec: int = 300,
     allow_defaults: bool = False,
+    overwrite: bool = False,
 ) -> dict[str, Any]:
     from ...services.media_render import RenderError, content_type_for, render_composition, runtime_ready
+    from ...services.video_editing import apply_beat_sync, beat_sync_summary, editing_summary
     from ...services.video_templates import (
         VideoTemplateError,
         build_template_project,
+        director_summary,
+        pacing_summary,
         preflight_defaults,
+        render_template_files,
         template_catalog,
     )
+    from ...services.video_director import apply_pacing_guard
 
     ready, reason = runtime_ready()
     if not ready:
@@ -606,9 +693,21 @@ def create_video(
             "error": reason,
             "_summary": "视频渲染运行时还没装好",
         }
+    circuit = _circuit_open_result(ctx)
+    if circuit is not None:
+        return circuit
     try:
         frame_n = _strict_int_arg(frame, default=0, minimum=0, maximum=1_000_000, field="frame")
-        timeout_n = _strict_int_arg(timeout_sec, default=300, minimum=10, maximum=1800, field="timeout_sec")
+        timeout_n = _strict_int_arg(
+            timeout_sec,
+            default=90 if still else 300,
+            minimum=10,
+            maximum=1800,
+            field="timeout_sec",
+        )
+        # 单帧 PNG 正常十几秒就出图；给 300 秒只会让卡死的渲染把整轮拖死。
+        if still:
+            timeout_n = min(timeout_n, _STILL_MAX_TIMEOUT_SEC)
     except ValueError as exc:
         return {
             "ok": False,
@@ -657,6 +756,44 @@ def create_video(
         return {"ok": False, "code": "render_failed", "error": str(exc), "_summary": "视频准备失败"}
 
     normalized = project["spec"]
+    # 素材解析已经把分镜里的别名 / artifact_id 改写成工程内文件名（如「ht1」→ ht1.jpg），
+    # Root.tsx 必须用改写后的 spec 重新生成。之前这里的 files 还是改写前渲染的，
+    # 分镜里仍写着别名，Remotion 去请求 assets/ht1 → 404（2026-12-18 实测带素材必失败）。
+    project["files"] = render_template_files(normalized)
+    # 成片里一个画面素材都没有，却要做「需要真实画面」的片子：直接拒绝。
+    #
+    # 2026-12-18 用户原话：「河南美食宣传片完全压根就没法看，纯文字且各个部分安排的
+    # 不合理」。提示词早就写了「没有素材不要做纯文字片」，但那只是软约束——模型在
+    # 拿不到素材时会退而求其次做纯文字片，然后回复「做好了」。这里补成硬约束：
+    # 宣传片 / 故事片 / 竖屏短视频这类片型没有画面素材就不渲染，让模型回去问用户
+    # 或去联网找素材。数据汇报、教程讲解这类本来就靠文字和图表的片型不受影响。
+    if not render_assets and _expects_footage(template, normalized):
+        return {
+            "ok": False,
+            "code": "no_media",
+            "error": (
+                "这支片子的分镜里没有任何图片 / 视频素材，渲染出来会是纯文字片。"
+                "宣传片、故事片、竖屏短视频这类片子必须有真实画面：先问用户有没有素材；"
+                "用户没有或说「你找」时，用 web.search 找可直链的公开图片，再用 "
+                "media.fetch_asset 下载成会话素材，把返回的 name 写进 assets / 分镜 asset。"
+                "如果用户明确说了「纯文字 / 图表片就行」，把 template 换成 data 或 tutorial 再调本工具。"
+            ),
+            "_summary": "成片没有画面素材，拒绝渲染成纯文字片",
+        }
+    # 音乐卡点：要等素材解析拿到音频真实路径后再做 BPM 识别与快剪拍点对齐。
+    # 只有显式要求 beat_sync 或给了 bpm 才执行，普通带配乐视频不改变原时长。
+    audio_source = ""
+    if normalized.get("audio"):
+        wanted = f"assets/{normalized['audio']}"
+        for entry in render_assets:
+            if str(entry.get("path") or "") == wanted:
+                audio_source = str(entry.get("source") or "")
+                break
+    if normalized.get("beat_sync") is not None or normalized.get("bpm") is not None:
+        beat_sync = apply_beat_sync(normalized, audio_source or None)
+        if beat_sync.get("aligned"):
+            apply_pacing_guard(normalized)
+            project["files"] = render_template_files(normalized)
     suffix = ".png" if still else ".mp4"
     template_label = ""
     try:
@@ -668,6 +805,33 @@ def create_video(
     name = _safe_name(output_name, f"{normalized['title'][:24] or '成片'}{suffix}")
     if not name.lower().endswith(suffix):
         name = f"{Path(name).stem}{suffix}"
+    # 会话里已经有同名成片就别再渲染一遍：2026-12-18 的验收里，模型为了「再核一遍」
+    # 把同一支片子重做了三次（13.2 / 13.0 / 12.1 MB），白烧了 20 多万 token。
+    # 产物文件名会自动加 (2) 之类的后缀，所以按「主干名 + 括号序号」匹配。
+    if not overwrite and not still:
+        stem = Path(name).stem
+        try:
+            existing = ctx.artifacts.list(thread_id=ctx.thread_id, type="video", limit=200)
+        except Exception:  # noqa: BLE001 - 查不到就当没有，别因为这个拦住正常渲染
+            existing = []
+        for item in existing:
+            item_stem = Path(str(item.filename)).stem
+            if item_stem == stem or item_stem.startswith(f"{stem}("):
+                ctx.register_artifact(item)
+                return {
+                    "ok": True,
+                    "reused": True,
+                    "artifact_id": item.id,
+                    "filename": item.filename,
+                    "path": item.path,
+                    "template": normalized["template"],
+                    "title": normalized["title"],
+                    "note": (
+                        "会话里已经有同名成片，直接复用，没有重新渲染。"
+                        "确实要重做一版就传 overwrite=true（会多出一个 (2) 的新文件）。"
+                    ),
+                    "_summary": f"已有同名成片 {item.filename}，未重复渲染（要重做请传 overwrite=true）",
+                }
     target = ctx.storage.new_artifact_path(name)
     try:
         result = render_composition(
@@ -683,20 +847,27 @@ def create_video(
         )
     except RenderError as exc:
         _cleanup_failed_output(target)
+        failures = _note_render_failure(ctx)
         return {
             "ok": False,
             "code": "render_failed",
             "error": str(exc),
+            "consecutive_failures": failures,
+            "stop_retrying": failures >= MAX_RENDER_FAILURES,
             "_summary": f"渲染没成功：{str(exc)[:120]}",
         }
     except Exception as exc:  # noqa: BLE001
         _cleanup_failed_output(target)
+        failures = _note_render_failure(ctx)
         return {
             "ok": False,
             "code": "render_failed",
             "error": f"{type(exc).__name__}: {exc}",
+            "consecutive_failures": failures,
+            "stop_retrying": failures >= MAX_RENDER_FAILURES,
             "_summary": f"渲染没成功：{str(exc)[:120]}",
         }
+    _note_render_success(ctx)
 
     from .media import _save_artifact
 
@@ -717,12 +888,20 @@ def create_video(
                 "engine": "remotion_template",
                 "asset_manifest": manifest,
                 "palette": normalized["palette"].get("accent", ""),
+                "director": normalized.get("director") or {},
+                "pacing": normalized.get("pacing") or {},
+                "editing": normalized.get("editing") or {},
+                "beat_sync": normalized.get("beat_sync") or {},
             },
         )
     except Exception as exc:  # noqa: BLE001
         _cleanup_failed_output(target)
         return {"ok": False, "code": "render_failed", "error": f"登记产物失败：{exc}", "_summary": "视频产物登记失败"}
     style_label = str(normalized.get("style_name") or normalized.get("style") or "")
+    director_note = director_summary(normalized)
+    pacing_note = pacing_summary(normalized)
+    edit_note = editing_summary(normalized)
+    beat_note = beat_sync_summary(normalized)
     if still:
         summary = f"已按「{template_label} · {style_label}」风格渲染静帧 {result.output_path.name}"
     else:
@@ -730,6 +909,14 @@ def create_video(
             f"已按「{template_label} · {style_label}」风格生成 {result.duration_sec:.1f} 秒视频 {result.output_path.name}"
             f"（{result.width}×{result.height}，{len(normalized['scenes'])} 个镜头）"
         )
+    if director_note:
+        summary = f"{summary}；{director_note}"
+    if pacing_note:
+        summary = f"{summary}；{pacing_note}"
+    if edit_note:
+        summary = f"{summary}；{edit_note}"
+    if beat_note:
+        summary = f"{summary}；{beat_note}"
     return {
         "ok": True,
         "artifact_id": artifact.id,
@@ -746,6 +933,14 @@ def create_video(
         "scene_count": len(normalized["scenes"]),
         "elapsed_ms": result.elapsed_ms,
         "assets": manifest,
+        "director": normalized.get("director") or {},
+        "director_note": director_note,
+        "pacing": normalized.get("pacing") or {},
+        "pacing_note": pacing_note,
+        "editing": normalized.get("editing") or {},
+        "editing_note": edit_note,
+        "beat_sync": normalized.get("beat_sync") or {},
+        "beat_sync_note": beat_note,
         "_summary": summary,
     }
 

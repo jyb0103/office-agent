@@ -226,11 +226,14 @@ def test_spec_normalizes_style_camera_shot_transition_and_scenes() -> None:
     assert normalized["style_tokens"]["paper"] > 0
     assert normalized["palette"]["accent"].upper() == "#9E2F24"
     assert normalized["width"] == 1080 and normalized["height"] == 1920
-    assert normalized["transition"] == "zoom-blur"
+    # R74 起顶层复杂转场只保留给全片一个高潮镜头，不再全片套用
+    assert "transition" not in normalized
     by_type = {scene["type"]: scene for scene in normalized["scenes"]}
     montage = by_type["montage"]
+    assert montage.get("transition") == "zoom-blur"
     assert montage["camera"] == "push-in" and montage["shot"] == "close-up"
-    assert len(montage["clips"]) == 2 and montage["clips"][1]["transition"] == "flash"
+    assert len(montage["clips"]) == 2 and "transition" not in montage["clips"][1]
+    assert normalized["director"]["adjusted"] is True
     split = by_type["split"]
     assert split["left"]["asset"] == "a.jpg" and split["right"]["asset"] == "b.jpg"
     assert split["divider"] == "VS"
@@ -241,8 +244,31 @@ def test_video_transition_aliases_include_complex_ones() -> None:
               "百叶窗": "blinds", "闪白": "flash", "对角擦除": "diagonal",
               "左推": "push-left", "右推": "push-right", "上推": "push-up", "下推": "push-down"}
     for zh, en in tokens.items():
-        spec = video_templates.normalize_spec("promo", {"style": "realistic", "aspect": "16:9", "transition": zh})
-        assert spec["transition"] == en, zh
+        # 必须给一个正文镜头：不再自动补片尾后，单镜头片子没有「高潮段落」可落点，
+        # 顶层复杂转场会被直接丢弃（这是对的——把花活套在唯一的封面上毫无意义）。
+        spec = video_templates.normalize_spec(
+            "promo",
+            {
+                "style": "realistic",
+                "aspect": "16:9",
+                "transition": zh,
+                "scenes": [{"type": "point", "title": "要点"}],
+            },
+        )
+        # 别名仍可识别：复杂顶层转场被导演统筹落到一个高潮镜头，而不是丢弃或全片套用
+        assert "transition" not in spec
+        assert spec["scenes"][-1].get("transition") == en, zh
+        assert any(en in item for item in spec["director"]["kept"]), zh
+
+
+def test_video_single_scene_drops_flashy_root_transition() -> None:
+    """只有一个封面镜头时，复杂顶层转场不硬塞给封面——没有高潮段落就不该有花活。"""
+    spec = video_templates.normalize_spec(
+        "promo", {"style": "realistic", "aspect": "16:9", "transition": "翻转"}
+    )
+    assert "transition" not in spec
+    assert [scene["type"] for scene in spec["scenes"]] == ["cover"]
+    assert "cover" not in {scene.get("transition") for scene in spec["scenes"]}
 
 
 # ---------------- media.create_video 默认确认门禁 ----------------
@@ -311,7 +337,15 @@ def test_create_video_gate_and_allow_defaults(monkeypatch, tmp_path: Path) -> No
     assert calls == []
 
     monkeypatch.setattr(video_tool, "_media_candidates", lambda *_a, **_k: ({}, []))
-    allowed = video_tool.create_video(
+    # 宣传片没有画面素材：新的 no_media 门禁直接拦下，不渲染。
+    refused = video_tool.create_video(
         ctx, template="promo", spec={"title": "门禁测试"}, output_name="gate_ok.mp4", allow_defaults=True
+    )
+    assert refused["ok"] is False and refused["code"] == "no_media"
+    assert calls == []
+
+    # 数据汇报片本来就靠文字与图表，没有素材照常渲染。
+    allowed = video_tool.create_video(
+        ctx, template="data", spec={"title": "门禁测试"}, output_name="gate_ok.mp4", allow_defaults=True
     )
     assert allowed.get("ok") is True and calls and saved, allowed

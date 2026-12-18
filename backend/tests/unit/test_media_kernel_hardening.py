@@ -227,8 +227,9 @@ def test_create_video_cleans_partial_output_on_failure(
 
     monkeypatch.setattr(media_render, "render_composition", fail_render)
     ctx = _fake_context(tmp_path)
+    # 用 data 片型：宣传片没有画面素材会被 no_media 门禁直接拦下，走不到渲染那一步。
     result = video_tool.create_video(
-        ctx, template="promo", spec={"title": "清理测试"}, output_name="broken.mp4", allow_defaults=True
+        ctx, template="data", spec={"title": "清理测试"}, output_name="broken.mp4", allow_defaults=True
     )
     assert result["ok"] is False and result["code"] == "render_failed"
     target = tmp_path / "out" / "broken.mp4"
@@ -240,10 +241,47 @@ def test_create_video_cleans_partial_output_on_failure(
 
     monkeypatch.setattr(media_render, "render_composition", crash_render)
     second = video_tool.create_video(
-        ctx, template="promo", spec={"title": "清理测试2"}, output_name="broken2.mp4", allow_defaults=True
+        ctx, template="data", spec={"title": "清理测试2"}, output_name="broken2.mp4", allow_defaults=True
     )
     assert second["ok"] is False and second["code"] == "render_failed"
     assert not (tmp_path / "out" / "broken2.mp4").exists()
+
+
+def test_create_video_refuses_text_only_footage_film(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """宣传片 / 故事片 / 竖屏短视频没有画面素材时不许渲染成纯文字片。
+
+    2026-12-18 用户原话：「河南美食宣传片完全压根就没法看，纯文字」。提示词里的
+    「没有素材不要做纯文字片」是软约束，模型拿不到素材时会退而求其次做纯文字片，
+    然后回复「做好了」——这里补成硬约束。
+    """
+    monkeypatch.setattr(media_render, "runtime_ready", lambda: (True, ""))
+    calls: list[Path] = []
+
+    def fake_render(_files: object, *, output_path: Path, **_kwargs: object) -> object:
+        calls.append(Path(output_path))
+        Path(output_path).write_bytes(b"mp4")
+        return SimpleNamespace(
+            output_path=Path(output_path),
+            width=1920,
+            height=1080,
+            fps=30,
+            duration_in_frames=450,
+            duration_sec=15.0,
+            elapsed_ms=12,
+        )
+
+    monkeypatch.setattr(media_render, "render_composition", fake_render)
+    ctx = _fake_context(tmp_path)
+    for template in ("promo", "story", "social"):
+        refused = video_tool.create_video(
+            ctx, template=template, spec={"title": "纯文字片"}, output_name=f"{template}.mp4",
+            allow_defaults=True,
+        )
+        assert refused["ok"] is False and refused["code"] == "no_media", template
+        assert "纯文字片" in refused["error"]
+    assert calls == []
 
 
 def test_media_candidates_support_tts_audio_and_reject_ambiguous_names(tmp_path: Path) -> None:
@@ -275,15 +313,21 @@ def test_media_candidates_support_tts_audio_and_reject_ambiguous_names(tmp_path:
     assert any(item["path"] == "assets/voice.wav" for item in render_assets)
 
 
-def test_video_templates_auto_outro_consistent_unless_disabled() -> None:
+def test_video_templates_no_auto_outro() -> None:
+    """2026-12-18 用户要求：不要每支片子都用同一个「片尾 / 完」环节收场。
+
+    分镜里没写 outro，就不该凭空多出一张固定片尾卡——流程一眼能猜到，
+    最后一帧也永远长一个样。只有显式写了 outro 才保留。
+    """
     for template in VIDEO_TEMPLATES:
         spec = normalize_spec(template, {"title": "标题", "scenes": [{"type": "point", "title": "要点"}]})
         types = [scene["type"] for scene in spec["scenes"]]
-        assert types[0] == "cover" and types[-1] == "outro", template
-    disabled = normalize_spec(
-        "story", {"title": "标题", "outro": False, "scenes": [{"type": "point", "title": "要点"}]}
+        assert types[0] == "cover" and "outro" not in types, template
+    explicit = normalize_spec(
+        "story", {"title": "标题", "scenes": [{"type": "point", "title": "要点"}, {"type": "outro", "title": "山里见"}]}
     )
-    assert disabled["scenes"][-1]["type"] == "point"
+    assert explicit["scenes"][-1]["type"] == "outro"
+    assert explicit["scenes"][-1]["title"] == "山里见"
 
 
 # ---------------- PPT：主题扩展、五图居中、归档关系与几何边界 ----------------

@@ -5,6 +5,9 @@
  * - 界面旧 → 重新 `npm run build` 再刷新；
  * - 后端进程旧 → 关掉启动窗口重启（重建前端没用）；
  * - 两边都旧 → 先重建再重启。
+ *
+ * 2026-12-18 起默认收起成一行（原来整块浮层会盖住正在读的回复），
+ * 原因与时间戳要点「详情」才展开——所以断言正文前先点一次。
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +21,10 @@ function stubFetch(payload: Record<string, unknown> = {}, ok = false) {
   );
 }
 
+function expand() {
+  fireEvent.click(screen.getByRole('button', { name: '详情' }));
+}
+
 describe('StaleBuildBanner', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -29,24 +36,33 @@ describe('StaleBuildBanner', () => {
     expect(screen.queryByTestId('stale-build-banner')).toBeNull();
   });
 
-  it('界面旧：说清两边 sha、让人重新构建，并能忽略', () => {
+  it('默认只占一行：标题在、正文收起，不盖住下面的内容', () => {
     stubFetch();
     render(<StaleBuildBanner />);
 
     act(() => {
-      emitStaleBuild({
-        frontend: 'aaa1111',
-        backend: 'bbb2222',
-        live: 'bbb2222',
-        kind: 'frontend',
-      });
+      emitStaleBuild({ frontend: 'aaa1111', backend: 'bbb2222', live: 'bbb2222', kind: 'frontend' });
     });
 
     const banner = screen.getByTestId('stale-build-banner');
     expect(banner).toHaveTextContent('旧版界面');
-    expect(banner).toHaveTextContent('aaa1111');
-    expect(banner).toHaveTextContent('bbb2222');
+    expect(banner).not.toHaveTextContent('npm run build');
+  });
+
+  it('界面旧：让人重新构建，并能忽略；不再展示 sha（sha 会被 amend 带着变，容易误报）', () => {
+    stubFetch();
+    render(<StaleBuildBanner />);
+
+    act(() => {
+      emitStaleBuild({ frontend: 'aaa1111', backend: 'bbb2222', live: 'bbb2222', kind: 'frontend' });
+    });
+    expand();
+
+    const banner = screen.getByTestId('stale-build-banner');
     expect(banner).toHaveTextContent('npm run build');
+    // 判定已经改成按源码内容指纹，文案里不该再出现 sha——那正是误报的来源。
+    expect(banner).not.toHaveTextContent('aaa1111');
+    expect(banner).not.toHaveTextContent('bbb2222');
 
     fireEvent.click(screen.getByRole('button', { name: '忽略旧构建提示' }));
     expect(screen.queryByTestId('stale-build-banner')).toBeNull();
@@ -57,21 +73,37 @@ describe('StaleBuildBanner', () => {
     render(<StaleBuildBanner />);
 
     act(() => {
-      emitStaleBuild({
-        frontend: '8195a64',
-        backend: '1daa671',
-        live: '8195a64',
-        kind: 'backend',
-      });
+      emitStaleBuild({ frontend: '8195a64', backend: '1daa671', live: '8195a64', kind: 'backend' });
     });
+    expand();
 
     const banner = screen.getByTestId('stale-build-banner');
     expect(banner).toHaveTextContent('服务端进程还是旧版本');
-    expect(banner).toHaveTextContent('1daa671');
-    expect(banner).toHaveTextContent('8195a64');
     expect(banner).toHaveTextContent('启动器');
     expect(banner).not.toHaveTextContent('npm run build');
+    expect(banner).not.toHaveTextContent('1daa671');
     expect(screen.getByRole('button', { name: '重新检查' })).toBeInTheDocument();
+  });
+
+  it('展开后把「构建几点、源码几点改的」摆出来（用户「我明明 build 过了」时靠这句说清）', () => {
+    stubFetch();
+    render(<StaleBuildBanner />);
+
+    act(() => {
+      emitStaleBuild({
+        frontend: 'aaa1111',
+        backend: 'bbb2222',
+        live: 'bbb2222',
+        kind: 'frontend',
+        builtAt: new Date(2026, 11, 18, 19, 9).getTime() / 1000,
+        srcAt: new Date(2026, 11, 18, 19, 12).getTime() / 1000,
+      });
+    });
+    expand();
+
+    const banner = screen.getByTestId('stale-build-banner');
+    expect(banner).toHaveTextContent('构建 19:09');
+    expect(banner).toHaveTextContent('源码最后改动 19:12');
   });
 
   it('后端旧时的「重新检查」：重启后对上了就自己收起来', async () => {
@@ -79,12 +111,7 @@ describe('StaleBuildBanner', () => {
     render(<StaleBuildBanner />);
 
     act(() => {
-      emitStaleBuild({
-        frontend: '8195a64',
-        backend: '1daa671',
-        live: '8195a64',
-        kind: 'backend',
-      });
+      emitStaleBuild({ frontend: '8195a64', backend: '1daa671', live: '8195a64', kind: 'backend' });
     });
 
     fireEvent.click(screen.getByRole('button', { name: '重新检查' }));
@@ -98,12 +125,7 @@ describe('StaleBuildBanner', () => {
 
     render(<StaleBuildBanner />);
     act(() => {
-      emitStaleBuild({
-        frontend: 'aaa1111',
-        backend: 'bbb2222',
-        live: 'bbb2222',
-        kind: 'frontend',
-      });
+      emitStaleBuild({ frontend: 'aaa1111', backend: 'bbb2222', live: 'bbb2222', kind: 'frontend' });
     });
     fireEvent.click(screen.getByRole('button', { name: '刷新' }));
     expect(reload).toHaveBeenCalled();

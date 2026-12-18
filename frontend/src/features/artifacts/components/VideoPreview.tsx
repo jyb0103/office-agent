@@ -79,18 +79,19 @@ export function VideoPreview({
   const hideTimer = useRef<number | null>(null);
 
   /**
-   * 舞台尺寸自己算，不交给 CSS。
+   * 舞台尺寸自己算，不交给 CSS：按片子比例在宿主可用区里求**内接矩形**（contain）。
    *
-   * `aspect-ratio` 那套试过了：舞台是 flex 项，`min-height:auto` 会把它撑到
-   * 708px，`max-height:656px` 直接被忽略（实测 computed 是 656、盒子却是 708）。
-   * 所以这里用 ResizeObserver 量出宿主给的真实可用区，再按片子比例算出像素宽高——
-   * 16:9 的片子在 970×743 的可用区里就是 970×546，盒子与画面严丝合缝，没有黑边；
-   * 9:16 的片子则是 400×711，两侧露出弹窗底色而不是两大条黑柱。
+   * 2026-12-18 用户反馈：竖版 9:16 视频在放大预览里被 `object-fit: cover` 裁得只剩中间
+   * 一条，人物脸部都截断了；窗口一放大更严重。所以这里改回按真实比例内接：
+   * - 宽高永远按 `videoWidth / videoHeight` 等比算，绝不拉伸、绝不裁切；
+   * - 宿主尺寸变化由 ResizeObserver 跟随（拖窗口 / 拖右栏 / 弹窗改尺寸都自适应）；
+   * - 进了全屏（shell.requestFullscreen）后宿主的尺寸不再变化，改用 window 尺寸算，
+   *   此时 shell 铺满屏幕、<video> 居中按内接矩形显示。
    */
-  // 片子比例仍然记着：舞台已经不按它算尺寸（改为铺满 + cover 裁切），
-  // 但 onLoadedMetadata 还是要读一次，用来在控制台/调试时确认片子真实比例。
-  const [, setRatio] = useState(16 / 9);
+  const [ratio, setRatio] = useState(16 / 9);
   const [avail, setAvail] = useState({ w: 0, h: 0 });
+  const [viewport, setViewport] = useState({ w: 0, h: 0 });
+  const [isFull, setIsFull] = useState(false);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -107,18 +108,23 @@ export function VideoPreview({
     return () => observer.disconnect();
   }, []);
 
-  const fits = avail.w > 4 && avail.h > 4;
-  /**
-   * 舞台铺满宿主，不再按片子比例缩进盒子。
-   *
-   * 以前这里按 `avail.w / avail.h > ratio` 算内接矩形，追求「画面与盒子严丝合缝、
-   * 零黑边」——结果是盒子盖不满预览区：横版在小窗口里上下各留一条、在大窗口里
-   * 左右各留一条，用户看到的就是「视频没铺满、四周一圈底色」（2026-12-12 两次反馈）。
-   *
-   * 现在盒子直接等于可用区，多出来的部分由 `<video>` 的 `object-fit: cover` 裁掉。
-   * 代价是画面边缘会被裁（横版小窗约裁上下两成），换来的是任何窗口尺寸都铺满。
-   */
-  const box = fits ? { width: avail.w, height: avail.h } : null;
+  useEffect(() => {
+    const update = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
+
+  const space = isFull ? viewport : avail;
+  const fits = space.w > 4 && space.h > 4;
+  const box = fits
+    ? space.w / space.h > ratio
+      ? { width: Math.max(1, Math.floor(space.h * ratio)), height: Math.floor(space.h) }
+      : { width: Math.floor(space.w), height: Math.max(1, Math.floor(space.w / ratio)) }
+    : null;
+  /** 非全屏：shell 就是视频盒子（严丝合缝，没有黑边）；全屏：shell 铺满屏幕，盒子给 <video>。 */
+  const shellBox = isFull ? null : box;
+  const videoBox = isFull ? box : null;
 
   const [playing, setPlaying] = useState(false);
   const [current, setCurrent] = useState(0);
@@ -130,7 +136,6 @@ export function VideoPreview({
   const [rate, setRate] = useState(1);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
-  const [isFull, setIsFull] = useState(false);
 
   const wake = useCallback(() => {
     setAwake(true);
@@ -277,9 +282,9 @@ export function VideoPreview({
           if (hideTimer.current !== null) window.clearTimeout(hideTimer.current);
           if (videoRef.current && !videoRef.current.paused) setAwake(false);
         }}
-        style={box ?? undefined}
+        style={shellBox ?? undefined}
         className={`group relative flex items-center justify-center overflow-hidden bg-black ${
-          box ? '' : 'h-full w-full'
+          shellBox ? '' : 'h-full w-full'
         }`}
       >
       <video
@@ -289,7 +294,10 @@ export function VideoPreview({
         preload="metadata"
         tabIndex={0}
         aria-label={`${label} 视频预览`}
-        className="h-full w-full cursor-pointer object-cover outline-none"
+        style={videoBox ?? undefined}
+        className={`cursor-pointer bg-black object-contain outline-none ${
+          videoBox ? '' : 'h-full w-full'
+        }`}
         onClick={toggle}
         onKeyDown={(event) => {
           const key = event.key.toLowerCase();

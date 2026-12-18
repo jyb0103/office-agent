@@ -460,6 +460,7 @@ export function WorkbenchPage() {
                 status={state.status}
                 artifacts={state.artifacts}
                 currentRunId={state.runId}
+                runError={state.runError}
                 onAddArtifact={addArtifactToChat}
                 threadTitle={state.threadTitle}
                 emptyState={

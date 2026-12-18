@@ -1,0 +1,33 @@
+{
+  "name": "周口师范学院",
+  "english": "ZHOUKOU NORMAL UNIVERSITY",
+  "aliases": ["周口师范学院", "周口师范", "周师", "ZKNU", "Zhoukou Normal University"],
+  "accent_rgb": [23, 138, 76],
+  "logo": "logo.png",
+  "photos": [
+    {
+      "file": "campus_library.jpg",
+      "caption": "图书馆",
+      "source": "https://lib.zknu.edu.cn/bgjj/list.htm",
+      "credit": "周口师范学院图书馆官网《本馆简介》"
+    },
+    {
+      "file": "campus_gate.jpg",
+      "caption": "南大门",
+      "source": "http://zs.zknu.edu.cn/3108/list.htm",
+      "credit": "周口师范学院招生就业处《魅力周师》"
+    },
+    {
+      "file": "campus_spring.jpg",
+      "caption": "春满周师",
+      "source": "https://www.zknu.edu.cn/",
+      "credit": "周口师范学院官网「校园映像」"
+    },
+    {
+      "file": "campus_hall.jpg",
+      "caption": "至善会堂",
+      "source": "https://www.zknu.edu.cn/",
+      "credit": "周口师范学院官网「校园映像」"
+    }
+  ]
+}

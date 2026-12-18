@@ -66,6 +66,27 @@ _CURRENT_METER: ContextVar[_MeterSlot | None] = ContextVar("oa_model_usage", def
 _CURRENT_ATTEMPTS: ContextVar[tuple[int, list[dict[str, Any]]] | None] = ContextVar(
     "oa_model_attempts", default=None
 )
+# 本次运行请求的模型推理强度（low / high / max）；由 RunService → 引擎 → 主循环
+# 和标题生成共用。None 表示未指定，供应商按自身默认，不往请求体塞字段。
+_CURRENT_REASONING_EFFORT: ContextVar[str | None] = ContextVar(
+    "oa_reasoning_effort", default=None
+)
+
+
+def normalize_reasoning_effort(value: str | None) -> str | None:
+    """把外部档位收成供应商可接受的值；空值/非法值返回 None（交给供应商默认）。"""
+    effort = (value or "").strip().lower()
+    if effort == "medium":
+        return "high"
+    return effort if effort in {"low", "high", "max"} else None
+
+
+def current_reasoning_effort() -> str | None:
+    return _CURRENT_REASONING_EFFORT.get()
+
+
+def bind_reasoning_effort(value: str | None) -> None:
+    _CURRENT_REASONING_EFFORT.set(normalize_reasoning_effort(value))
 
 
 @dataclass(frozen=True)
@@ -354,7 +375,7 @@ class ModelRouter:
         return DEFAULT_MODELS.get(provider, self.settings.model_name)
 
     # ---------- run 生命周期 ----------
-    def begin_run(self, preferred: str | None = None) -> UsageAccumulator:
+    def begin_run(self, preferred: str | None = None, *, reasoning_effort: str | None = None) -> UsageAccumulator:
         """开始一次运行：为本任务上下文换一只新的用量计，返回它（调用方一般直接用快照）。
 
         只影响当前任务（asyncio Task 会复制上下文），不同会话并发跑互不串账。
@@ -364,6 +385,7 @@ class ModelRouter:
         self._usage = meter  # 保留进程级引用，兼容「没有上下文」的脚本/测试调用
         self._attempts = []
         _CURRENT_ATTEMPTS.set((self._instance_key, self._attempts))
+        _CURRENT_REASONING_EFFORT.set(normalize_reasoning_effort(reasoning_effort))
         self._degraded = False
         if preferred:
             self._preferred = preferred
@@ -614,6 +636,7 @@ class ModelRouter:
                 tool_choice=tool_choice,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                reasoning_effort=current_reasoning_effort(),
             )
         finally:
             call_journal.reset(token)

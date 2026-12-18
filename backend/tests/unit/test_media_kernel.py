@@ -64,7 +64,8 @@ def test_video_spec_normalizes_scenes_and_palette() -> None:
     assert spec["template"] == "social"
     assert spec["width"] == 1080 and spec["height"] == 1920
     types = [scene["type"] for scene in spec["scenes"]]
-    assert types[0] == "cover" and types[-1] == "outro"
+    # 2026-12-18 起不再自动补片尾：分镜没写 outro 就停在最后一个内容镜头。
+    assert types[0] == "cover" and "outro" not in types
     assert "point" in types and "stat" in types and "chart" in types and "timeline" in types
     assert spec["palette"]["accent"].startswith("#")
     assert sum(scene["duration"] for scene in spec["scenes"]) >= 6
@@ -85,7 +86,7 @@ def test_video_spec_limits_and_errors() -> None:
         normalize_spec("promo", {"title": "x", "scenes": [{"type": "point", "title": "a", "duration": 15}] * 11})
     # 只给标题/要点时兜底为可播短片
     fallback = normalize_spec("promo", {"title": "一句话", "bullets": ["甲", "乙"]})
-    assert [scene["type"] for scene in fallback["scenes"]] == ["cover", "point", "outro"]
+    assert [scene["type"] for scene in fallback["scenes"]] == ["cover", "point"]
 
 
 def test_build_template_project_embeds_spec() -> None:
@@ -433,3 +434,13 @@ def test_media_prompt_packs_select_and_render() -> None:
     rendered = service.render("帮我做一个新产品发布宣传片PPT")
     assert len(rendered) <= prompt_packs.MAX_INJECT_CHARS + 120
     assert "用户明确要求优先" in rendered
+
+
+def test_video_prompt_pack_reflects_director_and_single_asset_rules() -> None:
+    """R74 反思落盘：导演统筹之外，单素材多镜头必须先衍生不同景别，不能全片原样复用同一张图。"""
+    packs = {pack.id: pack for pack in prompt_packs.load_packs()}
+    body = packs["video-production"].body
+    assert "先做导演，再选技巧" in body
+    assert "单素材多镜头" in body
+    assert "不原样重复同一张" in body
+    assert len(body) < 3600

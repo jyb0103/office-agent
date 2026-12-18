@@ -54,7 +54,7 @@ describe('ToastProvider', () => {
     expect(toast).toHaveTextContent('已复制会话标题');
   });
 
-  it('自动消失：3.2s 后不再展示', async () => {
+  it('自动消失：2s 后不再展示（超过两秒提示都要消失）', async () => {
     vi.useFakeTimers();
     try {
       setup();
@@ -62,7 +62,12 @@ describe('ToastProvider', () => {
       expect(screen.getByRole('status')).toBeInTheDocument();
 
       await act(async () => {
-        vi.advanceTimersByTime(3200);
+        vi.advanceTimersByTime(1999);
+      });
+      expect(screen.getByRole('status')).toBeInTheDocument();
+
+      await act(async () => {
+        vi.advanceTimersByTime(2);
       });
       expect(screen.queryByRole('status')).toBeNull();
     } finally {

@@ -9,6 +9,7 @@ import {
   SSE_MAX_RECONNECTS,
   SSE_RECONNECT_BASE_DELAY_MS,
 } from '../../../shared/config/runtime';
+import { readReasoningEffort } from '../../../shared/config/reasoning';
 import { ApiError, endpointUnavailableMessage, errorMessage } from '../../../shared/lib/api';
 import { onArtifactsChanged } from '../../../shared/lib/artifacts-signal';
 import { getLang } from '../../../shared/i18n';
@@ -47,7 +48,8 @@ import type { QueuedMessage, UploadItem, WorkbenchAction } from './types';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { SseFrame } from '../../runs';
 
-const NOTICE_TTL_MS = 5000;
+// 保存 / 删除 / 复制等短提示统一 2 秒后自动消失（2026-12-18 用户要求）。
+const NOTICE_TTL_MS = 2000;
 /** 批量删除单次请求上限（后端 `thread_ids` 的 max_length=200）。 */
 const BULK_DELETE_CHUNK = 200;
 
@@ -825,6 +827,7 @@ export function useWorkbench() {
             outputFormat,
             docStyle,
             locale: getLang(),
+            reasoningEffort: readReasoningEffort(),
             signal: controller.signal,
             ...(project ? { projectId: project.id, projectFiles: project.files } : {}),
             ...(approvalMode ? { approvalMode } : {}),

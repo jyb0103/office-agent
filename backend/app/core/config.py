@@ -146,6 +146,9 @@ class Settings(BaseSettings):
     artifact_dir: str = "./data/artifacts"
     trash_dir: str = "./data/trash"
     templates_file: str = "./data/templates.json"
+    # 用户改过的存储目录覆盖文件；留空 = <DATA_ROOT>/data/storage-overrides.json。
+    # 测试夹具会把它指到 tmp，否则单测会误读真实用户的目录覆盖（比如指向 E:\11111）。
+    storage_overrides_file: str = ""
     # 意见反馈：本机存档目录 + 开发者收件邮箱。
     # 邮箱留空 = 不拼 mailto，界面退化成「复制内容自己发」（还没配邮箱时的默认状态）。
     feedback_dir: str = "./data/feedback"
@@ -343,6 +346,16 @@ class Settings(BaseSettings):
     @property
     def storage_overrides_path(self) -> Path:
         """用户改过的存储目录：存这里，避免为了改一个路径去动 .env。"""
+        override = (self.storage_overrides_file or "").strip()
+        if override:
+            return Path(override).expanduser()
+        # 构造时显式指了 uploads / artifacts 目录（测试夹具、部署脚本）：以构造参数为准，
+        # 覆盖文件放在它旁边，绝不读取真实用户在设置页存下的 data/storage-overrides.json。
+        if "artifact_dir" in self.model_fields_set or "upload_dir" in self.model_fields_set:
+            base = Path(self.artifact_dir or self.upload_dir)
+            if not base.is_absolute():
+                base = DATA_ROOT / base
+            return base.parent / "storage-overrides.local.json"
         return self.resolve_data_path("./data/storage-overrides.json")
 
     def storage_overrides(self) -> dict[str, str]:

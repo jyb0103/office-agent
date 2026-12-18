@@ -46,6 +46,35 @@ _VIDEO_CONTENT_TYPES = {
     ".avi": "video/x-msvideo",
 }
 
+#: 文件名里带这些词的抽帧结果，是模型自己用来「核对画面」的检查帧，不是给用户的产物。
+#:
+#: 2026-12-18 的真实事故：模型为了确认片尾抽了 5 张帧，全部登记成用户可见产物，
+#: 最后预算耗尽时还回复「做好了，《_probe_c_2s_frame.png》已经放进产物仓库」——
+#: 用户收到的是一张调试帧。检查帧一律不登记、不交付，最终回复里也不许提。
+_DEBUG_NAME_MARKS = (
+    "probe",
+    "debug",
+    "check",
+    "verify",
+    "inspect",
+    "tmp",
+    "temp",
+    "检查",
+    "核对",
+    "调试",
+    "验证用",
+)
+
+
+def _is_debug_frame(name: str) -> bool:
+    """这个抽帧结果是不是模型自用的检查帧（不是给用户的产物）。"""
+    stem = Path(name).stem.strip().lower()
+    if not stem:
+        return False
+    if stem.startswith("_"):
+        return True
+    return any(mark in stem for mark in _DEBUG_NAME_MARKS)
+
 
 def _resolve_upload(ctx: ToolContext, source: str, *, kinds: set[str]) -> UploadInfo:
     """按文件名或 artifact_id 找当前会话的图片/视频；空 source 取第一个。
@@ -1201,7 +1230,10 @@ def auto_edit_video(
     "按用户的要求处理当前会话里的视频，产出新的 MP4（或抽一帧 PNG）。"
     "start / end 为秒（end=0 表示到结尾）；scale_width 等比缩放；crop='left,top,right,bottom' 百分比；"
     "rotate 角度；grayscale=true；brightness 倍数（1.1 表示提亮 10%）；mute=true 去音轨；"
-    "extract_frame_at 大于 0 时只抽该秒的一帧成 PNG，不生成视频。",
+    "extract_frame_at 大于 0 时只抽该秒的一帧成 PNG，不生成视频。"
+    "**不要为了「核对画面」去抽帧**：工具结果不会把图片交给你看，抽出来你也核对不了，"
+    "只会往产物仓库里塞调试图；output_name 带 _ 前缀或 probe / debug / check / 检查 这类词时本工具直接拒绝。"
+    "核对成片用 media.inspect；用户明确要某一帧的画面时，把 output_name 写成正式名字再抽。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
 )
@@ -1234,9 +1266,24 @@ def edit_video(
     actions: list[str] = []
 
     if extract_frame_at and extract_frame_at > 0:
-        target = ctx.storage.new_artifact_path(
-            f"{Path(output_name).stem if output_name else source_path.stem}_frame.png"
-        )
+        frame_name = f"{Path(output_name).stem if output_name else source_path.stem}_frame.png"
+        if _is_debug_frame(frame_name):
+            # 检查帧不落盘、不登记：抽了模型自己也看不到（工具结果不会把图片交给模型），
+            # 只会往产物仓库里塞一堆用户用不上的调试图。
+            return {
+                "ok": False,
+                "code": "debug_frame_refused",
+                "error": (
+                    "这个名字看着像自用的检查帧（_ 开头 / probe / debug / check / 检查…），"
+                    "没有抽帧：工具结果不会把图片交给你看，抽出来你也核对不了，"
+                    "只会往产物仓库里塞用户用不上的调试图。"
+                    "要核对成片请用 media.inspect（返回尺寸、亮度、时长、是否有音轨、OCR）；"
+                    "片尾和时长看 media.create_video 返回的 duration_sec 与 scenes 就行。"
+                    "如果用户就是要这一帧的画面，把 output_name 改成正式名字（例如「第3秒画面」）再调。"
+                ),
+                "_summary": "自用检查帧不抽帧，也不登记产物",
+            }
+        target = ctx.storage.new_artifact_path(frame_name)
         command = [
             ffmpeg, "-y", "-ss", f"{float(extract_frame_at):.3f}", "-i", str(source_path),
             "-frames:v", "1", "-q:v", "2", str(target),

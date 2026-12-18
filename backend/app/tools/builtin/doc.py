@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, NotRequired, TypedDict
@@ -2183,8 +2184,11 @@ def _pptx_pages_from_markdown(
             table_pages(f"{sec_title}（数据表）", tables)
         add_toc(sec_title)
 
-    # 内容小节够多时自动加一页目录（最多列 8 条，再多就不适合放目录了）
-    if 5 <= len(toc_items) <= 8:
+    # 内容小节够多时自动加一页目录（最多列 8 条，再多就不适合放目录了）。
+    # 模型自己已经写过目录页就不再补：2026-12-18 验收里第 2、3 页都叫「目录」，
+    # 一页是模型写的、一页是这里自动插的，条目一长一短，用户一眼就看出是重复。
+    has_explicit_toc = any(page.get("layout") == "toc" for page in pages)
+    if not has_explicit_toc and 5 <= len(toc_items) <= 8:
         pages.insert(1, {"layout": "toc", "title": "目录", "items": toc_items})
     if len(pages) == 1:
         pages.append({"title": "正文", "bullets": []})
@@ -2304,6 +2308,12 @@ def _resolve_pptx_figures(
     return resolved
 
 
+def _ppt_online_enabled() -> bool:
+    """在线真实模板总开关：OFFICE_AGENT_PPT_ONLINE=0 时只用内置兜底（单测默认关闭，避免联网）。"""
+    raw = str(os.environ.get("OFFICE_AGENT_PPT_ONLINE", "1")).strip().lower()
+    return raw not in ("0", "false", "off", "no")
+
+
 def render_pptx(
     title: str,
     sections: list[DocSection],
@@ -2314,12 +2324,18 @@ def render_pptx(
     theme: str = "",
     figures: list[dict[str, Any]] | None = None,
     animate: bool = True,
-) -> None:
-    """pptx 产物：按 body 的每一节选版式（要点 / 卡片 / 数据 / 两栏 / 表格 / 图表 / 图文…）。
+    family: str = "",
+    template_query: str = "",
+    allow_online_templates: bool = False,
+    online_only: bool = False,
+    template_cache_dir: Path | None = None,
+    template_timeout: float = 24.0,
+) -> dict[str, Any] | None:
+    """pptx 产物：优先按用户实际目的找网络免费整套模板排版；失败时才回退内置版式引擎。
 
-    标题尾部的 `{cards}` / `{chart=line}` / `{image}` 是模型自己决定这一页怎么排；
-    没写就按内容形态推断。正文里的图片块会映射到素材图，未显式出现的素材图
-    在收尾页前自动补图文页；每页自动生成演讲备注与淡入切换。
+    `template_query` 是这份 PPT 的用途关键词（新能源 / 电商 / 答辩 / 科技…），在线模板按它检索。
+    `allow_online_templates` 默认关闭（直接调用的单测不联网）；generate_report 在线上链路里打开。
+    在线模板成功时返回模板来源信息；否则返回 None（内置引擎 `family` 版式家族只是兜底）。
     """
     from ...services import pptx_utils
 
@@ -2356,9 +2372,31 @@ def render_pptx(
                 )
     if not animate:
         pages = [{**page, "animate": False} for page in pages]
-    pptx_utils.write_deck(path, pages, title=title, theme=theme, figures=figures or [])
+    if allow_online_templates:
+        try:
+            from ...services.ppt_templates import render_with_online_template
+
+            cache_dir = template_cache_dir or Path("./data/ppt-templates")
+            online_meta = render_with_online_template(
+                pages,
+                path,
+                title=title,
+                template_query=template_query,
+                body=body,
+                subtitle=subtitle,
+                cache_dir=cache_dir,
+                timeout=template_timeout,
+            )
+        except Exception:  # noqa: BLE001
+            online_meta = None
+        if online_meta is not None and path.exists() and path.stat().st_size > 0:
+            return online_meta
+        if online_only:
+            return None
+    pptx_utils.write_deck(path, pages, title=title, theme=theme, family=family, figures=figures or [])
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PPTX 保存失败")
+    return None
 
 
 def _pdf_blocks_from_markdown(body: str) -> list[dict[str, Any]]:
@@ -2547,7 +2585,8 @@ def _markdown_from_material(text: str, *, title: str = "") -> str:
     "需要对比时列名用「目标/预算/计划」+「实际/完成」成对出现，引擎会自动加「差异」「完成率」公式列；"
     "有「单价」+「数量」会自动生成「金额」公式列；有「开始日期」+「结束日期」会自动生成「工期(天)」；"
     "金额/完成率/合计/平均用公式，汇总行自动加；状态/优先级列自动加下拉可选值；多张表时「概览」页"
-    "会自动加跨表计数/求和与跳转链接。列名要简洁专业、数据类型统一，不要合并单元格、不要在单元格里写说明长句。"
+    "会自动加跨表计数/求和与跳转链接；表名含「占比/分布/构成/排名」会自动在表格右侧配占比条形图，"
+    "表名含「趋势/走势」或名为「月度汇总」会自动配折线图（明细表不加图）。列名要简洁专业、数据类型统一，不要合并单元格、不要在单元格里写说明长句。"
     "**PPT（pptx）**：目标是可以直接拿去讲的演示稿，文字是重点：每页标题必须写成一句有信息量的结论"
     "（如「转化率提升 6.2 个百分点，带动周活增长」而不是「本周进展」）；标题下可紧接 1 段不超过 60 字的"
     "结论副题/引导语（会自动放到标题下方）；要点每条写成「**判断/动作**：数据/原因/影响/责任人」两层结构，"
@@ -2565,12 +2604,16 @@ def _markdown_from_material(text: str, *, title: str = "") -> str:
     "`{quote}`（引用）、`{statement}`（一句结论）、`{section}`（分章过渡）、`{closing}`（结尾致谢）。"
     "封面、目录自动生成，每个内容页自动配演讲备注、常规常用入场动画（文字/图片淡入、按阅读顺序轻量错峰）与按版式切换的页切换效果。"
     "版式只是可选工具，不要为套版式硬造内容：连续要点自动在 editorial/split 等变体间交替，只有数字/步骤/对照/案例图能自然表达关系时才选对应版式。"
-    "**theme 配色**（仅 PPT 使用；Excel 固定白底黑字）：商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
-    "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金 / 国风 / 像素 / 霓虹。"
-    "**默认不是替用户做主**：先从用户提示词、标题和内容里判断最贴合的主题（古风/传统→国风，游戏/像素→像素，赛博/电音→霓虹，"
-    "党建→党政红，学术答辩→学术，科技发布→深色/霓虹，品牌创意→莓紫，总结汇报→暖砂等），能判断就直接传 theme；"
-    "内容太抽象、判断不了方向时，调用后内核会返回 `needs_confirmation`（不生成文件），此时必须把 options 简明转问用户，"
-    "用户选定后传对应 theme；只有用户明确说“按默认/你定”时，才传 `allow_defaults=true` 采用默认商务蓝。不得未经同意静默采用默认配色。"
+    "**真模板优先（PPT 最重要）**：内核会按 template_query 代表的目的/行业，到网络上免费PPT模板站检索并下载**整套真实 .pptx 模板**"
+    "（真实封面、目录、章节、内容图形、结尾页，不是代码自造的固定模板），再把本次内容填进模板槽位；所以不同用途的 PPT（新能源、电商、答辩…）会长得完全不一样。"
+    "**template_query 必传（仅 PPT）**：写 1–3 个最能代表用户实际用途/行业/场景的短词，空格分隔、越准越好，"
+    "如「新能源 风电」「电商 直播带货」「毕业答辩」「科技 互联网」「党建工作汇报」「国风 传统文化」；"
+    "不要传配色词（商务蓝/极简），不要传「PPT模板」这种泛词，也不要把标题整句抄进去。"
+    "**兜底配色/版式**（仅当在线模板不可用、回退内置引擎时生效）：theme 可选 商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
+    "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金 / 国风 / 像素 / 霓虹；family 可选 杂志 / 网格 / 海报 / 国风。"
+    "**不要在没说明的情况下静默用默认商务蓝**：在线模板成功时配色由真实模板决定，theme 可留空直接传 template_query；"
+    "回退内置引擎且内容太抽象判断不了主题时，内核会返回 `needs_confirmation`（不生成文件），此时把 options 简明转问用户，"
+    "用户选定后传对应 theme；只有用户明确说“按默认/你定”时才传 `allow_defaults=true`。不得未经同意静默采用默认配色。"
     "**文案去模板化**：标题和要点必须从本次素材里长出来，用具体事实、动作、数字和对象说话；禁止把“赋能/闭环/抓手/全面提升/持续推进/多维度”等空泛词当结论，"
     "禁止连续多页套同一种“背景-举措-成效-展望”句式，也不要把每页小标题写成整齐对仗口号；同一份稿子的句式长短要有变化，像人写的提纲而不是模板填空。"
     "**视觉统一**：同一份 PPT 只用一种主题色；封面、过渡页、内页沿用同一套图标/编号/卡片样式；"
@@ -2623,6 +2666,8 @@ def generate_report(
     doc_type: str = "",
     numbering: str = "",
     theme: str = "",
+    family: str = "",
+    template_query: str = "",
     from_source: bool = False,
     allow_defaults: bool = False,
     animate: bool = True,
@@ -2754,7 +2799,20 @@ def generate_report(
         ppt_figures = figures or _figures_from_sources(sources, ctx.uploads) or image_figures
         resolved_theme = (theme or "").strip()
         theme_reason = ""
-        if not resolved_theme:
+        online_meta: dict[str, Any] | None = None
+        if _ppt_online_enabled():
+            try:
+                cache_dir = Path(ctx.settings.resolve_data_path("./data/ppt-templates"))
+            except Exception:  # noqa: BLE001
+                cache_dir = Path("./data/ppt-templates")
+            # 先按用户实际目的去网络找免费真实整套模板排版；成功就不再走内置固定版式
+            online_meta = render_pptx(
+                doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
+                figures=ppt_figures, animate=animate, family=family,
+                template_query=template_query, allow_online_templates=True, online_only=True,
+                template_cache_dir=cache_dir,
+            )
+        if online_meta is None and not resolved_theme:
             from ...services.slide_lexicon import infer_theme_choice
 
             hint_text = "\n".join(
@@ -2793,10 +2851,11 @@ def generate_report(
                     "reason": str(choice.get("reason") or ""),
                     "_summary": "PPT 配色尚未确认，未生成文件；请先向用户确认配色（或明确说明采用默认商务蓝）",
                 }
-        render_pptx(
-            doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
-            figures=ppt_figures, animate=animate,
-        )
+        if online_meta is None:
+            render_pptx(
+                doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
+                figures=ppt_figures, animate=animate, family=family,
+            )
     else:
         # 只剩纯文本一种：md 已经从产物格式里摘掉了（不再承诺做不到的事）
         ctx.storage.write_text(path, render_text(doc_title, sections, meta, body=body))
@@ -2812,9 +2871,32 @@ def generate_report(
         "analyzed": bool(facts),
     }
     if output_format == "pptx":
-        extra["theme"] = resolved_theme
-        if theme_reason:
-            extra["theme_reason"] = theme_reason
+        if online_meta is not None:
+            extra["theme"] = resolved_theme or "在线模板"
+            extra["template_source"] = "online"
+            extra["template_site"] = online_meta.get("template_site") or "优品PPT"
+            extra["template_title"] = online_meta.get("template_title") or ""
+            extra["template_url"] = online_meta.get("template_url") or ""
+            extra["template_queries"] = online_meta.get("queries") or []
+            extra["family"] = "online_template"
+            extra["family_label"] = f"在线模板·{online_meta.get('template_title') or '真实模板'}"
+            extra["family_reason"] = (
+                f"按用途关键词「{' '.join(str(q) for q in (online_meta.get('queries') or []))}」"
+                f"从{extra['template_site']}检索到的真实整套模板"
+            )
+            if theme_reason:
+                extra["theme_reason"] = theme_reason
+        else:
+            from ...services.slide_lexicon import DESIGN_FAMILIES, explain_family, resolve_family
+
+            resolved_family = resolve_family(family, resolved_theme)
+            extra["theme"] = resolved_theme
+            extra["template_source"] = "builtin"
+            extra["family"] = resolved_family
+            extra["family_label"] = DESIGN_FAMILIES.get(resolved_family, {}).get("label", resolved_family)
+            extra["family_reason"] = explain_family(family, resolved_theme)
+            if theme_reason:
+                extra["theme_reason"] = theme_reason
     # 预览策略：docx 落 HTML 预览；xlsx/pdf/pptx 落纯文本预览；其余文本格式直接读原文件
     if output_format == "docx":
         preview_path = ctx.storage.preview_path(path)
@@ -2839,6 +2921,23 @@ def generate_report(
 
     sha = sha256_file(path)
     size = path.stat().st_size
+
+    # PDF 体检：页数与末页字数。2026-12-18 验收里要 3–4 页的指引出了 6 页，
+    # 第 6 页只有 200 字、是「常用消毒方法对照表」的尾巴——模型看不到自己出了几页，
+    # 也就没机会收敛。把页数摆进返回值，末页太稀就明说，让它自己删减或合并。
+    pdf_pages = 0
+    pdf_tail_chars = 0
+    if output_format == "pdf":
+        try:
+            from ...services import pdf_utils
+
+            report = pdf_utils.read_report(path)
+            pdf_pages = int(report.get("pages") or 0)
+            per_page = report.get("per_page_chars") or []
+            if per_page:
+                pdf_tail_chars = int(per_page[-1][1])
+        except Exception:  # noqa: BLE001 - 体检失败不影响交付
+            pdf_pages = 0
 
     # 落地自检：产物正文里的数字，素材里到底有没有出处。
     # 模板抽取出来的数字当然都来自素材，正常情况下这里是空的；一旦非空，说明
@@ -2872,6 +2971,13 @@ def generate_report(
         f"已生成 {format_spec['label']}《{artifact.filename}》，"
         f"{len(sections)} 个章节，{size:,} 字节"
     )
+    if pdf_pages:
+        summary += f"，共 {pdf_pages} 页"
+        if pdf_pages > 1 and pdf_tail_chars and pdf_tail_chars < 300:
+            summary += (
+                f"；末页只有 {pdf_tail_chars} 字，多半是表格或段落的尾巴，"
+                "页数超出要求时先删减正文或把长表压到一页，别留一页残表"
+            )
     if unverified:
         places = "、".join(item["value"] for item in unverified[:5])
         summary += (
@@ -2885,6 +2991,8 @@ def generate_report(
         "sha256": sha,
         "template": template,
         "format": output_format,
+        "pages": pdf_pages or None,
+        "last_page_chars": pdf_tail_chars or None,
         "sections": _body_headings(body) or [section["heading"] for section in sections],
         "source_count": len(sources),
         "unverified_numbers": unverified,

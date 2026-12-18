@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.label import DataLabelList
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -557,6 +559,78 @@ def _is_metric_table(header: list[str], raw_rows: list[list[str]]) -> bool:
     return bool(keys & {"指标", "指标名称", "度量", "统计项", "KPI"}) and len(raw_rows) >= 2
 
 
+def _maybe_add_sheet_chart(
+    ws: Worksheet,
+    sheet_name: str,
+    title: str,
+    header_row: int,
+    first_data_row: int,
+    last_data_row: int,
+    raw_header: list[str],
+    col_kinds: list[str],
+    total_cols: int,
+) -> None:
+    """给占比/分布类表自动配条形图，给趋势/走势/月度汇总自动配折线图。
+
+    只在原始数据列上建图（派生公式列不参与），锚点放在表格右侧空白区，
+    不占表格单元格，也不影响冻结窗格、筛选与打印标题行。
+    """
+    n_rows = last_data_row - first_data_row + 1
+    if n_rows < 2 or total_cols < 2:
+        return
+    name = str(sheet_name or "")
+    if "明细" in name or "记录" in name:
+        return
+    label = str(title or name)
+    want_bar = any(key in name for key in ("占比", "分布", "构成", "排名"))
+    want_line = (not want_bar) and (
+        any(key in name for key in ("趋势", "走势")) or name == "月度汇总"
+    )
+    if not (want_bar or want_line):
+        return
+    numeric_cols = [
+        col for col in range(1, len(raw_header))
+        if col_kinds[col] in ("number", "money", "percent") and raw_header[col]
+    ]
+    if not numeric_cols:
+        return
+    if want_bar:
+        percent_cols = [col for col in numeric_cols if col_kinds[col] == "percent"]
+        series_cols = [percent_cols[0]] if percent_cols else [numeric_cols[0]]
+        chart = BarChart()
+        chart.type = "bar"
+        chart.grouping = "clustered"
+        chart.style = 10
+        chart.gapWidth = 45
+        chart.y_axis.numFmt = "0%" if percent_cols else "General"
+        chart.y_axis.majorGridlines = None
+        chart.dataLabels = DataLabelList()
+        chart.dataLabels.showVal = True
+        chart.dataLabels.showSerName = False
+        chart.dataLabels.showCatName = False
+        chart.dataLabels.showLegendKey = False
+        if percent_cols:
+            chart.dataLabels.numFmt = "0.0%"
+    else:
+        series_cols = numeric_cols[:2]
+        chart = LineChart()
+        chart.style = 12
+        chart.smooth = False
+        chart.marker = True
+    chart.title = label
+    chart.height = 9.2
+    chart.width = 17.5
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+    chart.legend = None if len(series_cols) == 1 else chart.legend
+    cats = Reference(ws, min_col=1, min_row=first_data_row, max_row=last_data_row)
+    for col in series_cols:
+        data = Reference(ws, min_col=col + 1, min_row=header_row, max_row=last_data_row)
+        chart.add_data(data, titles_from_data=True)
+    chart.set_categories(cats)
+    ws.add_chart(chart, f"{get_column_letter(total_cols + 2)}{header_row}")
+
+
 def _write_data_sheet(
     ws: Worksheet,
     sheet_name: str,
@@ -807,6 +881,10 @@ def _write_data_sheet(
     if n_rows:
         ws.auto_filter.ref = f"A{header_row}:{get_column_letter(total_cols)}{last_data_row}"
     ws.print_title_rows = f"{header_row}:{header_row}"
+    _maybe_add_sheet_chart(
+        ws, sheet_name, title, header_row, first_data_row, last_data_row,
+        raw_header, col_kinds, total_cols,
+    )
 
     sum_col = None
     if sum_cols:

@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { formatBytes, formatDateTime } from '../../../shared/lib/format';
-import { IconDownload, IconShield, IconX } from '../../../shared/ui/Icons';
+import { IconDownload, IconExpand, IconShield, IconX } from '../../../shared/ui/Icons';
 import { Button, IconButton } from '../../../shared/ui/primitives';
 import { OpenWithMenu } from './OpenWithMenu';
 import {
@@ -9,6 +10,7 @@ import {
 } from '../preview-width';
 import {
   ArtifactPreviewContent,
+  ArtifactPreviewModal,
   useArtifactPreview,
   type PreviewTarget,
 } from './ArtifactPreviewModal';
@@ -32,6 +34,8 @@ export function ArtifactInlinePreview({
 // 重型解析与预览 DOM 都等右栏宽度动画完全落位后再开始，避免和展开动画抢主线程
   const preview = useArtifactPreview(artifact, { deferHeavyMs: PREVIEW_SLIDE_SETTLE_MS });
   const { typeLabel, style, TypeIcon, notice, opening, download, openWithApp } = preview;
+  /** 右栏窄（480–620px），图片/视频看细节时点「独立窗口」切到居中大预览窗。 */
+  const [detached, setDetached] = useState(false);
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-surface" data-testid="inline-preview">
@@ -94,6 +98,15 @@ export function ArtifactInlinePreview({
         </div>
 
         <IconButton
+          label="在独立窗口预览"
+          className="h-7 w-7 shrink-0"
+          wrapperClassName="shrink-0"
+          onClick={() => setDetached(true)}
+        >
+          <IconExpand size={14} />
+        </IconButton>
+
+        <IconButton
           label="关闭预览"
           className="h-7 w-7 shrink-0"
           wrapperClassName="shrink-0"
@@ -102,6 +115,10 @@ export function ArtifactInlinePreview({
           <IconX size={14} />
         </IconButton>
       </header>
+
+      {detached ? (
+        <ArtifactPreviewModal artifact={artifact} onClose={() => setDetached(false)} />
+      ) : null}
 
       <ArtifactPreviewContent artifact={artifact} preview={preview} inline />
 

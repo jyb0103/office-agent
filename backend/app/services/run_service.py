@@ -16,7 +16,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from ..agents.engine_protocol import EngineEvent, RunContext, normalize_approval_mode
+from ..agents.engine_protocol import (
+    EngineEvent,
+    RunContext,
+    normalize_approval_mode,
+    normalize_reasoning_effort,
+)
 from ..agents.model_router import ModelUnavailableError
 from ..agents.runtime import AgentRuntime
 from ..core import call_journal
@@ -242,9 +247,11 @@ class RunService:
         attachment_ids: list[str] | None = None,
         doc_style: dict[str, Any] | None = None,
         locale: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
         response_language = "en" if str(locale or "").strip().lower().startswith("en") else "zh"
+        effort = normalize_reasoning_effort(reasoning_effort)
         approval_rules = self.settings_service.approval_rules()
         engine_pref = self.settings.engine_kind
         # 路由层开流前已查过；这里再查一次防的是绕过路由直调 start 的调用方
@@ -276,6 +283,7 @@ class RunService:
             provider=selection.provider,
             model=selection.model,
             started_at=now_iso(),
+            extra={"reasoning_effort": effort},
         )
         self.runs.add(run)
         # 用户消息带上本轮附件快照：重试、审计、历史回放都靠它还原现场
@@ -304,6 +312,7 @@ class RunService:
             prompt_extra=prompt_extra,
             project=project,
             approval_mode=normalize_approval_mode(approval_mode),
+            reasoning_effort=effort,
             history=turn.plan.messages,
             context_summary=turn.plan.summary,
             context_meta=turn.plan.meta(),

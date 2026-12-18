@@ -20,6 +20,10 @@ import pytest
 from app.core.config import Settings
 from app.main import create_app
 
+# 单测默认不联网找 PPT 模板：generate_report 走内置兜底引擎，保持离线确定性。
+# 在线模板路径由 test_r81_online_ppt_templates.py 用 monkeypatch 打开 + mock 网络覆盖。
+os.environ.setdefault("OFFICE_AGENT_PPT_ONLINE", "0")
+
 # Windows 本机 TEMP ACL 异常，且多人可能并发跑 pytest：统一用仓库内按 PID 隔离的临时根。
 _SESSION_TMP = Path(__file__).resolve().parents[1] / ".pytest-tmp" / f"pid{os.getpid()}"
 _SESSION_TMP.mkdir(parents=True, exist_ok=True)
@@ -53,6 +57,9 @@ def settings(tmp_path_factory: pytest.TempPathFactory) -> Settings:
         artifact_dir=str(root / "artifacts"),
         trash_dir=str(root / "trash"),
         templates_file=str(root / "templates.json"),
+        # 真实用户可能在设置页改过上传/产物目录（data/storage-overrides.json），
+        # 不隔离的话单测会写到他的真实目录里，文件名去重断言也会随机挂。
+        storage_overrides_file=str(root / "storage-overrides.json"),
         feedback_dir=str(root / "feedback"),
         auto_migrate=True,
         # 这套用例测的是业务链路，不是登录页；显式关掉会话/HTTPS 守卫。

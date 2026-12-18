@@ -1313,7 +1313,7 @@ export function Composer({
 
   useEffect(() => {
     if (!hint) return;
-    const timer = window.setTimeout(() => setHint(null), 5000);
+    const timer = window.setTimeout(() => setHint(null), 2000);
     return () => window.clearTimeout(timer);
   }, [hint]);
 
