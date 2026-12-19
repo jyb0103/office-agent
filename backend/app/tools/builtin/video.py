@@ -630,7 +630,11 @@ def render_video(
     "compare（左右对比，title/left:{title,items}/right:{title,items}）、"
     "timeline（时间线/步骤，title/items:[{time,title,desc}]）、quote（引用，quote/author）、"
     "montage（快剪蒙太奇：title/clips:[{asset,title,caption,transition}]，最多 6 段，可配图/视频或纯文字卡）、"
+<<<<<<< HEAD
     "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle；**不要默认加**，写了就要写这支片子自己的落版文案，不写「完 / 谢谢观看」）。"
+=======
+    "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle）。"
+>>>>>>> 795f6b8a1712d280f6c3dc83ef23ac1b2af6f53f
     "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/handheld 手持/orbit 环绕/static 固定；pulse 卡点缩放只用于快剪）、"
     "shot 景别（wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro）和 transition 转场（fade/zoom/slide-*/whip-*/wipe-*/iris/cut/"
     "flip 翻转/spin 旋转/zoom-blur 模糊穿越/glitch 故障/blinds 百叶窗/flash 闪白/diagonal 对角擦除/push-left|right|up|down 整屏推挤）。"
@@ -756,6 +760,7 @@ def create_video(
         return {"ok": False, "code": "render_failed", "error": str(exc), "_summary": "视频准备失败"}
 
     normalized = project["spec"]
+<<<<<<< HEAD
     # 素材解析已经把分镜里的别名 / artifact_id 改写成工程内文件名（如「ht1」→ ht1.jpg），
     # Root.tsx 必须用改写后的 spec 重新生成。之前这里的 files 还是改写前渲染的，
     # 分镜里仍写着别名，Remotion 去请求 assets/ht1 → 404（2026-12-18 实测带素材必失败）。
@@ -780,6 +785,8 @@ def create_video(
             ),
             "_summary": "成片没有画面素材，拒绝渲染成纯文字片",
         }
+=======
+>>>>>>> 795f6b8a1712d280f6c3dc83ef23ac1b2af6f53f
     # 音乐卡点：要等素材解析拿到音频真实路径后再做 BPM 识别与快剪拍点对齐。
     # 只有显式要求 beat_sync 或给了 bpm 才执行，普通带配乐视频不改变原时长。
     audio_source = ""

@@ -42,9 +42,13 @@ def test_ev_cover_embeds_subject_illustration(tmp_path: Path) -> None:
     assert "2026年Q1新能源汽车" in xml
     assert "行业复盘" in xml
     # 不应再出现抽象数据面板的五个柱状图块（由自动主题插画替代）
+<<<<<<< HEAD
     # 注意：极简主题属于瑞士网格家族，收口时会统一把圆角 shape 收成直角，这里只看主题插画形状还在
     assert xml.count("Deco") >= 0
     assert "ellipse" in xml
+=======
+    assert xml.count("Deco") >= 0 and "roundRect" in xml
+>>>>>>> 795f6b8a1712d280f6c3dc83ef23ac1b2af6f53f
 
 
 def test_non_auto_ev_cover_keeps_generic_motif(tmp_path: Path) -> None:

@@ -822,6 +822,7 @@ def _chrome_background(
     return shapes, sid
 
 
+<<<<<<< HEAD
 # --------------------------------------------------------------------------- #
 # 版式家族底纹 / 页眉 / 页脚（2026-12-18）：不再是「换一套颜色重画同一张底」
 # --------------------------------------------------------------------------- #
@@ -901,6 +902,8 @@ def _chrome_ink(sid: int, pal: dict[str, str], width: int, height: int) -> tuple
     return shapes, sid
 
 
+=======
+>>>>>>> 795f6b8a1712d280f6c3dc83ef23ac1b2af6f53f
 def _infer_cover_motif(*texts: Any) -> str:
     """按主题词推断封面装饰画。命中具体题材时不要退回抽象的柱状图仪表盘。
 
