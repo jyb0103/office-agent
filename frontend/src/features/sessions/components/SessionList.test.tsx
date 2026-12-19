@@ -154,6 +154,24 @@ describe('最近会话：批量清理', () => {
     expect(screen.getByRole('button', { name: /删除选中（1）/ })).toBeInTheDocument();
   });
 
+  it('选择模式顶部提供全选入口，Shift 点击可一次连选一段会话', () => {
+    renderList({ sessions: many, total: many.length });
+
+    fireEvent.click(screen.getByRole('button', { name: '批量清理会话' }));
+    expect(screen.getByTestId('bulk-select-bar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '全选 3 条' })).toBeInTheDocument();
+
+    const boxes = screen.getAllByRole('checkbox');
+    fireEvent.click(boxes[0]!);
+    fireEvent.click(boxes[2]!, { shiftKey: true });
+    expect(screen.getByRole('button', { name: '删除选中（3）' })).toBeInTheDocument();
+    expect(boxes.every((box) => box.getAttribute('aria-checked') === 'true')).toBe(true);
+
+    // 再点一次最后一个已选项，只取消该行
+    fireEvent.click(boxes[2]!);
+    expect(screen.getByRole('button', { name: '删除选中（2）' })).toBeInTheDocument();
+  });
+
   it('全选 → 第一次点只进确认态，第二次才真删，成功后退出选择模式', async () => {
     const onBulkDelete = vi.fn().mockResolvedValue(true);
     renderList({ sessions: many, total: many.length, onBulkDelete });
@@ -204,14 +222,19 @@ describe('最近会话：批量清理', () => {
     expect(screen.queryByText(/第 \d+\/\d+ 页/)).toBeNull();
   });
 
-  it('没勾任何会话时删除按钮不可用；Esc 退出选择模式', () => {
+  it('没勾任何会话时不显示删除按钮，勾选后才出现；Esc 退出选择模式', () => {
     renderList({ sessions: many, total: many.length });
 
     fireEvent.click(screen.getByRole('button', { name: '批量清理会话' }));
-    expect(screen.getByRole('button', { name: /删除选中（0）/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /删除选中/ })).toBeNull();
+    expect(screen.getByText('勾选会话后可批量删除')).toBeInTheDocument();
+
+    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    expect(screen.getByRole('button', { name: '删除选中（1）' })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.queryByRole('button', { name: /删除选中/ })).toBeNull();
   });
 });
 

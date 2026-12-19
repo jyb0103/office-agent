@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -13,11 +16,12 @@ PASSWORD = "Office-Agent-9"
 
 
 def make_app(tmp_path: Path, **overrides: object):
+    serve_frontend = bool(overrides.pop("serve_frontend", False))
     settings = Settings(
         engine="mock",
         model_provider="mock",
         mock_mode=True,
-        serve_frontend=False,
+        serve_frontend=serve_frontend,
         database_url=f"sqlite:///{tmp_path / 'auth.db'}",
         env_path=str(tmp_path / ".env"),
         upload_dir=str(tmp_path / "uploads"),
@@ -207,3 +211,113 @@ def test_reset_requires_existing_account_and_https(tmp_path: Path) -> None:
             follow_redirects=False,
         )
         assert response.status_code in (307, 403)
+
+
+# ---------- R93：会话哈希存储、滑动续期、登录限流、welcome 跳转 ----------
+
+
+def _session_key(token: str) -> str:
+    return hashlib.sha256(f"office-agent:auth-session:v1:{token}".encode()).hexdigest()
+
+
+def test_session_rows_are_hashed_and_legacy_raw_rows_migrate(tmp_path: Path) -> None:
+    app = make_app(tmp_path)
+    with TestClient(app, base_url="https://testserver") as client:
+        _setup(client)
+        raw = client.cookies.get("oa_session")
+        assert raw
+
+        con = sqlite3.connect(tmp_path / "auth.db")
+        try:
+            row = con.execute("select id, user_id from auth_sessions").fetchone()
+            assert row is not None
+            stored_id, user_id = row
+            assert stored_id == _session_key(raw), "数据库只存会话令牌摘要"
+            assert stored_id != raw
+
+            # /auth/me 带滑动续期 Cookie，并且认证接口禁止缓存。
+            me = client.get("/api/v1/auth/me")
+            assert me.status_code == 200 and me.json()["authenticated"] is True
+            assert "oa_session=" in me.headers.get("set-cookie", "")
+            assert me.headers.get("cache-control") == "no-store"
+
+            # 模拟升级前留下的明文主键旧会话：首次校验后就地迁移成摘要主键。
+            legacy = "legacy-raw-session-token-0123456789abcdef"
+            now = datetime.now(timezone.utc)
+            con.execute(
+                "insert into auth_sessions (id, user_id, created_at, expires_at, last_seen_at, revoked_at)"
+                " values (?, ?, ?, ?, ?, null)",
+                (
+                    legacy,
+                    user_id,
+                    now.isoformat(),
+                    (now + timedelta(days=1)).isoformat(),
+                    now.isoformat(),
+                ),
+            )
+            con.commit()
+        finally:
+            con.close()
+
+        with TestClient(app, base_url="https://testserver") as legacy_client:
+            legacy_client.cookies.set("oa_session", legacy)
+            assert legacy_client.get("/api/v1/auth/me").json()["authenticated"] is True
+
+        con = sqlite3.connect(tmp_path / "auth.db")
+        try:
+            ids = {r[0] for r in con.execute("select id from auth_sessions").fetchall()}
+            assert _session_key(legacy) in ids
+            assert legacy not in ids
+        finally:
+            con.close()
+
+
+def test_login_is_rate_limited_over_http(tmp_path: Path) -> None:
+    with TestClient(make_app(tmp_path), base_url="https://testserver") as client:
+        _setup(client)
+        for _ in range(5):
+            bad = client.post(
+                "/api/v1/auth/login", json={"username": "admin", "password": "Wrong-Password-9"}
+            )
+            assert bad.status_code == 401
+        locked = client.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": PASSWORD}
+        )
+        assert locked.status_code == 429
+        assert "登录失败次数过多" in locked.text
+
+
+def test_logout_is_idempotent_and_clears_cookie(tmp_path: Path) -> None:
+    with TestClient(make_app(tmp_path), base_url="https://testserver") as client:
+        _setup(client)
+        first = client.post("/api/v1/account/logout")
+        assert first.status_code == 200
+        # 会话已撤销后再点退出仍应成功（清掉陈旧 Cookie），而不是 401。
+        client.cookies.set("oa_session", "already-revoked-token")
+        second = client.post("/api/v1/account/logout")
+        assert second.status_code == 200
+        assert "oa_session=" in second.headers.get("set-cookie", "")
+
+
+def test_welcome_redirects_only_when_session_is_valid(tmp_path: Path) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("INDEX", encoding="utf-8")
+    (dist / "welcome.html").write_text("WELCOME", encoding="utf-8")
+    app = make_app(tmp_path, serve_frontend=True, frontend_dist=str(dist))
+
+    with TestClient(app, base_url="https://testserver") as client:
+        anon = client.get("/welcome", follow_redirects=False)
+        assert anon.status_code == 200 and anon.text == "WELCOME"
+
+        _setup(client)
+        authed = client.get("/welcome", follow_redirects=False)
+        assert authed.status_code == 302
+        assert authed.headers["location"] == "/"
+        assert authed.headers.get("cache-control") == "no-store"
+
+        # 会话失效后回到欢迎页，而不是死循环重定向。
+        with TestClient(app, base_url="https://testserver") as stale_client:
+            stale_client.cookies.set("oa_session", "stale-token")
+            stale = stale_client.get("/welcome", follow_redirects=False)
+            assert stale.status_code == 200 and stale.text == "WELCOME"

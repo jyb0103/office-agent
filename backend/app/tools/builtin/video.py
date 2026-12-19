@@ -423,10 +423,10 @@ def _prepare_template_assets(
 
 @tool(
     "media.render_video",
-    "用 Remotion 把 React 代码渲染成视频（mp4）。"
-    "适合做精细自定义动效、字幕条、数据可视化动画、片头片尾；"
-    "**常见成片（宣传片/故事回顾/数据汇报/竖屏短视频/教程讲解）优先用 media.create_video**，"
-    "不用手写 TSX。裁剪已有视频、调色、加水印请用 media.edit_video。"
+    "用 Remotion 手写 React/TSX 代码逐帧渲染 mp4，是原创动画与视觉风格的主工具。"
+    "**先按题材定风格再选工具**：动画、儿童科普插画、像素风、手绘/水彩、动态图形、UI 产品演示、科学原理（曲线/粒子/光路/电路）、创意片头片尾等需要从零设计画面的，优先用本工具手写 TSX（可做任意风格，不套模板）；"
+    "只有写实/纪实/电影感实拍混剪（依赖多张真实照片/视频素材 + 剪辑模板）才用 media.create_video。"
+    "文字层只做 opacity 淡入，不做整层位移/抖动；先 still=True 传中段 frame 核对静帧。裁剪已有视频、调色、加水印请用 media.edit_video。"
     "files 传源码文件数组，每项含 path（项目内相对路径）与 content，"
     "必须包含 Root.tsx（里面用 <Composition> 注册合成），"
     "其他组件文件按 import 关系一并传入。"
@@ -441,6 +441,9 @@ def _prepare_template_assets(
     "想看画面就 still=True 出 PNG，几秒就好，不用渲整片；"
     "**still 时要传 frame**：视频第 0 帧通常还在入场前（透明度 0、元素没到位），"
     "渲出来是空画面。要看成品就把 frame 设成时长的一半（20 秒 600 帧就传 300）。"
+    "**成片绝不能无声**：如果 TSX 没有写 `<Audio>` 或旁白，渲染后系统会按题材自动合成原创配乐（像素→8-bit 芯片音乐、"
+    "科技→合成器、儿童→铃音、知识讲解→轻音乐）；需要人声讲解时请先用 media.synthesize_voice 生成旁白，"
+    "并在 TSX 里用 `<Audio>` 混入。"
     "渲染要几十秒到几分钟，属正常。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
@@ -561,6 +564,25 @@ def render_video(
             "_summary": f"渲染没成功：{str(exc)[:120]}",
         }
 
+    # R92：成片绝不能无声。渲染器不写音轨 -> 按题材/风格自动合成原创配乐并封装；
+    # TSX 里已有 <Audio> 或旁白则原样保留（只探测，不改动）。
+    audio_info: dict[str, Any] = {}
+    if not still:
+        try:
+            from ...services.video_audio import ensure_video_audio
+
+            hint_blob = " ".join(
+                str(item.get("content") or "")[:2400] for item in parsed_files[:4]
+            )[:9000]
+            audio_info = ensure_video_audio(
+                result.output_path,
+                duration_sec=result.duration_sec,
+                style_hint=f"{output_name} {props.get('style', '') if isinstance(props, dict) else ''}",
+                text_hint=hint_blob,
+            )
+        except Exception as exc:  # noqa: BLE001 - 配乐失败不推翻已渲染成功的画面
+            audio_info = {"has_audio": False, "added": False, "error": f"{type(exc).__name__}: {exc}"}
+
     from .media import _save_artifact
 
     try:
@@ -577,6 +599,7 @@ def render_video(
                 "fps": result.fps,
                 "duration_in_frames": result.duration_in_frames,
                 "engine": "remotion",
+                **({"audio": audio_info} if audio_info else {}),
                 **({"assets": asset_map} if asset_map else {}),
             },
         )
@@ -591,6 +614,12 @@ def render_video(
             f"已渲染出 {result.duration_sec:.1f} 秒视频 {result.output_path.name}"
             f"（{result.width}×{result.height}）"
         )
+        if audio_info.get("added") and audio_info.get("has_audio"):
+            summary += f"；已自动配「{audio_info.get('label', '原创配乐')}」"
+        elif audio_info.get("has_audio"):
+            summary += "；已保留成片原声/配乐"
+        elif audio_info.get("error"):
+            summary += f"；注意：自动配乐失败（{str(audio_info['error'])[:60]}）"
     return {
         "ok": True,
         "artifact_id": artifact.id,
@@ -602,6 +631,7 @@ def render_video(
         "fps": result.fps,
         "duration_sec": result.duration_sec,
         "elapsed_ms": result.elapsed_ms,
+        "audio": audio_info,
         # 顺手把项目里的合成清单带回去：模型常常为了「先确认有哪些合成」多调一次
         # `media.list_compositions`，而那一次要把整份 files 再输出一遍（实测 3,047
         # 字符 ≈ 一次完整思考的量）。渲染本身已经跑过 `getCompositions()`，这里
@@ -614,30 +644,36 @@ def render_video(
 
 @tool(
     "media.create_video",
-    "用内置成片模板直接做一支可播的 mp4 短片——**做视频优先用这个工具**，不用手写 TSX。"
+    "用内置图文/实拍剪辑引擎快速合成 mp4，适合写实宣传片、图文故事、数据汇报、竖屏短视频等以真实素材和字幕版式为主的片子；"
+    "**它不是唯一入口**：动画、儿童插画、像素风、手绘、UI 动效、科学原理等原创动画请用 media.render_video 手写 TSX，才能按题材做出真正不同的视觉风格，不要把所有视频都塞进本工具。"
     "先按内容选 template：promo（商业宣传片/产品发布）、story（图文故事/活动回顾）、"
     "data（数据汇报/信息解读）、social（9:16 竖屏短视频）、tutorial（教程讲解/培训演示）。"
     "spec 传 JSON 对象（或 JSON 字符串）："
     "{title, subtitle, brand, style, theme, aspect, transition, scenes:[...]}；"
     "**style 视觉风格必填方向**（不写会触发追问）：cinematic 电影感 / realistic 写实实拍 / documentary 纪实 / "
     "pixel 像素复古 / ancient 古风国韵 / comic 漫画波普 / anime 日系动画 / watercolor 水彩手绘 / vintage 复古胶片 / "
-    "cyberpunk 赛博朋克 / minimal 极简现代 / motion 动态图形 / children 儿童绘本动画；也可写中文如「电影感」「像素」「古风」「漫画」「赛博朋克」。"
+    "cyberpunk 赛博朋克 / minimal 极简现代 / motion 动态图形 / children 儿童绘本动画 / "
+    "**editorial 学术杂志（知识讲解/科普/原理课首选：米白纸张+墨色衬线大字+朱砂强调+解析曲线，文字零位移零抖动，不再是模板卡片）；editorial_dark 深色科技杂志（产品演示/项目宣传/科技发布首选：深色底+暖白衬线大字+橙红强调+编辑式细分隔线，无剪映卡片模板感）**；"
+    "也可写中文如「电影感」「像素」「古风」「漫画」「赛博朋克」「学术杂志」「知识讲解」。tutorial 片型未指定 style 时默认走 editorial。"
     "**edit_style 剪辑风格**（可选，建议按内容选）：cinematic_verite 人文纪实 / beat_pulse 节拍卡点 / travel_flash 旅拍闪白与画框分屏 / "
     "street_grade 街头漫游调色 / creative_portal 创意蒙版转场 / tutorial_voice 教程口播；不写时按片型保守推断。"
     "scenes 每项一个镜头，支持 type：cover（封面，title/subtitle/asset）、point（要点，title/bullets）、"
     "stat（大数字，stat/title/label）、chart（数据条/环形图，title/items:[{label,value}]/chart_type）、"
     "image（全屏图片+图注，asset/title/caption）、video（全屏视频，asset/title）、"
+    "chapter（章节过渡，number/title/subtitle）、statement（大号结论/金句，title/subtitle/bullets）、"
+    "plot（解析曲线页：plot:{kind:'step_response',series:[{zeta:0.2},{zeta:0.5},{zeta:1.0},{zeta:1.5}],x_max:20,x_label,y_label} 或 series:[{label,points:[[x,y],...]}]，title/subtitle/bullets；二阶系统阶跃响应等函数曲线必须用 plot 现场解析绘制，不要用图片截图）、"
     "compare（左右对比，title/left:{title,items}/right:{title,items}）、"
     "timeline（时间线/步骤，title/items:[{time,title,desc}]）、quote（引用，quote/author）、"
     "montage（快剪蒙太奇：title/clips:[{asset,title,caption,transition}]，最多 6 段，可配图/视频或纯文字卡）、"
     "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle；**不要默认加**，写了就要写这支片子自己的落版文案，不写「完 / 谢谢观看」）。"
-    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/handheld 手持/orbit 环绕/static 固定；pulse 卡点缩放只用于快剪）、"
+    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/static 固定；pulse 卡点缩放只用于快剪；R89 起所有带文字场景已禁用外层手持/环绕运镜，文字只做淡入不再逐帧抖动）、"
     "shot 景别（wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro）和 transition 转场（fade/zoom/slide-*/whip-*/wipe-*/iris/cut/"
     "flip 翻转/spin 旋转/zoom-blur 模糊穿越/glitch 故障/blinds 百叶窗/flash 闪白/diagonal 对角擦除/push-left|right|up|down 整屏推挤）。"
     "**导演统筹（很重要）**：技巧服务内容而不是炫技；默认以硬切/淡入/轻推/轻滑为主，复杂转场全片只留 1 个记忆点（表现型风格最多 2 个）且不相邻，文字/图表/信息页保持固定镜头，强运镜全片 1–2 次；过量技巧会被导演校验自动收敛并在返回的 director_note 说明。"
     "**节奏快慢并进**：按内容分配镜头时长而不是平均切或全程快切；封面/图片≥2s、双屏/要点≥2.4s、片尾≥1.6s、快剪每段≥1.2s；总时长不够时减少镜头，别把每镜压到 1 秒多；过短镜头会被节奏校验自动托底并在 pacing_note 说明。"
-    "声音也是叙事的一部分：用户没指定旁白/配乐时在确认阶段一并问清楚，再决定 media.synthesize_voice / media.dub_video / audio 方案；"
-    "模板配乐自带 0.6s 淡入/1s 淡出。"
+    "声音也是叙事的一部分：**成片绝对不能静音**。用户没指定旁白/配乐时，优先用 media.synthesize_voice 生成旁白或直接用模板配乐；"
+"如果分镜没给 audio、TSX 也没写 `<Audio>`，渲染后系统会按风格自动合成原创配乐兜底（像素→8-bit 芯片音乐、科技→合成器、儿童→铃音、讲解→轻音乐），"
+"并在返回的 audio 字段说明；模板配乐自带 0.6s 淡入/1s 淡出。"
     "**音乐卡点**：音乐驱动的快剪写 spec.beat_sync=true 并在 spec.audio/assets 给音频（可显式给 spec.bpm）；引擎会识别约 BPM 并把快剪每段对齐整数拍且≥1.2s，结果写入 beat_sync/beat_sync_note；识别不稳就保持原时长，不强行乱切。"
     "theme 可选 16 套：商务蓝/极简/深色/党政红/学术/极光/海盐/松林/暮霞/莓紫/暖砂/暗夜/赤金/国风/像素/霓虹；"
     "aspect 可选 16:9 / 9:16 / 1:1，不填跟模板默认。"
@@ -817,6 +853,14 @@ def create_video(
         for item in existing:
             item_stem = Path(str(item.filename)).stem
             if item_stem == stem or item_stem.startswith(f"{stem}("):
+                # R92：历史同名成片可能没有音轨（如 R91 静音像素动画），不能直接复用
+                try:
+                    from ...services.video_audio import has_audio_stream
+
+                    if not has_audio_stream(item.path):
+                        continue
+                except Exception:  # noqa: BLE001
+                    pass
                 ctx.register_artifact(item)
                 return {
                     "ok": True,
@@ -869,6 +913,24 @@ def create_video(
         }
     _note_render_success(ctx)
 
+    # R92：成片必须有声音。模板自带配乐 / 显式 audio 会保留；没有音轨时按视觉风格
+    # 自动合成一段原创配乐并封装（绝不导出无声视频）。
+    audio_info: dict[str, Any] = {}
+    if not still:
+        try:
+            from ...services.video_audio import ensure_video_audio
+
+            style_label_pre = str(normalized.get("style_name") or normalized.get("style") or "")
+            scene_titles = " ".join(str(s.get("title") or "") for s in normalized.get("scenes", [])[:6])
+            audio_info = ensure_video_audio(
+                result.output_path,
+                duration_sec=result.duration_sec,
+                style_hint=f"{normalized.get('style', '')} {style_label_pre} {normalized['template']} {normalized['title']} {output_name}",
+                text_hint=f"{normalized['title']} {scene_titles}",
+            )
+        except Exception as exc:  # noqa: BLE001 - 配乐失败不推翻已渲染成功的画面
+            audio_info = {"has_audio": False, "added": False, "error": f"{type(exc).__name__}: {exc}"}
+
     from .media import _save_artifact
 
     try:
@@ -892,6 +954,7 @@ def create_video(
                 "pacing": normalized.get("pacing") or {},
                 "editing": normalized.get("editing") or {},
                 "beat_sync": normalized.get("beat_sync") or {},
+                **({"audio": audio_info} if audio_info else {}),
             },
         )
     except Exception as exc:  # noqa: BLE001
@@ -909,6 +972,12 @@ def create_video(
             f"已按「{template_label} · {style_label}」风格生成 {result.duration_sec:.1f} 秒视频 {result.output_path.name}"
             f"（{result.width}×{result.height}，{len(normalized['scenes'])} 个镜头）"
         )
+        if audio_info.get("added") and audio_info.get("has_audio"):
+            summary += f"；已自动配「{audio_info.get('label', '原创配乐')}」"
+        elif audio_info.get("has_audio"):
+            summary += "；已保留成片原声/配乐"
+        elif audio_info.get("error"):
+            summary += f"；注意：自动配乐失败（{str(audio_info['error'])[:60]}）"
     if director_note:
         summary = f"{summary}；{director_note}"
     if pacing_note:
@@ -941,6 +1010,7 @@ def create_video(
         "editing_note": edit_note,
         "beat_sync": normalized.get("beat_sync") or {},
         "beat_sync_note": beat_note,
+        "audio": audio_info,
         "_summary": summary,
     }
 

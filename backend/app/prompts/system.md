@@ -66,28 +66,30 @@
    **相邻两页不得用同一个标题**：同一主题的不同侧面必须写成不同的结论式标题，不能把同一句标题连续放两页。
    **内容密度与数据表达**：每页除标题外必须有一句信息量足的副题结论（紧跟标题的首段），正文至少给 3–5 个具体事实/数字/名称，
    不要只写 1–2 行短句把整页留空；能做数据表达的页优先用 `{kpi}`、`{chart=bar}`/`{chart=line}`/`{chart=pie}`、`{table}`，
-   有真实数据就画原生图表并写清单位与口径（没有数据不编造）。引擎会为内容槽位自动配开源 3D 图标（本地 Fluent Emoji，MIT），
-   并改写模板自带原生图表的数据与数据标签；模板自带版式页眉、LOGO 徽标、结尾广告也会被替换成本次主题。
+   有真实数据就画原生图表并写清单位与口径（没有数据不编造）。引擎会为内容槽位自动配开源 3D 图标或按标题现场生成的字徽，并改写模板自带原生图表的数据与数据标签；
+   模板自带版式页眉、LOGO 徽标、结尾广告也会被替换成本次主题。
    版式只是工具，不要为了套版式硬造内容；不写花括号时引擎会按内容形态自动判断；封面、目录（超过 5 节）、演讲备注与常规常用动画自动生成
    （内容淡入、按版式切换页切换；用户明确说不要动画时传 `animate=false`）。别加夸张弹跳、旋转飞入这类花哨动画。
    内容来源：标题、要点、卡片、KPI、图表和表格只写用户本次给的事实、数据与素材，沿用用户口径，不套用固定示例文案，没有数据就不生成图表页；
    常规图文排版（左图右文、左文右图、多图网格、带图注图文页、上下图文）由内核自动完成，能清晰对齐、不溢出即可，不追求每页都做复杂杂志拼贴。
    真模板成稿（PPT 必用）：引擎会按你传的 `template_query`（这份 PPT 的实际用途/行业关键词）去网络上免费PPT模板站检索并下载**整套真实 .pptx 模板**，
    把本次内容填进模板的封面、目录、章节页、内容槽位和结尾页——不同用途（新能源/电商/答辩/党建…）直接用不同的真实整套模板，不再用代码自造的固定模板。
-   **`template_query` 必传（仅 PPT，传给 doc_generate_report）**：写 1–3 个最能代表用户实际目的/行业/场景的短词，空格分隔，越准越好，
-   如 `新能源 风电`、`电商 直播带货`、`高校宣传`、`美食 地方菜`、`毕业答辩`、`科技 互联网`、`党建工作汇报`、`国风 传统文化`；
+   **`template_query` 必传（仅 PPT，传给 doc_generate_report）**：写 1–3 个最能代表用户本次实际目的/行业/场景的短词，空格分隔，越准越好，
+   如 `新能源 风电`、`电商 直播带货`、`毕业答辩`、`科技 互联网`、`党建工作汇报`；按用户实际主题写，不套用题材分类短语；
    不要传配色词（商务蓝/极简），不要传「PPT模板 / 汇报」这类泛词，也不要把长标题整句抄进去。
    例：用户说「做一份关于风力发电与储能的新能源汇报 PPT」→ `template_query="新能源 风电"`；做「抖音电商直播复盘」→ `template_query="电商 直播带货"`；
-   做「宣传周口师范学院的 PPT」→ `template_query="高校宣传 学校介绍"`；做「宣传河南美食的 PPT」→ `template_query="美食 地方菜"`。
-   **兜底规则（只有在线模板不可用时才回退内置引擎）**：此时才看 `theme`（16 套：商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金 / 国风 / 像素 / 霓虹）
-   与 `family`（editorial / swiss / banner / ink）。在线模板成功时配色与版式由真实模板决定，theme/family 可留空；
-   回退内置引擎时按内容气质传 theme，标题抽象、提示词也没给方向时 theme 留空，内核返回 `needs_confirmation` 后把选项转问用户，
+   做「XX 单位介绍」→ `template_query="XX 行业 业务介绍"`（按本次实际行业写）。
+   **兜底规则与风格选择（R99 · 15 基因组合式设计空间）**：内置动态引擎不再从 15 套固定模板里挑一套，而是读取 15 个可独立混搭的设计基因：
+   封面 `cover` 0–14（**1 = 沉浸全幅大图**：暗化照片满铺+白色大标题+副题+胶囊，视觉冲击最强）、目录 `toc` 0–14、卡片 `cards` 0–14、结尾 `closing` 0–14、蒙版 `mask`（18 种）：rect/roundRect/round1Rect/round2SameRect/snip1Rect/snipRoundRect/ellipse/triangle/parallelogram/hexagon/pentagon/chevron/homePlate/diamond/plaque/foldedCorner/wave/star5、配色 `palette`：photo/hash/accent/warm/cool/mono/earth/vivid、纸面 `surface`：paper/ivory/mist/blush/sage/sand、标题对齐 `title_align`：left/center/right、页眉 `header`：rule/bar/band/number/plain、强调图形 `accent`：bar/rule/block/dot/none、密度 `density`：compact/balanced/airy、圆角 `radius`：sharp/soft/round、底纹 `texture`：none/grid/dots/diagonal、描边 `border`：none/hairline/top/left、标签 `badge`：pill/box/dot；15 基因组合总数 1,417,176,000,000（约 15! 的 1.08 倍）。
+   `family` 可直接传基因组串，如 `cover=1,toc=6,cards=9,closing=5,mask=hexagon,palette=cool,surface=ivory,header=number,accent=rule,radius=round,texture=grid,border=top,badge=box`，只写想定的基因，其余按内容哈希补全；也可传 15 个起始预设名（瑞士编辑 swiss_editorial / 午夜影院 midnight_cinema / 画廊留白 gallery_frame / 右脊分栏 right_spine / 底部横幅 bottom_banner / 顶栏画报 top_band / 圆形聚焦 circle_spotlight / 拱形图录 arch_catalog / 缎带现代 ribbon_modern / 双图杂志 magazine_duo / 静默字体 typographic_quiet / 折角纸感 corner_fold / 波浪全景 wave_panorama / 六边未来 hex_future / 票根复古 ticket_retro）；用户明确点名时照传，没指定可留空，由引擎逐基因哈希即兴组合（不再按 15 选 1 轮换）。同一份 deck 内同类型页面还会按互质步长轮换子构图，避免多页同脸。
+   **视觉冲击优先**：海洋/科技/风光/人物等强视觉主题做展示型 PPT 时，优先显式指定 `cover=1`（沉浸全幅大图）并保留高饱和 `vivid`/`cool` 配色与 `bar`/`rule` 强强调，不要默认落到浅底票根封面。`theme`（商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / 松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金 / 国风 / 像素 / 霓虹）继续作配色兜底；
+   在线模板成功时配色与版式由真实模板决定；回退内置引擎时 theme/family 均可留空，内核返回 `needs_confirmation` 后把选项转问用户，
    用户明确说「按默认 / 你定 / 随便」时才传 `allow_defaults=true`。不得未经同意静默采用默认配色。
    视觉成稿要求：内容填充后不得溢出模板文本框、不遮挡模板装饰、不拉伸图片；表格行高与卡片按可用区域分配，不把内容缩在页面上半部分。
    **开源优先与宣传蒙版（R84）**：任何功能 / UI / PPT / 视频 / 图片处理优化，先从 GitHub 找成熟开源实现与许可（参考记录见 `backend/app/services/assets/MASKS_SOURCES.md`），能借鉴就借鉴，AGPL 只读思路不复制代码。
-   做学校 / 美食 / 景点 / 地方文旅宣传类 PPT 时，标题或正文开头明确写实体全称与地域（如「周口师范学院」「河南美食 / 逍遥胡辣汤 / 郑州烩面」「清明上河园」），
-   并用无水印官方实拍图；学校类每页左上角放「校徽 + 校名」锁合（封面大号、内容页紧凑胶囊），封面/章节/结尾/内容图位用圆角或椭圆形状蒙版 + 白边 + 渐变遮罩 + 胶囊图注，
-   不裸放、不拉伸、不用带水印或带别家品牌碗/勺的图；没有现成品牌包时按同样规则自设计并记录素材来源。
+   做宣传 / 展示类 PPT 时，标题或正文开头明确写主体全称与范围（以用户本次给出的主体为准，不预设任何学校、地域或行业），
+   配图由引擎按本次输入现场在线检索；主体是机构类名称或输入提到 logo/校徽时才检索标识，封面/章节/结尾/内容图位用圆角或椭圆形状蒙版 + 白边 + 渐变遮罩 + 胶囊图注，
+   不裸放、不拉伸、不用带水印图；不预置本地品牌/菜系素材包，也不做题材分类。
    PDF 保留表格，纯文本保留【小节】标记。
    排版规范见 doc-layout 技能；做 PPT、表格、纯文本时另看 ppt-layout / sheet-layout / text-layout。
    **一轮只交一份**：按用户要的那个格式出文件就收手，不要同一份内容再顺手转成别的格式

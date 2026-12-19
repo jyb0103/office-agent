@@ -1460,7 +1460,10 @@ function StatScene({ scene }: { scene: AnyRec }) {
   );
   const extra = firstIsMain ? allStatItems.slice(1) : allStatItems;
   const variant = String(scene.variant || "").toLowerCase();
-  const ring = !vertical && variant !== "plain" && String(rawValue).length <= 8 && extra.length <= 3;
+  const rawLen = Math.max(String(rawValue).length, 1);
+  const statFont = Math.min(vertical ? 168 : 180, Math.floor((vertical ? 900 : 1560) / rawLen)) * u;
+  const ringFont = (rawLen >= 5 ? 68 : rawLen === 4 ? 82 : 96) * u;
+  const ring = !vertical && variant !== "plain" && String(rawValue).length <= 5 && extra.length <= 3;
   const ringProgress = target
     ? Math.max(0.02, Math.min(1, Math.abs(count / target)))
     : 0.72 * p;
@@ -1488,12 +1491,13 @@ function StatScene({ scene }: { scene: AnyRec }) {
             <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <div
                 style={{
-                  fontSize: (String(rawValue).length > 5 ? 92 : 116) * u,
+                  fontSize: ringFont,
                   lineHeight: 1,
                   fontWeight: 800,
                   letterSpacing: -2 * u,
                   color: palette.fg,
                   fontVariantNumeric: "tabular-nums",
+                  whiteSpace: "nowrap",
                 }}
               >
                 {shown}
@@ -1542,12 +1546,13 @@ function StatScene({ scene }: { scene: AnyRec }) {
       <div style={{ marginTop: vertical ? 74 * u : 56 * u, opacity: p, transform: `translateY(${(1 - p) * 30}px)` }}>
         <div
           style={{
-            fontSize: (vertical ? 168 : 180) * u,
+            fontSize: statFont,
             lineHeight: 1,
             fontWeight: 800,
             letterSpacing: -2 * u,
             color: palette.accent,
             fontVariantNumeric: "tabular-nums",
+            whiteSpace: "nowrap",
           }}
         >
           {shown}
@@ -2352,13 +2357,9 @@ function SceneSlot({
   const textStrongCamera =
     TEXT_HEAVY_TYPES.has(sceneType) &&
     ["orbit", "handheld", "pulse", "pan-left", "pan-right", "tilt-up", "tilt-down"].includes(rawCamera);
-  const useOuterCam =
-    ["cover", "image", "video"].includes(sceneType) ||
-    (Boolean(rawCamera) && rawCamera !== "static" && !textStrongCamera && !["split", "montage"].includes(sceneType));
-  const camScene = textStrongCamera ? { ...scene, camera: "static" } : scene;
-  const camTransform = useOuterCam
-    ? cameraStyle(camScene, index, camProgress, frame, u, width, height)
-    : "none";
+  // R89：外层运镜会整层缩放/晃动，文字跟着亚像素抖动；统一关闭外层运镜，
+  // 只保留 SceneBody 内部的图片层缓慢推拉（文字层不再被 transform）。
+  const camTransform = "none";
   return (
     <AbsoluteFill style={{ transform: outTransform, overflow: "hidden" }}>
       <AbsoluteFill

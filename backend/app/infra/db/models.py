@@ -177,6 +177,20 @@ class AuthSessionModel(Base):
     )
 
 
+class AuthLoginThrottleModel(Base):
+    """登录失败限流（落库持久化，重启/多进程仍生效）。
+
+    key 是「来源 + 账号」的哈希，不存用户名/IP 明文；只记录失败计数与锁定截止时间。
+    """
+
+    __tablename__ = "auth_login_throttles"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    failures: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    window_started_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    locked_until: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
 class ModelConfigModel(Base):
     __tablename__ = "model_configs"
 

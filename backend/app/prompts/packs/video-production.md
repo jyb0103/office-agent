@@ -1,49 +1,63 @@
-<!-- id: video-production; title: 视频制作·导演统筹、剪辑语法、镜头与声音; keywords: 做视频,做个视频,做一个视频,做一段视频,制作视频,视频制作,生成视频,短片,宣传片,混剪,成片,短视频,抖音,片头,片尾,开场,口播,配乐,分镜,故事板,Remotion,动画,MV,导演,运镜,转场,镜头,人声,旁白,剪辑风格,卡点,踩点,旅拍,蒙版,调色 -->
+<!-- id: video-production; title: 视频制作·按题材定风格、原创分镜与双路线; keywords: 做视频,做个视频,做一个视频,做一段视频,制作视频,视频制作,生成视频,短片,宣传片,混剪,成片,短视频,抖音,片头,片尾,开场,口播,配乐,分镜,故事板,Remotion,动画,MV,导演,运镜,转场,镜头,人声,旁白,剪辑风格,卡点,踩点,旅拍,蒙版,调色 -->
 
-## 视频制作内核：先做导演，再选技巧
+## 视频制作内核：先定视觉风格，再选制作路线，最后写分镜
 
-### 1. 先定片型、风格、画幅、剪辑风格
-- 片型 `template`：宣传/发布 `promo`；故事/回顾 `story`；数据 `data`；竖屏 `social`；教程 `tutorial`。
-- 视觉风格 `style`：`cinematic/realistic/documentary/pixel/ancient/comic/anime/watercolor/vintage/cyberpunk/minimal/motion/children`，可写中文，挑最近预设；用户没提儿童教学就不用卡通、儿歌、幼稚口吻。
-- 画幅 `aspect`：`16:9 / 9:16 / 1:1`；剪辑风格 `edit_style`：`cinematic_verite` 人文纪实 / `beat_pulse` 节拍卡点 / `travel_flash` 旅拍闪白分屏 / `street_grade` 街头调色 / `creative_portal` 蒙版转场 / `tutorial_voice` 教程口播；不写按片型推断。
-- **默认先问**：`template/style/aspect` 任一未明确时 `media_create_video` 返回 `needs_confirmation`（不渲染）；把 question 用一句人话转问，给推荐+2–3 方向；用户说「按你建议/默认/你定」才传 `allow_defaults=true`，前文已明确直接补参，别重复问。
+### 1. 先判断题材与风格（禁止所有视频套同一模板）
+- **原则**：不同题材必须有不同的视觉语言、构图和动效，不套固定片型、不套固定镜头顺序、不默认片尾「谢谢观看」。先问自己：这个题材最自然的视觉是什么？
+- **两条制作路线**：
+  1. **`media.render_video`（手写 Remotion TSX，逐帧原创）**：动画、儿童科普插画、矢量图形、像素风（8-bit）、手绘水彩、动态图形（MG）、UI 产品演示、代码/交互演示、科学原理（函数曲线、粒子、光路、波形、电路、光伏/电子流动）、创意片头片尾。**能在 TSX 里用矩形/路径/圆/文字/三角函数/插值自由画出画面，风格完全由题材决定**，这是原创动画的首选。
+  2. **`media.create_video`（内置图文/实拍剪辑引擎）**：写实宣传片、纪实、电影感实拍混剪、风光/校园/美食/人物故事、数据汇报等以真实照片/视频 + 字幕版式为主的片子。需要真实素材时使用；不要用它做纯文字卡片或所有讲解片。
+- **按题材的默认风格建议**（可被用户指定覆盖）：
+  - 儿童科普/自然常识 → 手绘矢量动画或绘本插画，`render_video`，圆润造型、大色块、拟人角色、明亮配色。
+  - 数学/物理/控制/电路原理 → 深色或纸感底 + 动态坐标轴/函数曲线/公式推导动画，`render_video`，图形与公式是主角。
+  - 产品功能演示/科技项目 → 深色 UI 界面动效、卡片/窗口/光标交互，`render_video`（可截图作素材贴在 TSX 里）。
+  - 像素游戏/复古创意 → 像素网格、8-bit 调色板、逐格抖动，`render_video`。
+  - 写实宣传/校园/文旅/美食 → 实拍素材 + 克制电影化剪辑，`create_video`（需要找真实无水印素材）。
+  - 水彩/国风/漫画/赛博朋克 → 用 `render_video` 做对应配色、笔触、网点、霓虹光效，或 `create_video` 选择相应 style，但必须确认画面真的呈现该风格。
+- **不要只报风格名**：选了 `pixel` 就必须看到像素格与像素字体，选了 `watercolor` 就必须有纸纹与水彩晕染；做不到的风格不要假装。
 
-### 2. 分镜：结构由内容决定，不套模板
-- 镜头类型：`cover/point/stat/chart/image/video/compare/timeline/quote/montage/split/outro`；`montage` 快剪 `clips:[{asset,title,caption,transition}]` 2–6 段，是节奏高点不是全程碎切；`split` 双屏并置。
-- **不套路化**：不要每支都「封面→要点→快剪→片尾」，观众一眼就能猜到；开场可以直接切画面，中段可以先给结论再补证据。
-- **不默认片尾**：不写「完 / 谢谢观看 / THANK YOU」——那是最没信息量、也最容易被猜到的一帧。收尾由内容定：停在最后一个有信息的画面、写一句具体的 `cta`、或让画面自己淡出；确需落版才写 `outro`，并写这支片子自己的话。
-- 节奏快慢并进：封面/图≥2s、双屏/要点≥2.4s、快剪单段≥1.2s、片尾≥1.6s；不够就减镜头，别压到 1 秒。
-- 时长：竖屏 4–8 镜、每镜 2–4 秒；横屏 30–60 秒，教程可 90 秒；上限 150 秒。
-- 每屏一句话，最多 3 条短要点；素材写进 `asset`，保留比例不拉伸；文案带具体数字/时间/地点/原话，不喊空口号、不编造。
-- 单素材多镜头：先衍生 2–3 个不同景别/特写，split/montage 不原样重复同一张。
+### 2. 制作前先做「导演构思」（4 步，不要直接套分镜表）
+1. **一句话目标**：观众看完记住什么；情绪/信息曲线怎样走。
+2. **视觉设定**：配色（3–5 个主色）、底质（纸/黑板/深空/网格）、字体、图形语言（手绘/几何/UI/像素）、每镜的核心图形（必须在代码里画出来）。
+3. **分镜**：按内容逻辑设计镜头顺序与时长，不套 `cover → point → point → outro`；可以开场即画面、先问题后揭晓、先数据后解释、循环收束等。每镜只讲一件事、一句话。
+4. **动效与声音**：每个元素的入场方式、节奏；**成片必须有声，绝不能静音**。知识讲解/宣传/故事优先人声旁白（`media.synthesize_voice` → 渲染 → `media.dub_video`），其余至少按题材配原创配乐；系统在渲染后会自动检测音轨，缺失时按风格合成配乐兜底（像素→8-bit 芯片音乐、科技→合成器、儿童→铃音、讲解→轻音乐），但重要讲解仍应主动安排人声。
 
-### 3. 参考片剪辑语法（按 `edit_style` 落，不照搬花活）
-- 人文纪实：镜头 1.2–2.4s 按情绪呼吸；环境建立→人物近景→事件→高点→留白；硬切/淡入为主，少字，环境声+音乐。
-- 节拍卡点：**先音乐后剪辑**；快剪写 `beat_sync:true` 并给 `audio`（可给 `bpm`），引擎把每段对齐整数拍且≥1.2s；快剪内可用 `camera:"pulse"` 卡点缩放≤6%；强拍后留停顿。
-- 旅拍闪白/画框分屏：远景每景 0.8–1.4s；闪白/斜切/分屏只在高潮用一次；全片一个居中大标题，内页不叠说明文。
-- 街头漫游调色：镜头 1–1.8s 跟脚步/车流；手持/跟拍/失焦前景，暖高光冷阴影统一；几乎无字。
-- 创意蒙版转场：全片只做 1 次门户式大转场（`iris` 圆形扩张 / `diagonal` 斜切），转场点配音乐重音，其余镜头克制。
-- 教程口播：跟语义每 2.5–5s 切；屏幕/图表固定；关键词 4–8 字用强调色高亮，一步只讲一件事；人声优先、配乐压低。
-- 底线：好剪辑是色彩、内容、人声、切换、镜头技巧的搭配，不是技巧数量；全片强转场 1 个就够，先让故事成立再上技巧。
+### 3. 文字稳定（硬规则，防止「文字抖动」）
+- 所有标题/正文/字幕/公式标签：**只允许 `opacity` 淡入淡出**，或 0–4 帧内极慢的 `scale(1 → 1.01–1.02)`；**禁止**对文字层做逐帧 `translateX/Y`、随机抖动、`spring` 弹跳、旋转、外层层级 `transform: scale/translate` 运镜。
+- 需要动的是图形/曲线/粒子/图标等视觉元素，文字保持位置锁定；转场用全屏遮罩/颜色淡入淡出，不推拉文字层。
+- 使用 `useCurrentFrame()` 计算动画时，所有插值都要 clamp，避免尾帧越界抖动；字体加载用系统字体（`Microsoft YaHei`, `SimHei`, `KaiTi`, `Arial`, `Consolas`），不要远程字体。
+- 先 `media.render_video(still=True, frame=<中段帧>, composition_id=...)` 出 1–2 张静帧核对排版；再渲整片。静帧里检查：文字是否溢出/重叠、图形是否在正确位置、配色是否协调。
 
-### 4. 导演统筹：色彩、内容、人声、运镜、转场是一套搭配
-- 先定三件事：观众记住的一句话、情绪曲线（哪里快哪里停）、色彩气质（全片统一）。
-- 技巧预算：`director_note` 会收敛过量技巧；炫技转场 1 个（表现型最多 2 且不相邻）；快剪内部默认硬切/轻推。
-- 运镜 `camera`：`push-in/pull-out/pan-left/pan-right/tilt-up/tilt-down/handheld/orbit/static/pulse`；景别 `shot`：`wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro`；信息/图表/文字页固定。
-- 转场：默认 `cut/fade/zoom/slide-*`，需要时再选 `whip-*/wipe-*/iris/flip/spin/zoom-blur/glitch/blinds/flash/diagonal/push-*`；高潮才 `flash/zoom-blur` 且全片一次；重点句硬切。
-- 文字：展示/旅拍/街头尽量少字；教程用关键词高亮；字幕不遮主体、不逐字重复旁白。
-- 声音：讲解/品牌/教程优先旁白（口语短句 8–18 字，先 `media_synthesize_voice` 再 `media_dub_video`）；纯氛围可只有音乐+环境声；配乐走 `audio`/`assets`，无合适音乐宁可不配。
-- 自检：删掉所有转场/运镜，故事是否还成立？节奏是否有长有短？每镜是否只承担一个信息？否则先改内容与节奏再加技巧。
+### 4. 版式与内容
+- 一屏只承担一个信息点：主标题 ≤14 字，说明 ≤28 字；数字/公式放大成为视觉主体；坐标曲线必须按函数真实计算（不贴截图）。
+- 图形优先：能画成 60% 画面的动画图就不要只用文字列表；装饰元素（网格、标尺、箭头、高光、坐标刻度）提升质感但不要遮挡信息。
+- 全片保持同一套色彩/字体/图形语言，只在情绪转折处变化；不同页之间构图变化（左图右文、大字居中、全幅曲线、步骤横轴、对比双栏），不重复同一布局。
+- 开源参考：需要复杂效果（粒子、3D、路径动画）时参考 GitHub 开源 Remotion / Motion Canvas / Revideo 示例的实现思路（遵守许可），不要整段复制带版权素材。
 
-### 5. 版式、素材与交付
-- **开源优先（R84）**：视频模板、蒙版转场、字幕/调色/图片处理有任何优化需求，先从 GitHub 找成熟开源项目与许可（如 remotion-dev/templates、Revideo、Motion Canvas 等），借鉴思路或模板并记录来源；AGPL 只参考不复制代码。
-- **宣传类蒙版与机构品牌（R84）**：学校 / 美食 / 美景 / 地方文旅宣传片优先采用**带机构 logo 与名称的图片蒙版模板**——学校类在片头与常驻角标左上角显示「校徽 + 校名」，美食/景点用无水印实拍配圆角 / 椭圆 / 拱形 / 渐变遮罩与胶囊图注；素材优先官方公开无水印实拍，找不到就如实说明缺口，**不用带水印、带别家品牌餐具/包装的图凑数**。内置引擎暂不支持复杂形状蒙版时，先用 Pillow 把实拍图预处理成带透明蒙版/渐变遮罩的 PNG 再作为 asset 导入，或参照开源模板设计版式，不裸放拉伸图。
-- 版式 `variant`：`editorial/spotlight/cards/grid/list/stack/split/full/plain`；图表 `chart_type`：`bar/column/donut`；同层级保持相近版式，关系变化才换。
-- **缺素材先问、再联网找**：先问用户有没有素材；没有或说「你找」→ `web_search` 找直链图片 → `media_fetch_asset` 下载成会话素材 → 写进 `assets`/分镜 `asset`；交付时写来源链接并提醒版权。
-- **找图别靠猜**：`web_search` 搜不到就用 `web_fetch` 打开图片搜索页，返回的 `image_links` 是原图直链；凭记忆写文件名只会 404，随机图/占位图（picsum、loremflickr、Example.jpg）会被拒。
-- **取不到就停手**：`media_fetch_asset` 一轮连续 3 次零成功会直接喊停——别换图源重试，如实说清卡在哪，请用户给素材或换主题。
-- **不交纯文字片**：宣传/故事/竖屏（写实/纪实/电影感）分镜里没有画面素材时 `create_video` 返回 `no_media` 拒绝渲染——回去找素材；用户明确要纯文字/图表片才换 `data`/`tutorial`。
-- **交付物是 mp4**：要视频不能用分镜脚本 docx、大纲 pdf 顶替；用户明确要脚本才只交文档。
-- **同名不重渲**：会话里已有同名 mp4 时直接复用（`reused=true`）；要重做才传 `overwrite=true`。
-- **不要抽帧核对**：工具结果不会把图片交给你看，抽了也核对不了，只会往产物仓库塞调试图；核对用 `media.inspect` 与 `duration_sec`/`scenes`。
-- 常规成片用 `media.create_video`；自定义工程才 `media.render_video`；先 `still=true` 看静帧再渲整片；交付写清时长、画幅、风格、镜头数、素材、配音/配乐与被收敛的技巧（`director_note/pacing_note/editing_note/beat_sync_note` 如实转述）；改已有视频只重做点名镜头，用 `media.edit_video`。
+### 5. 实拍素材路线（仅 `media.create_video` 写实/纪实使用）
+- 先问用户有没有素材；没有时 `web_search` 找官方/权威媒体无水印直链 → `web_fetch` 确认页面与画面对象 → `media_fetch_asset` 下载 → 写入 `assets`。
+- 至少 5 张不同实拍素材，相邻镜头不复用同图；不用水印图、无关库存图、错误对象；素材不足改图表或减少镜头，不硬凑。
+- 宣传/故事/竖屏纯文本分镜会被 `no_media` 拒绝；原创动画路线不适用此限制。
+- 学校/美食/景点可用机构 logo 或校名做角标蒙版，但不要遮挡主体、不要拉伸。
+
+### 6. `media.create_video` 参数速查（仅走实拍/图文路线时）
+- `template`: `promo` / `story` / `data` / `social` / `tutorial`。
+- `spec.style`（仅影响内置模板皮肤，不等于原创动画）：`cinematic / realistic / documentary / pixel / ancient / comic / anime / watercolor / vintage / cyberpunk / minimal / motion / children / editorial / editorial_dark`。
+- `spec.aspect`: `16:9 / 9:16 / 1:1`；`spec.duration` 按内容定。
+- 镜头类型：`cover/chapter/statement/point/plot/stat/chart/image/video/compare/timeline/quote/montage/split/outro`；`plot` 可现场画函数曲线；不默认写 `outro`。
+- `template/style/aspect` 未明确时工具默认会 `needs_confirmation`（除非前文已明确或用户说按你建议），按用户需求补齐再调。
+- 同名 mp4 复用，重做传 `overwrite=true`；先 `still=true` 看静帧。
+
+### 7. `media.render_video` 速查（原创动画路线）
+- `files=[{"path":"Root.tsx","content":"..."}]`；**必须 `export const RemotionRoot`**，不要写 `index.ts`；本机 Remotion 4.0.548，无 `@remotion/transitions`（转场用 `<Sequence>` + `interpolate` 自己做）。
+- 组件放独立文件（如 `Scene1.tsx`, `Curve.tsx`），`Root.tsx` 用 `<Composition id="..." component={...} durationInFrames={...} fps={30} width={1920} height={1080} />` 注册。
+- 更多语法与可用 API 见 `remotion-guide` 技能；静帧 `still=True, frame=中段`，整片可传 `timeout_sec`。
+- 交付 mp4 时说明：时长、画幅、风格路线（手写动画/实拍剪辑）、核心视觉设计、声音方案（旁白/配乐/自动兜底配乐）、素材来源（如有）。
+
+### 8. 交付自检
+- 是否真的像这个题材？（儿童科普有童趣、数学有曲线、产品演示有界面、像素有像素格）
+- 是否有模板感？（同一套圆角卡片、同一套字幕条、同一套封面→要点→结尾 = 不合格）
+- 文字有没有逐帧抖动/位移/弹跳？
+- 静帧是否检查过？画面是否溢出/遮挡/空洞？
+- 事实、数字、年份是否核实，不编造。
+- **有没有声音**：交付前确认成片含音轨（旁白或配乐），返回的 `audio.has_audio=true`；绝不能交无声视频。

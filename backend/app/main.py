@@ -40,6 +40,7 @@ from .infra.db.repositories import (
     SqlApprovalRepository,
     SqlArtifactRepository,
     SqlAuthSessionRepository,
+    SqlAuthThrottleRepository,
     SqlMessageRepository,
     SqlModelConfigRepository,
     SqlRunEventRepository,
@@ -117,6 +118,7 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
         SqlUserRepository(session_factory),
         SqlAuthSessionRepository(session_factory),
         settings,
+        SqlAuthThrottleRepository(session_factory),
     )
 
     storage = LocalFileStorage(settings)

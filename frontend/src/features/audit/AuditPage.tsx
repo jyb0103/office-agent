@@ -153,20 +153,30 @@ function UsageDetailDialog({
   onClose: () => void;
 }) {
   const models = usage.by_model ?? [];
-  const hit = usage.cache_hit_tokens;
-  const miss = usage.cache_miss_tokens;
-  const output = Math.max(0, usage.tokens - hit - miss);
-  const tokenTotal = hit + miss + output || usage.tokens || 0;
+  const ledger = usage.ledger;
+  // 顶部 KPI 与明细弹窗使用同一口径：有全量账本时优先账本，缺账本再退回运行内统计。
+  const hit = ledger?.cache_hit_tokens ?? usage.cache_hit_tokens;
+  const miss = ledger?.cache_miss_tokens ?? usage.cache_miss_tokens;
+  const totalTokens = ledger?.tokens ?? usage.tokens;
+  const output = ledger?.output_tokens ?? Math.max(0, totalTokens - hit - miss);
+  const tokenTotal = hit + miss + output || totalTokens || 0;
+  const callCount = ledger?.calls ?? usage.calls;
+  const costTotal = ledger?.cost_cny ?? usage.cost_cny;
+  const modelCostTotal = models.reduce((sum, model) => sum + model.cost_cny, 0) || usage.cost_cny;
   /** 0..1 的占比：formatPercent 会再乘 100，传百分数会变成 10000% */
   const share = (value: number, total: number) => (total > 0 ? value / total : 0);
   const isCost = kind === 'cost';
   const title = isCost ? '消费金额明细' : 'Token 消耗明细';
-  const totalText = isCost ? formatCost(usage.cost_cny) : formatNumber(usage.tokens);
+  const totalText = isCost ? formatCost(costTotal) : formatNumber(totalTokens);
+  const breakdown = ledger?.cost_breakdown;
+  const breakdownTotal = breakdown
+    ? breakdown.cache_hit_cny + breakdown.cache_miss_cny + breakdown.output_cny
+    : 0;
 
   return (
     <Modal
       title={title}
-      subtitle={`${rangeLabel} · ${formatNumber(usage.calls)} 次记账请求 · ${
+      subtitle={`${rangeLabel} · ${formatNumber(callCount)} 次记账请求 · ${
         isCost ? '估算值' : '仅真实调用'
       }`}
       size="md"
@@ -212,7 +222,7 @@ function UsageDetailDialog({
           <>
             <div className="grid grid-cols-3 gap-2 rounded-control border border-line bg-surface px-3 py-2">
               {[
-                { label: '记账请求', value: formatNumber(usage.calls) },
+                { label: '记账请求', value: formatNumber(callCount) },
                 { label: '真实运行', value: formatNumber(usage.real_runs) },
                 { label: '模型', value: `${models.length} 个` },
               ].map((item) => (
@@ -227,8 +237,70 @@ function UsageDetailDialog({
               ))}
             </div>
 
+            {breakdown && breakdownTotal > 0 ? (
+              <div>
+                <SectionLabel>花费构成（全量账本）</SectionLabel>
+                <div className="mt-2 space-y-2 text-caption">
+                  {[
+                    {
+                      label: '缓存命中输入',
+                      value: breakdown.cache_hit_cny,
+                      tokens: ledger?.cache_hit_tokens ?? 0,
+                      tone: 'bg-ok',
+                    },
+                    {
+                      label: '缓存未命中输入',
+                      value: breakdown.cache_miss_cny,
+                      tokens: ledger?.cache_miss_tokens ?? 0,
+                      tone: 'bg-warn',
+                    },
+                    {
+                      label: '输出',
+                      value: breakdown.output_cny,
+                      tokens: ledger?.output_tokens ?? 0,
+                      tone: 'bg-accent/70',
+                    },
+                  ].map((part) => (
+                    <div key={part.label}>
+                      <div className="flex items-baseline gap-2">
+                        <span
+                          aria-hidden
+                          className={`h-2 w-2 shrink-0 rounded-full ${part.tone}`}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-muted">
+                          {part.label}
+                          <span className="ml-1.5 text-[calc(10px*var(--font-scale))] text-faint">
+                            {formatNumber(part.tokens)} tokens
+                          </span>
+                        </span>
+                        <span className="shrink-0 tabular-nums text-ink">
+                          {formatCost(part.value)}
+                        </span>
+                        <span className="w-11 shrink-0 text-right tabular-nums text-faint">
+                          {formatPercent(share(part.value, breakdownTotal), 1)}
+                        </span>
+                      </div>
+                      <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-sunken">
+                        <span
+                          className={`block h-full rounded-full ${part.tone}`}
+                          style={{ width: `${share(part.value, breakdownTotal) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  {ledger && ledger.cache_saved_cny > 0 ? (
+                    <p className="pt-0.5 text-faint">
+                      缓存命中已节省输入费用约{' '}
+                      <b className="font-medium text-ok">{formatCost(ledger.cache_saved_cny)}</b>
+                      （相对全部按未命中计价）。
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+
             <div>
-              <SectionLabel>按模型拆分</SectionLabel>
+              <SectionLabel>按模型拆分（运行内）</SectionLabel>
               {models.length === 0 ? (
                 <p className="mt-2 text-caption text-faint">这段时间还没有模型用量。</p>
               ) : (
@@ -249,13 +321,13 @@ function UsageDetailDialog({
                           {formatCost(model.cost_cny)}
                         </span>
                         <span className="w-11 shrink-0 text-right tabular-nums text-faint">
-                          {formatPercent(share(model.cost_cny, usage.cost_cny), 1)}
+                          {formatPercent(share(model.cost_cny, modelCostTotal), 1)}
                         </span>
                       </div>
                       <div className="mt-1 h-1 overflow-hidden rounded-full bg-surface-sunken">
                         <span
                           className="block h-full rounded-full bg-brand/70"
-                          style={{ width: `${share(model.cost_cny, usage.cost_cny) * 100}%` }}
+                          style={{ width: `${share(model.cost_cny, modelCostTotal) * 100}%` }}
                         />
                       </div>
                       <div className="mt-0.5 text-[calc(10px*var(--font-scale))] text-faint">
@@ -298,6 +370,21 @@ function UsageDetailDialog({
                 ))}
               </div>
             </div>
+
+            {ledger ? (
+              <p className="rounded-control border border-line bg-surface-soft px-3 py-2 text-caption leading-relaxed text-faint">
+                全量账本输入缓存命中率{' '}
+                <b className="font-medium text-ok">{formatPercent(
+                  (ledger.cache_hit_tokens + ledger.cache_miss_tokens) > 0
+                    ? ledger.cache_hit_tokens / (ledger.cache_hit_tokens + ledger.cache_miss_tokens)
+                    : 0,
+                  1,
+                )}</b>
+                {ledger.cache_saved_cny > 0
+                  ? `，已节省输入费用约 ${formatCost(ledger.cache_saved_cny)}（对比全未命中）。`
+                  : '。'}
+              </p>
+            ) : null}
 
             <div>
               <SectionLabel>按模型拆分</SectionLabel>
@@ -344,6 +431,14 @@ function usageCounts(usage: UsageOut) {  const byStatus = usage.by_status ?? {};
 }
 
 function cacheRateOf(usage: UsageOut): number | null {
+  // 优先用全量账本口径（含 run 外请求与失败重试，最接近供应商账单）；
+  // 账本缺省时才退回运行内口径。
+  const ledger = usage.ledger;
+  if (ledger) {
+    const ledgerTotal = ledger.cache_hit_tokens + ledger.cache_miss_tokens;
+    if (ledgerTotal > 0) return ledger.cache_hit_tokens / ledgerTotal;
+    if (ledger.cache_hit_rate > 0) return Math.min(1, ledger.cache_hit_rate / 100);
+  }
   const total = usage.cache_hit_tokens + usage.cache_miss_tokens;
   return total > 0 ? usage.cache_hit_tokens / total : null;
 }
@@ -889,6 +984,13 @@ export function AuditPage() {
 
   const usedProviders = [...new Set((usage?.by_provider ?? []).map((item) => item.provider))];
   const cacheRate = usage ? cacheRateOf(usage) : null;
+  // 顶部 KPI 优先展示全量账本（最接近供应商控制台）；缺账本时退回运行内口径。
+  const ledger = usage?.ledger ?? null;
+  const kpiCost = ledger?.cost_cny ?? usage?.cost_cny ?? 0;
+  const kpiCalls = ledger?.calls ?? usage?.calls ?? 0;
+  const kpiTokens = ledger?.tokens ?? usage?.tokens ?? 0;
+  const kpiHit = ledger?.cache_hit_tokens ?? usage?.cache_hit_tokens ?? 0;
+  const kpiMiss = ledger?.cache_miss_tokens ?? usage?.cache_miss_tokens ?? 0;
 
   const runs = audit?.runs ?? [];
   const artifacts = audit?.artifacts ?? [];
@@ -982,25 +1084,33 @@ export function AuditPage() {
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <KpiCard
                   label="消费金额"
-                  value={formatCost(usage.cost_cny)}
-                  hint="按官方价重算的估算值，非账单金额"
+                  value={formatCost(kpiCost)}
+                  hint={
+                    ledger
+                      ? `全量账本口径${ledger.cache_saved_cny > 0 ? ` · 缓存已省 ${formatCost(ledger.cache_saved_cny)}` : ''} · 估算值`
+                      : '按官方价重算的估算值，非账单金额'
+                  }
                   onDetail={() => setDetail('cost')}
                 />
                 <KpiCard
                   label="已记账请求"
-                  value={formatNumber(usage.calls)}
-                  hint={`${formatNumber(usage.real_runs)} 次真实运行 · ${formatNumber(
-                    usage.mock_runs,
-                  )} 次本地 mock 不计费`}
+                  value={formatNumber(kpiCalls)}
+                  hint={
+                    ledger
+                      ? `全量账本 · 失败/重试 ${formatNumber(ledger.failed_calls)} 次 · ${formatNumber(
+                          usage.real_runs,
+                        )} 次真实运行`
+                      : `${formatNumber(usage.real_runs)} 次真实运行 · ${formatNumber(
+                          usage.mock_runs,
+                        )} 次本地 mock 不计费`
+                  }
                 />
                 <KpiCard
                   label="Token 消耗"
-                  value={formatNumber(usage.tokens)}
+                  value={formatNumber(kpiTokens)}
                   hint={
-                    usage.cache_hit_tokens + usage.cache_miss_tokens > 0
-                      ? `命中缓存 ${formatNumber(usage.cache_hit_tokens)} · 未命中 ${formatNumber(
-                          usage.cache_miss_tokens,
-                        )}`
+                    kpiHit + kpiMiss > 0
+                      ? `命中缓存 ${formatNumber(kpiHit)} · 未命中 ${formatNumber(kpiMiss)}`
                       : '仅统计真实调用，mock 不计入'
                   }
                   onDetail={() => setDetail('tokens')}
@@ -1012,6 +1122,15 @@ export function AuditPage() {
                       <span>{cacheRate == null ? '—' : (cacheRate * 100).toFixed(1)}</span>
                       <span className="text-caption font-normal text-muted">%</span>
                     </>
+                  }
+                  hint={
+                    ledger
+                      ? ledger.cache_saved_cny > 0
+                        ? `缓存已省 ${formatCost(ledger.cache_saved_cny)} · 未命中的输入仅占 ${(
+                            100 - (cacheRate ?? 0) * 100
+                          ).toFixed(1)}%`
+                        : '按输入 命中/(命中+未命中) 计算'
+                      : undefined
                   }
                 >
                   {cacheRate == null ? null : (

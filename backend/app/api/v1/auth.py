@@ -66,11 +66,43 @@ def _set_session_cookie(response: Response, container: ContainerDep, session_id:
     )
 
 
+def _clear_session_cookie(response: Response, container: ContainerDep) -> None:
+    settings = container.settings
+    response.delete_cookie(
+        key=settings.auth_cookie_name,
+        path="/",
+        httponly=True,
+        secure=bool(settings.auth_cookie_secure) and not settings.allow_insecure_auth,
+        samesite=settings.auth_cookie_samesite,
+    )
+
+
+def _client_host(request: Request, container: ContainerDep) -> str:
+    # 仅用于登录失败限流（不写日志、不回显）。只有显式信任反代时才看
+    # X-Forwarded-For 第一段，否则同一反代 IP 会把所有用户算成同一个来源。
+    if container.settings.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()
+        if forwarded:
+            return forwarded.lower()
+    container_host = (request.client.host if request.client else "") or "unknown"
+    return container_host.strip().lower()
+
+
 @router.get("/auth/me", response_model=AuthStatusOut, summary="读取登录状态")
-async def auth_status(request: Request, container: ContainerDep) -> dict[str, Any]:
+async def auth_status(
+    request: Request, container: ContainerDep, response: Response
+) -> dict[str, Any]:
     settings = container.settings
     session_id = request.cookies.get(settings.auth_cookie_name, "")
     user = await asyncio.to_thread(container.auth.authenticate, session_id)
+    if user is not None and session_id:
+        # 滑动续期：每次打开页面校验登录态都重设 Cookie 有效期；
+        # 活跃超过轮换周期的会话顺便换发新令牌，旧令牌立即作废。
+        rotated = await asyncio.to_thread(container.auth.rotate_session, session_id)
+        _set_session_cookie(response, container, rotated.id if rotated else session_id)
+    elif session_id and settings.auth_required:
+        # 过期/已撤销的陈旧 Cookie 清掉，避免浏览器每次请求都带着它兜一圈。
+        _clear_session_cookie(response, container)
     authenticated = user is not None or not settings.auth_required
     return {
         "trace_id": request.state.trace_id,
@@ -122,7 +154,11 @@ async def login(
     _require_https(request, container)
     old_session_id = request.cookies.get(container.settings.auth_cookie_name, "")
     session, user = await asyncio.to_thread(
-        container.auth.login, body.username, body.password, old_session_id
+        container.auth.login,
+        body.username,
+        body.password,
+        old_session_id,
+        _client_host(request, container),
     )
     _set_session_cookie(response, container, session.id)
     return {

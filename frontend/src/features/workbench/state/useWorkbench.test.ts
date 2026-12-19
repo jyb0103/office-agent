@@ -969,7 +969,8 @@ describe('上传', () => {
       preview: '解析出来的正文',
     });
     expect(mocks.fetchPreviewText).not.toHaveBeenCalled();
-    expect(result.current.state.notice?.text).toContain('解析 12 字');
+    // 上传成功不弹顶部提示条，状态直接回写到素材卡
+    expect(result.current.state.notice?.text ?? '').not.toContain('解析 12 字');
   });
 
   it('上传成功但没带 preview → 回落到预览端点', async () => {
@@ -1140,7 +1141,7 @@ describe('上传', () => {
 
   /* ---- 图片 / 录音：上传只回「识别中」，文字靠轮询补 ---- */
 
-  it('图片上传后是「识别中」：先说要等，识别完再提示可用字数', async () => {
+  it('图片上传与识别完成都不弹顶部提示条，状态同步回素材卡', async () => {
     mockRecognizingUpload();
     // 第一次轮询先挂住：这样能看清「还没出结果时界面说的是什么」
     let release: ((value: unknown) => void) | undefined;
@@ -1156,17 +1157,17 @@ describe('上传', () => {
 
     await act(async () => result.current.uploadFile(png()));
 
-    // 上传一落地就说清楚「在识别」，否则用户会以为传丢了
-    expect(result.current.state.notice?.text).toContain('正在识别文字');
+    // 添加图片成功不再弹顶部提示条，素材卡自己显示识别中
+    expect(result.current.state.notice?.text ?? '').not.toContain('正在识别文字');
     expect(first(result.current.state.uploads).media_status).toBe('processing');
 
     await act(async () => {
       release?.({ data: { files: [threadFile('ready', 58)] }, traceId: null });
     });
 
-    await waitFor(() =>
-      expect(result.current.state.notice?.text).toContain('识别完成，58 字已可用'),
-    );
+    await waitFor(() => expect(first(result.current.state.uploads).media_status).toBe('ready'));
+    // 识别完成同样不弹「完成后会提示你 / 识别完成」长条
+    expect(result.current.state.notice?.text ?? '').not.toContain('识别完成');
     // 状态同步回素材本身：徽标从「识别中」变成「图片」，可发送
     expect(first(result.current.state.uploads)).toMatchObject({
       status: 'parsed',
@@ -1261,9 +1262,9 @@ describe('上传', () => {
     await act(async () => result.current.uploadFile(png()));
     await waitFor(() => expect(mocks.listThreadFiles).toHaveBeenCalled());
 
-    // 旧录音不该被当新闻播报出来
-    expect(result.current.state.notice?.text).not.toContain('上周录音');
-    expect(result.current.state.notice?.text).toContain('正在识别文字');
+    // 旧录音不该被当新闻播报出来；新图也不再弹「正在识别文字」
+    expect(result.current.state.notice?.text ?? '').not.toContain('上周录音');
+    expect(result.current.state.notice?.text ?? '').not.toContain('正在识别文字');
   });
 
   it('识别失败 → 素材标失败并带原因；点重试重新入队并继续追状态', async () => {

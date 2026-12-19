@@ -442,7 +442,7 @@ export function useWorkbench() {
         const activeRemoved = threadIdRef.current !== null && ids.includes(threadIdRef.current);
         dispatch({ type: 'sessions/removedMany', threadIds: ids });
         if (activeRemoved) clearLastThreadId();
-        notify('info', deleted > 0 ? `已清理 ${deleted} 个会话` : '这些会话已经不在了');
+        // 批量清理成功后列表/计数立刻更新，不再往顶栏写提示条，避免遮挡对话状态行。
         void loadSessions();
         return true;
       } catch (error) {
@@ -580,12 +580,8 @@ export function useWorkbench() {
             const id = file.artifact_id ?? file.file_id;
             if (mediaNotifiedRef.current.has(id)) continue;
             if (file.status === 'ready') {
+              // 识别完成不再弹顶部提示条：素材卡上已有状态，长条提示属于噪音。
               mediaNotifiedRef.current.add(id);
-              notify(
-                'info',
-                `${file.filename} 识别完成，${file.chars ?? 0} 字已可用`,
-                response.traceId,
-              );
             } else if (file.status === 'failed') {
               mediaNotifiedRef.current.add(id);
               notify(
@@ -623,18 +619,12 @@ export function useWorkbench() {
         });
         dispatch({ type: 'upload/success', localId, response: response.data });
         const processing = response.data.status === 'processing';
-        notify(
-          'info',
-          processing
-            ? `已收到 ${file.name}，正在识别文字（${response.data.media?.label || '素材'}），完成后会提示你`
-            : response.data.note
-              ? `已添加 ${file.name}：${response.data.note}`
-              : response.data.parsed === false
-                ? `已上传 ${file.name}，解析失败（可在任务中重试）`
-                : `已上传 ${file.name}${response.data.chars ? `，解析 ${response.data.chars} 字` : ''}`,
-          response.traceId,
-        );
-        if (processing) pollMedia(threadId);
+        if (processing) {
+          // 添加图片/素材成功不弹「已收到…正在识别…完成后会提示你」长条；失败才提示。
+          pollMedia(threadId);
+        } else if (response.data.parsed === false) {
+          notify('info', `已上传 ${file.name}，解析失败（可在任务中重试）`, response.traceId);
+        }
         const textPreview = response.data.text_preview;
         if (textPreview) {
           dispatch({ type: 'upload/preview', localId, preview: textPreview.slice(0, 200) });

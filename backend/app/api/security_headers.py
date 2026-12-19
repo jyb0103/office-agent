@@ -17,6 +17,9 @@ _HEADERS: tuple[tuple[bytes, bytes], ...] = (
     # 语音输入要 getUserMedia：只放开同源麦克风，摄像头/定位仍全禁
     (b"permissions-policy", b"camera=(), microphone=(self), geolocation=()"),
     (b"cross-origin-opener-policy", b"same-origin"),
+    # 静态资源/接口响应只允许同源读取，避免被第三方页面跨站嵌入或探测
+    (b"cross-origin-resource-policy", b"same-origin"),
+    (b"x-permitted-cross-domain-policies", b"none"),
 )
 
 
@@ -30,12 +33,17 @@ class SecurityHeadersMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        path = str(scope.get("path") or "")
+        # 登录态与账号响应绝不进浏览器/代理缓存（含 Set-Cookie 与错误响应）。
+        auth_sensitive = path.startswith("/api/v1/auth") or path.startswith("/api/v1/account")
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers") or [])
                 existing = {key.lower() for key, _ in headers}
                 headers.extend((key, value) for key, value in _HEADERS if key not in existing)
+                if auth_sensitive and b"cache-control" not in existing:
+                    headers.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": headers}
             await send(message)
 

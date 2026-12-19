@@ -28,6 +28,9 @@ PUBLIC_AUTH_PATHS: frozenset[str] = frozenset(
         "/api/v1/auth/me",
         # 忘记密码的人没有会话，必须能到达重置接口（接口内再校验是否本机）。
         "/api/v1/auth/reset",
+        # 退出登录必须幂等：会话已过期/被撤销时也要能清掉浏览器里的陈旧 Cookie，
+        # 不能因为中间件先返回 401 就把用户卡在「退不出去」的状态。
+        "/api/v1/account/logout",
         # 展示页（登录之前）要能直接下载桌面端；这两个口只读服务端认的那一个安装包，
         # 不接受路径入参，见 api/v1/download.py（save 只往系统「下载」文件夹写固定文件名）。
         "/api/v1/download/desktop",

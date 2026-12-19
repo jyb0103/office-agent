@@ -31,7 +31,8 @@ ERROR_CODE_CATALOG: dict[str, str] = {
     "MODEL_RATE_LIMIT": "模型限流",
     "TOOL_ERROR": "工具执行失败（运行不中断）",
     "APPROVAL_TIMEOUT": "审批超时导致运行终止",
-    "UNAUTHORIZED": "缺少或错误的 API Token（X-API-Token）",
+    "UNAUTHORIZED": "缺少或错误的 API Token（X-API-Token）或登录已失效",
+    "AUTH_RATE_LIMITED": "登录失败次数过多，短时间内暂不允许继续尝试",
     "INTERNAL": "未预期内部错误",
 }
 
@@ -49,6 +50,7 @@ class ErrorCode(StrEnum):
     TOOL_ERROR = "TOOL_ERROR"
     APPROVAL_TIMEOUT = "APPROVAL_TIMEOUT"
     UNAUTHORIZED = "UNAUTHORIZED"
+    AUTH_RATE_LIMITED = "AUTH_RATE_LIMITED"
     FORBIDDEN = "FORBIDDEN"
     INTERNAL = "INTERNAL"
 
@@ -65,6 +67,7 @@ _STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.MODEL_RATE_LIMIT: 429,
     ErrorCode.APPROVAL_TIMEOUT: 504,
     ErrorCode.UNAUTHORIZED: 401,
+    ErrorCode.AUTH_RATE_LIMITED: 429,
     ErrorCode.FORBIDDEN: 403,
     ErrorCode.TOOL_ERROR: 500,
     ErrorCode.INTERNAL: 500,

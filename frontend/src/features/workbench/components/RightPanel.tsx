@@ -19,7 +19,6 @@ import {
   type PreviewPanelWidth,
 } from '../../artifacts';
 import { PREVIEW_SLIDE_SETTLE_MS } from '../../artifacts/preview-width';
-import { DesktopAppCard } from './DesktopAppCard';
 import type { TimelineItem } from '../state/types';
 import type { ArtifactItem } from '../state/workbench';
 
@@ -554,9 +553,7 @@ export function RightPanel({
         </Tooltip>
       ) : null}
 
-      {/* 桌面端入口贴在最底下：它是「换一种更顺手的方式用这个产品」，
-          不是本轮任务的一部分，所以不跟产物抢上面的位置。 */}
-      <DesktopAppCard />
+      {/* 底部不再放「安装桌面端」入口：按 R93 要求移除，删除后的空间直接留空。 */}
     </div>
   );
 }

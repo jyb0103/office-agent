@@ -25,6 +25,7 @@ from .video_director import apply_director_guard, apply_pacing_guard, director_s
 from .video_editing import beat_sync_summary, editing_summary, resolve_editing_profile
 
 _TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "video" / "deck_root.tsx"
+_EDITORIAL_TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "templates" / "video" / "editorial_root.tsx"
 
 __all__ = [
     "DEFAULT_TEMPLATE",
@@ -126,6 +127,20 @@ VIDEO_STYLES: dict[str, dict[str, Any]] = {
         "font": "sans",
         "tokens": {"grain": 0.02, "vignette": 0.05, "letterbox": False, "leak": 0.0, "halftone": 0.0, "scanlines": 0.0, "paper": 0.0, "neon": 0.0, "sepia": 0.0, "soft": 0.0, "flicker": 0.0, "pixel": False},
     },
+    "editorial": {
+        "name": "学术杂志",
+        "theme": "极简",
+        "desc": "米白纸张、墨色衬线大字、朱砂强调与细分隔线；曲线/公式/要点用解析图呈现，文字零位移零抖动，适合知识讲解、原理科普与课堂讲解。",
+        "font": "serif",
+        "tokens": {"grain": 0.0, "vignette": 0.0, "letterbox": False, "leak": 0.0, "halftone": 0.0, "scanlines": 0.0, "paper": 0.0, "neon": 0.0, "sepia": 0.0, "soft": 0.0, "flicker": 0.0, "pixel": False},
+    },
+    "editorial_dark": {
+        "name": "深色科技杂志",
+        "theme": "暗夜",
+        "desc": "继承学术杂志版式的细分隔线、衬线大字与编辑式网格，改为深色底、暖白字与橙红强调；文字零位移零抖动，适合产品演示、项目宣传与科技发布短片。",
+        "font": "serif",
+        "tokens": {"grain": 0.0, "vignette": 0.0, "letterbox": False, "leak": 0.0, "halftone": 0.0, "scanlines": 0.0, "paper": 0.0, "neon": 0.0, "sepia": 0.0, "soft": 0.0, "flicker": 0.0, "pixel": False},
+    },
     "motion": {
         "name": "动态图形",
         "theme": "极光",
@@ -161,6 +176,11 @@ _STYLE_ALIASES: dict[str, str] = {
     "cyberpunk": "cyberpunk", "cyber": "cyberpunk", "neon": "cyberpunk", "赛博": "cyberpunk", "赛博朋克": "cyberpunk",
     "霓虹": "cyberpunk", "蒸汽波": "cyberpunk", "科技感": "cyberpunk", "未来感": "cyberpunk",
     "minimal": "minimal", "minimalist": "minimal", "极简": "minimal", "简约": "minimal", "干净": "minimal",
+    "editorial": "editorial", "academic": "editorial", "paper": "editorial", "magazine": "editorial",
+    "editorial_dark": "editorial_dark", "dark-editorial": "editorial_dark", "dark_editorial": "editorial_dark",
+    "科技杂志": "editorial_dark", "深色杂志": "editorial_dark", "产品杂志": "editorial_dark", "暗色杂志": "editorial_dark",
+    "学术": "editorial", "学术杂志": "editorial", "科普": "editorial", "知识讲解": "editorial", "讲解": "editorial",
+    "杂志": "editorial", "课堂": "editorial", "课程": "editorial", "原理": "editorial",
     "motion": "motion", "motiongraphics": "motion", "动态图形": "motion", "信息图": "motion", "扁平": "motion",
     "mg": "motion", "图形动效": "motion",
     "children": "children", "kids": "children", "儿童": "children", "少儿": "children", "亲子": "children",
@@ -177,6 +197,7 @@ _STYLE_INFER_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("赛博", "朋克", "霓虹", "电音", "蒸汽波"), "cyberpunk"),
     (("纪实", "纪录片", "访谈", "新闻"), "documentary"),
     (("实拍", "真实", "写实", "真人"), "realistic"),
+    (("知识讲解", "科普", "学术", "原理", "课堂", "课程", "讲解", "讲解视频", "纸质", "杂志"), "editorial"),
     (("极简", "简约", "留白"), "minimal"),
     (("动态图形", "信息图", "扁平"), "motion"),
     (("儿童", "少儿", "亲子", "儿歌"), "children"),
@@ -326,6 +347,22 @@ _SCENE_ALIASES: dict[str, str] = {
     "时间线": "timeline",
     "流程": "timeline",
     "步骤": "timeline",
+    "statement": "statement",
+    "claim": "statement",
+    "conclusion": "statement",
+    "关键结论": "statement",
+    "金句页": "statement",
+    "chapter": "chapter",
+    "part": "chapter",
+    "章节": "chapter",
+    "过渡": "chapter",
+    "plot": "plot",
+    "curve": "plot",
+    "function": "plot",
+    "step_response": "plot",
+    "曲线": "plot",
+    "响应曲线": "plot",
+    "函数图": "plot",
     "quote": "quote",
     "testimonial": "quote",
     "引用": "quote",
@@ -387,6 +424,9 @@ _SCENE_SECONDS: dict[str, float] = {
     "compare": 5.4,
     "timeline": 6.4,
     "quote": 4.8,
+    "chapter": 3.4,
+    "statement": 4.8,
+    "plot": 8.0,
     "montage": 8.4,
     "split": 6.0,
     "outro": 4.2,
@@ -692,6 +732,18 @@ def preflight_defaults(template: str | None, spec: Any) -> dict[str, Any]:
     }
 
 
+def _strip_markdown_spec(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.replace("**", "").replace("__", "").replace("`", "")
+    if isinstance(value, list):
+        return [_strip_markdown_spec(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_strip_markdown_spec(item) for item in value)
+    if isinstance(value, dict):
+        return {key: _strip_markdown_spec(item) for key, item in value.items()}
+    return value
+
+
 def _clip_text(value: Any, limit: int = 180) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
     if len(text) <= limit:
@@ -761,6 +813,16 @@ def _normalize_items(raw: Any, *, limit: int = 6) -> list[dict[str, Any]]:
         if len(items) >= limit:
             break
     return items
+
+
+def _zeta_cn(z: float) -> str:
+    if z <= 0.02:
+        return "无阻尼"
+    if z < 0.995:
+        return "欠阻尼"
+    if abs(z - 1) < 0.02:
+        return "临界阻尼"
+    return "过阻尼"
 
 
 def _normalize_scene(raw: Any, *, index: int) -> dict[str, Any] | None:
@@ -882,6 +944,73 @@ def _normalize_scene(raw: Any, *, index: int) -> dict[str, Any] | None:
         if len(items) < 2:
             return None
         scene["items"] = items
+    elif kind == "chapter":
+        if not scene["title"]:
+            return None
+        num = raw.get("number") or raw.get("index") or ""
+        if num:
+            scene["number"] = _clip_text(num, 6)
+    elif kind == "statement":
+        if not scene["title"]:
+            scene["title"] = _clip_text(raw.get("text") or raw.get("quote") or "", 120)
+        if not scene["title"]:
+            return None
+        bullets = _clip_list(raw.get("bullets") or raw.get("points") or [], limit=4, char_limit=70)
+        if bullets:
+            scene["bullets"] = bullets
+    elif kind == "plot":
+        raw_plot = raw.get("plot") if isinstance(raw.get("plot"), dict) else {}
+        source = {**raw, **raw_plot}
+        plot_kind = str(source.get("plot_kind") or source.get("kind") or source.get("fn") or "step_response").strip().lower()
+        raw_series = source.get("series") or source.get("curves") or source.get("zetas") or []
+        if isinstance(raw_series, (int, float, str)):
+            raw_series = [raw_series]
+        series: list[dict[str, Any]] = []
+        if isinstance(raw_series, list):
+            for entry in raw_series[:6]:
+                if isinstance(entry, (int, float, str)):
+                    try:
+                        z = float(entry)
+                    except (TypeError, ValueError):
+                        continue
+                    series.append({"zeta": z, "label": f"ζ={z:g} {_zeta_cn(z)}"})
+                elif isinstance(entry, dict):
+                    item: dict[str, Any] = {}
+                    if entry.get("zeta") not in (None, ""):
+                        try:
+                            z = float(entry.get("zeta"))
+                            item["zeta"] = z
+                            item["label"] = _clip_text(entry.get("label") or f"ζ={z:g} {_zeta_cn(z)}", 30)
+                        except (TypeError, ValueError):
+                            pass
+                    elif isinstance(entry.get("points"), list) and len(entry.get("points") or []) > 1:
+                        pts = []
+                        for pair in entry.get("points")[:200]:
+                            if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+                                try:
+                                    pts.append([float(pair[0]), float(pair[1])])
+                                except (TypeError, ValueError):
+                                    continue
+                        if len(pts) > 1:
+                            item["points"] = pts
+                            item["label"] = _clip_text(entry.get("label") or entry.get("name") or "曲线", 30)
+                    if item:
+                        series.append(item)
+        if not series:
+            return None
+        scene["plot"] = {
+            "kind": plot_kind or "step_response",
+            "series": series,
+            "x_max": float(source.get("x_max") or 20),
+            "x_label": _clip_text(source.get("x_label") or "时间 t (s)", 24),
+            "y_label": _clip_text(source.get("y_label") or "输出 y(t)", 24),
+            "note": _clip_text(source.get("note") or source.get("footnote") or "", 80),
+        }
+        if not scene["title"]:
+            scene["title"] = _clip_text(source.get("plot_title") or "响应曲线", 40)
+        bullets = _clip_list(raw.get("bullets") or raw.get("points") or raw.get("insights") or [], limit=4, char_limit=70)
+        if bullets:
+            scene["bullets"] = bullets
     elif kind == "quote":
         scene["quote"] = _clip_text(raw.get("quote") or raw.get("text") or raw.get("title") or "", 220)
         scene["author"] = _clip_text(raw.get("author") or raw.get("source") or raw.get("subtitle") or "", 50)
@@ -978,7 +1107,7 @@ def _normalize_scene(raw: Any, *, index: int) -> dict[str, Any] | None:
         if divider:
             scene["divider"] = divider
 
-    if not any(scene.get(key) for key in ("title", "quote", "stat", "clips", "left", "right")) and not scene.get("items"):
+    if not any(scene.get(key) for key in ("title", "quote", "stat", "clips", "left", "right", "plot")) and not scene.get("items"):
         return None
     return scene
 
@@ -1039,6 +1168,9 @@ def normalize_spec(
             raise VideoTemplateError(f"spec 不是合法 JSON：{exc}") from exc
     if not isinstance(spec, dict):
         raise VideoTemplateError("spec 需要是对象：{title, scenes:[...]}")
+    # 模型常在卡片文案里写 Markdown 强调（**风电**），模板是纯文本渲染，
+    # 统一在上游剥掉星号/下划线/反引号，避免成片里露出「**」。
+    spec = _strip_markdown_spec(spec)
 
     meta = VIDEO_TEMPLATES[template_id]
     title = _clip_text(spec.get("title") or spec.get("name") or "", 90) or "未命名视频"
@@ -1106,7 +1238,9 @@ def normalize_spec(
                     if not panel.get("asset"):
                         panel["asset"] = base_asset
                     item[side] = panel
-            elif kind in {"point", "outro", "quote", "timeline", "compare", "cover", "image", "video"}:
+            elif kind in {"outro", "cover", "image", "video"}:
+                # R86：要点/时间线/对比等信息页不再继承封面图，改用干净渐变版式，
+                # 避免一张图在封面、要点、时间线里反复露出造成视觉疲劳。
                 if not item.get("asset"):
                     item["asset"] = base_asset
 
@@ -1179,6 +1313,8 @@ def normalize_spec(
     declared_style = _declared_style_text(spec)
     detected_style = resolve_video_style(declared_style)
     style_id = detected_style or str(meta.get("style") or "cinematic")
+    if template_id == "tutorial" and not detected_style and not declared_style:
+        style_id = "editorial"
     if style_id not in VIDEO_STYLES:
         style_id = "cinematic"
     style_info = VIDEO_STYLES[style_id]
@@ -1194,6 +1330,17 @@ def normalize_spec(
                 inferred_theme, reason = explain_theme(style_text)
                 if "未命中" not in reason:
                     raw_theme = inferred_theme
+    palette = _resolve_palette(raw_theme, template_id)
+    if style_id == "editorial":
+        palette = {
+            "bg": "#F4EFE6", "bg2": "#EAE2D3", "fg": "#1A222C", "muted": "#5E6670",
+            "accent": "#B4432D", "accent2": "#2A6B66", "card": "#FBF7EF", "line": "#D3C9B8", "dark": False,
+        }
+    elif style_id == "editorial_dark":
+        palette = {
+            "bg": "#0D1117", "bg2": "#161C25", "fg": "#F2F0EA", "muted": "#8A95A5",
+            "accent": "#FF5A36", "accent2": "#3FB8A8", "card": "#161C25", "line": "#28313D", "dark": True,
+        }
     normalized: dict[str, Any] = {
         "id": "main",
         "template": template_id,
@@ -1205,10 +1352,11 @@ def normalize_spec(
         "height": height,
         "fps": fps,
         "style": style_id,
+        "dark": style_id == "editorial_dark",
         "style_name": style_info["name"],
         "style_font": style_info.get("font", "sans"),
         "style_tokens": dict(style_info.get("tokens") or {}),
-        "palette": _resolve_palette(raw_theme, template_id),
+        "palette": palette,
         "scenes": scenes,
     }
     raw_transition = str(spec.get("transition") or spec.get("cut_style") or "").strip().lower()
@@ -1252,7 +1400,9 @@ def normalize_spec(
 
 
 def _render_root_tsx(spec: dict[str, Any]) -> str:
-    source = _TEMPLATE_PATH.read_text(encoding="utf-8")
+    _style = str(spec.get("style") or "")
+    template_path = _EDITORIAL_TEMPLATE_PATH if _style in ("editorial", "editorial_dark") else _TEMPLATE_PATH
+    source = template_path.read_text(encoding="utf-8")
     if "__SPEC__" not in source:
         raise VideoTemplateError("视频模板文件损坏：缺少 __SPEC__ 占位符")
     embedded = json.dumps(spec, ensure_ascii=False, separators=(",", ":")).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")

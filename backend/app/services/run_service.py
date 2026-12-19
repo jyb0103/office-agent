@@ -270,6 +270,21 @@ class RunService:
         uploads = turn.uploads
         effective_format = self._resolve_output_format(output_format, uploads)
         prompt_extra = self.prompt_packs.render(turn.message)
+        # R86：用户只写一句「做个…宣传PPT/视频」也能拿到完整制作 brief（页数/版式/图片去重/
+        # 统一淡入淡出/事实核查/主题事实卡）；修改指令与长提示词不会被改题，长提示词仅补硬规则。
+        auto_brief = ""
+        try:
+            from .prompt_enhancer import auto_brief_for_run
+
+            auto_brief = auto_brief_for_run(
+                turn.message,
+                output_format=effective_format,
+                context={"files": [str(getattr(item, "filename", "") or "") for item in uploads]},
+            )
+        except Exception as exc:  # noqa: BLE001 - 增强失败绝不阻断正常运行
+            logger.warning("自动提示词增强失败，按原始提示词继续：%s", exc)
+        if auto_brief:
+            prompt_extra = f"{prompt_extra}\n\n{auto_brief}".strip()
         if staged_note:
             prompt_extra = f"{prompt_extra}\n\n{staged_note}".strip()
         run_id = new_id("r")
@@ -283,7 +298,7 @@ class RunService:
             provider=selection.provider,
             model=selection.model,
             started_at=now_iso(),
-            extra={"reasoning_effort": effort},
+            extra={"reasoning_effort": effort, "auto_brief": bool(auto_brief)},
         )
         self.runs.add(run)
         # 用户消息带上本轮附件快照：重试、审计、历史回放都靠它还原现场
@@ -321,11 +336,17 @@ class RunService:
             response_language=response_language,
         )
         logger.info(
-            "运行开始 mode=%s engine=%s thread=%s",
+            "运行开始 mode=%s engine=%s thread=%s auto_brief=%s",
             selection.mode,
             selection.engine.name,
             thread_id,
-            extra={"event": "run_started", "thread_id": thread_id, "run_id": run_id},
+            bool(auto_brief),
+            extra={
+                "event": "run_started",
+                "thread_id": thread_id,
+                "run_id": run_id,
+                "auto_brief": bool(auto_brief),
+            },
         )
         producer = asyncio.create_task(
             self._produce(run, ctx, selection, queue), name=f"run:{run_id}"

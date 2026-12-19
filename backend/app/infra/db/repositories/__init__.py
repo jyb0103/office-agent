@@ -2,6 +2,7 @@
 
 from .approval_repo import SqlApprovalRepository
 from .artifact_repo import SqlArtifactRepository
+from .auth_throttle_repo import SqlAuthThrottleRepository
 from .message_repo import SqlMessageRepository
 from .model_config_repo import SqlModelConfigRepository
 from .run_event_repo import SqlRunEventRepository
@@ -15,6 +16,7 @@ __all__ = [
     "SqlApprovalRepository",
     "SqlArtifactRepository",
     "SqlAuthSessionRepository",
+    "SqlAuthThrottleRepository",
     "SqlMessageRepository",
     "SqlModelConfigRepository",
     "SqlRunEventRepository",

@@ -87,7 +87,7 @@ export function StatusBar({
       */}
       <div className="wb-topbar-row flex h-12 items-center gap-2.5 px-3">
         <IconButton
-          label={leftOpen ? '收起侧边栏' : '展开侧边栏'}
+          label={leftOpen ? '收起侧边栏 · Ctrl+B' : '展开侧边栏 · Ctrl+B'}
           onClick={onToggleLeftPanel}
           className="wb-topbar-btn hidden md:inline-flex"
         >

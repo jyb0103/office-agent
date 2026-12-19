@@ -686,6 +686,8 @@ class ArtifactService:
             return self._render_xlsx_preview(artifact)
         if artifact.type == ArtifactType.PDF.value:
             return self._render_pdf_preview(artifact)
+        if artifact.type == ArtifactType.PPTX.value:
+            return self._render_pptx_preview(artifact)
         text_path = extra.get("text_path")
         if text_path and self.storage.exists(str(text_path)):
             text = self.storage.read_text(str(text_path))
@@ -805,6 +807,20 @@ class ArtifactService:
             'style="width:100%;height:70vh;border:1px solid #e5e7eb;border-radius:8px;"></iframe>'
             "</article>"
         )
+
+    def _render_pptx_preview(self, artifact: Artifact) -> str:
+        """PPTX 预览：逐页把形状还原成 HTML/CSS，前端拿到后只读渲染。"""
+        path = Path(artifact.path)
+        if not path.exists():
+            raise AppError(ErrorCode.NOT_FOUND, "产物预览不可用（文件缺失）")
+        try:
+            from .pptx_preview import PptxPreviewError, render_pptx_preview
+        except ImportError as exc:  # pragma: no cover - 运行环境缺依赖
+            raise AppError(ErrorCode.FILE_PARSE_ERROR, f"PPTX 预览不可用：{exc}") from exc
+        try:
+            return render_pptx_preview(path, artifact.filename)
+        except PptxPreviewError as exc:
+            raise AppError(ErrorCode.FILE_PARSE_ERROR, str(exc)) from exc
 
     def _render_docx_preview(self, artifact: Artifact) -> str:
         path = Path(artifact.path)

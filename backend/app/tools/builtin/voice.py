@@ -26,6 +26,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import hashlib
 import time
 import uuid
 from pathlib import Path
@@ -382,10 +383,35 @@ def synthesize_voice(
     # SAPI 的 Rate 是 -10～10 的整数档，越界会直接抛异常，这里先夹住
     safe_rate = max(-10, min(10, int(rate)))
 
-    stamp = time.strftime("%H%M%S")
-    name = f"voice_{stamp}_{uuid.uuid4().hex[:6]}"
+    # R89：同一段文案 + 音色 + 语速生成唯一缓存文件，避免模型多轮/多镜重复
+    # 合成同一句旁白（R88 控制科普视频曾 23 次重复 TTS 空转 550 秒）。
+    fingerprint = hashlib.sha1(f"{key}|{safe_rate}|{body}".encode("utf-8")).hexdigest()[:16]
+    name = f"voice_{fingerprint}"
     target = _media_dir() / f"{name}.wav"
     public_copy = _public_dir() / f"{name}.wav"
+    if target.is_file() and target.stat().st_size >= 1024:
+        try:
+            shutil.copyfile(target, public_copy)
+        except OSError:
+            pass
+        try:
+            if str(target) not in ctx.audio_outputs:
+                ctx.audio_outputs.append(str(target))
+        except Exception:
+            pass
+        seconds = _wav_seconds(target)
+        return {
+            "ok": True,
+            "url": f"http://127.0.0.1:8000/media/{target.name}",
+            "file": target.name,
+            "path": str(target),
+            "seconds": seconds,
+            "voice": EDGE_VOICES.get(key) or voice_name,
+            "engine": "edge-tts" if (key in EDGE_VOICES and str(target).endswith(".wav")) else "sapi",
+            "chars": len(body),
+            "cached": True,
+            "_summary": f"旁白复用缓存 {seconds or '?'} 秒（{target.name}）",
+        }
 
     # 先用神经音色（自然）；没网/没装才退回本机 SAPI（离线、机械，但一定有声音）
     engine = "sapi"

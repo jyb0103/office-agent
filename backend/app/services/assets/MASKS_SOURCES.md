@@ -15,4 +15,4 @@
 - **裁剪为形状**：`apply_shape_mask()` 写入 `a:prstGeom@prst`（roundRect / ellipse / parallelogram / hexagon / pentagon / chevron / homePlate / snip1Rect / round2SameRect / triangle / star5），圆角用 `a:avLst/a:gd name="adj"` 控制。
 - **cover 裁剪**：`cover_crop_fractions()` + `set_picture_cover_crop()` 设置 `crop_left/top/right/bottom`，保持主体比例。
 - **colorMask / 渐变遮罩**：`add_mask_overlay()` 在图片同框叠加同形状的半透明色块或 `a:gradFill` 多段渐变，避免文字压图看不清。
-- **宣传编排**：`ppt_brand.py` 将蒙版用于左上角校徽、封面三联照片墙、章节页实景卡、结尾页校园映像、内容页模板图替换与河南美食主视觉替换。
+- **宣传编排**：`ppt_brand.py` 按本次输入现场抽取主体、检索实拍与机构标识，将蒙版用于动态标识锁合、封面照片墙、章节实景卡、结尾映像与内容页模板图替换；不预置本地学校/菜系/文旅素材包，也不按题材分类。

@@ -1,19 +1,19 @@
-"""宣传类 PPT 的品牌锁合与实景图片蒙版编排（R84）。
+"""PPT 动态主题增强：按本次输入现场抽取主体、检索实拍与标识，并做蒙版编排。
 
-- 学校宣传：在每页左上角加「校徽（椭圆蒙版）+ 校名」品牌锁合；封面用三联蒙版照片墙，
-  章节页用单张蒙版实景卡，结尾页用校园映像卡；模板自带的无关图（笔记本/装饰图形）原位
-  替换为无水印校园实景，并套 roundRect / ellipse 蒙版与文字渐变遮罩。
-- 美食宣传（河南）：把路线页的通用火锅图原位替换为无品牌水印的胡辣汤实拍，套圆角蒙版。
-- 通用能力：其它学校/机构可以通过 `assets/brands/<slug>/brand.json` 放入自己的 logo 与
-  无水印实景照片；prompt 同时要求 Agent 没有本地品牌包时先联网找官方素材再传入图片页。
+所有主题信息都来自当前输入（标题 / 正文 / 页面文字 / template_query），
+不内置任何题材类别、学校、地域、菜品或固定关键词表。任何输入都会走同一条
+「主体抽取 → 页面维度抽取 → 在线检索 → 首图取色 / 哈希配色 → 版式应用」链路；
+检索不到图片时返回空结果，不硬塞静态占位图。
 """
 
 from __future__ import annotations
 
-import json
+import colorsys
+import hashlib
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterable
 
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -29,118 +29,383 @@ from .ppt_masks import (
     add_photo_ring,
     replace_picture_with_masked,
 )
+from .web_images import get_logo_image, get_web_image, palette_from_image
 
-_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
-_DEFAULT_ACCENT: RGB = (23, 138, 76)
 _DARK_TEXT: RGB = (30, 41, 59)
 _MUTED_TEXT: RGB = (100, 116, 139)
 _WHITE: RGB = (255, 255, 255)
 
+# 只描述「交付形态」的请求词，不包含任何题材类别；用于从长句里剥离出主体。
+_REQUEST_PREFIX_RE = re.compile(
+    r"^(?:请|麻烦|帮我|帮忙|给我|替我|我想|我要|需要)?\s*"
+    r"(?:做|制作|生成|写|出|设计|搞|来|整理)?\s*(?:一个|一份|一张|一套|个|份|张|套)?\s*"
+    r"(?:关于|有关)?\s*"
+)
+_FORMAT_SUFFIX_RE = re.compile(
+    r"(?:的)?(?:招生宣传|招生简章|招生|招聘|宣传片|宣传稿|宣传PPT|宣传|推广PPT|推广|"
+    r"推介|介绍PPT|介绍|展示PPT|展示|风采展示|风采|开放日|邀请函|发布会|发布|"
+    r"汇报PPT|汇报|报告PPT|报告|方案PPT|方案|策划PPT|策划|演示文稿|幻灯片|"
+    r"模板PPT|模板|设计稿|设计|课件|答辩PPT|答辩|申报PPT|申报|总结PPT|总结|"
+    r"复盘PPT|复盘|规划PPT|规划|提案PPT|提案|案例分析|分析|"
+    r"PPT|Ppt|ppt|POWERPOINT|PowerPoint|powerpoint|PDF|pdf)+$"
+)
+_PUNCT_RE = re.compile(r"[\s\u3000·—\-_/\\|，,。.；;：:!?！？\"'“”‘’（）()\[\]【】《》<>]+")
 
-def _brands_root() -> Path:
-    return _ASSETS_DIR / "brands"
+# 仅用于识别「是不是宣传/展示型交付」的功能意图，不涉及任何题材。
+_PROMO_INTENT_WORDS = (
+    "宣传", "推广", "推介", "展示", "介绍", "宣讲", "路演", "招生", "招聘",
+    "品牌", "形象", "风采", "名片", "开放日", "邀请函", "巡礼", "展演", "发布",
+)
 
-
-def _cuisine_root() -> Path:
-    return _ASSETS_DIR / "cuisine"
-
-
-def load_brand_packs() -> list[dict[str, Any]]:
-    """读取本地品牌包；每个目录含 brand.json + logo + 无水印实景照片。"""
-    packs: list[dict[str, Any]] = []
-    root = _brands_root()
-    if not root.is_dir():
-        return packs
-    for meta_path in sorted(root.glob("*/brand.json")):
-        try:
-            data = json.loads(meta_path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001
-            continue
-        base = meta_path.parent
-        logo_rel = str(data.get("logo") or "").strip()
-        logo_path = base / logo_rel if logo_rel else None
-        photos: list[dict[str, Any]] = []
-        for item in data.get("photos") or []:
-            if not isinstance(item, dict):
-                continue
-            fp = base / str(item.get("file") or "").strip()
-            if fp.is_file():
-                photos.append(
-                    {
-                        "path": str(fp),
-                        "caption": str(item.get("caption") or "").strip(),
-                        "source": str(item.get("source") or "").strip(),
-                        "credit": str(item.get("credit") or "").strip(),
-                    }
-                )
-        packs.append(
-            {
-                "slug": base.name,
-                "name": str(data.get("name") or "").strip(),
-                "english": str(data.get("english") or "").strip(),
-                "aliases": [str(a).strip() for a in (data.get("aliases") or []) if str(a).strip()],
-                "accent_rgb": tuple(data.get("accent_rgb") or _DEFAULT_ACCENT)[:3],
-                "logo_path": str(logo_path) if logo_path and logo_path.is_file() else "",
-                "photos": photos,
-            }
-        )
-    return packs
+# 仅用于剔除页面结构词，帮助抽取「维度/卖点」；不包含任何题材名词。
+_STRUCTURAL_WORDS = {
+    "封面", "目录", "前言", "序言", "背景", "概述", "概览", "总览", "简介", "介绍",
+    "核心内容", "主要内容", "内容", "要点", "重点", "亮点", "特色", "优势", "价值",
+    "成果", "成效", "进展", "总结", "结论", "建议", "展望", "规划", "目标", "计划",
+    "下一步", "风险", "挑战", "团队", "分工", "路线", "方案", "附录", "致谢", "谢谢",
+}
+_ASPECT_LABEL_REJECT = re.compile(r"^[\d\s%％+\-.,，、]+$")
 
 
-def find_brand_pack(text: str) -> dict[str, Any] | None:
-    """按标题/正文命中本地品牌包（别名最长优先，避免短词误命中）。"""
-    hay = str(text or "")
-    if not hay.strip():
-        return None
-    low = hay.lower()
-    best: tuple[int, dict[str, Any]] | None = None
-    for pack in load_brand_packs():
-        hits = [a for a in ([pack.get("name", "")] + list(pack.get("aliases") or [])) if a]
-        for alias in sorted(set(hits), key=len, reverse=True):
-            ok = alias.lower() in low if re.search(r"[A-Za-z]", alias) else alias in hay
-            if ok:
-                score = len(alias)
-                if best is None or score > best[0]:
-                    best = (score, pack)
-                break
-    return best[1] if best else None
+def _normalize_text(text: Any) -> str:
+    return re.sub(r"\s+", " ", str(text or "")).strip()
 
 
-def promo_kind(title: str, body: str = "", template_query: str = "") -> str:
-    """判断宣传题材：school / food / scenic / ''（普通汇报不强行套宣传包装）。"""
-    title_s = str(title or "")
-    text = f"{title_s} {template_query} {str(body or '')[:1800]}"
-    scores = {"school": 0, "food": 0, "scenic": 0}
-    school_core = ("大学", "学院", "高校", "师范", "校园", "校训", "校徽")
-    school_promo = ("宣传", "招生", "报考", "欢迎", "介绍", "风采", "名片", "概况")
-    if any(k in title_s for k in school_core) or any(k in text for k in ("高校宣传", "学校介绍", "学院介绍", "大学宣传")):
-        scores["school"] += 3
-    scores["school"] += sum(1 for k in school_core if k in text)
-    scores["school"] += sum(1 for k in school_promo if k in text)
-    food_kw = ("美食", "餐饮", "菜系", "地方菜", "地方特色", "小吃", "味道", "豫菜", "胡辣汤", "烩面", "灌汤包", "水席")
-    scores["food"] += sum(1 for k in food_kw if k in title_s) * 2 + sum(1 for k in food_kw if k in text)
-    scenic_kw = ("旅游", "景区", "景点", "攻略", "风景", "美景", "文旅", "古城", "山水", "寻味")
-    scores["scenic"] += sum(1 for k in scenic_kw if k in title_s) * 2 + sum(1 for k in scenic_kw if k in text)
-    order = sorted(scores.items(), key=lambda kv: kv[1], reverse=True)
-    if order[0][1] < 3:
+def extract_subject(text: str, fallback: str = "") -> str:
+    """从任意标题/请求句里抽取当前主体（动态、无题材词表）。
+
+    只剥离「帮我做/生成一份」这类请求前缀与「PPT/宣传/报告/方案」等交付形态后缀，
+    保留中间全部实义内容；不认识的题材原样保留。
+    """
+    raw = _normalize_text(text)
+    if not raw:
+        return _normalize_text(fallback)[:24]
+    cleaned = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", raw)
+    cleaned = _PUNCT_RE.sub(" ", cleaned).strip()
+    cleaned = _REQUEST_PREFIX_RE.sub("", cleaned, count=1).strip()
+    prev = None
+    while cleaned and cleaned != prev:
+        prev = cleaned
+        cleaned = _FORMAT_SUFFIX_RE.sub("", cleaned).strip(" 的")
+    cleaned = _PUNCT_RE.sub(" ", cleaned).strip()
+    if len(cleaned) < 2 and fallback:
+        cleaned = _normalize_text(fallback)
+    return cleaned[:24] or raw[:24]
+
+
+def _subject_tokens(subject: str) -> list[str]:
+    """把主体拆成检索过滤词：完整主体 + 按连接词切分 + 中文 2 字滑窗。"""
+    s = _normalize_text(subject)
+    if not s:
+        return []
+    terms: list[str] = [s]
+    for part in re.split(r"[的和与及·、\s]+", s):
+        part = part.strip()
+        if len(part) >= 2:
+            terms.append(part)
+        if re.fullmatch(r"[\u4e00-\u9fff]{4,}", part):
+            for i in range(len(part) - 1):
+                terms.append(part[i:i + 2])
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._-]{2,}", part):
+            for word in re.findall(r"[A-Za-z0-9]{2,}", part):
+                terms.append(word)
+    out: list[str] = []
+    for t in terms:
+        tl = t.lower()
+        if len(tl) >= 2 and tl not in [x.lower() for x in out]:
+            out.append(t)
+    return out[:24]
+
+
+def _label_from_item(item: Any) -> str:
+    if isinstance(item, dict):
+        for k in ("title", "label", "name", "time", "desc"):
+            v = _normalize_text(item.get(k))
+            if v:
+                return v
         return ""
-    return order[0][0]
+    s = _normalize_text(item)
+    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", s).strip()
+    for sep in ("：", ":", "｜", "|", "——", "—", " - "):
+        if sep in s:
+            head = s.split(sep, 1)[0].strip()
+            if 1 < len(head) <= 14:
+                return head
+    return s[:14]
 
 
-def _photo_by_caption(pack: dict[str, Any], caption: str) -> dict[str, Any] | None:
-    photos = pack.get("photos") or []
-    for ph in photos:
-        if caption and caption in str(ph.get("caption") or ""):
-            return ph
-    return None
+def extract_aspects(
+    pages: Iterable[dict[str, Any]] | None = None,
+    *,
+    subtitle: str = "",
+    body: str = "",
+    limit: int = 8,
+) -> list[str]:
+    """从页面结构与正文中动态抽取维度词（用于后续检索词与标签，不依赖题材）。"""
+    aspects: list[str] = []
+
+    def _add(raw: Any) -> None:
+        s = _normalize_text(raw)
+        s = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", s).strip(" ·：:，,。；;")
+        if not (2 <= len(s) <= 12):
+            return
+        if _ASPECT_LABEL_REJECT.match(s):
+            return
+        if s in _STRUCTURAL_WORDS:
+            return
+        if re.match(r"^(?:[一二三四五六七八九十\d]+\s*[、.．)）])", s):
+            s = re.sub(r"^(?:[一二三四五六七八九十\d]+\s*[、.．)）])\s*", "", s)
+        if len(s) < 2 or s in _STRUCTURAL_WORDS:
+            return
+        if s not in aspects:
+            aspects.append(s)
+
+    for page in pages or []:
+        if not isinstance(page, dict):
+            continue
+        layout = str(page.get("layout") or "").lower()
+        if layout in ("cover", "toc", "closing"):
+            continue
+        title = _normalize_text(page.get("title"))
+        if title:
+            head = re.split(r"[：:，,。；;！？!?]", title)[0].strip()
+            if head and head not in _STRUCTURAL_WORDS:
+                _add(head[:12] if len(head) > 12 else head)
+        for key in ("cards", "bullets", "kpis"):
+            for item in page.get(key) or []:
+                _add(_label_from_item(item))
+        for item in page.get("items") or []:
+            _add(_label_from_item(item))
+        for col in page.get("columns") or []:
+            if isinstance(col, dict):
+                _add(col.get("title"))
+        for cell in page.get("cells") or []:
+            if isinstance(cell, dict):
+                _add(cell.get("title"))
+        for item in page.get("web_figures") or []:
+            if isinstance(item, dict):
+                q = _normalize_text(item.get("query"))
+                if q:
+                    for part in q.split()[:2]:
+                        _add(part)
+    if len(aspects) < 2:
+        for line in re.split(r"[\n；;。]+", str(body or "")):
+            m = re.match(r"^\s*(?:[-*•]|\d+[.、])?\s*([^：:]{2,10})[：:]", line)
+            if m:
+                _add(m.group(1))
+    if len(aspects) < 2 and subtitle:
+        for part in re.split(r"[，,、；;|｜/]+", _normalize_text(subtitle)):
+            if 2 <= len(part) <= 10:
+                _add(part)
+    return aspects[:limit]
 
 
-def _photo_or_first(pack: dict[str, Any], caption: str) -> dict[str, Any] | None:
-    ph = _photo_by_caption(pack, caption)
-    if ph:
-        return ph
-    photos = pack.get("photos") or []
-    return photos[0] if photos else None
+def hash_palette(seed: str) -> dict[str, tuple[int, int, int]]:
+    """按输入文本哈希生成一套稳定、对比度合格的配色（不同主题配色不同）。"""
+    digest = hashlib.sha256(str(seed or "topic").encode("utf-8")).digest()
+    hue = digest[0] / 255.0
+    sat = 0.42 + (digest[1] / 255.0) * 0.24
+
+    def hsl(h: float, s: float, l: float) -> tuple[int, int, int]:
+        r, g, b = colorsys.hls_to_rgb(h % 1.0, l, s)
+        return int(r * 255), int(g * 255), int(b * 255)
+
+    primary = hsl(hue, sat, 0.34)
+    dark = hsl(hue, min(0.55, sat + 0.05), 0.15)
+    accent_h = hue + (0.38 if digest[2] % 2 else -0.38)
+    accent = hsl(accent_h, min(0.72, sat + 0.16), 0.47)
+    bg = hsl(hue, 0.24, 0.965)
+    tint = hsl(hue, 0.32, 0.90)
+    ink = hsl(hue, 0.18, 0.13)
+    muted = hsl(hue, 0.10, 0.40)
+    return {"primary": primary, "dark": dark, "accent": accent, "bg": bg, "tint": tint, "ink": ink, "muted": muted}
+
+
+def profile_palette(profile: dict[str, Any]) -> dict[str, tuple[int, int, int]]:
+    """读取 profile 里的调色板；缺失时按主体哈希现场生成，不写死题材色。"""
+    raw = profile.get("palette") if isinstance(profile, dict) else None
+    keys = ("primary", "dark", "accent", "bg", "tint", "ink", "muted")
+    if isinstance(raw, dict) and all(isinstance(raw.get(k), (tuple, list)) and len(raw.get(k)) >= 3 for k in keys):
+        return {k: tuple(int(v) for v in raw[k][:3]) for k in keys}  # type: ignore[misc]
+    seed = " ".join(str(profile.get(k) or "") for k in ("name", "title")) if isinstance(profile, dict) else str(profile or "")
+    return hash_palette(seed)
+
+
+def _search_photos(
+    queries: list[str],
+    *,
+    subject: str,
+    max_photos: int,
+) -> list[dict[str, Any]]:
+    if not queries:
+        return []
+    filters = _subject_tokens(subject)
+    used: set[str] = set()
+    photos: list[dict[str, Any]] = []
+
+    def _one(job: tuple[str, str]) -> dict[str, Any] | None:
+        query, aspect = job
+        for attempt in range(3):
+            got = get_web_image(
+                query,
+                index=attempt,
+                exclude=set(used),
+                prefer_landscape=False,
+                title_filter=filters or None,
+            )
+            if not got:
+                continue
+            digest = str(got.get("sha1") or "")
+            if digest and digest in used:
+                continue
+            if digest:
+                used.add(digest)
+            return {
+                "path": str(got.get("path") or ""),
+                "sha1": digest,
+                "width": int(got.get("width") or 0),
+                "height": int(got.get("height") or 0),
+                "caption": aspect or subject,
+                "title": str(got.get("caption") or "").strip(),
+                "keywords": [subject] + ([aspect] if aspect and aspect != subject else []),
+                "group": aspect or subject,
+                "source": str(got.get("source") or ""),
+                "query": query,
+            }
+        return None
+
+    jobs: list[tuple[str, str]] = []
+    for q in queries[: max(3, max_photos)]:
+        # 查询词形如 "主体 维度"：取维度作为图注/分组；单主体查询用主体本身。
+        aspect = q[len(subject):].strip() if q.startswith(subject) and len(q) > len(subject) else ""
+        jobs.append((q, aspect))
+    try:
+        with ThreadPoolExecutor(max_workers=min(4, len(jobs))) as pool:
+            for got in pool.map(_one, jobs):
+                if got and len(photos) < max_photos:
+                    photos.append(got)
+    except Exception:  # noqa: BLE001
+        for job in jobs:
+            got = _one(job)
+            if got and len(photos) < max_photos:
+                photos.append(got)
+    # 并发下按查询顺序稳定排序，保证主图/配色稳定
+    order = {q: i for i, (q, _a) in enumerate(jobs)}
+    photos.sort(key=lambda p: order.get(str(p.get("query") or ""), 99))
+    return photos[:max_photos]
+
+
+def build_topic_profile(
+    *,
+    title: str = "",
+    subtitle: str = "",
+    body: str = "",
+    template_query: str = "",
+    pages: Iterable[dict[str, Any]] | None = None,
+    max_photos: int = 8,
+    fetch_photos: Callable[..., list[dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """根据本次输入动态构建主题 profile（无题材分类、无本地主题缓存）。
+
+    返回字段：subject/name、title、aspects/tags、photos、logo_path、palette、
+    queries、source、english（按主体动态生成的首字母/缩写，不写死题材英文）。
+    """
+    raw_title = _normalize_text(title)
+    subject = extract_subject(raw_title) or extract_subject(template_query) or extract_subject(body[:80])
+    if not subject:
+        subject = raw_title[:24] or "演示主题"
+    page_list = [p for p in (pages or []) if isinstance(p, dict)]
+    aspects = extract_aspects(page_list, subtitle=subtitle, body=body)
+
+    queries: list[str] = [subject]
+    for a in aspects:
+        q = f"{subject} {a}".strip()
+        if q not in queries:
+            queries.append(q)
+    # 维度不足时用通用视觉角度补齐，保证任意冷门主题也都能检索
+    for angle in ("场景", "细节", "全景", "展示", "特写"):
+        if len(queries) >= max(4, max_photos):
+            break
+        q = f"{subject} {angle}"
+        if q not in queries:
+            queries.append(q)
+    queries = queries[: max(4, max_photos)]
+
+    photos = (
+        fetch_photos(queries, subject=subject, max_photos=max_photos)
+        if fetch_photos is not None
+        else _search_photos(queries, subject=subject, max_photos=max_photos)
+    )
+    photos = [p for p in photos if p.get("path") and Path(str(p["path"])).is_file()][:max_photos]
+
+    # 机构/品牌标识：仅当主体是机构类名称或输入显式提到 logo/标志/校徽时检索，不写死具体名称。
+    logo_path = ""
+    logo_hint = bool(re.search(r"校徽|校标|院徽|logo|LOG|标志", f"{raw_title} {template_query}", re.I))
+    org_like = bool(re.search(
+        r"(?:大学|学院|学校|中学|小学|幼儿园|公司|集团|医院|研究院|研究所|协会|学会|博物馆|纪念馆|"
+        r"委员会|中心|酒店|餐厅|品牌|门店|工作室|实验室)$",
+        subject,
+    ))
+    if photos and (logo_hint or org_like):
+        try:
+            logo_q = f"{subject} 校徽 logo" if re.search(r"大学|学院|学校|中学|小学|幼儿园", subject) else f"{subject} logo"
+            got_logo = get_logo_image(logo_q, title_filter=_subject_tokens(subject) or None)
+            if got_logo and got_logo.get("path") and Path(str(got_logo["path"])).is_file():
+                logo_path = str(got_logo["path"])
+        except Exception:  # noqa: BLE001
+            logo_path = ""
+
+    palette = None
+    if photos:
+        try:
+            palette = palette_from_image(photos[0]["path"])
+        except Exception:  # noqa: BLE001
+            palette = None
+    if not palette:
+        palette = hash_palette(subject or raw_title)
+
+    # 动态英文副标：从主体中的拉丁词提取，没有则不伪造英文。
+    latin = " ".join(re.findall(r"[A-Za-z][A-Za-z0-9.+-]{1,}", subject)).upper()
+    english = latin[:28]
+
+    return {
+        "subject": subject,
+        "name": subject,
+        "title": raw_title or subject,
+        "region": "",
+        "aspects": aspects,
+        "tags": aspects[:3],
+        "photos": photos,
+        "logo_path": logo_path,
+        "palette": palette,
+        "queries": queries[:12],
+        "english": english,
+        "source": "web_dynamic" if photos else "web_empty",
+    }
+
+
+def is_promotional_request(title: str, body: str = "", template_query: str = "") -> bool:
+    """是否属于宣传/展示型交付（只判断交付功能，不判断题材类别）。"""
+    text = " ".join(str(x or "") for x in (title, template_query, (body or "")[:600]))
+    return any(w in text for w in _PROMO_INTENT_WORDS)
+
+
+# ---------------------------------------------------------------------------
+# 文本 / 绘制 / 蒙版工具
+# ---------------------------------------------------------------------------
+
+
+def _photo_caption(ph: dict[str, Any], fallback: str = "") -> str:
+    return str(ph.get("caption") or fallback or "").strip()
+
+
+def _short_caption(text: str, fallback: str = "", limit: int = 10) -> str:
+    s = str(text or "").strip()
+    if not s:
+        return fallback
+    if len(s) <= limit:
+        return s
+    return fallback or s[:limit]
 
 
 def _add_textbox(
@@ -187,8 +452,8 @@ def _add_textbox(
 
 
 def _add_monogram(slide: Any, cx: float, cy: float, size: float, name: str, accent: RGB) -> None:
-    """没有校徽图片时用主题字做中性单字徽章（不冒充官方校徽，仅作占位锁合）。"""
-    char = re.sub(r"\s+", "", str(name or ""))[:1] or "校"
+    """无标识图片时用主体首字生成中性单字徽章（不冒充官方标识）。"""
+    char = re.sub(r"\s+", "", str(name or ""))[:1] or "题"
     left, top = cx - size / 2.0, cy - size / 2.0
     shape = add_mask_overlay(
         slide, left, top, size, size, mask="ellipse", fill=accent, alpha=1.0,
@@ -221,11 +486,11 @@ def add_brand_lockup(
     *,
     variant: str = "compact",
 ) -> bool:
-    """在幻灯片左上角加「校徽/单字徽章 + 单位名称」品牌锁合；返回是否成功。"""
+    """在幻灯片左上角加「主体标识/单字徽章 + 主体名称」锁合；返回是否成功。"""
     name = str(pack.get("name") or "").strip()
     if not name:
         return False
-    accent = tuple(pack.get("accent_rgb") or _DEFAULT_ACCENT)[:3]
+    accent = tuple(pack.get("accent_rgb") or hash_palette(name)["accent"])[:3]
     logo = str(pack.get("logo_path") or "")
     english = str(pack.get("english") or "").strip()
     n = max(2, len(re.sub(r"\s+", "", name)))
@@ -236,7 +501,7 @@ def add_brand_lockup(
         logo_x, logo_y = x + 0.08, y + (h - logo_size) / 2.0
         text_x = logo_x + logo_size + 0.10
         text_w = max(0.85, n * (font_pt / 72.0) + 0.10)
-        w = min(3.35, max(2.08, (text_x - x) + text_w + 0.24))
+        w = min(3.35, max(2.08, (text_x - x) + text_w + 0.30))
         radius = 0.24
         text_w = max(0.80, x + w - text_x - 0.13)
         if english:
@@ -254,14 +519,12 @@ def add_brand_lockup(
         logo_x, logo_y = x + 0.04, y + (h - logo_size) / 2.0
         text_x = logo_x + logo_size + 0.07
         text_w = max(0.40, n * (font_pt / 72.0) + 0.04)
-        w = min(1.10, (text_x - x) + text_w + 0.045)
+        w = min(1.10, (text_x - x) + text_w + 0.055)
         radius = 0.5
         text_w = max(0.36, x + w - text_x - 0.03)
         paras = [{"text": name, "size": font_pt, "bold": True, "color": (15, 23, 42)}]
         text_y, text_h = y + 0.015, h - 0.03
-        english = ""
 
-    # 白色半透明胶囊：浅底模板上不刺眼，深色/图片页上也保证可读。
     add_mask_overlay(
         slide, x, y, w, h, mask="roundRect", radius=radius,
         fill=_WHITE, alpha=0.97 if variant == "compact" else 0.92,
@@ -284,7 +547,6 @@ def add_brand_lockup(
 
 
 def _recursive_shape_text(sh: Any) -> str:
-    """读取形状/组合内全部文字（模板页脚的「箭头 + 校名」常被包在 GROUP 里）。"""
     parts: list[str] = []
     try:
         if getattr(sh, "has_text_frame", False):
@@ -298,7 +560,6 @@ def _recursive_shape_text(sh: Any) -> str:
 
 
 def _prune_footer_in_tree(shapes: Any, names: set[str], slide_h: float) -> int:
-    """递归清理模板页脚：组内文字 / 独立文字与底左孤儿箭头。"""
     removed = 0
     for sh in list(shapes):
         try:
@@ -319,7 +580,6 @@ def _prune_footer_in_tree(shapes: Any, names: set[str], slide_h: float) -> int:
             height = float(sh.height) / 914400.0
         except Exception:  # noqa: BLE001
             left = top = width = height = -999.0
-        # 只包含页脚的底部小组合可以整体移除；跨页装饰大组合则递归到子元素。
         if is_group and text and any(n in text for n in names) and top >= slide_h * 0.78 and top + height <= slide_h * 1.06:
             try:
                 tree.remove(sh._element)
@@ -356,7 +616,6 @@ def _prune_footer_in_tree(shapes: Any, names: set[str], slide_h: float) -> int:
 
 
 def _remove_footer_brand(slide: Any, aliases: list[str], slide_h: float) -> int:
-    """去掉模板底部重复的「校名」落款（含版式组合里的页脚），避免一页出现两次。"""
     names = {re.sub(r"\s+", "", a) for a in aliases if a}
     removed = _prune_footer_in_tree(slide.shapes, names, slide_h)
     try:
@@ -367,8 +626,6 @@ def _remove_footer_brand(slide: Any, aliases: list[str], slide_h: float) -> int:
 
 
 def _clear_content_corner_ornament(slide: Any) -> int:
-    """内容页左上角原本是给模板 LOGO 留的橙色方块装饰；品牌锁合启用后移除，
-    避免白色校名胶囊里外露出半截装饰（只清版式里位于左上角的小型无文字组合）。"""
     removed = 0
     try:
         layout = slide.slide_layout
@@ -453,17 +710,6 @@ def _iter_top_pictures(slide: Any) -> list[Any]:
     return out
 
 
-def _has_blip(sh: Any) -> bool:
-    try:
-        return bool(sh._element.findall(".//" + qn("a:blip")))
-    except Exception:  # noqa: BLE001
-        return False
-
-
-def _slide_elements(slide: Any) -> list[Any]:
-    return list(slide.shapes._spTree)
-
-
 def _add_card_at_bbox(
     slide: Any,
     photo_path: str,
@@ -481,7 +727,6 @@ def _add_card_at_bbox(
     scrim: bool = True,
     caption_at: str = "bottom",
 ) -> list[Any] | None:
-    """在指定 bbox 生成带蒙版/图注的实景卡，返回新增的 OOXML 元素（用于精确回插 z 序）。"""
     tree = slide.shapes._spTree
     n_before = len(tree)
     ok = _add_caption_card(
@@ -491,10 +736,8 @@ def _add_card_at_bbox(
     )
     if not ok:
         return None
-    # 新形状总是 append 到 spTree 末尾：按长度切片比用 id() 比较 lxml 代理可靠。
     new_els = list(tree)[n_before:]
     if caption and caption_at == "top":
-        # 默认图注在底部；需要放顶部时把最后新建的胶囊标签挪到图片上方。
         try:
             pill = next((sh for sh in slide.shapes if str(sh.name) == "oa_brand_photo_caption"), None)
             if pill is not None:
@@ -527,7 +770,6 @@ def _move_elements_before(parent: Any, old_el: Any, new_els: list[Any]) -> bool:
 
 
 def _replace_z_preserved(slide: Any, old_shape: Any, photo_path: str, caption: str, **kw: Any) -> tuple[bool, tuple[float, float, float, float]]:
-    """用实景蒙版卡替换任意顶层形状/组合，保持原 z 序与原 bbox。"""
     try:
         left = float(old_shape.left) / 914400.0
         top = float(old_shape.top) / 914400.0
@@ -546,42 +788,107 @@ def _replace_z_preserved(slide: Any, old_shape: Any, photo_path: str, caption: s
     return ok, (left, top, width, height)
 
 
-def _remove_shape(el: Any) -> bool:
-    try:
-        parent = el.getparent()
-        if parent is not None:
-            parent.remove(el)
-            return True
-    except Exception:  # noqa: BLE001
-        pass
-    return False
+def _slide_heading(slide: Any) -> str:
+    parts = [
+        _normalize_text(_recursive_shape_text(sh))
+        for sh in slide.shapes
+        if getattr(sh, "has_text_frame", False)
+    ]
+    for p in parts:
+        if 2 <= len(p) <= 36:
+            return p
+    return parts[0][:36] if parts else ""
 
 
-def enhance_school_deck(
+def _slide_all_text(slide: Any) -> str:
+    vals = []
+    for sh in slide.shapes:
+        try:
+            if getattr(sh, "has_text_frame", False) and str(sh.text or "").strip():
+                vals.append(str(sh.text).strip())
+            elif getattr(sh, "has_table", False) and sh.has_table:
+                for row in sh.table.rows:
+                    for cell in row.cells:
+                        if str(cell.text or "").strip():
+                            vals.append(str(cell.text).strip())
+        except Exception:  # noqa: BLE001
+            continue
+    return " ".join(vals)
+
+
+def enhance_promo_deck(
     prs: Any,
     slide_layouts: list[str],
-    pack: dict[str, Any],
     *,
-    slide_w: float,
-    slide_h: float,
+    title: str,
+    body: str = "",
+    template_query: str = "",
+    slide_w: float | None = None,
+    slide_h: float | None = None,
+    profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """学校宣传增强：左上角品牌锁合 + 校园实景蒙版照片墙 + 模板图替换。"""
+    """对宣传/展示型模板按本次输入动态增强。
+
+    不判断题材类别，只判断是否为宣传展示交付；主体、检索词、图片、标识与配色
+    全部来自本次输入。普通汇报/分析类保持原模板不动。
+    """
+    try:
+        sw = float(slide_w) if slide_w else float(prs.slide_width) / 914400.0
+        sh = float(slide_h) if slide_h else float(prs.slide_height) / 914400.0
+    except Exception:  # noqa: BLE001
+        sw, sh = 13.333, 7.5
+    if profile is None and not is_promotional_request(title, body, template_query):
+        return {"promo_applied": False, "promo_subject": ""}
+
+    slides = list(prs.slides)
+    pseudo_pages = [
+        {
+            "layout": slide_layouts[i] if i < len(slide_layouts) else "",
+            "title": _slide_heading(slide),
+            "subtitle": "",
+            "bullets": [_slide_all_text(slide)[:260]],
+        }
+        for i, slide in enumerate(slides)
+    ]
+    if profile is None:
+        profile = build_topic_profile(
+            title=title, body=body, template_query=template_query, pages=pseudo_pages,
+        )
+    name = str(profile.get("name") or "").strip()
+    photos = list(profile.get("photos") or [])
+    pal = profile_palette(profile)
     stats: dict[str, Any] = {
+        "promo_applied": bool(name and (photos or profile.get("logo_path"))),
+        "promo_subject": name,
+        "promo_source": str(profile.get("source") or ""),
+        "promo_photo_count": len(photos),
+        "promo_queries": list(profile.get("queries") or [])[:8],
         "lockups": 0,
         "footer_removed": 0,
         "photos_replaced": 0,
         "photo_cards": 0,
         "masks": [],
     }
-    name = str(pack.get("name") or "")
-    aliases = [name] + list(pack.get("aliases") or [])
-    accent = tuple(pack.get("accent_rgb") or _DEFAULT_ACCENT)[:3]
-    photos = list(pack.get("photos") or [])
-    if not name:
+    if not stats["promo_applied"]:
         return stats
-    slides = list(prs.slides)
+
+    pack: dict[str, Any] = {
+        "name": name,
+        "logo_path": str(profile.get("logo_path") or ""),
+        "accent_rgb": pal["primary"],
+        "photos": photos,
+        "english": str(profile.get("english") or ""),
+    }
+    aliases = [name]
+    accent = pal["primary"]
     total = len(slides)
+    card_no = 0
+    content_no = 0
+    fallback_no = 0
     section_no = 0
+
+    def _photo_at(index: int) -> dict[str, Any] | None:
+        return photos[index % len(photos)] if photos else None
 
     for i, slide in enumerate(slides):
         layout = slide_layouts[i] if i < len(slide_layouts) else ""
@@ -590,7 +897,7 @@ def enhance_school_deck(
         if i == total - 1 and not layout and i > 0:
             layout = "closing"
 
-        stats["footer_removed"] += _remove_footer_brand(slide, aliases, slide_h)
+        stats["footer_removed"] += _remove_footer_brand(slide, aliases, sh)
         variant = "hero" if layout in ("cover", "section", "closing") else "compact"
         if variant == "compact":
             _clear_content_corner_ornament(slide)
@@ -598,52 +905,45 @@ def enhance_school_deck(
             stats["lockups"] += 1
 
         if layout == "cover" and i == 0 and photos:
-            picks: list[dict[str, Any]] = []
-            for cap in ("图书馆", "南大门", "春满周师"):
-                ph = _photo_by_caption(pack, cap)
-                if ph and ph not in picks:
-                    picks.append(ph)
-            for ph in photos:
-                if ph not in picks:
-                    picks.append(ph)
-            picks = picks[:3]
+            picks = [_photo_at(k) for k in range(min(3, len(photos)))]
+            picks = [p for p in picks if p]
             if picks:
                 cw, ch, gap, x0, y0 = 2.0, 1.24, 0.14, 5.55, 5.36
-                # 避免照片墙压到右侧/底部边缘：按实际宽度微调
-                if x0 + 3 * cw + 2 * gap > slide_w - 0.45:
-                    cw = max(1.35, (slide_w - 0.45 - x0 - 2 * gap) / 3.0)
+                if x0 + 3 * cw + 2 * gap > sw - 0.45:
+                    cw = max(1.35, (sw - 0.45 - x0 - 2 * gap) / 3.0)
                 for j, ph in enumerate(picks):
                     ok = _add_caption_card(
-                        slide, ph["path"], x0 + j * (cw + gap), y0, cw, ch,
-                        str(ph.get("caption") or ""),
+                        slide, str(ph["path"]), x0 + j * (cw + gap), y0, cw, ch,
+                        _short_caption(_photo_caption(ph), name, 9),
                         mask="roundRect", radius=0.10, border=_WHITE, border_pt=1.6, font_pt=8.3,
                     )
                     if ok:
                         stats["photo_cards"] += 1
                         stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "cover_ribbon"})
         elif layout == "section" and photos:
-            ph = photos[section_no % len(photos)]
+            ph = _photo_at(section_no)
             section_no += 1
-            ok = _add_caption_card(
-                slide, ph["path"], 7.70, 4.92, 4.42, 1.52,
-                f"校园映像 · {ph.get('caption') or ''}".strip(" ·"),
-                mask="roundRect", radius=0.09, border=_WHITE, border_pt=1.8, font_pt=9.0,
-            )
-            if ok:
-                stats["photo_cards"] += 1
-                stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "section_card"})
+            if ph:
+                ok = _add_caption_card(
+                    slide, str(ph["path"]), 7.70, 4.92, 4.42, 1.52,
+                    _short_caption(_photo_caption(ph), name, 10),
+                    mask="roundRect", radius=0.09, border=_WHITE, border_pt=1.8, font_pt=9.0,
+                )
+                if ok:
+                    stats["photo_cards"] += 1
+                    stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "section_card"})
         elif layout == "closing" and photos:
-            ph = _photo_by_caption(pack, "至善会堂") or _photo_or_first(pack, "图书馆") or photos[0]
-            ok = _add_caption_card(
-                slide, ph["path"], 1.76, 4.62, 3.05, 1.68,
-                f"{name} · 校园映像",
-                mask="roundRect", radius=0.10, border=_WHITE, border_pt=1.8, font_pt=9.0,
-            )
-            if ok:
-                stats["photo_cards"] += 1
-                stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "closing_card"})
-        elif layout not in ("cover", "toc", "section", "closing"):
-            # 内容页（含 quote/statement）：把模板自带的通用图/电路板/办公图换成校园实景并套蒙版。
+            ph = _photo_at(0)
+            if ph:
+                ok = _add_caption_card(
+                    slide, str(ph["path"]), 1.76, 4.62, 3.05, 1.68,
+                    _short_caption(_photo_caption(ph), name, 10),
+                    mask="roundRect", radius=0.10, border=_WHITE, border_pt=1.8, font_pt=9.0,
+                )
+                if ok:
+                    stats["photo_cards"] += 1
+                    stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "closing_card"})
+        elif layout not in ("cover", "toc", "section", "closing") and photos:
             for pic in sorted(_iter_top_pictures(slide), key=lambda p: float(p.width) * float(p.height), reverse=True):
                 try:
                     if str(pic.name or "").startswith(("oa_", "图标")):
@@ -657,10 +957,10 @@ def enhance_school_deck(
                 area = w * h
                 if area < 1.4:
                     continue
-                cx = (l + w / 2.0) / max(1e-6, slide_w)
-                # 右侧竖版大图 → 校园实景（春满周师）
-                if l > slide_w * 0.52 and h >= 2.2 and w >= 2.0:
-                    ph = _photo_or_first(pack, "春满周师")
+                cx = (l + w / 2.0) / max(1e-6, sw)
+                if l > sw * 0.52 and h >= 2.2 and w >= 2.0:
+                    ph = _photo_at(content_no + 1)
+                    content_no += 1
                     if not ph:
                         continue
                     grad = (
@@ -672,27 +972,27 @@ def enhance_school_deck(
                         ],
                     )
                     pic2, box = replace_picture_with_masked(
-                        slide, pic, ph["path"], mask="roundRect", radius=0.065,
+                        slide, pic, str(ph["path"]), mask="roundRect", radius=0.065,
                         focus=(0.5, 0.5), border=_WHITE, border_pt=2.0,
                         tint=accent, tint_alpha=0.04, scrim=grad,
                     )
                     if pic2 is not None:
                         stats["photos_replaced"] += 1
                         stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "content_feature"})
+                        cap = _short_caption(_photo_caption(ph), name, 9)
                         add_caption_pill(
                             slide, box[0] + 0.16, box[1] + box[3] - 0.50,
-                            min(box[2] - 0.32, 1.55), 0.30,
-                            f"{ph.get('caption') or '校园映像'}",
+                            min(box[2] - 0.32, 1.55), 0.30, cap,
                             font_pt=9.3, fill=(15, 23, 42), fill_alpha=0.68,
                             name="oa_brand_feature_caption",
                         )
-                # 居中方形图 → 圆形校徽式实景（图书馆）
                 elif 0.34 <= cx <= 0.66 and 0.9 <= w <= 2.35 and 0.9 <= h <= 2.35:
-                    ph = _photo_or_first(pack, "图书馆")
+                    ph = _photo_at(fallback_no + 1)
+                    fallback_no += 1
                     if not ph:
                         continue
                     pic2, box = replace_picture_with_masked(
-                        slide, pic, ph["path"], mask="ellipse", radius=0.5,
+                        slide, pic, str(ph["path"]), mask="ellipse", radius=0.5,
                         focus=(0.5, 0.5), border=_WHITE, border_pt=2.2,
                         tint=None, scrim=None,
                     )
@@ -703,26 +1003,22 @@ def enhance_school_deck(
                             slide, box[0], box[1], box[2], box[3],
                             mask="ellipse", line=accent, line_pt=2.1, inset=-0.055,
                         )
+                        cap = _short_caption(_photo_caption(ph), name, 9)
                         cap_w = min(1.75, box[2] + 0.35)
                         add_caption_pill(
                             slide, box[0] + (box[2] - cap_w) / 2.0, box[1] + box[3] + 0.13,
-                            cap_w, 0.30, "周师图书馆",
+                            cap_w, 0.30, cap,
                             font_pt=9.2, color=accent, fill=_WHITE, fill_alpha=0.94,
                             line=accent, name="oa_brand_medallion_caption",
                         )
-                # 其它未被模板占位规则覆盖的通用图（如左下电路板/办公图）→ 校园实景蒙版卡
                 elif area >= 1.4 and w >= 1.6 and h >= 1.0:
-                    fallback_caps = ("南大门", "至善会堂", "春满周师", "图书馆")
-                    ph = None
-                    for cap in fallback_caps:
-                        cand = _photo_or_first(pack, cap)
-                        if cand:
-                            ph = cand
-                            break
+                    ph = _photo_at(fallback_no + 1)
+                    fallback_no += 1
+                    card_no += 1
                     if not ph:
                         continue
                     pic2, box = replace_picture_with_masked(
-                        slide, pic, ph["path"], mask="roundRect", radius=0.07,
+                        slide, pic, str(ph["path"]), mask="roundRect", radius=0.07,
                         focus=(0.5, 0.5), border=_WHITE, border_pt=2.0,
                         tint=None, scrim=(
                             90.0,
@@ -736,281 +1032,11 @@ def enhance_school_deck(
                     if pic2 is not None:
                         stats["photos_replaced"] += 1
                         stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "content_fallback"})
-                        cap_text = str(ph.get("caption") or "校园映像")
-                        if len(cap_text) > 8:
-                            cap_text = "周师校园"
+                        cap = _short_caption(_photo_caption(ph), name, 9)
                         add_caption_pill(
                             slide, box[0] + 0.14, box[1] + box[3] - 0.40,
-                            min(box[2] - 0.28, max(0.95, 0.18 * len(cap_text) + 0.40)), 0.28,
-                            cap_text, font_pt=8.8, fill=(15, 23, 42), fill_alpha=0.68,
+                            min(box[2] - 0.28, max(0.95, 0.18 * len(cap) + 0.40)), 0.28,
+                            cap, font_pt=8.8, fill=(15, 23, 42), fill_alpha=0.68,
                             name="oa_brand_feature_caption",
                         )
     return stats
-
-
-_HENAN_DISHES: list[tuple[str, str, str]] = [
-    ("hulatang", "逍遥胡辣汤 · 周口西华", "hulatang.jpg"),
-    ("huimian", "郑州烩面 · 羊骨白汤", "huimian.jpg"),
-    ("xiaolongbao", "开封小笼包 · 灌汤流油", "xiaolongbao.jpg"),
-    ("shuixi", "洛阳水席 · 牡丹燕菜", "shuixi.jpg"),
-    ("daokou", "道口烧鸡 · 安阳滑县", "daokou.jpg"),
-]
-
-
-def _slide_heading(slide: Any) -> str:
-    """取页面顶部主标题（优先最靠上的短文本），避免正文里顺带提到别的菜名导致配图错位。"""
-    heads: list[tuple[float, int, str]] = []
-    for sh in slide.shapes:
-        try:
-            t = float(sh.top) / 914400.0
-        except Exception:  # noqa: BLE001
-            t = 99.0
-        txt = re.sub(r"\s+", " ", _recursive_shape_text(sh)).strip()
-        if txt and t < 1.45 and 3 <= len(txt) <= 60:
-            heads.append((t, -len(txt), txt))
-    if not heads:
-        return ""
-    heads.sort(key=lambda x: (round(x[0], 1), x[1]))
-    return heads[0][2]
-
-
-def _henan_dish_for(text: str, index: int, total: int) -> tuple[str, str, str]:
-    """按页标题挑对应的河南名吃素材；标题无明确菜名时按页位轮换。"""
-    s = str(text or "")
-    if "速查" in s or "一张表" in s or "吃遍河南" in s:
-        return _HENAN_DISHES[3]
-    if "五个坐标" in s or "路线" in s or "走遍" in s:
-        return _HENAN_DISHES[0]
-    keys = [
-        (("胡辣汤", "逍遥镇", "西华"), _HENAN_DISHES[0]),
-        (("烩面", "合记", "萧记", "方城"), _HENAN_DISHES[1]),
-        (("小笼包", "灌汤包", "第一楼"), _HENAN_DISHES[2]),
-        (("水席", "燕菜", "真不同"), _HENAN_DISHES[3]),
-        (("烧鸡", "道口", "义兴张"), _HENAN_DISHES[4]),
-    ]
-    for words, item in keys:
-        if any(w in s for w in words):
-            return item
-    if index == 0 or index == total - 1:
-        return _HENAN_DISHES[0]
-    if "最老" in s or "一碗面" in s:
-        return _HENAN_DISHES[1]
-    return _HENAN_DISHES[index % len(_HENAN_DISHES)]
-
-
-def _delete_inner_blips(group: Any) -> int:
-    """删除组合内部的模板照片元素（保留组合中的文字卡片与装饰）。"""
-    removed = 0
-    try:
-        for el in list(group._element.iter(qn("p:pic"))):
-            if el.findall(".//" + qn("a:blip")):
-                if _remove_shape(el):
-                    removed += 1
-    except Exception:  # noqa: BLE001
-        pass
-    return removed
-
-
-def enhance_food_deck(
-    prs: Any,
-    slide_layouts: list[str],
-    *,
-    slide_w: float,
-    slide_h: float,
-    title: str = "",
-    body: str = "",
-    template_query: str = "",
-) -> dict[str, Any]:
-    """河南美食宣传增强：逐页把模板里的西餐/通用图换成无水印河南名吃实拍，
-    套圆角蒙版、白/黄描边、底部渐变遮罩与图注胶囊；带文字卡的组合只换背景图、保留文字卡。"""
-    stats: dict[str, Any] = {"photos_replaced": 0, "photo_cards": 0, "masks": [], "dishes": []}
-    text = f"{title} {template_query} {str(body or '')[:1600]}"
-    if not any(k in text for k in ("河南", "中原", "豫菜", "胡辣汤", "烩面", "逍遥镇", "周口")):
-        return stats
-    root = _cuisine_root() / "henan"
-    if not (root / "hulatang.jpg").is_file():
-        return stats
-    yellow = (247, 190, 20)
-    slides = list(prs.slides)
-    total = len(slides)
-    for i, slide in enumerate(slides):
-        slide_text = " ".join(_recursive_shape_text(sh) for sh in slide.shapes) + f" {title}"
-        heading = _slide_heading(slide)
-        dish_key, caption, fname = _henan_dish_for(heading or slide_text, i, total)
-        asset = root / fname
-        if not asset.is_file():
-            asset = root / "hulatang.jpg"
-        cur_layout = slide_layouts[i] if i < len(slide_layouts) else ""
-        is_gallery = "图集" in slide_text or "实拍镜头" in slide_text or cur_layout == "gallery"
-        photo_seq = 0
-        # 只处理带图片填充的顶层组合/图片，跳过已由引擎生成的 oa_ 形状与图标
-        candidates: list[Any] = []
-        for sh in slide.shapes:
-            if str(sh.name or "").startswith(("oa_", "图标")):
-                continue
-            if not _has_blip(sh):
-                continue
-            try:
-                l = float(sh.left) / 914400.0
-                t = float(sh.top) / 914400.0
-                w = float(sh.width) / 914400.0
-                h = float(sh.height) / 914400.0
-            except Exception:  # noqa: BLE001
-                continue
-            if w < 1.2 or h < 1.0 or w * h < 2.2:
-                continue
-            candidates.append((w * h, sh, l, t, w, h))
-        if len(candidates) >= 2:
-            is_gallery = True  # 同页多张图按名吃轮换，避免一页重复同一张
-        for area, sh, l, t, w, h in sorted(candidates, key=lambda x: x[0], reverse=True):
-            # 图集/多图页按顺序轮换名吃（从烩面、小笼包开始，契合“面食/名吃版图”主题）
-            if is_gallery:
-                dish_key, caption, fname = _HENAN_DISHES[(photo_seq + 1) % len(_HENAN_DISHES)]
-                asset = root / fname
-                if not asset.is_file():
-                    asset = root / "hulatang.jpg"
-                photo_seq += 1
-            off_slide = t < -0.25 or t + h > slide_h + 0.25 or l < -0.25 or l + w > slide_w + 0.25
-            if off_slide:
-                # 封面/结尾的大型装饰组合：只取可见区域重建一张大图卡（原组合常延伸出画布）
-                if i == 0:
-                    fx, fy = max(slide_w * 0.54, 7.25), 0.42
-                    fw, fh = min(5.55, slide_w - fx - 0.42), min(5.62, slide_h - 1.25)
-                elif i == total - 1:
-                    fx, fy = max(slide_w * 0.55, 7.35), 0.58
-                    fw, fh = min(5.40, slide_w - fx - 0.42), min(5.05, slide_h - 1.55)
-                elif i <= 2 and l < 0.1 and t < 0.1 and w >= 4.0 and h >= 4.5:
-                    # 目录页左上角装饰大图（常延伸到画布外并压住“目录”标题）：缩成左上角小蒙版卡
-                    fx, fy, fw, fh = 0.34, 0.30, 2.65, 2.36
-                else:
-                    fx, fy = max(0.3, min(l, slide_w - 6.0)), max(0.25, t)
-                    fw, fh = min(w, slide_w - fx - 0.35), min(h, slide_h - fy - 0.35)
-                cap = caption if i == 0 else "河南味道 · 中原烟火"
-                new_els = _add_card_at_bbox(
-                    slide, str(asset), fx, fy, fw, fh, cap,
-                    mask="roundRect", radius=0.09, border=yellow, border_pt=3.2,
-                    font_pt=9.6, scrim=True,
-                )
-                if new_els:
-                    # 保持原组合的 z 序（替换掉会延伸到画布外的大装饰组合）
-                    old_el = sh._element
-                    parent = old_el.getparent()
-                    if parent is not None:
-                        try:
-                            idx0 = list(parent).index(old_el)
-                            for off, el in enumerate(new_els):
-                                cur = el.getparent()
-                                if cur is not None:
-                                    cur.remove(el)
-                                parent.insert(idx0 + off, el)
-                            parent.remove(old_el)
-                        except Exception:  # noqa: BLE001
-                            pass
-                    stats["photos_replaced"] += 1
-                    stats["photo_cards"] += 1
-                    stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "food_cover" if i == 0 else "food_closing"})
-                    stats["dishes"].append({"slide": i + 1, "dish": dish_key})
-                continue
-
-            is_group = getattr(sh, "shape_type", None) == MSO_SHAPE_TYPE.GROUP
-            group_text = re.sub(r"\s+", "", _recursive_shape_text(sh)) if is_group else ""
-            # 目录页左上角的大装饰组合照片（带圆环、延伸到画布外或覆盖标题区）：缩成左上角小图卡
-            if is_group and i <= 2 and l <= 0.35 and t <= 0.35 and w >= 4.0 and h >= 4.5:
-                new_els = _add_card_at_bbox(
-                    slide, str(asset), 0.34, 0.30, 2.65, 2.36, caption,
-                    mask="roundRect", radius=0.09, border=yellow, border_pt=3.0,
-                    font_pt=8.6, scrim=True,
-                )
-                if new_els:
-                    old_el = sh._element
-                    parent = old_el.getparent()
-                    if parent is not None:
-                        try:
-                            idx0 = list(parent).index(old_el)
-                            for off, el in enumerate(new_els):
-                                cur = el.getparent()
-                                if cur is not None:
-                                    cur.remove(el)
-                                parent.insert(idx0 + off, el)
-                            parent.remove(old_el)
-                        except Exception:  # noqa: BLE001
-                            pass
-                    stats["photos_replaced"] += 1
-                    stats["photo_cards"] += 1
-                    stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "food_toc_corner"})
-                    stats["dishes"].append({"slide": i + 1, "dish": dish_key})
-                continue
-            if is_group and len(group_text) > 10 and area >= 24:
-                # 文字卡片叠在照片上的模板页：新实景图垫到组合下方，再删掉组合里的旧照片
-                new_els = _add_card_at_bbox(
-                    slide, str(asset), l, t, w, h, "",
-                    mask="roundRect", radius=0.06, border=_WHITE, border_pt=1.6,
-                    font_pt=8.8, scrim=False,
-                )
-                if new_els:
-                    g_el = sh._element
-                    parent = g_el.getparent()
-                    if parent is not None:
-                        try:
-                            idx0 = list(parent).index(g_el)
-                            for off, el in enumerate(new_els):
-                                cur = el.getparent()
-                                if cur is not None:
-                                    cur.remove(el)
-                                parent.insert(idx0 + off, el)
-                        except Exception:  # noqa: BLE001
-                            pass
-                    _delete_inner_blips(sh)
-                    stats["photos_replaced"] += 1
-                    stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "food_background"})
-                    stats["dishes"].append({"slide": i + 1, "dish": dish_key})
-                continue
-
-            # 纯照片组合或顶层图片：整块换成一张无水印名吃蒙版卡
-            if is_group and len(group_text) > 10:
-                # 小尺寸文字卡里的小照片不动（避免把卡片里的小图标替换成大图）
-                continue
-            border = yellow if (i == 0 or i == total - 1) else _WHITE
-            ok, _box = _replace_z_preserved(
-                slide, sh, str(asset), caption,
-                mask="roundRect", radius=0.075, border=border, border_pt=2.6 if border is yellow else 1.9,
-                font_pt=9.2, scrim=True,
-            )
-            if ok:
-                stats["photos_replaced"] += 1
-                stats["photo_cards"] += 1
-                stats["masks"].append({"slide": i + 1, "mask": "roundRect", "role": "food_card"})
-                stats["dishes"].append({"slide": i + 1, "dish": dish_key})
-    return stats
-
-
-def enhance_promo_deck(
-    prs: Any,
-    slide_layouts: list[str],
-    *,
-    title: str,
-    body: str = "",
-    template_query: str = "",
-) -> dict[str, Any]:
-    """按题材分派宣传增强；普通汇报原样返回。"""
-    try:
-        slide_w = float(prs.slide_width) / 914400.0
-        slide_h = float(prs.slide_height) / 914400.0
-    except Exception:  # noqa: BLE001
-        slide_w, slide_h = 13.333, 7.5
-    kind = promo_kind(title, body, template_query)
-    result: dict[str, Any] = {"promo_kind": kind}
-    if kind == "school":
-        pack = find_brand_pack(f"{title} {template_query} {str(body or '')[:1600]}")
-        if pack:
-            result.update(enhance_school_deck(prs, slide_layouts, pack, slide_w=slide_w, slide_h=slide_h))
-            result["brand"] = pack.get("name") or ""
-            result["brand_logo"] = bool(pack.get("logo_path"))
-    elif kind == "food":
-        result.update(
-            enhance_food_deck(
-                prs, slide_layouts, slide_w=slide_w, slide_h=slide_h,
-                title=title, body=body, template_query=template_query,
-            )
-        )
-    return result

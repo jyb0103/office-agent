@@ -14,10 +14,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 # 这些前缀属于后端自己（接口、交互文档），SPA 兜底必须绕开
@@ -59,6 +60,24 @@ def _cache_control(target: Path) -> str:
     return "no-cache"
 
 
+async def _has_valid_session(app: FastAPI, request: Request) -> bool:
+    """按服务端会话表判断当前请求是否已登录；任何异常都按未登录处理。"""
+    container = getattr(getattr(app, "state", None), "container", None)
+    if container is None:
+        return False
+    settings = container.settings
+    if not settings.auth_required:
+        return False
+    token = request.cookies.get(settings.auth_cookie_name, "")
+    if not token:
+        return False
+    try:
+        user = await asyncio.to_thread(container.auth.authenticate, token)
+    except Exception:  # noqa: BLE001 - 数据库故障时不影响展示页打开
+        return False
+    return user is not None
+
+
 def mount_spa(app: FastAPI, dist: Path) -> None:
     """把 dist 挂到 app 上（必须在所有 /api 路由注册之后调用）。"""
     root = dist.resolve()
@@ -72,12 +91,18 @@ def mount_spa(app: FastAPI, dist: Path) -> None:
         )
 
     @app.get("/{spa_path:path}", include_in_schema=False)
-    async def spa_fallback(spa_path: str) -> FileResponse:
+    async def spa_fallback(spa_path: str, request: Request):  # type: ignore[no-untyped-def]
         relative = spa_path.strip("/")
         # 后端路径没匹配到路由 = 真的不存在，直接 404；
         # 落到这里说明 API 路径写错了，返回 index.html 只会让人以为「部署坏了」
         if _is_backend_path(relative):
             raise HTTPException(status_code=404, detail="Not Found")
+        # R93：已登录用户访问 /welcome（或 welcome.html）不再停在展示页重新点登录，
+        # 服务端直接 302 回工作台；未登录 / 会话失效仍照常展示欢迎页。
+        if relative in ("welcome", "welcome.html") and await _has_valid_session(app, request):
+            return RedirectResponse(
+                url="/", status_code=302, headers={"Cache-Control": "no-store"}
+            )
         if relative in _NAMED_PAGES:
             page = (root / _NAMED_PAGES[relative]).resolve()
             if root in page.parents and page.is_file():

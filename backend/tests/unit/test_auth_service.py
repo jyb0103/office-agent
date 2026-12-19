@@ -228,3 +228,63 @@ def test_cli_set_password_keeps_username_but_revokes_sessions(service: AuthServi
     assert service.authenticate(session.id) is None
     assert service.users.get_by_username("admin") is not None
     service.login("admin", NEW_PASSWORD)
+
+
+# ---------- R93：登录限流、touch 节流、会话轮换 ----------
+
+
+def test_login_failures_are_rate_limited_per_client_and_username(service: AuthService) -> None:
+    service.bootstrap("admin", "Correct-Horse-9")
+    for _ in range(service.settings.auth_login_max_failures):
+        with pytest.raises(AppError) as wrong:
+            service.login("admin", "Wrong-Horse-9", client_key="10.0.0.9")
+        assert wrong.value.code == ErrorCode.UNAUTHORIZED
+
+    with pytest.raises(AppError) as locked:
+        service.login("admin", "Correct-Horse-9", client_key="10.0.0.9")
+    assert locked.value.code == ErrorCode.AUTH_RATE_LIMITED
+
+    # 其他来源不受同一 (client, username) 桶影响；一次成功登录会清零该桶。
+    fresh, _ = service.login("admin", "Correct-Horse-9", client_key="10.0.0.10")
+    assert service.authenticate(fresh.id) is not None
+    for _ in range(service.settings.auth_login_max_failures - 1):
+        with pytest.raises(AppError):
+            service.login("admin", "Wrong-Horse-9", client_key="10.0.0.11")
+    service.login("admin", "Correct-Horse-9", client_key="10.0.0.11")
+    assert service.login("admin", "Correct-Horse-9", client_key="10.0.0.11")[0].id
+
+
+def test_authenticate_throttles_last_seen_writes(service: AuthService) -> None:
+    service.bootstrap("admin", "Correct-Horse-9")
+    session, _ = service.login("admin", "Correct-Horse-9")
+    now = datetime.now(timezone.utc)
+    service.sessions.rows[session.id].last_seen_at = (
+        now - timedelta(seconds=5)
+    ).isoformat()
+    before = service.sessions.rows[session.id].last_seen_at
+    assert service.authenticate(session.id) is not None
+    assert service.sessions.rows[session.id].last_seen_at == before
+
+    service.sessions.rows[session.id].last_seen_at = (
+        now - timedelta(seconds=120)
+    ).isoformat()
+    assert service.authenticate(session.id) is not None
+    assert service.sessions.rows[session.id].last_seen_at != before
+
+
+def test_rotate_session_issues_new_token_and_revokes_old_after_period(
+    service: AuthService,
+) -> None:
+    service.bootstrap("admin", "Correct-Horse-9")
+    session, _ = service.login("admin", "Correct-Horse-9")
+    assert service.rotate_session(session.id) is None
+
+    service.sessions.rows[session.id].created_at = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+    replacement = service.rotate_session(session.id)
+    assert replacement is not None
+    assert replacement.id != session.id
+    assert service.authenticate(session.id) is None
+    assert service.authenticate(replacement.id) is not None
+    assert service.rotate_session("") is None

@@ -251,8 +251,20 @@ class Settings(BaseSettings):
     trust_proxy_headers: bool = False
     # 本地开发专用逃生门：打开后允许 http + 非 Secure Cookie。生产绝不能开。
     allow_insecure_auth: bool = False
-    session_ttl_seconds: int = 8 * 3600
-    session_idle_timeout_seconds: int = 2 * 3600
+    # R93：默认改为「持久登录」——绝对有效期 30 天、空闲 7 天；每天活跃使用并在
+    # /auth/me 处滑动续期，不会第二天就必须重新登录（此前 8h 绝对过期是重复登录主因）。
+    session_ttl_seconds: int = 30 * 24 * 3600
+    session_idle_timeout_seconds: int = 7 * 24 * 3600
+    # 每个请求都写库 touch 太浪费：距上次活跃超过该间隔才更新 last_seen_at。
+    session_touch_interval_seconds: int = 60
+    # 活跃会话超过该时长后，在 /auth/me 校验时轮换一张新的随机会话 id（旧令牌立即作废）。
+    session_rotate_seconds: int = 24 * 3600
+    # R94：单账号同时保留的活跃会话上限，超出淘汰最久未用的；防止旧令牌长期堆积。
+    auth_max_sessions_per_user: int = 10
+    # 登录失败防爆破：同一来源 + 账号在锁定窗口内累计失败达到上限后短时锁定；
+    # 另设来源级上限（单账号阈值 × 4），防止同一来源轮换用户名试探。
+    auth_login_max_failures: int = 5
+    auth_login_lock_seconds: int = 15 * 60
     auth_cookie_name: str = "oa_session"
     auth_cookie_secure: bool = True
     auth_cookie_samesite: str = "strict"

@@ -56,19 +56,31 @@ export const accountApi = {
   },
 
   async logout(signal?: AbortSignal): Promise<ApiResponse<LogoutResult>> {
-    const response = await requestV1<unknown>('/account/logout', 'POST', { signal });
-    // 后端已撤销会话：通知全局登录态重新拉取，不用每个调用方自己记得刷新。
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('oa:auth-changed'));
-    const record = asRecord(response.data) ?? {};
-    return {
-      data: {
-        ok: record.ok !== false,
-        authMode: typeof record.auth_mode === 'string' ? record.auth_mode : 'local',
-        signedIn: record.signed_in !== false,
-        next: typeof record.next === 'string' ? record.next : '',
-        message: typeof record.message === 'string' ? record.message : '',
-      },
-      traceId: response.traceId,
-    };
+    return logoutRequest('/account/logout', signal);
+  },
+
+  /** 撤销当前账号在所有设备上的服务端会话（含本机），用于怀疑账号泄露时一键下线。 */
+  async logoutAll(signal?: AbortSignal): Promise<ApiResponse<LogoutResult>> {
+    return logoutRequest('/account/logout-all', signal);
   },
 };
+
+async function logoutRequest(
+  path: string,
+  signal?: AbortSignal,
+): Promise<ApiResponse<LogoutResult>> {
+  const response = await requestV1<unknown>(path, 'POST', { signal });
+  // 后端已撤销会话：通知全局登录态重新拉取，不用每个调用方自己记得刷新。
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('oa:auth-changed'));
+  const record = asRecord(response.data) ?? {};
+  return {
+    data: {
+      ok: record.ok !== false,
+      authMode: typeof record.auth_mode === 'string' ? record.auth_mode : 'local',
+      signedIn: record.signed_in !== false,
+      next: typeof record.next === 'string' ? record.next : '',
+      message: typeof record.message === 'string' ? record.message : '',
+    },
+    traceId: response.traceId,
+  };
+}

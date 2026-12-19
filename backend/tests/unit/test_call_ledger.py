@@ -215,6 +215,17 @@ def test_summarize_groups_by_purpose(tmp_path: Any) -> None:
     assert by_purpose["reading"]["calls"] == 1
     assert by_purpose["probe"]["failed_calls"] == 1
     assert by_purpose["probe"]["cost_cny"] == 0
+    # R93：缓存节省与费用构成（输入 1200 全未命中，输出 600）。
+    assert summary["cache_hit_tokens"] == 0 and summary["cache_miss_tokens"] == 1200
+    assert summary["cache_hit_rate"] == 0
+    assert summary["cache_saved_cny"] == 0
+    breakdown = summary["cost_breakdown"]
+    assert breakdown["cache_hit_cny"] == 0
+    assert breakdown["cache_miss_cny"] > 0 and breakdown["output_cny"] > 0
+    assert breakdown["output_cny"] > 0
+    assert summary["cost_cny"] == pytest.approx(
+        breakdown["cache_hit_cny"] + breakdown["cache_miss_cny"] + breakdown["output_cny"]
+    )
 
 
 class _EmptyRuns:

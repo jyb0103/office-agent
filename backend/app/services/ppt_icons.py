@@ -1,147 +1,126 @@
-"""R82 开源 3D 图标库：从 GitHub microsoft/fluentui-emoji（MIT）打包的 PNG，
-按页面文字关键词给真实模板的槽位标题旁补充图标，不改变模板本身的设计语言。
+"""PPT 槽位图标：按当前槽位标题动态生成内容图标，不依赖题材/关键词映射表。
 
-设计要点：
-- 图标全部随仓库本地打包，运行时不访问 GitHub；
-- 选图按「标题/正文关键词 → 图标」打分，一页内尽量不重复；
-- 插入位置优先原标题文字右侧，其次左侧/标题框右侧，并做占位碰撞检测；
+- 本地 `assets/icons/` 只作为可选的英文图标素材：仅当文字里直接出现素材英文名时才选用；
+- 中文或任意未收录主题：按槽位标题首字与文本哈希现场生成彩色圆角字徽 PNG，
+  任意新题材都能得到一致、不遮挡的图标，不会因为词表没收录而失效；
+- 插入位置优先标题文字右侧，其次左侧/标题框右侧，并做占位碰撞检测；
   无法安全放置时宁可不放，绝不遮挡模板文字、图片或装饰。
 """
 
 from __future__ import annotations
 
+import colorsys
+import hashlib
 import logging
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
+
+from PIL import Image, ImageDraw, ImageFont
 
 logger = logging.getLogger(__name__)
 
 ICON_DIR = Path(__file__).resolve().parent / "assets" / "icons"
 
-# 图标 slug -> microsoft/fluentui-emoji 仓库内路径（用于来源追溯）
-ICON_ASSETS: dict[str, str] = {
-    "graduation_cap": "assets/Graduation cap/3D/graduation_cap_3d.png",
-    "school": "assets/School/3D/school_3d.png",
-    "classical_building": "assets/Classical building/3D/classical_building_3d.png",
-    "books": "assets/Books/3D/books_3d.png",
-    "microscope": "assets/Microscope/3D/microscope_3d.png",
-    "backpack": "assets/Backpack/3D/backpack_3d.png",
-    "pencil": "assets/Pencil/3D/pencil_3d.png",
-    "laptop": "assets/Laptop/3D/laptop_3d.png",
-    "globe": "assets/Globe showing asia-australia/3D/globe_showing_asia-australia_3d.png",
-    "trophy": "assets/Trophy/3D/trophy_3d.png",
-    "rocket": "assets/Rocket/3D/rocket_3d.png",
-    "light_bulb": "assets/Light bulb/3D/light_bulb_3d.png",
-    "chart_increasing": "assets/Chart increasing/3D/chart_increasing_3d.png",
-    "handshake": "assets/Handshake/3D/handshake_3d.png",
-    "star": "assets/Star/3D/star_3d.png",
-    "calendar": "assets/Calendar/3D/calendar_3d.png",
-    "pushpin": "assets/Pushpin/3D/pushpin_3d.png",
-    "dumpling": "assets/Dumpling/3D/dumpling_3d.png",
-    "steaming_bowl": "assets/Steaming bowl/3D/steaming_bowl_3d.png",
-    "pot_of_food": "assets/Pot of food/3D/pot_of_food_3d.png",
-    "spaghetti": "assets/Spaghetti/3D/spaghetti_3d.png",
-    "cut_of_meat": "assets/Cut of meat/3D/cut_of_meat_3d.png",
-    "poultry_leg": "assets/Poultry leg/3D/poultry_leg_3d.png",
-    "hot_pepper": "assets/Hot pepper/3D/hot_pepper_3d.png",
-    "cooking": "assets/Cooking/3D/cooking_3d.png",
-    "chopsticks": "assets/Chopsticks/3D/chopsticks_3d.png",
-    "fork_and_knife_with_plate": "assets/Fork and knife with plate/3D/fork_and_knife_with_plate_3d.png",
-    "fire": "assets/Fire/3D/fire_3d.png",
-    "sparkles": "assets/Sparkles/3D/sparkles_3d.png",
-    "herb": "assets/Herb/3D/herb_3d.png",
-}
 
-# 关键词 → 图标。只放语义明确的中文/英文词，避免「面」「汤」这类单字误伤。
-_ICON_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
-    ("graduation_cap", ("毕业", "学位", "学士", "硕士", "录取", "招生", "新生", "开学", "教师", "师资", "教职工", "队伍", "graduation")),
-    ("school", ("师范", "学院", "大学", "学校", "校园", "办学", "校风", "学风", "育人", "师院", "campus", "university")),
-    ("classical_building", ("历史", "沿革", "建校", "始建于", "起源", "传统", "文化", "古都", "场馆", "地标", "书院", "heritage")),
-    ("books", ("藏书", "图书", "课程", "专业", "学科", "教学", "课堂", "教材", "阅读", "书香", "认证", "一流本科")),
-    ("microscope", ("科研", "实验室", "实验", "研发", "技术", "重点建设", "硕士点", "科研平台", "仪器", "设备", "总值", "创新")),
-    ("backpack", ("学生", "在校生", "学子", "成长", "社团", "实践", "双创", "创新创业", "基地")),
-    ("pencil", ("培养", "实训", "技能", "作业", "考试", "练习", "训练")),
-    ("laptop", ("智慧校园", "信息化", "人工智能", "计算机", "软件", "网络", "数字化", "科技", "互联网", "电子信息", "仪器设备")),
-    ("globe", ("国际化", "开放", "合作", "交流", "世界", "全球", "地图", "版图", "地市", "区域")),
-    ("trophy", ("一流", "特色专业", "优势", "荣誉", "获奖", "成果", "业绩", "排名", "50强", "奖项", "称号", "团队", "职称", "国家级")),
-    ("rocket", ("发展", "跃升", "未来", "起航", "目标", "规划", "升级", "提速", "增长", "突破")),
-    ("light_bulb", ("理念", "思路", "为什么", "亮点", "启示", "智慧", "创新", "策划", "方案")),
-    ("chart_increasing", ("数据", "增长", "趋势", "成效", "指标", "统计", "产值", "规模", "比例", "占比", "万元", "亿元")),
-    ("handshake", ("合作", "协同", "共建", "支持计划", "帮扶", "产教融合", "校企", "交流", "双师", "双能")),
-    ("star", ("亮点", "名片", "推荐", "代表", "必吃", "招牌", "经典", "魅力", "特色")),
-    ("calendar", ("1973", "2002", "2021", "2026", "周年", "时间", "阶段", "年份", "北宋", "唐代", "今天", "如今")),
-    ("pushpin", ("区位", "位置", "交通", "高铁", "高速", "地址", "路线", "打卡", "寻味", "城市")),
-    ("dumpling", ("灌汤包", "小笼包", "蒸饺", "包子", "饺子", "烧麦", "水煎包", "dumpling")),
-    ("steaming_bowl", ("烩面", "面条", "拉面", "面食", "焖饼", "牛肉汤", "羊肉汤", "喝汤", "汤馆", "汤鲜", "白汤")),
-    ("pot_of_food", ("胡辣汤", "炖菜", "鹅块", "南湾鱼", "炖", "煲", "锅", "卤味", "卤")),
-    ("spaghetti", ("面食", "面条", "面片", "手工面", "拉面", "炒面")),
-    ("cut_of_meat", ("牛肉", "羊肉", "猪肉", "肉食", "五花", "坛子肉", "牛肉汤", "羊肉汤")),
-    ("poultry_leg", ("烧鸡", "桶子鸡", "道口烧鸡", "鸡", "鹅", "鸭", "卤鸡")),
-    ("hot_pepper", ("辣", "胡椒", "香辣", "麻辣", "酸辣", "辛香", "香料", "胡辣")),
-    ("cooking", ("非遗", "烹饪", "技艺", "制作", "工艺", "厨师", "传承", "老字号", "宴席", "水席", "名菜", "豫菜")),
-    ("chopsticks", ("美食", "饮食", "味道", "味觉", "中餐", "吃", "寻味", "烟火", "舌尖", "中原")),
-    ("fork_and_knife_with_plate", ("宴席", "全席", "水席", "菜品", "菜式", "凉菜", "热菜", "招牌菜", "名吃")),
-    ("fire", ("烟火", "夜市", "人气", "热门", "热度", "爆款", "火爆")),
-    ("sparkles", ("亮点", "特色", "魅力", "推荐", "名片", "必吃", "惊艳", "颜值")),
-    ("herb", ("食材", "香料", "药材", "原产地", "特产", "小麦", "面粉", "黄花菜", "粉条", "木耳", "萝卜", "种植", "农业")),
-]
-
-_THEME_FALLBACKS: dict[str, tuple[str, ...]] = {
-    "school": ("graduation_cap", "school", "books", "trophy", "light_bulb", "rocket", "microscope", "handshake"),
-    "food": ("dumpling", "steaming_bowl", "pot_of_food", "hot_pepper", "cooking", "chopsticks", "sparkles", "fire"),
-    "business": ("chart_increasing", "light_bulb", "handshake", "star", "rocket", "trophy"),
-    "general": ("star", "light_bulb", "chart_increasing", "sparkles", "handshake", "rocket"),
-}
-
-_FOOD_DETECT = ("美食", "餐饮", "菜", "面条", "烩面", "胡辣汤", "灌汤包", "水席", "烧鸡", "小吃", "味道", "烹饪", "食材")
-_SCHOOL_DETECT = ("师范", "学院", "大学", "学校", "校园", "招生", "专业", "在校生", "教职工", "育人")
+def _scan_icon_assets() -> dict[str, str]:
+    """从本地目录自动发现可用图标素材（不维护静态关键词/文件名清单）。"""
+    out: dict[str, str] = {}
+    if ICON_DIR.is_dir():
+        for p in sorted(ICON_DIR.glob("*.png")):
+            out[p.stem] = f"local:{p.name}"
+        for p in sorted(ICON_DIR.glob("*.jpg")):
+            out[p.stem] = f"local:{p.name}"
+        for p in sorted(ICON_DIR.glob("*.jpeg")):
+            out[p.stem] = f"local:{p.name}"
+    return out
 
 
-def detect_theme(*texts: str) -> str:
-    """根据整份 PPT 的标题/正文猜主题，用于无关键词命中时的兜底图标序列。"""
-    hay = "\n".join(str(t or "") for t in texts)
-    food_hits = sum(1 for k in _FOOD_DETECT if k in hay)
-    school_hits = sum(1 for k in _SCHOOL_DETECT if k in hay)
-    if food_hits >= 2 and food_hits >= school_hits:
-        return "food"
-    if school_hits >= 1:
-        return "school"
-    if any(k in hay for k in ("营销", "电商", "公司", "项目", "汇报", "方案", "品牌")):
-        return "business"
-    return "general"
+ICON_ASSETS: dict[str, str] = _scan_icon_assets()
 
 
 def icon_path(slug: str) -> Path | None:
-    p = ICON_DIR / f"{slug}.png"
-    return p if p.is_file() else None
+    if not slug:
+        return None
+    for ext in (".png", ".jpg", ".jpeg"):
+        p = ICON_DIR / f"{slug}{ext}"
+        if p.is_file():
+            return p
+    return None
 
 
-def pick_icon(*texts: str, theme: str = "general", used: set[str] | None = None) -> str | None:
-    """按文本关键词打分选一个图标；尽量避开 used，返回存在的图标 slug。"""
-    used = used or set()
-    hay = "\n".join(str(t or "") for t in texts)
-    scores: list[tuple[float, str]] = []
-    for slug, keywords in _ICON_KEYWORDS:
-        if icon_path(slug) is None:
+def _font(size: int) -> ImageFont.ImageFont:
+    candidates = (
+        "C:/Windows/Fonts/msyhbd.ttc",
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+    )
+    for c in candidates:
+        try:
+            if Path(c).is_file():
+                return ImageFont.truetype(c, size)
+        except Exception:  # noqa: BLE001
             continue
-        score = 0.0
-        for kw in keywords:
-            low = kw.lower()
-            cnt = hay.lower().count(low)
-            if cnt:
-                score += 1.8 + min(len(kw), 6) * 0.25 + (cnt - 1) * 0.3
-        if score > 0:
-            scores.append((score, slug))
-    scores.sort(key=lambda x: (-x[0], x[1]))
-    for _, slug in scores:
-        if slug not in used:
-            return slug
-    for slug in _THEME_FALLBACKS.get(theme, _THEME_FALLBACKS["general"]):
-        if slug not in used and icon_path(slug) is not None:
-            return slug
-    for slug, _ in scores:
-        if slug not in used:
+    return ImageFont.load_default()
+
+
+def _topic_glyph(text: str) -> str:
+    s = re.sub(r"\s+", "", str(text or ""))
+    if not s:
+        return "题"
+    if re.fullmatch(r"[A-Za-z0-9]+", s):
+        return s[:2].upper()
+    return s[0]
+
+
+def _topic_color(seed: str) -> tuple[int, int, int]:
+    digest = hashlib.sha256(str(seed or "icon").encode("utf-8")).digest()
+    hue = digest[0] / 255.0
+    sat = 0.48 + (digest[1] / 255.0) * 0.2
+    r, g, b = colorsys.hls_to_rgb(hue, 0.42, sat)
+    return int(r * 255), int(g * 255), int(b * 255)
+
+
+def make_topic_icon(text: str, *, seed: str = "", out_dir: Path | None = None) -> tuple[Path, str]:
+    """按槽位文字生成内容字徽 PNG，返回 (path, token)。对任意文本都可用。"""
+    glyph = _topic_glyph(text)
+    token_src = f"{seed}|{text}|{glyph}"
+    token = "dyn_" + hashlib.sha1(token_src.encode("utf-8")).hexdigest()[:10]
+    target_dir = out_dir or (Path(tempfile.gettempdir()) / "oa_ppt_icons")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / f"{token}.png"
+    if target.is_file():
+        return target, token
+    size = 256
+    im = Image.new("RGBA", (size, size), (255, 255, 255, 0))
+    d = ImageDraw.Draw(im)
+    color = _topic_color(token_src)
+    light = tuple(min(255, int(c * 1.16 + 24)) for c in color)
+    radius = int(size * 0.24)
+    d.rounded_rectangle([12, 12, size - 12, size - 12], radius=radius, fill=color + (255,))
+    d.ellipse([int(size * 0.58), int(size * 0.10), int(size * 1.06), int(size * 0.58)], fill=light + (120,))
+    font_size = 118 if len(glyph) == 1 else 82
+    font = _font(font_size)
+    bbox = d.textbbox((0, 0), glyph, font=font)
+    tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+    d.text(((size - tw) / 2 - bbox[0], (size - th) / 2 - bbox[1] - 4), glyph, font=font, fill=(255, 255, 255, 255))
+    im.save(target, format="PNG")
+    return target, token
+
+
+def pick_icon(*texts: str, used: set[str] | None = None) -> str | None:
+    """仅做英文素材名直配（不维护汉语关键词表）；未命中返回 None，由调用方生成内容字徽。"""
+    used = used or set()
+    hay = " ".join(str(t or "").lower() for t in texts)
+    for slug in sorted(ICON_ASSETS):
+        if slug in used or icon_path(slug) is None:
+            continue
+        words = [w for w in slug.lower().split("_") if len(w) >= 3]
+        if slug.lower() in hay or (words and all(w in hay for w in words)):
             return slug
     return None
 
@@ -236,14 +215,12 @@ def _candidate_ok(
         bbox = (al, at, aw, ah)
         if not _rects_overlap(cand, bbox):
             continue
-        # 文本形状：除标题/正文外，任何非空文字都不能压
         try:
             has_text = bool(getattr(sh, "has_text_frame", False) and sh.text_frame.text.strip())
         except Exception:  # noqa: BLE001
             has_text = False
         if has_text:
             return False
-        # 线条/箭头/图片/图表/表格一律不可压
         try:
             st_name = str(sh.shape_type).upper()
         except Exception:  # noqa: BLE001
@@ -254,7 +231,6 @@ def _candidate_ok(
             has_pic = False
         if has_pic or any(tag in st_name for tag in ("PICTURE", "CHART", "TABLE", "LINE", "FREEFORM", "GROUP")):
             return False
-        # 装饰矩形/卡片底：只有当它完整包住候选图标且也包住标题中心时才视作容器底允许叠放
         container = _inside(bbox, cand, pad=0.03) and (
             bbox[0] - 0.02 <= h_center[0] <= bbox[0] + bbox[2] + 0.02
             and bbox[1] - 0.02 <= h_center[1] <= bbox[1] + bbox[3] + 0.02
@@ -273,15 +249,10 @@ def inject_slot_icons(
     *,
     slide_w: float,
     slide_h: float,
-    theme: str = "general",
     page_title: str = "",
     max_icons: int = 6,
 ) -> list[str]:
-    """给已填充的「小标题 + 正文」槽位标题旁插入开源 3D 图标。
-
-    `slot_texts`: [(slot, head_text, body_text)]，slot 为 `_analyze_content_slide` 的槽位字典。
-    返回成功插入的图标 slug 列表（供统计/测试）。
-    """
+    """给已填充的「小标题 + 正文」槽位标题旁插入图标（本地素材直配或动态字徽）。"""
     placed: list[tuple[float, float, float, float]] = []
     used: set[str] = set()
     added: list[str] = []
@@ -300,11 +271,19 @@ def inject_slot_icons(
         head = str(head_text or "").strip()
         if not head:
             continue
-        slug = pick_icon(head, body_text, theme=theme, used=used)
-        if not slug:
-            continue
-        path = icon_path(slug)
-        if path is None:
+        icon_file: Path | None = None
+        token = ""
+        local_slug = pick_icon(head, body_text, used=used)
+        if local_slug:
+            icon_file = icon_path(local_slug)
+            token = local_slug
+        if icon_file is None:
+            try:
+                icon_file, token = make_topic_icon(head, seed=f"{page_title}|{body_text[:24]}")
+            except Exception as exc:  # noqa: BLE001
+                logger.info("ppt dynamic icon failed slide=%s head=%s err=%s", page_title, head, exc)
+                continue
+        if token in used:
             continue
         h_top = float(h["top"])
         h_left = float(h["left"])
@@ -319,7 +298,6 @@ def inject_slot_icons(
         text_w = min(max(_estimate_text_width(head, pt), 0.25), max(h_w, 0.4) + 0.6)
         start_x = _text_start_x(h["shape"], h_left, h_w, text_w)
         y = h_top + max(0.0, (min(h_h, gap) - size) / 2.0)
-        # 依次尝试：标题文字右侧 → 左侧 → 标题框右侧
         candidates = [
             (start_x + text_w + 0.10, y),
             (start_x - size - 0.10, y),
@@ -343,16 +321,16 @@ def inject_slot_icons(
             continue
         try:
             pic = slide.shapes.add_picture(
-                str(path), Inches(chosen[0]), Inches(chosen[1]), Inches(chosen[2]), Inches(chosen[3])
+                str(icon_file), Inches(chosen[0]), Inches(chosen[1]), Inches(chosen[2]), Inches(chosen[3])
             )
             try:
-                pic.name = f"oa_icon_{slug}"
+                pic.name = f"oa_icon_{token}"
             except Exception:  # noqa: BLE001
                 pass
         except Exception as exc:  # noqa: BLE001
-            logger.info("ppt icon insert failed slide=%s slug=%s err=%s", page_title, slug, exc)
+            logger.info("ppt icon insert failed slide=%s token=%s err=%s", page_title, token, exc)
             continue
         placed.append(chosen)
-        used.add(slug)
-        added.append(slug)
+        used.add(token)
+        added.append(token)
     return added
