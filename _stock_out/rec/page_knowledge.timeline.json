@@ -1,0 +1,28 @@
+{
+ "name": "page_knowledge",
+ "file": "C:\\Users\\Lenovo\\office-agent\\_stock_out\\rec\\page_knowledge.webm",
+ "tPage": 1797660076557,
+ "durationMs": 13962,
+ "events": [
+  {
+   "tag": "STORY_START",
+   "ms": 2433
+  },
+  {
+   "tag": "TYPED",
+   "ms": 4739
+  },
+  {
+   "tag": "SEARCHED",
+   "ms": 5109
+  },
+  {
+   "tag": "CLICK_DETAIL",
+   "ms": 8346
+  },
+  {
+   "tag": "END",
+   "ms": 13057
+  }
+ ]
+}

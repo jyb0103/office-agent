@@ -554,6 +554,50 @@ class ArtifactService:
             raise AppError(ErrorCode.NOT_FOUND, f"产物不存在：{artifact_id}")
         return artifact
 
+    def material_digest(
+        self, thread_id: str, *, max_files: int = 3, per_file_chars: int = 600
+    ) -> list[dict[str, Any]]:
+        """给「增强提示词」用的素材摘要：文件名、类型、字数，加正文开头一段。
+
+        只取最近上传的几份、每份截一小段就够：改写是一次几秒钟的动作，模型只需要知道
+        「这份材料讲什么、有哪些小标题」，才写得出贴着素材的指令；整份正文既慢又没必要。
+        任何一步读不到都降级成「只有文件名」，不能让增强整体失败。
+        """
+        try:
+            if self.threads.get(thread_id) is None:
+                return []
+            uploads = self.artifacts.list(thread_id=thread_id, type=ArtifactType.UPLOAD.value)
+        except Exception:  # noqa: BLE001 - 会话被删/库读失败都当作没有素材
+            return []
+        digest: list[dict[str, Any]] = []
+        for artifact in uploads[:max_files]:
+            extra = dict(artifact.extra or {})
+            excerpt = str(extra.get("text_preview") or "").strip()
+            text_path = str(extra.get("text_path") or "")
+            if text_path and len(excerpt) < per_file_chars:
+                head = self._read_head(text_path, per_file_chars * 4)
+                if len(head) > len(excerpt):
+                    excerpt = head
+            digest.append(
+                {
+                    "filename": artifact.filename,
+                    "ext": str(extra.get("ext") or ""),
+                    "chars": int(extra.get("chars", 0) or 0),
+                    "excerpt": excerpt[:per_file_chars],
+                }
+            )
+        return digest
+
+    @staticmethod
+    def _read_head(path: str, limit: int) -> str:
+        """只读文件开头一段：解析文本可能有几十万字，整份读进来纯属浪费。"""
+        try:
+            with open(path, "rb") as handle:
+                raw = handle.read(max(1, limit) * 3)
+        except OSError:
+            return ""
+        return raw.decode("utf-8", errors="replace")
+
     def metadata(self, artifact: Artifact) -> dict[str, Any]:
         extra = dict(artifact.extra or {})
         preview_path = extra.pop("preview_path", None)

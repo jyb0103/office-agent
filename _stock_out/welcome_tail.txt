@@ -1,0 +1,1216 @@
+  var clamp = function(v,min,max){ return Math.min(Math.max(v,min),max); };
+  var body = document.body;
+  var $ = function(s,c){ return (c||document).querySelector(s); };
+  var $$ = function(s,c){ return Array.prototype.slice.call((c||document).querySelectorAll(s)); };
+
+  /* ============================================================
+     TOAST
+     ============================================================ */
+  var toastEl = document.getElementById('toast'), toastTimer;
+  function showToast(msg){
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove('show'); }, 2600);
+  }
+
+  /* ============================================================
+     PRELOADER
+     ============================================================ */
+  var preloader = document.getElementById('preloader');
+  var preStage = document.getElementById('preStage');
+  var preLogo = document.getElementById('preLogo');
+  var preText = document.getElementById('preText');
+  var LOGO = 'office-agent';
+  var DL  = [0, .06, .12, .18, .24, .32, .42, .08, .15, .22, .29, .37];
+  var DD  = ['.9s','.84s','.96s','.88s','1s','.86s','.8s','.94s','.86s','.98s','.88s','.92s'];
+  var ROT = [-10, 7, -6, 9, -8, 6, 0, 11, -9, 7, -7, 9];
+  var INTRO_PROMPT = '把这份会议纪要整理成周报，附预算表和 PPT';
+  var preTimers = [];
+  function later(fn, ms){ var t = setTimeout(fn, ms); preTimers.push(t); return t; }
+  function clearPreTimers(){ for(var i=0;i<preTimers.length;i++) clearTimeout(preTimers[i]); preTimers = []; }
+
+  (function buildLogo(){
+    var html = '';
+    for(var i = 0; i < LOGO.length; i++){
+      var ch = LOGO.charAt(i);
+      html += '<span' + (ch === '-' ? ' class="dash"' : '') +
+        ' style="--k:' + i + ';--dl:' + DL[i] + 's;--dd:' + DD[i] + ';--rot:' + ROT[i] + 'deg">' +
+        (ch === '-' ? '-' : ch) + '</span>';
+    }
+    preLogo.innerHTML = html;
+  })();
+
+  function typeIntro(){
+    var s = INTRO_PROMPT, i = 0;
+    (function tick(){
+      i++;
+      preText.textContent = s.slice(0, i);
+      if(i < s.length){ later(tick, 32); return; }
+      later(function(){
+        preStage.classList.add('burst');
+        later(function(){ finishIntro(false); }, 980);
+      }, 140);
+    })();
+  }
+
+  function finishIntro(instant){
+    clearPreTimers();
+    preloader.classList.add('is-leaving');
+    body.classList.remove('is-loading');
+    body.classList.add('loaded');
+    if(instant){
+      preloader.classList.add('gone');
+      startComposer();
+    } else {
+      later(function(){ preloader.classList.add('gone'); }, 760);
+      startComposer();
+    }
+  }
+
+  function playIntro(){
+    clearPreTimers();
+    clearComposer();
+    body.classList.add('resetting');
+    preloader.classList.remove('is-leaving','gone');
+    preStage.classList.remove('go','burst');
+    preText.textContent = '';
+    body.classList.remove('loaded');
+    body.classList.add('is-loading');
+    void body.offsetWidth;
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){
+        body.classList.remove('resetting');
+        if(reduceMotion){ finishIntro(true); return; }
+        preStage.classList.add('go');
+        later(typeIntro, 680);
+      });
+    });
+  }
+
+  if(reduceMotion){
+    preloader.classList.add('is-leaving','gone');
+    body.classList.remove('is-loading');
+    body.classList.add('loaded');
+    setTimeout(startComposer, 0);
+  } else {
+    playIntro();
+  }
+
+  document.getElementById('btnReplay').addEventListener('click', function(){
+    if(reduceMotion){ showToast('已开启系统「减少动态效果」，进场动画已跳过'); return; }
+    window.scrollTo({top:0, behavior:'auto'});
+    playIntro();
+  });
+
+  /* ============================================================
+     HERO COMPOSER (typing loop)
+     ============================================================ */
+  var hcText = document.getElementById('hcText');
+  var composerPrompts = [
+    '把这份会议纪要整理成周报，附预算表和 PPT',
+    '这张会场照片里写了什么？主色是什么？',
+    '把这段评审会录音转成文字，标出说话人',
+    '做一条 45 秒的科普短片：太阳为什么东升西落'
+  ];
+  var cTimers = [], cStarted = false;
+  function clearComposer(){ cTimers = cTimers || []; for(var i=0;i<cTimers.length;i++) clearTimeout(cTimers[i]); cTimers = []; }
+  function cLater(fn, ms){ cTimers = cTimers || []; var t = setTimeout(fn, ms); cTimers.push(t); }
+  function startComposer(){
+    if(cStarted || !hcText) return;
+    cStarted = true;
+    if(reduceMotion){ hcText.textContent = composerPrompts[0]; return; }
+    var idx = 0;
+    function next(){
+      var s = composerPrompts[idx], i = 0;
+      (function tick(){
+        i++;
+        hcText.textContent = s.slice(0, i);
+        if(i < s.length){ cLater(tick, 44); return; }
+        cLater(function(){
+          (function del(){
+            i--;
+            hcText.textContent = s.slice(0, i);
+            if(i > 0){ cLater(del, 15); return; }
+            idx = (idx + 1) % composerPrompts.length;
+            cLater(next, 260);
+          })();
+        }, 2300);
+      })();
+    }
+    next();
+  }
+
+  /* ============================================================
+     CAPABILITY MAP
+     ============================================================ */
+  var MAP = [
+    { en:'01 / 05 · 交付成品',
+      title:'交付文件',
+      desc:'文档、表格、幻灯片、PDF、配图——交到你手上的，是能直接双击打开的真文件，不是一段要你复制粘贴的文字。成品按类型和对话分门别类放好，能看、能下载、能再改一版。',
+      stats:[['7 种','成品都能生成'],['4 种','常用办公文件一起交'],['1 个','成品收纳柜']],
+      logs:['收好的周报：秋季项目周报.docx · 38 KB','算好的预算：预算分解表.xlsx · 21 KB','做好的汇报：周会汇报.pptx · 1.2 MB'],
+      ang:-90 },
+    { en:'02 / 05 · 看懂素材',
+      title:'读懂素材',
+      desc:'把一段录音、一张图、一份长文档直接交给它：看图能说出尺寸和主色、认出画面里的字；听录音能转成文字；读文档能挑出关键段落。图片、文字、录音、视频，直接丢给它就行。',
+      stats:[['20 MB','单份文档最大'],['200 MB','单个音视频最大'],['4 种','图 · 文 · 录音 · 视频']],
+      logs:['看一张图：1920×1080 · 主色深夜蓝 · 认出 14 处文字','听一段录音：3 分 41 秒 → 转出 1,240 字 · 分出 2 位说话人','读一份文档：挑出 6 个重点章节 · 共 12,800 字'],
+      ang:-18 },
+    { en:'03 / 05 · 生成视频',
+      title:'生成视频',
+      desc:'从一句选题开始：写脚本、分好镜头、合成画面、加上字幕和配音，头尾多余的静音自动剪掉，最后在本机做成成片。一条 45 秒的科普短片，从想法直接变成文件。',
+      stats:[['45 秒','示例成片时长'],['1080p','高清画质'],['6 步','从脚本到成片']],
+      logs:['示例成片《太阳为什么东升西落》· 45 秒 · 1080p','先写脚本，再拆成 12 个镜头，逐帧合成画面','配上 14 条字幕和旁白，在电脑上做成成片'],
+      ang:54 },
+    { en:'04 / 05 · 查资料',
+      title:'查资料',
+      desc:'122 个专题、370 个章节、125 份资料，分成 10 个大类放好。搜一个词，直接给你原文里的那一段，不是一堆看不过来的链接；出处和能下载的资料清单，一并附上。',
+      stats:[['122 个','知识专题'],['370 个','章节'],['125 份','可下载资料']],
+      logs:['搜一搜：公文格式','找到：第 4 个专题 · 第 2 章「版式与字体」','附上 3 条出处 · 可下载的资料清单也一起给出'],
+      ang:126 },
+    { en:'05 / 05 · 查花销',
+      title:'花销账本',
+      desc:'每干一件事都留一张小票：用了多久、重复的内容省下多少、花了多少钱。近 30 天的账目摊开给你看，快了多少、钱花在哪，一眼就明白。',
+      stats:[['703 次','近 30 天做的事'],['92.3%','重复内容省下的比例'],['¥5.99','近 30 天一共花的']],
+      logs:['近 30 天一共做了 703 次 · 平均每次 21.4 秒','重复的内容省下 92.3% · 不用重复算','30 天合计只花 ¥5.99 · 每一笔都查得到'],
+      ang:198 }
+  ];
+  var orbit = document.getElementById('orbit');
+  var beam = document.getElementById('orbitBeam');
+  var mapPanel = document.getElementById('mapPanel');
+  var mpBody = document.getElementById('mpBody');
+  var mpGhost = document.getElementById('mpGhost');
+  var onodes = $$('.onode', orbit);
+  var mapIdx = 0, mapTimer = null, mapHover = false, mapUser = false;
+
+  function renderMap(i, first){
+    mapIdx = i;
+    var d = MAP[i];
+    mpGhost.textContent = '0' + (i + 1);
+    var stats = '';
+    for(var s = 0; s < d.stats.length; s++){
+      stats += '<div class="mp-stat"><b>' + d.stats[s][0] + '</b><span>' + d.stats[s][1] + '</span></div>';
+    }
+    var logs = '';
+    for(var l = 0; l < d.logs.length; l++){
+      logs += '<li style="--k:' + l + '"><i>›</i><span>' + d.logs[l] + '</span></li>';
+    }
+    mpBody.innerHTML =
+      '<span class="mp-meta">' + d.en + '</span>' +
+      '<h3>' + d.title + '</h3>' +
+      '<p>' + d.desc + '</p>' +
+      '<div class="mp-stats">' + stats + '</div>' +
+      '<ul class="mp-log">' + logs + '</ul>' +
+      '<a class="mp-cta" href="/login">去工作台试试 <span class="arrow">→</span></a>';
+    onodes.forEach(function(n, idx){
+      var on = idx === i;
+      n.classList.toggle('active', on);
+      n.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    beam.classList.remove('on');
+    void beam.offsetWidth;
+    beam.style.setProperty('--ang', d.ang + 'deg');
+    beam.classList.add('on');
+    if(!first){
+      mapPanel.classList.remove('swap');
+      void mapPanel.offsetWidth;
+      mapPanel.classList.add('swap');
+    }
+  }
+  function stopMapAuto(){ if(mapTimer){ clearInterval(mapTimer); mapTimer = null; } }
+  function startMapAuto(){
+    if(mapTimer || mapUser || reduceMotion) return;
+    mapTimer = setInterval(function(){
+      if(mapHover || document.hidden) return;
+      renderMap((mapIdx + 1) % MAP.length, false);
+    }, 5200);
+  }
+  if(orbit){
+    renderMap(0, true);
+    onodes.forEach(function(n){
+      n.addEventListener('click', function(){
+        mapUser = true; stopMapAuto();
+        renderMap(parseInt(n.getAttribute('data-node'), 10), false);
+      });
+      n.addEventListener('pointerenter', function(){ mapHover = true; });
+      n.addEventListener('pointerleave', function(){ mapHover = false; });
+      n.addEventListener('focus', function(){ mapHover = true; });
+      n.addEventListener('blur', function(){ mapHover = false; });
+    });
+    if('IntersectionObserver' in window && !reduceMotion){
+      var mio = new IntersectionObserver(function(entries){
+        entries.forEach(function(en){
+          if(en.isIntersecting){ startMapAuto(); } else { stopMapAuto(); }
+        });
+      }, {threshold:0.3});
+      mio.observe(orbit);
+    }
+  }
+
+  /* ============================================================
+     SCROLL: nav / progress / hero parallax / marquee shift / journey
+     ============================================================ */
+  var nav = document.getElementById('nav');
+  var progress = document.getElementById('scrollProgress');
+  var heroInner = $('.hero-inner');
+  var bigMarquee = document.getElementById('bigMarquee');
+  var lastY = 0;
+
+  function onScroll(){
+    var y = window.scrollY || window.pageYOffset || 0;
+    nav.classList.toggle('scrolled', y > 40);
+    if(y > lastY + 6 && y > 320) nav.classList.add('hidden');
+    else if(y < lastY - 6 || y < 140) nav.classList.remove('hidden');
+    var max = document.documentElement.scrollHeight - window.innerHeight;
+    progress.style.transform = 'scaleX(' + (max > 0 ? clamp(y / max, 0, 1) : 0).toFixed(4) + ')';
+
+    if(heroInner && !reduceMotion){
+      var hy = Math.min(y, window.innerHeight);
+      heroInner.style.transform = 'translate3d(0,' + (hy * 0.18).toFixed(1) + 'px,0)';
+      heroInner.style.opacity = clamp(1 - y / 680, 0, 1).toFixed(3);
+    }
+    if(bigMarquee){
+      var mr = bigMarquee.getBoundingClientRect();
+      var mp = clamp(((mr.top + mr.height / 2) - window.innerHeight / 2) / window.innerHeight, -1, 1);
+      if(!reduceMotion){
+        bigMarquee.style.setProperty('--shift-a', (mp * 80).toFixed(1) + 'px');
+        bigMarquee.style.setProperty('--shift-b', (mp * -80).toFixed(1) + 'px');
+      }
+    }
+    lastY = y;
+  }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  window.addEventListener('resize', function(){ onScroll(); }, {passive:true});
+  onScroll();
+
+  /* ============================================================
+     HERO BUBBLES — 示例文件卡片像气泡一样缓慢浮现、停留、消失，再换个位置冒出来
+     规则：尺寸不变；随机位置；不压到标题 / 输入条 / 按钮 / 导航 / 页脚 / 其它卡片
+     ============================================================ */
+  (function(){
+    var hp = $('.hero'), bg = $('.hero-bg'), layer = document.getElementById('heroBubbles');
+    if(!hp || !bg || !layer) return;
+    var chips = $$('.float-chip', layer);
+    if(!chips.length) return;
+    chips.forEach(function(c, i){ c.dataset.idx = String(i); });
+    var active = [], lastPos = {}, lastShown = {}, nextAt = 0, wasStatic = false;
+
+    function rnd(a, b){ return a + Math.random() * (b - a); }
+    function maxOn(){ return window.innerWidth >= 1280 ? 4 : (window.innerWidth >= 1024 ? 3 : 0); }
+    function heroBusy(){ return document.hidden || !body.classList.contains('loaded') || body.classList.contains('is-loading'); }
+    function inView(){ var r = hp.getBoundingClientRect(); return r.bottom > 80 && r.top < window.innerHeight - 80; }
+
+    function obstacles(){
+      var base = bg.getBoundingClientRect(), out = [];
+      function add(el, g){
+        if(!el) return;
+        var r = el.getBoundingClientRect();
+        if(r.width < 2 || r.height < 2) return;
+        out.push({l:r.left - base.left - g, t:r.top - base.top - g, r:r.right - base.left + g, b:r.bottom - base.top + g});
+      }
+      $$('.hero-badge,.hero-title,.hero-sub,.hero-composer,.hero-cta,.scroll-hint,.hero-foot', hp).forEach(function(el){ add(el, 16); });
+      add(document.getElementById('nav'), 8);
+      return out;
+    }
+
+    function findSpot(chip, obs, avoid, enforceDist){
+      var cw = chip.offsetWidth, ch = chip.offsetHeight;
+      var base = bg.getBoundingClientRect();
+      if(!cw || !ch) return null;
+      var loX = 16, hiX = base.width - 16 - cw;
+      var loY = 14, hiY = base.height - 10 - ch;
+      if(hiX <= loX || hiY <= loY) return null;
+      var lp = lastPos[chip.dataset.idx];
+      var minD = Math.max(180, base.width * 0.17);
+      for(var i = 0; i < 170; i++){
+        var x = rnd(loX, hiX), y = rnd(loY, hiY);
+        var b = {l:x - 24, t:y - 24, r:x + cw + 24, b:y + ch + 24};
+        var hit = false, j, o;
+        for(j = 0; j < obs.length; j++){ o = obs[j]; if(b.l < o.r && b.r > o.l && b.t < o.b && b.b > o.t){ hit = true; break; } }
+        if(hit) continue;
+        for(j = 0; j < avoid.length; j++){ o = avoid[j]; if(b.l < o.r && b.r > o.l && b.t < o.b && b.b > o.t){ hit = true; break; } }
+        if(hit) continue;
+        if(enforceDist && lp && Math.hypot(x + cw / 2 - lp.cx, y + ch / 2 - lp.cy) < minD) continue;
+        return {x:x, y:y, cw:cw, ch:ch};
+      }
+      return null;
+    }
+
+    function clearAll(){
+      active.slice().forEach(function(it){
+        if(it.anim){ try{ it.anim.cancel(); }catch(e){} }
+        clearTimeout(it.timer);
+        it.chip.style.opacity = '';
+        it.chip.style.visibility = 'hidden';
+      });
+      active = [];
+    }
+
+    function layoutStatic(){
+      clearAll();
+      var max = maxOn(), obs = obstacles(), placed = [];
+      chips.forEach(function(c){ c.style.visibility = 'hidden'; c.style.opacity = ''; });
+      for(var i = 0; i < chips.length && placed.length < max; i++){
+        var chip = chips[i];
+        chip.style.visibility = 'visible';
+        var ob = obs.concat(placed.map(function(p){ return {l:p.x - 28, t:p.y - 28, r:p.x + p.cw + 28, b:p.y + p.ch + 28}; }));
+        var spot = findSpot(chip, ob, [], false);
+        if(!spot){ chip.style.visibility = 'hidden'; continue; }
+        chip.style.left = spot.x.toFixed(1) + 'px';
+        chip.style.top = spot.y.toFixed(1) + 'px';
+        lastPos[chip.dataset.idx] = {cx: spot.x + spot.cw / 2, cy: spot.y + spot.ch / 2};
+        placed.push(spot);
+      }
+    }
+
+    function spawnOne(){
+      var base = bg.getBoundingClientRect();
+      if(base.width < 600 || base.height < 420) return;
+      var busy = active.map(function(a){ return a.chip; });
+      var idle = chips.filter(function(c){ return busy.indexOf(c) < 0; });
+      if(!idle.length) return;
+      idle.sort(function(a, b){ return (lastShown[a.dataset.idx] || 0) - (lastShown[b.dataset.idx] || 0); });
+      var chip = idle[Math.floor(Math.random() * Math.min(3, idle.length))];
+      var obs = obstacles();
+      var avoid = active.map(function(it){ return {l:it.spot.x - 30, t:it.spot.y - 30, r:it.spot.x + it.spot.cw + 30, b:it.spot.y + it.spot.ch + 30}; });
+      var spot = findSpot(chip, obs, avoid, true);
+      if(!spot){ nextAt = Date.now() + rnd(500, 900); return; }
+      chip.style.visibility = 'visible';
+      chip.style.left = spot.x.toFixed(1) + 'px';
+      chip.style.top = spot.y.toFixed(1) + 'px';
+      lastPos[chip.dataset.idx] = {cx: spot.x + spot.cw / 2, cy: spot.y + spot.ch / 2};
+      lastShown[chip.dataset.idx] = Date.now();
+      var fin = rnd(2000, 2800), hold = rnd(2600, 4800), fout = rnd(2200, 3000);
+      var total = fin + hold + fout, a = fin / total, b = (fin + hold) / total;
+      var anim = chip.animate([
+        {opacity:0, transform:'translate3d(0,34px,0)', easing:'cubic-bezier(.22,1,.36,1)'},
+        {opacity:1, transform:'translate3d(0,2px,0)', offset:a, easing:'linear'},
+        {opacity:1, transform:'translate3d(0,-8px,0)', offset:b, easing:'cubic-bezier(.45,0,.55,1)'},
+        {opacity:0, transform:'translate3d(0,-30px,0)', offset:1}
+      ], {duration: total, fill:'forwards'});
+      var item = {chip:chip, anim:anim, spot:spot, timer:null};
+      active.push(item);
+      item.timer = setTimeout(function(){
+        try{ anim.cancel(); }catch(e){}
+        active = active.filter(function(x){ return x !== item; });
+        chip.style.visibility = 'hidden';
+        chip.style.opacity = '';
+      }, total + 80);
+    }
+
+    function tick(){
+      if(heroBusy()){ if(active.length) clearAll(); return; }
+      if(reduceMotion){
+        if(!wasStatic){ wasStatic = true; layoutStatic(); }
+        return;
+      }
+      if(wasStatic){ wasStatic = false; chips.forEach(function(c){ c.style.visibility = 'hidden'; c.style.opacity = ''; }); }
+      if(!inView()){ if(active.length) clearAll(); return; }
+      if((window.scrollY || 0) > 28) return;
+      if(active.length >= maxOn()) return;
+      if(Date.now() < nextAt) return;
+      spawnOne();
+    }
+
+    var lastOp = -1;
+    window.addEventListener('scroll', function(){
+      var op = clamp(1 - (window.scrollY || 0) / 90, 0, 1);
+      if(Math.abs(op - lastOp) > 0.02){ lastOp = op; layer.style.opacity = op.toFixed(2); }
+    }, {passive:true});
+
+    var rz;
+    window.addEventListener('resize', function(){
+      clearTimeout(rz);
+      rz = setTimeout(function(){ clearAll(); wasStatic = false; nextAt = 0; }, 160);
+    }, {passive:true});
+
+    if(document.fonts && document.fonts.ready){ document.fonts.ready.then(function(){ if(reduceMotion){ clearAll(); wasStatic = false; } }); }
+    setInterval(tick, 420);
+    tick();
+  })();
+
+  /* ============================================================
+     CURSOR GLOW + HERO PARALLAX
+     ============================================================ */
+  var glow = document.getElementById('cursorGlow');
+  var finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  var mouseX = window.innerWidth / 2, mouseY = window.innerHeight / 2;
+  var glowX = mouseX, glowY = mouseY;
+  var parallaxEls = $$('[data-depth]');
+  var hero = $('.hero');
+
+  if(finePointer && !reduceMotion && glow){
+    window.addEventListener('pointermove', function(e){
+      mouseX = e.clientX; mouseY = e.clientY;
+      glow.classList.add('on');
+    }, {passive:true});
+    (function tick(){
+      glowX += (mouseX - glowX) * 0.12;
+      glowY += (mouseY - glowY) * 0.12;
+      glow.style.transform = 'translate3d(' + glowX.toFixed(1) + 'px,' + glowY.toFixed(1) + 'px,0)';
+      var hr = hero.getBoundingClientRect();
+      if(hr.bottom > 0 && hr.top < window.innerHeight){
+        var nx = (mouseX / window.innerWidth - 0.5) * 2;
+        var ny = (mouseY / window.innerHeight - 0.5) * 2;
+        parallaxEls.forEach(function(el){
+          var d = parseFloat(el.getAttribute('data-depth')) || 0;
+          el.style.translate = (-nx * d).toFixed(1) + 'px ' + (-ny * d).toFixed(1) + 'px';
+        });
+      }
+      requestAnimationFrame(tick);
+    })();
+  }
+
+  /* ============================================================
+     REVEAL ON SCROLL
+     ============================================================ */
+  var reveals = $$('[data-reveal]');
+  if('IntersectionObserver' in window && !reduceMotion){
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if(en.isIntersecting){
+          en.target.classList.add('in');
+          io.unobserve(en.target);
+        }
+      });
+    }, {threshold:0.12, rootMargin:'0px 0px -7% 0px'});
+    reveals.forEach(function(el){
+      if(el.closest('.hero')){ el.classList.add('in'); return; }
+      io.observe(el);
+    });
+  } else {
+    reveals.forEach(function(el){ el.classList.add('in'); });
+  }
+
+  /* ============================================================
+     COUNTERS
+     ============================================================ */
+  var counters = $$('[data-count]');
+  function runCounter(el){
+    var target = parseFloat(el.getAttribute('data-count'));
+    var decimal = (target % 1 !== 0) ? 1 : 0;
+    if(reduceMotion){ el.textContent = decimal ? target.toFixed(1) : target; return; }
+    var start = null, dur = 1500;
+    function step(ts){
+      if(!start) start = ts;
+      var p = clamp((ts - start) / dur, 0, 1);
+      var eased = 1 - Math.pow(1 - p, 3);
+      var v = target * eased;
+      el.textContent = decimal ? v.toFixed(1) : Math.round(v);
+      if(p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  if('IntersectionObserver' in window){
+    var cio = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if(en.isIntersecting){ runCounter(en.target); cio.unobserve(en.target); }
+      });
+    }, {threshold:0.5});
+    counters.forEach(function(el){ cio.observe(el); });
+  } else {
+    counters.forEach(function(el){ el.textContent = el.getAttribute('data-count'); });
+  }
+
+  /* ============================================================
+     TILT + SPOTLIGHT + MAGNETIC
+     ============================================================ */
+  function attachTilt(el, maxX, maxY, lift){
+    if(!finePointer || reduceMotion) return;
+    el.addEventListener('pointermove', function(e){
+      if(el.classList.contains('dragging')) return;
+      var r = el.getBoundingClientRect();
+      var px = clamp((e.clientX - r.left) / r.width, 0, 1);
+      var py = clamp((e.clientY - r.top) / r.height, 0, 1);
+      el.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+      el.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+      var ry = (px - 0.5) * maxY * 2;
+      var rx = (0.5 - py) * maxX * 2;
+      el.style.transform = 'perspective(1100px) rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg) translateZ(' + lift + 'px)';
+    });
+    el.addEventListener('pointerleave', function(){
+      if(el.classList.contains('dragging')) return;
+      el.style.transform = '';
+    });
+  }
+  $$('.stat').forEach(function(el){ attachTilt(el, 4, 4, 14); });
+  $$('.story-card').forEach(function(el){ attachTilt(el, 4, 5, 10); });
+
+  function magnetic(el){
+    if(!finePointer || reduceMotion) return;
+    el.addEventListener('pointermove', function(e){
+      var r = el.getBoundingClientRect();
+      var dx = e.clientX - (r.left + r.width / 2);
+      var dy = e.clientY - (r.top + r.height / 2);
+      el.style.translate = (dx * 0.2).toFixed(1) + 'px ' + (dy * 0.28).toFixed(1) + 'px';
+    });
+    el.addEventListener('pointerleave', function(){ el.style.translate = '0px 0px'; });
+  }
+  $$('.btn, .ctrl').forEach(magnetic);
+
+  /* ============================================================
+     CARD DECK
+     ============================================================ */
+  var deck = document.getElementById('deck');
+  var cards = $$('.hcard', deck);
+  var N = cards.length;
+  var slots = [
+    {x:0,  y:0,   r:-3.5},
+    {x:33.33, y:0, r:2},
+    {x:66.66, y:0, r:-1.6},
+    {x:100,y:0,   r:3.6},
+    {x:0,  y:100, r:3},
+    {x:33.33, y:100, r:-2.6},
+    {x:66.66, y:100, r:2.4},
+    {x:100,y:100, r:-3.4}
+  ];
+  var order = cards.map(function(_, i){ return i; });
+  var state = cards.map(function(){ return {x:0, y:0, r:0}; });
+  cards.forEach(function(c, i){ c.style.setProperty('--i', i); });
+  var zTop = N;
+  var isMobile = false;
+  var PAD = 18;
+
+  function computeSlots(){
+    var dw = deck.clientWidth, dh = deck.clientHeight;
+    var cw = cards[0].offsetWidth, ch = cards[0].offsetHeight;
+    var freeX = dw - PAD * 2 - cw;
+    var freeY = dh - PAD * 2 - ch;
+    return cards.map(function(c, i){
+      var s = slots[order[i]];
+      return { x: PAD + freeX * (s.x / 100), y: PAD + freeY * (s.y / 100), r: s.r };
+    });
+  }
+  function applyTransform(i, noAnim){
+    var c = cards[i], st = state[i];
+    if(noAnim) c.classList.add('no-anim');
+    c.style.transform = 'translate3d(' + st.x.toFixed(1) + 'px,' + st.y.toFixed(1) + 'px,0) rotate(' + st.r.toFixed(2) + 'deg)';
+    if(noAnim){
+      void c.offsetWidth;
+      c.classList.remove('no-anim');
+    }
+  }
+  function layout(animate){
+    if(isMobile){
+      cards.forEach(function(c){ c.style.transform = ''; c.style.zIndex = ''; });
+      return;
+    }
+    var pos = computeSlots();
+    cards.forEach(function(c, i){
+      state[i] = {x: pos[i].x, y: pos[i].y, r: pos[i].r};
+      c.style.zIndex = i + 1;
+      applyTransform(i, !animate);
+    });
+    zTop = N;
+  }
+
+  var drag = null, justDragged = false;
+  cards.forEach(function(c, i){
+    var inner = $('.hcard-inner', c);
+    var clickTimer = null;
+
+    c.addEventListener('click', function(){
+      if(justDragged) return;
+      clearTimeout(clickTimer);
+      clickTimer = setTimeout(function(){ openDemo(i); }, 230);
+    });
+
+    c.addEventListener('pointerdown', function(e){
+      if(isMobile) return;
+      if(e.button !== undefined && e.button !== 0) return;
+      var st = state[i];
+      drag = {
+        i: i, pointerId: e.pointerId,
+        sx: e.clientX, sy: e.clientY,
+        ox: st.x, oy: st.y, or: st.r,
+        lx: e.clientX, lt: performance.now(),
+        vx: 0, moved: false
+      };
+      try { c.setPointerCapture(e.pointerId); } catch(_){}
+      c.classList.add('dragging');
+      c.style.zIndex = ++zTop;
+      e.preventDefault();
+    });
+
+    c.addEventListener('pointermove', function(e){
+      if(drag && drag.i === i){
+        var st = state[i];
+        var dx = e.clientX - drag.sx;
+        var dy = e.clientY - drag.sy;
+        if(Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+        var now = performance.now();
+        var dt = Math.max(now - drag.lt, 1);
+        drag.vx = (e.clientX - drag.lx) / dt;
+        drag.lx = e.clientX; drag.lt = now;
+
+        var dw = deck.clientWidth, dh = deck.clientHeight;
+        var cw = c.offsetWidth, ch = c.offsetHeight;
+        st.x = clamp(drag.ox + dx, -cw * 0.2, dw - cw * 0.8);
+        st.y = clamp(drag.oy + dy, -ch * 0.15, dh - ch * 0.85);
+        st.r = drag.or + clamp(drag.vx * 26, -11, 11);
+        applyTransform(i, true);
+
+        var r = c.getBoundingClientRect();
+        inner.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(1) + '%');
+        inner.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(1) + '%');
+        return;
+      }
+      if(isMobile) return;
+      var rect = c.getBoundingClientRect();
+      var px = (e.clientX - rect.left) / rect.width;
+      var py = (e.clientY - rect.top) / rect.height;
+      inner.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+      inner.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+      if(!reduceMotion){
+        var ry = (px - 0.5) * 14;
+        var rx = (0.5 - py) * 12;
+        inner.style.transform = 'rotateX(' + rx.toFixed(2) + 'deg) rotateY(' + ry.toFixed(2) + 'deg) translateZ(6px)';
+      }
+    });
+
+    function endDrag(e){
+      if(!drag || drag.i !== i) return;
+      var d = drag; drag = null;
+      c.classList.remove('dragging');
+      try { if(e && c.hasPointerCapture && c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId); } catch(_){}
+      var st = state[i];
+      if(Math.abs(d.vx) > 0.15){
+        st.r = d.or + (d.vx < 0 ? 4 : -4) * clamp(Math.abs(d.vx) * 2, 0.3, 1);
+        applyTransform(i, true);
+        void c.offsetWidth;
+      }
+      st.r = d.or;
+      applyTransform(i, false);
+      if(d.moved){
+        c.classList.remove('landed');
+        void c.offsetWidth;
+        c.classList.add('landed');
+        c.addEventListener('animationend', function onEnd(){ c.classList.remove('landed'); c.removeEventListener('animationend', onEnd); });
+        justDragged = true;
+        setTimeout(function(){ justDragged = false; }, 90);
+      }
+    }
+    c.addEventListener('pointerup', endDrag);
+    c.addEventListener('pointercancel', endDrag);
+
+    c.addEventListener('pointerleave', function(){
+      if(drag && drag.i === i) return;
+      inner.style.transform = '';
+    });
+
+    c.addEventListener('dblclick', function(){
+      clearTimeout(clickTimer);
+      if(isMobile) return;
+      var pos = computeSlots();
+      state[i] = {x: pos[i].x, y: pos[i].y, r: pos[i].r};
+      c.style.zIndex = ++zTop;
+      applyTransform(i, false);
+      showToast('已归位');
+    });
+
+    c.addEventListener('keydown', function(e){
+      if(e.key === 'Enter' || e.key === ' '){
+        e.preventDefault();
+        clearTimeout(clickTimer);
+        openDemo(i);
+      }
+    });
+  });
+
+  document.getElementById('btnShuffle').addEventListener('click', function(){
+    if(isMobile){ showToast('移动端为横向滑动浏览，左右滑一滑'); return; }
+    for(var i = N - 1; i > 0; i--){
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = order[i]; order[i] = order[j]; order[j] = t;
+    }
+    zTop = N;
+    layout(true);
+    showToast('已重新洗牌');
+  });
+  document.getElementById('btnReset').addEventListener('click', function(){
+    if(isMobile){ showToast('移动端为横向滑动浏览，左右滑一滑'); return; }
+    order = cards.map(function(_, i){ return i; });
+    zTop = N;
+    layout(true);
+    showToast('已恢复初始排布');
+  });
+
+  function initDeck(){
+    var mobile = window.matchMedia('(max-width: 900px)').matches;
+    isMobile = mobile;
+    deck.classList.toggle('is-mobile', mobile);
+    if(mobile){
+      cards.forEach(function(c){ c.style.transform = ''; c.style.zIndex = ''; });
+    } else {
+      layout(false);
+    }
+  }
+  initDeck();
+  var resizeTimer;
+  window.addEventListener('resize', function(){
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(initDeck, 140);
+  });
+
+  /* ============================================================
+     FOREST TRAIL — 小助手沿蜿蜒小路走完六步，走完自己回到起点
+     ============================================================ */
+  (function(){
+    var trail = document.getElementById('trail');
+    if(!trail) return;
+    var list = document.getElementById('trailList');
+    var svg = document.getElementById('trailSvg');
+    var base = document.getElementById('trailBase');
+    var donePath = document.getElementById('trailDone');
+    var bot = document.getElementById('trailBot');
+    var flag = document.getElementById('trailFlag');
+    var btn = document.getElementById('btnTrail');
+    var btnTxt = document.getElementById('btnTrailTxt');
+    var statusEl = document.getElementById('trailStatus');
+    var stops = $$('.tstop', list);
+    var marks = stops.map(function(s){ return $('.tmark', s); });
+    var titles = ['听明白', '排好计划', '找材料', '动手做', '自己先检查', '交到你手上'];
+    var subs = ['把一句话拆成四件东西', '先做什么、后做什么', '读你给的文件，也查资料库', '该用哪样本领就派哪样', '交给你之前先过一遍', '真文件放好，随时能拿'];
+    var S = { len: 0, stopLen: [], raf: 0, runId: 0, walking: false, started: false };
+
+    function rel(el, root){
+      var r = el.getBoundingClientRect(), b = root.getBoundingClientRect();
+      return {x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2};
+    }
+    function smooth(pts){
+      if(pts.length < 2) return '';
+      var d = 'M' + pts[0].x.toFixed(1) + ' ' + pts[0].y.toFixed(1);
+      for(var i = 0; i < pts.length - 1; i++){
+        var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+        var c1x = p1.x + (p2.x - p0.x) / 6, c1y = p1.y + (p2.y - p0.y) / 6;
+        var c2x = p2.x - (p3.x - p1.x) / 6, c2y = p2.y - (p3.y - p1.y) / 6;
+        d += ' C' + c1x.toFixed(1) + ' ' + c1y.toFixed(1) + ' ' + c2x.toFixed(1) + ' ' + c2y.toFixed(1) + ' ' + p2.x.toFixed(1) + ' ' + p2.y.toFixed(1);
+      }
+      return d;
+    }
+    function place(L){
+      if(!S.len) return;
+      var p = base.getPointAtLength(clamp(L, 0, S.len));
+      var q = base.getPointAtLength(clamp(L + 2, 0, S.len));
+      var r = base.getPointAtLength(clamp(L - 2, 0, S.len));
+      var ang = clamp(Math.atan2(q.y - r.y, q.x - r.x) * 180 / Math.PI, -15, 15);
+      bot.style.transform = 'translate3d(' + (p.x - 26).toFixed(1) + 'px,' + (p.y - 42).toFixed(1) + 'px,0) rotate(' + ang.toFixed(1) + 'deg)';
+      donePath.style.strokeDashoffset = (S.len - clamp(L, 0, S.len)).toFixed(1);
+    }
+    function build(){
+      cancelAnimationFrame(S.raf);
+      S.runId++; S.walking = false;
+      btn.classList.remove('walking');
+      btnTxt.textContent = '开始走一遍';
+      stops.forEach(function(s){ s.classList.remove('on'); });
+      bot.classList.remove('live');
+      flag.classList.remove('live');
+      var W = trail.offsetWidth, H = trail.offsetHeight;
+      if(!W || !H) return;
+      svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+      var pts = marks.map(function(m){ return rel(m, trail); });
+      var horiz = window.matchMedia('(min-width: 1001px)').matches;
+      S.horiz = horiz;
+      var start = horiz ? {x: Math.max(24, pts[0].x - 64), y: Math.max(20, pts[0].y)} : {x: pts[0].x, y: Math.max(28, pts[0].y - 66)};
+      base.setAttribute('d', smooth([start].concat(pts)));
+      donePath.setAttribute('d', base.getAttribute('d'));
+      S.len = base.getTotalLength();
+      S.stopLen = pts.map(function(p){
+        var best = 0, bd = 1e18;
+        for(var l = 0; l <= S.len; l += 3){
+          var q = base.getPointAtLength(l);
+          var dd = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y);
+          if(dd < bd){ bd = dd; best = l; }
+        }
+        return best;
+      });
+      donePath.style.strokeDasharray = S.len.toFixed(1);
+      donePath.style.strokeDashoffset = S.len.toFixed(1);
+      flag.style.left = start.x.toFixed(1) + 'px';
+      flag.style.top = (horiz ? start.y + 32 : start.y - 58).toFixed(1) + 'px';
+      place(0);
+      if(reduceMotion){ runStatic(); }
+    }
+    function easeInOut(t){ return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+    function tween(from, to, dur, token){
+      return new Promise(function(resolve){
+        var t0 = performance.now();
+        function frame(now){
+          if(token !== S.runId) return resolve(false);
+          var k = clamp((now - t0) / dur, 0, 1);
+          place(from + (to - from) * easeInOut(k));
+          if(k < 1) S.raf = requestAnimationFrame(frame);
+          else resolve(true);
+        }
+        S.raf = requestAnimationFrame(frame);
+      });
+    }
+    function wait(ms, token){
+      return new Promise(function(res){ setTimeout(function(){ res(token === S.runId); }, ms); });
+    }
+    function resetUI(){
+      stops.forEach(function(s){ s.classList.remove('on'); });
+      donePath.style.strokeDashoffset = S.len.toFixed(1);
+      bot.classList.remove('live');
+      flag.classList.remove('live');
+      place(0);
+      btn.classList.remove('walking');
+    }
+    function runStatic(){
+      stops.forEach(function(s){ s.classList.add('on'); });
+      if(!S.len) return;
+      bot.classList.add('live');
+      flag.classList.add('live');
+      place(S.len);
+      statusEl.innerHTML = '已开启系统「减少动态效果」，六个步骤直接全部展开给你看。';
+      btnTxt.textContent = '再看一遍';
+    }
+    async function run(){
+      S.runId++;
+      var token = S.runId;
+      if(reduceMotion){ runStatic(); S.walking = false; return; }
+      if(S.walking) return;
+      S.walking = true;
+      resetUI();
+      btn.classList.add('walking');
+      btnTxt.textContent = '正在走…';
+      flag.classList.add('live');
+      bot.classList.add('live');
+      place(0);
+      statusEl.innerHTML = '小助手从起点出发了，跟着它' + (S.horiz ? '往右走 →' : '往下走 ↓');
+      if(!(await wait(560, token))) return;
+      for(var i = 0; i < S.stopLen.length; i++){
+        var from = i === 0 ? 0 : S.stopLen[i - 1];
+        var to = S.stopLen[i];
+        var dur = clamp(Math.abs(to - from) * 3.2, 720, 1500);
+        if(!(await tween(from, to, dur, token))) return;
+        stops[i].classList.add('on');
+        statusEl.innerHTML = '第 ' + (i + 1) + ' 步 · <b>' + titles[i] + '</b>　' + subs[i];
+        if(!(await wait(i === titles.length - 1 ? 2300 : 1200, token))) return;
+      }
+      statusEl.innerHTML = '六步走完啦，小助手正在自己走回起点…';
+      btnTxt.textContent = '正在返回…';
+      if(!(await tween(S.len, 0, 1750, token))) return;
+      // 回到起点后留在原地：六步保持点亮，小助手站在起点歇一会儿
+      place(0);
+      S.walking = false;
+      btn.classList.remove('walking');
+      btnTxt.textContent = '再走一遍';
+      statusEl.innerHTML = '小助手已经走完六步，自己回到了起点。想再看一遍，点「再走一遍」；也可以自己点任意一步查看内容。';
+    }
+    stops.forEach(function(st, i){
+      st.addEventListener('click', function(){ if(!S.walking) st.classList.add('on'); });
+    });
+    btn.addEventListener('click', function(){ if(S.walking) return; run(); });
+
+    if('IntersectionObserver' in window && !reduceMotion){
+      var tio = new IntersectionObserver(function(ens){
+        ens.forEach(function(en){ S.inView = en.isIntersecting; });
+      }, {threshold:0.2});
+      tio.observe(trail);
+      setInterval(function(){
+        if(!S.started && S.inView && body.classList.contains('loaded') && !body.classList.contains('is-loading') && !S.walking){
+          S.started = true; tio.disconnect(); run();
+        }
+      }, 350);
+    }
+    var rz;
+    window.addEventListener('resize', function(){
+      clearTimeout(rz);
+      rz = setTimeout(function(){
+        var wasStarted = S.started;
+        build();
+        statusEl.innerHTML = wasStarted ? '窗口变了大小，小路重新铺好了。点「开始走一遍」再走一次。' : '点一下按钮，跟着小助手从起点走到终点；走完它会自己回到起点。';
+      }, 180);
+    }, {passive:true});
+    build();
+    window.addEventListener('load', function(){ build(); });
+    if(reduceMotion){ setTimeout(build, 200); }
+  })();
+
+  /* ============================================================
+     TASK DEMO MODAL — 点任务卡直接看效果
+     ============================================================ */
+  var demoModal = document.getElementById('demoModal');
+  var demoStage = document.getElementById('demoStage');
+  var demoTitle = document.getElementById('demoTitle');
+  var demoKicker = document.getElementById('demoKicker');
+  var demoQuote = document.getElementById('demoQuote');
+  var demoFoot = document.getElementById('demoFoot');
+  var demoTimers = [], lastFocus = null;
+
+  function stopDemoTimers(){
+    demoTimers.forEach(function(t){ clearInterval(t); clearTimeout(t); });
+    demoTimers = [];
+  }
+  function dmVideo(key, cls){
+    var src = MEDIA[key];
+    if(!src) return '<div class="dm-chips"><span>视频资源尚未嵌入</span></div>';
+    return '<div class="dm-video-wrap"><video class="dm-video ' + (cls || '') + '" controls autoplay playsinline preload="metadata" src="' + src + '"></video></div>';
+  }
+  var DEMOS = [
+    { k:'01 / 真实录屏 · 同一句话交四样', t:'交付四件套', q:'“把这份会议纪要整理成周报，附预算表和汇报 PPT。”',
+      html:function(){ return dmVideo('docs'); },
+      foot:'真实录屏：同一句话做出来的文件，都会收在「产物与回收」文件柜里，能打开看、能下载、能再改一版。' },
+    { k:'02 / 示例演示 · 看懂一张海报', t:'看懂图片', q:'“这张会场照片里写了什么？主色是什么？”',
+      html:function(){
+        return '<div class="dm-img-demo">' +
+          '<div class="dm-poster"><span class="dp-kicker">2026 AUTUMN</span><h4>秋季新品<br>发布会</h4><p class="dp-sub">10 月 18 日 14:00<br>国际会议中心 · 3 号厅</p><span class="dp-host">主办：市场部</span><i class="dp-scan"></i><b class="dp-box b1"></b><b class="dp-box b2"></b><b class="dp-box b3"></b></div>' +
+          '<div class="dm-ocr"><h5>它读出来的内容</h5><ul>' +
+          '<li style="--k:0"><em>标题</em>秋季新品发布会</li>' +
+          '<li style="--k:1"><em>时间</em>10 月 18 日 14:00</li>' +
+          '<li style="--k:2"><em>地点</em>国际会议中心 · 3 号厅</li>' +
+          '<li style="--k:3"><em>主办</em>市场部</li>' +
+          '</ul><div class="dm-chips"><span>画面尺寸 1080 × 1350</span><span>共认出 14 处文字</span></div>' +
+          '<div class="dm-swatches"><span class="dm-sw"><i style="background:#2B4A6F"></i><b>#2B4A6F</b> 深夜蓝 · 主色</span><span class="dm-sw"><i style="background:#E8B85C"></i><b>#E8B85C</b> 暖金</span><span class="dm-sw"><i style="background:#F4F1E8"></i><b>#F4F1E8</b> 米白</span></div></div></div>';
+      },
+      foot:'示例演示：画面里的框选位置是示意。真实使用时会把原图上的字逐个框出来，并告诉你画面尺寸和主色。' },
+    { k:'03 / 示例演示 · 录音转文字', t:'录音转文字', q:'“把这段评审会录音转成文字，标出谁在说话。”',
+      html:function(){
+        var bars = '';
+        for(var i = 0; i < 58; i++){
+          var h = (0.25 + 0.7 * Math.abs(Math.sin(i * 0.9) * Math.cos(i * 0.37 + 1))).toFixed(2);
+          bars += '<i style="--h:' + h + ';--d:' + ((i % 9) * 0.08).toFixed(2) + 's"></i>';
+        }
+        return '<div class="dm-audio"><div class="dm-player"><span class="dm-playbtn" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span><div class="dm-wave" id="dmWave">' + bars + '</div><span class="dm-time" id="dmTime">00:00 / 03:41</span></div>' +
+          '<ul class="dm-transcript">' +
+          '<li style="--k:0"><span class="tm">00:02</span><span class="sp">主持人</span><p>大家好，我们开始今天的评审会。先请设计组说一下方案进展。</p></li>' +
+          '<li style="--k:1"><span class="tm">00:18</span><span class="sp s2">设计组</span><p>主视觉已经定稿，海报和展板下周一可以交付。</p></li>' +
+          '<li style="--k:2"><span class="tm">00:41</span><span class="sp">主持人</span><p>预算这边呢？物料费用有没有超？</p></li>' +
+          '<li style="--k:3"><span class="tm">01:03</span><span class="sp s3">采购组</span><p>目前比原计划省了 12%，明细我整理成表格发群里。</p></li>' +
+          '</ul><div class="dm-chips"><span>已转出 1,240 字</span><span>认出 3 位说话人</span><span>自动加了标点</span></div></div>';
+      },
+      init:function(){
+        var wave = document.getElementById('dmWave'), time = document.getElementById('dmTime');
+        var bars = wave ? $$('i', wave) : [], total = 221, t0 = Date.now();
+        demoTimers.push(setInterval(function(){
+          var p = Math.min((Date.now() - t0) / 9500, 1);
+          var sec = Math.round(total * p);
+          time.textContent = '0' + Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2) + ' / 03:41';
+          var cut = Math.floor(bars.length * p);
+          bars.forEach(function(b, i){ b.classList.toggle('played', i < cut); });
+        }, 90));
+      },
+      foot:'示例演示：文字和说话人是示例内容。真实使用时会把整段录音逐字写出来，并标清每句话是谁说的、从第几秒开始。' },
+    { k:'04 / 真实成片 · 可以直接播放', t:'生成视频', q:'“做一条 45 秒的科普短片：太阳为什么东升西落。”',
+      html:function(){ return dmVideo('video', 'wide'); },
+      foot:'这是真实做出来的成片：《太阳为什么东升西落》· 45 秒 · 1080p 高清 · 自带字幕和配音，可以完整播放看完。' },
+    { k:'05 / 真实录屏 · 查资料', t:'查资料', q:'“公文格式里，正文一般用什么字体？”',
+      html:function(){ return dmVideo('knowledge'); },
+      foot:'真实录屏：搜一个词，直接定位到原文里的那一段，出处和能下载的资料清单一并给出，不用在链接堆里翻。' },
+    { k:'06 / 示例演示 · 找资料', t:'找现成资料', q:'“搜「公文格式」，把能下载的资料列个清单。”',
+      html:function(){
+        var fs = [['PDF','党政机关公文格式国家标准.pdf','2.4 MB · 规范原文'],['DOCX','公文写作常用词汇手册.docx','860 KB · 写作参考'],['DOCX','通知通报模板合集.docx','1.1 MB · 10 套模板'],['PPTX','年度总结汇报模板.pptx','3.8 MB · 24 页'],['XLSX','会议纪要登记表.xlsx','96 KB · 可直接填写'],['PDF','档案归档规范汇编.pdf','1.6 MB · 含目录']];
+        var li = '';
+        for(var i = 0; i < fs.length; i++){
+          li += '<li class="dm-file" style="--k:' + i + '"><b>' + fs[i][0] + '</b><div><tt>' + fs[i][1] + '</tt><small>' + fs[i][2] + '</small></div><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 19h16"/></svg></li>';
+        }
+        return '<div class="dm-files-head"><b>搜「公文格式」· 找到 125 份能下载的资料</b><span>先给你看前 6 份（示例）</span></div><ul class="dm-files">' + li + '</ul><div class="dm-chips"><span>全部 125</span><span>文档 42</span><span>表格 18</span><span>演示 26</span><span>PDF 39</span></div>';
+      },
+      foot:'示例演示：资料名称与大小为示例内容。真实使用时，列表里的每一份都能直接点开或下载。' },
+    { k:'07 / 真实录屏 · 查花销账本', t:'查花销账本', q:'“这 30 天花了多少？重复的内容省了多少？”',
+      html:function(){ return dmVideo('audit'); },
+      foot:'真实录屏：账本把做了多少次、每次多久、一共花了多少钱都摆在明面上——近 30 天 703 次、合计 ¥5.99。' },
+    { k:'08 / 示例演示 · 装到桌面', t:'装到桌面', q:'“把 Office Agent 装到我自己的 Windows 上。”',
+      html:function(){
+        return '<div class="dm-install"><div class="dm-inst-top"><span class="dm-inst-icon">&gt;_</span><div><b>Office Agent</b><span>Windows 版 · v0.3.0 · 178 MB</span></div></div>' +
+          '<div class="dm-inst-bar"><i></i></div><div class="dm-inst-meta"><span id="dmInstTxt">正在下载安装包…</span><span>178 MB</span></div>' +
+          '<ul class="dm-inst-steps"><li style="--d:.5s"><i>✓</i>下载安装包</li><li style="--d:1.2s"><i>✓</i>检查文件完整性</li><li style="--d:2.1s"><i>✓</i>装到本机电脑</li><li style="--d:3s"><i>✓</i>桌面出现 Office Agent 图标</li></ul>' +
+          '<div class="dm-inst-done" id="dmInstDone">安装完成，打开就能在你自己的电脑上开工。</div>' +
+          '<div class="dm-inst-actions"><a class="btn btn-accent" href="/api/v1/download/desktop">去下载 Windows 版 <small>178 MB</small></a></div></div>';
+      },
+      init:function(){
+        var txt = document.getElementById('dmInstTxt'), done = document.getElementById('dmInstDone');
+        var seq = [[0, '正在下载安装包…'], [900, '正在检查文件…'], [1900, '正在解压并安装…'], [3100, '正在创建桌面图标…']];
+        seq.forEach(function(s, i){
+          demoTimers.push(setTimeout(function(){
+            if(txt) txt.textContent = s[1];
+            if(i === seq.length - 1 && done) done.classList.add('show');
+          }, s[0]));
+        });
+      },
+      foot:'示例演示：正式页面点「下载」会直接开始下载 Office Agent.exe（Windows 版 · 178 MB · v0.3.0）。' }
+  ];
+
+  function openDemo(i){
+    var d = DEMOS[i];
+    if(!d || !demoModal) return;
+    lastFocus = document.activeElement;
+    stopDemoTimers();
+    demoKicker.textContent = d.k;
+    demoTitle.textContent = d.t;
+    demoQuote.textContent = d.q;
+    demoFoot.textContent = d.foot || '';
+    demoStage.innerHTML = d.html();
+    demoModal.classList.add('open');
+    demoModal.setAttribute('aria-hidden', 'false');
+    document.documentElement.style.overflow = 'hidden';
+    if(d.init) d.init();
+    var v = $('video', demoStage);
+    if(v && v.play){ var pr = v.play(); if(pr && pr.catch) pr.catch(function(){}); }
+    var cb = $('.demo-close', demoModal);
+    if(cb) cb.focus({preventScroll:true});
+  }
+  function closeDemo(){
+    if(!demoModal || !demoModal.classList.contains('open')) return;
+    stopDemoTimers();
+    $$('video', demoStage).forEach(function(v){ try{ v.pause(); }catch(e){} });
+    demoStage.innerHTML = '';
+    demoModal.classList.remove('open');
+    demoModal.setAttribute('aria-hidden', 'true');
+    document.documentElement.style.overflow = '';
+    if(lastFocus && lastFocus.focus) lastFocus.focus({preventScroll:true});
+  }
+  if(demoModal){
+    demoModal.addEventListener('click', function(e){
+      var t = e.target && e.target.closest ? e.target.closest('[data-demo-close]') : null;
+      if(t) closeDemo();
+    });
+    document.addEventListener('keydown', function(e){
+      if(e.key === 'Escape' || e.key === 'Esc') closeDemo();
+    });
+  }
+
+  /* ============================================================
+     REAL RUNNING REEL PLAYER
+     ============================================================ */
+  (function(){
+    var v = document.getElementById('reelVideo');
+    var playBtn = document.getElementById('reelPlay');
+    if(!v || !playBtn) return;
+    var key = v.getAttribute('data-media') || 'hero';
+    if(MEDIA[key]) v.src = MEDIA[key];
+    function sync(){ playBtn.classList.toggle('hide', !v.paused && !v.ended); }
+    v.addEventListener('play', sync);
+    v.addEventListener('pause', sync);
+    v.addEventListener('ended', sync);
+    v.addEventListener('click', function(){
+      if(v.paused){ var p = v.play(); if(p && p.catch) p.catch(function(){}); }
+      else v.pause();
+    });
+    playBtn.addEventListener('click', function(){
+      var p = v.play(); if(p && p.catch) p.catch(function(){});
+    });
+    if('IntersectionObserver' in window){
+      var vio = new IntersectionObserver(function(ens){
+        ens.forEach(function(en){
+          if(en.isIntersecting){ if(!reduceMotion){ var p = v.play(); if(p && p.catch) p.catch(function(){}); } }
+          else { v.pause(); }
+        });
+      }, {threshold:0.4});
+      vio.observe(v);
+    }
+    sync();
+  })();
+
+  /* ============================================================
+     DOWNLOAD BUTTONS (wired to /api/v1/download/desktop/info)
+     ============================================================ */
+  (function(){
+    var info = { loading: true, available: false, version: '', size: 0, filename: 'Office Agent.exe',
+                 url: '/api/v1/download/desktop', platform: 'windows', reason: '' };
+    function formatSize(bytes){
+      if(!bytes || bytes <= 0) return '';
+      var mb = bytes / (1024 * 1024);
+      if(mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
+      if(mb >= 100) return mb.toFixed(0) + ' MB';
+      return mb.toFixed(1) + ' MB';
+    }
+    function versionText(){ return info.version ? 'v' + String(info.version).replace(/^v/, '') : ''; }
+    function metaText(){ return [versionText(), formatSize(info.size)].filter(Boolean).join(' · '); }
+    function setText(el, text){ if(el && el.textContent !== text) el.textContent = text; }
+    function apply(){
+      $$('a[href*="/api/v1/download/desktop"]').forEach(function(a){
+        var ready = !info.loading && info.available;
+        a.classList.toggle('is-disabled', !info.loading && !info.available);
+        if(info.loading){ a.setAttribute('aria-busy', 'true'); } else { a.removeAttribute('aria-busy'); }
+        if(!info.loading && !info.available){
+          a.setAttribute('aria-disabled', 'true');
+          a.setAttribute('title', info.reason || '安装包未发布');
+          a.removeAttribute('download');
+        } else {
+          a.removeAttribute('aria-disabled');
+          a.removeAttribute('title');
+          if(ready){ a.setAttribute('href', info.url); a.setAttribute('download', info.filename); }
+        }
+        var meta = a.querySelector('.nav-dl-meta');
+        if(meta) setText(meta, info.loading ? '正在确认…' : (metaText() || '安装包未发布'));
+        var small = a.querySelector('small');
+        if(small) setText(small, info.loading ? '…' : (formatSize(info.size) || '安装包未发布'));
+      });
+      $$('.cta-meta').forEach(function(el){
+        if(info.loading) return;
+        if(info.available){
+          var plat = info.platform === 'windows' ? 'Windows 版' : info.platform;
+          setText(el, 'Office Agent ' + versionText() + ' · ' + plat + ' · ' + formatSize(info.size) + ' 安装包 · 下载断了还能接着下');
+        } else if(info.reason){
+          setText(el, info.reason);
+        }
+      });
+    }
+    function load(){
+      if(!window.fetch){ info.loading = false; info.reason = '当前浏览器不支持在线确认安装包'; apply(); return; }
+      fetch('/api/v1/download/desktop/info', { credentials: 'same-origin' })
+        .then(function(res){ if(!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+        .then(function(data){
+          info.loading = false;
+          info.available = data && data.available === true;
+          info.version = (data && data.version) || '';
+          info.size = (data && typeof data.size === 'number') ? data.size : 0;
+          info.filename = (data && data.filename) || 'Office Agent.exe';
+          info.url = (data && data.url) || '/api/v1/download/desktop';
+          info.platform = (data && data.platform) || 'windows';
+          info.reason = (data && data.reason) || '';
+          apply();
+        })
+        .catch(function(){
+          info.loading = false;
+          info.available = false;
+          info.reason = '暂时读不到安装包信息，稍后刷新再试';
+          apply();
+        });
+    }
+    var saving = false;
+    function saveToDisk(){
+      if(saving) return;
+      saving = true;
+      showToast('正在保存到下载文件夹…');
+      fetch('/api/v1/download/desktop/save', { method: 'POST', credentials: 'same-origin' })
+        .then(function(res){ if(!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+        .then(function(data){
+          saving = false;
+          if(!data || data.saved !== true) throw new Error('save failed');
+          showToast((data.reused ? '下载文件夹里已有 ' : '已保存到下载文件夹：') + data.filename);
+        })
+        .catch(function(){
+          saving = false;
+          showToast('自动保存没成功，改用浏览器下载');
+          window.location.href = info.url;
+        });
+    }
+    document.addEventListener('click', function(e){
+      var el = e.target && e.target.closest ? e.target.closest('a[href*="/api/v1/download/desktop"]') : null;
+      if(!el) return;
+      if(info.loading){ e.preventDefault(); showToast('正在确认安装包，稍等一下再点'); return; }
+      if(!info.available){ e.preventDefault(); showToast('暂时下载不了：' + (info.reason || '安装包未发布')); return; }
+      // 本机服务直接把安装包写进下载文件夹：不走浏览器下载，未签名的 exe 才不会被浏览器安全提示拦住。
+      e.preventDefault();
+      saveToDisk();
+    });
+    apply();
+    load();
+    if(window.MutationObserver){
+      var pending = false;
+      new MutationObserver(function(){
+        if(pending) return;
+        pending = true;
+        requestAnimationFrame(function(){ pending = false; apply(); });
+      }).observe(document.body, { childList: true, subtree: true });
+    }
+  })();
+})();
+</script>
+<script src="/welcome-i18n.js"></script>
+</body>
+</html>

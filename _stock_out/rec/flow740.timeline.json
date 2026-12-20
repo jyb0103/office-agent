@@ -1,0 +1,72 @@
+{
+ "name": "flow740",
+ "file": "C:\\Users\\Lenovo\\office-agent\\_stock_out\\rec\\flow.webm",
+ "tPage": 1797660144523,
+ "durationMs": 60074,
+ "events": [
+  {
+   "tag": "story-start banner=true",
+   "ms": 3932
+  },
+  {
+   "tag": "new-session",
+   "ms": 4889
+  },
+  {
+   "tag": "uploaded",
+   "ms": 4929
+  },
+  {
+   "tag": "typed",
+   "ms": 9809
+  },
+  {
+   "tag": "sent",
+   "ms": 9863
+  },
+  {
+   "tag": "running=true | N / 已上传 meeting_notes.docx，解析 522 字 / meeting_notes.docx / 36.7 KB / 把这份会议纪要整理成周报，附预算表和汇报 PPT。 / 你 · 14:02 / 执行中 / 0s / 正在理解你的要求 / 标准 / 选择模型",
+   "ms": 10895
+  },
+  {
+   "tag": "running=true | e agent / real 模型 / 事件流已连接 / 中 / EN / meeting_notes.docx / 36.7 KB / 把这份会议纪要整理成周报，附预算表和汇报 PPT。 / 你 · 14:02 / 执行中 / 6s / 正在理解你的要求 / 标准 / glm-4-plus",
+   "ms": 16008
+  },
+  {
+   "tag": "running=true |  agent / real 模型 / 事件流已连接 / 中 / EN / meeting_notes.docx / 36.7 KB / 把这份会议纪要整理成周报，附预算表和汇报 PPT。 / 你 · 14:02 / 执行中 / 11s / 正在理解你的要求 / 标准 / glm-4-plus",
+   "ms": 21109
+  },
+  {
+   "tag": "running=true | 汇报PPT。 / ↳读取正文 / 现在我来分析会议纪要的内容，并制定一个周报整理计划。 / ↳更新执行计划 / 读取文件 / 已读取 1 个文件，共 522 字 / 2 ms / todo.write / 计划已更新（4 条） / 1 ms / 标准 / glm-4-plus",
+   "ms": 26213
+  },
+  {
+   "tag": "running=true | 关键信息： / ↳更新执行计划 / ⋯ / 还有 1 条 / 读取文件 / 已读取 1 个文件，共 522 字 / 2 ms / todo.write / 计划已更新（4 条） / 1 ms / todo.write / 计划已更新（4 条） / 0 ms / 标准 / glm-4-plus",
+   "ms": 31303
+  },
+  {
+   "tag": "running=true | 22 字 / 2 ms / 生成文档 / 已生成 DOCX《产品周报（2026-W43）_2026-W51(2).docx》，4 个章节，38,645 字节 / 107 ms / todo.write / 计划已更新（4 条） / 1 ms / 标准 / glm-4-plus",
+   "ms": 36400
+  },
+  {
+   "tag": "running=true |  个文件，共 522 字 / 2 ms / todo.write / 计划已更新（4 条） / 1 ms / 生成文档 / 本轮已经交付《产品周报（2026-W43）_2026-W51(2).docx》，不再生成第二份 / 已跳过 / 0 ms / 标准 / glm-4-plus",
+   "ms": 41503
+  },
+  {
+   "tag": "running=true |  个文件，共 522 字 / 2 ms / todo.write / 计划已更新（4 条） / 1 ms / 生成文档 / 本轮已经交付《产品周报（2026-W43）_2026-W51(2).docx》，不再生成第二份 / 已跳过 / 0 ms / 标准 / glm-4-plus",
+   "ms": 46612
+  },
+  {
+   "tag": "running=true |  个文件，共 522 字 / 2 ms / todo.write / 计划已更新（4 条） / 1 ms / 生成文档 / 本轮已经交付《产品周报（2026-W43）_2026-W51(2).docx》，不再生成第二份 / 已跳过 / 0 ms / 标准 / glm-4-plus",
+   "ms": 51711
+  },
+  {
+   "tag": "run-finished",
+   "ms": 55786
+  },
+  {
+   "tag": "story-end",
+   "ms": 58762
+  }
+ ]
+}

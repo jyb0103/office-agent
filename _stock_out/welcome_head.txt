@@ -1,0 +1,1324 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F6F7F9">
+<title>Office Agent · 说一句话，拿走一份成品文件</title>
+<meta name="description" content="Office Agent 是一个住在你自己电脑里的办公小助手：说一句话，它替你查资料、写文件、记下每一步，把文档、表格、PPT、PDF、图片、视频与配音交到你手上。">
+<style>
+/* ============================================================
+   0. TOKENS  ·  Cochiti Lake  (#93a5cf → #e4efe9)
+   ============================================================ */
+:root{
+  --bg:#F6F7F9;
+  --bg-2:#FFFFFF;
+  --bg-3:#EEF2F6;
+  --ink:#18223A;
+  --ink-2:#435268;
+  --muted:#7C8A9E;
+  --brand:#93A5CF;
+  --brand-2:#E4EFE9;
+  --brand-deep:#3D5896;
+  --brand-deep-2:#2E467E;
+  --mint:#E4EFE9;
+  --term:#101827;
+  --term-ink:#BCCDE2;
+  --line:rgba(24,34,58,.09);
+  --line-2:rgba(24,34,58,.16);
+  --grad:linear-gradient(135deg,#93A5CF 0%,#C1D3E3 54%,#E4EFE9 100%);
+  --shadow-s:0 1px 2px rgba(24,34,58,.04),0 10px 28px -16px rgba(46,70,126,.18);
+  --shadow-m:0 30px 70px -38px rgba(46,70,126,.38);
+  --radius:26px;
+  --radius-s:16px;
+  --display:"Inter","Segoe UI",system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  --mono:"JetBrains Mono","Cascadia Mono","Cascadia Code","SF Mono",Consolas,"Courier New",monospace;
+  --ease:cubic-bezier(.2,.75,.2,1);
+  --wrap:1200px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:var(--display);font-size:16px;line-height:1.6;
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
+  overflow-x:clip;min-height:100vh;
+}
+body.is-loading{overflow:hidden}
+h1,h2,h3,h4,p,ul,ol,figure{margin:0}
+ul,ol{padding:0;list-style:none}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+img,svg{display:block}
+::selection{background:var(--brand);color:#101827}
+:focus-visible{outline:2px solid var(--brand-deep);outline-offset:3px;border-radius:6px}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.wrap{width:min(var(--wrap),100% - 48px);margin-inline:auto;position:relative}
+.mono{font-family:var(--mono)}
+
+/* ============================================================
+   1. SCROLL PROGRESS / CURSOR GLOW
+   ============================================================ */
+.scroll-progress{position:fixed;left:0;top:0;width:100%;height:3px;background:linear-gradient(90deg,var(--brand),var(--brand-deep));transform-origin:0 50%;transform:scaleX(0);z-index:160}
+.cursor-glow{position:fixed;left:0;top:0;width:560px;height:560px;margin:-280px 0 0 -280px;border-radius:50%;pointer-events:none;z-index:1;
+  background:radial-gradient(circle,rgba(147,165,207,.22),rgba(228,239,233,.16) 40%,transparent 68%);
+  opacity:0;transition:opacity .5s ease;will-change:transform}
+@media (hover:hover) and (pointer:fine){.cursor-glow.on{opacity:1}}
+
+/* ============================================================
+   2. PRELOADER
+   ============================================================ */
+.preloader{position:fixed;inset:0;z-index:300;display:grid;place-items:center;background:var(--bg);
+  transition:opacity .7s var(--ease),visibility 0s linear 0s}
+.preloader.gone{display:none}
+.preloader.is-leaving{opacity:0;visibility:hidden;pointer-events:none;transition:opacity .7s var(--ease),visibility 0s linear .7s}
+.pre-bg{position:absolute;inset:0;background:
+  radial-gradient(660px 440px at 50% 46%,rgba(147,165,207,.42),transparent 68%),
+  radial-gradient(560px 380px at 50% 100%,rgba(228,239,233,.95),transparent 72%),
+  linear-gradient(180deg,#FFFFFF,var(--bg))}
+.pre-stage{position:relative;width:min(760px,100% - 40px);height:340px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.pre-logo{display:flex;align-items:baseline;font-weight:900;letter-spacing:-.045em;line-height:1;font-size:clamp(40px,7vw,80px);color:var(--ink);position:relative;z-index:2}
+.pre-logo span{display:inline-block;opacity:0;transform:translateY(56px) rotate(var(--rot,0deg)) scale(.92);will-change:transform,opacity}
+.pre-logo span.dash{color:var(--brand-deep);margin:0 .01em}
+.pre-stage.go .pre-logo span{animation:preLetter .82s cubic-bezier(.2,.82,.25,1) both;animation-delay:calc(.055s * var(--k) + var(--dl,0s));animation-duration:var(--dd,.9s)}
+@keyframes preLetter{
+  0%{opacity:0;transform:translateY(56px) rotate(var(--rot,0deg)) scale(.92)}
+  55%{opacity:1;transform:translateY(-9px) rotate(calc(var(--rot,0deg) * .28)) scale(1.03)}
+  78%{transform:translateY(2px) rotate(0deg) scale(.995)}
+  100%{opacity:1;transform:none}
+}
+.pre-prompt{position:relative;z-index:2;margin-top:26px;display:flex;align-items:center;gap:10px;height:46px;padding:0 14px 0 12px;border-radius:999px;
+  border:1px solid var(--line-2);background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  box-shadow:0 18px 44px -24px rgba(46,70,126,.4),inset 0 1px 0 #fff;
+  font-size:14px;color:var(--ink-2);opacity:0;transform:translateY(14px);max-width:100%}
+.pre-stage.go .pre-prompt{animation:fadeUp .55s var(--ease) .55s both}
+.pp-key{flex:0 0 auto;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;background:var(--ink);color:#fff;font-family:var(--mono);font-size:13px;font-weight:700}
+.pp-text{white-space:nowrap;overflow:hidden;text-overflow:clip;max-width:min(520px,62vw)}
+.pp-caret{flex:0 0 auto;width:7px;height:16px;border-radius:2px;background:var(--brand-deep);animation:blink 1s steps(2,start) infinite}
+.pre-files{position:absolute;left:50%;top:50%;width:0;height:0;z-index:1}
+.pf{position:absolute;left:0;top:0;display:flex;flex-direction:column;gap:2px;min-width:126px;padding:10px 14px 10px 14px;border-radius:14px;
+  border:1px solid var(--line);background:#fff;box-shadow:0 22px 48px -20px rgba(46,70,126,.42);
+  opacity:0;transform:translate(-50%,-50%) scale(.4) rotate(0deg);white-space:nowrap;will-change:transform,opacity}
+.pf b{font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--brand-deep)}
+.pf i{font-style:normal;font-size:12.5px;color:var(--ink);font-weight:600}
+.pre-stage.burst .pf{animation:pfBurst .8s cubic-bezier(.2,.82,.25,1) both;animation-delay:var(--d,0s)}
+@keyframes pfBurst{
+  0%{opacity:0;transform:translate(-50%,-50%) scale(.45) rotate(0deg)}
+  45%{opacity:1}
+  100%{opacity:1;transform:translate(calc(-50% + var(--tx)),calc(-50% + var(--ty))) scale(1) rotate(var(--rot,0deg))}
+}
+.pre-floor{position:absolute;left:50%;bottom:38px;transform:translateX(-50%);width:300px;height:1px;background:linear-gradient(90deg,transparent,rgba(62,90,154,.6),transparent);opacity:0}
+.pre-stage.go .pre-floor{animation:floorIn .9s var(--ease) .35s both}
+@keyframes floorIn{from{opacity:0;transform:translateX(-50%) scaleX(.2)}to{opacity:1;transform:translateX(-50%) scaleX(1)}}
+
+/* ============================================================
+   3. NAV
+   ============================================================ */
+.nav{position:fixed;left:0;top:0;width:100%;z-index:140;transition:transform .45s var(--ease),background .35s ease,border-color .35s ease;border-bottom:1px solid transparent}
+.nav.scrolled{background:rgba(255,255,255,.82);-webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%);border-bottom-color:var(--line)}
+.nav.hidden{transform:translateY(-105%)}
+.nav-inner{display:flex;align-items:center;justify-content:space-between;height:68px;gap:18px}
+.logo{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:14px;letter-spacing:.09em;white-space:nowrap;color:var(--ink)}
+.logo-mark{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:8px;background:var(--grad);box-shadow:0 8px 18px -8px rgba(62,90,154,.6),inset 0 1px 0 rgba(255,255,255,.6)}
+.logo-mark svg{width:15px;height:15px}
+.logo .dash{color:var(--brand-deep)}
+.nav-links{display:flex;gap:30px;font-size:14px;color:var(--ink-2)}
+.nav-links a{position:relative;padding:6px 0;transition:color .25s}
+.nav-links a::after{content:'';position:absolute;left:0;bottom:0;width:100%;height:1.5px;background:var(--brand-deep);transform:scaleX(0);transform-origin:0 50%;transition:transform .3s var(--ease)}
+.nav-links a:hover{color:var(--ink)}
+.nav-links a:hover::after{transform:scaleX(1)}
+.nav-cta{display:flex;align-items:center;gap:10px}
+.nav-cta .btn{height:40px;padding:0 18px;font-size:13.5px}
+.nav-dl-meta{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;color:var(--muted)}
+
+/* ============================================================
+   4. BUTTONS
+   ============================================================ */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:52px;padding:0 26px;border-radius:999px;font-size:15px;font-weight:700;letter-spacing:.01em;white-space:nowrap;
+  transition:transform .3s var(--ease),background .3s ease,color .3s ease,border-color .3s ease,box-shadow .35s ease,filter .3s ease;will-change:transform}
+.btn .arrow{display:inline-block;transition:transform .3s var(--ease)}
+.btn:hover .arrow{transform:translateX(4px)}
+.btn-accent{background:var(--grad);color:var(--ink);border:1px solid rgba(62,90,154,.26);box-shadow:0 12px 30px -14px rgba(62,90,154,.6),inset 0 1px 0 rgba(255,255,255,.6)}
+.btn-accent:hover{filter:brightness(1.035) saturate(1.08);box-shadow:0 18px 42px -14px rgba(62,90,154,.62),inset 0 1px 0 rgba(255,255,255,.75)}
+.btn-ghost{border:1px solid var(--line-2);background:#fff;color:var(--ink);box-shadow:var(--shadow-s)}
+.btn-ghost:hover{border-color:rgba(62,90,154,.5);background:#fff;box-shadow:0 16px 36px -18px rgba(46,70,126,.42)}
+.btn-sm{height:44px;padding:0 20px;font-size:14px}
+
+/* ============================================================
+   5. HERO
+   ============================================================ */
+.hero{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;padding-top:96px;overflow:hidden;isolation:isolate}
+.hero-bg{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,#F5F8FB 0%,#F6F7F9 58%,var(--bg) 100%)}
+.hero-grid{position:absolute;inset:0;
+  background-image:linear-gradient(rgba(24,34,58,.055) 1px,transparent 1px),linear-gradient(90deg,rgba(24,34,58,.055) 1px,transparent 1px);
+  background-size:76px 76px;
+  -webkit-mask-image:radial-gradient(ellipse 72% 62% at 50% 42%,#000 18%,transparent 78%);
+  mask-image:radial-gradient(ellipse 72% 62% at 50% 42%,#000 18%,transparent 78%)}
+.aurora{position:absolute;border-radius:50%;filter:blur(70px);will-change:transform}
+.aurora-1{width:700px;height:700px;left:-10%;top:-18%;background:radial-gradient(circle,rgba(147,165,207,.55),rgba(147,165,207,.16) 45%,transparent 68%);animation:drift1 22s ease-in-out infinite alternate}
+.aurora-2{width:640px;height:640px;right:-12%;top:2%;background:radial-gradient(circle,rgba(164,206,196,.5),rgba(228,239,233,.35) 46%,transparent 68%);animation:drift2 26s ease-in-out infinite alternate}
+.aurora-3{width:860px;height:540px;left:50%;bottom:-36%;margin-left:-430px;background:radial-gradient(ellipse,rgba(147,165,207,.34),transparent 66%);animation:drift3 20s ease-in-out infinite alternate}
+@keyframes drift1{to{transform:translate3d(90px,70px,0) scale(1.08)}}
+@keyframes drift2{to{transform:translate3d(-80px,60px,0) scale(1.1)}}
+@keyframes drift3{to{transform:translate3d(40px,-50px,0) scale(1.06)}}
+.dot-ring{position:absolute;fill:none;stroke:rgba(24,34,58,.18);stroke-width:1.6;stroke-dasharray:.5 11;stroke-linecap:round}
+.hero-ring{width:860px;height:860px;left:50%;top:46%;margin:-430px 0 0 -430px;animation:spin 110s linear infinite;opacity:.7}
+@keyframes spin{to{rotate:360deg}}
+.hero-inner{position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:34px 0 52px;will-change:transform,opacity}
+.hero-badge{display:inline-flex;align-items:center;gap:10px;height:34px;padding:0 16px 0 13px;border-radius:999px;border:1px solid rgba(62,90,154,.22);background:rgba(255,255,255,.78);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:0 8px 22px -16px rgba(46,70,126,.4);
+  font-size:12.5px;letter-spacing:.06em;color:#3D527C;font-family:var(--mono);white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.hero-badge .dot{flex:0 0 auto;width:6px;height:6px;border-radius:50%;background:var(--brand-deep);box-shadow:0 0 0 0 rgba(62,90,154,.4);animation:dotPulse 2.4s ease-out infinite}
+@keyframes dotPulse{0%{box-shadow:0 0 0 0 rgba(62,90,154,.4)}70%{box-shadow:0 0 0 8px rgba(62,90,154,0)}100%{box-shadow:0 0 0 0 rgba(62,90,154,0)}}
+.hero-title{margin-top:26px;font-weight:900;font-size:clamp(30px,6.5vw,96px);line-height:1.08;letter-spacing:-.028em;color:var(--ink);text-wrap:balance}
+.hero-title .line{display:block;overflow:hidden;white-space:nowrap;padding:.05em .1em .14em;margin:-.05em -.1em -.14em}
+.hero-title .hl{display:inline-block;transform:translateY(118%) rotate(2deg);opacity:0;will-change:transform,opacity}
+body.loaded .hero-title .hl{animation:riseIn 1.08s var(--ease) both;animation-delay:var(--d,.1s)}
+@keyframes riseIn{from{transform:translateY(118%) rotate(2deg);opacity:0}to{transform:none;opacity:1}}
+.hero-title .outline{color:transparent;-webkit-text-stroke:1.6px #8FA3D2;padding-right:.02em}
+.hero-title .accent{background:linear-gradient(100deg,#35508E 0%,#5F7CBE 46%,#7FA5BE 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;padding:0 .02em}
+@supports not ((-webkit-text-stroke:1px #000) or (text-stroke:1px #000)){.hero-title .outline{color:#93a5cf}.hero-title .accent{color:#35508E;background:none;-webkit-text-fill-color:currentColor}}
+.hero-sub{margin-top:22px;max-width:660px;font-size:clamp(15px,1.25vw,17.5px);line-height:1.8;color:var(--ink-2)}
+.hero-sub b{color:var(--ink);font-weight:700}
+/* live composer */
+.hero-composer{margin-top:26px;width:min(560px,100%);height:54px;display:flex;align-items:center;gap:10px;padding:0 10px 0 18px;border-radius:999px;
+  border:1px solid var(--line-2);background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:0 20px 50px -26px rgba(46,70,126,.42),inset 0 1px 0 #fff;transition:border-color .3s,box-shadow .3s;text-align:left}
+.hero-composer:hover{border-color:rgba(62,90,154,.45);box-shadow:0 24px 60px -26px rgba(46,70,126,.46),0 0 0 4px rgba(147,165,207,.2)}
+.hc-spark{flex:0 0 auto;color:var(--brand-deep);font-size:16px;line-height:1}
+.hc-text{flex:1;min-width:0;font-size:14.5px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
+.hc-caret{flex:0 0 auto;width:2px;height:18px;background:var(--brand-deep);animation:blink 1s steps(2,start) infinite;margin-left:-6px}
+@keyframes blink{50%{opacity:0}}
+.hc-key{flex:0 0 auto;display:inline-grid;place-items:center;height:34px;min-width:46px;padding:0 10px;border-radius:999px;background:var(--ink);color:#fff;font-family:var(--mono);font-size:13px;font-weight:700}
+.hero-cta{margin-top:28px;display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.hero-cta .btn small{font-family:var(--mono);font-size:11px;font-weight:500;opacity:.68;letter-spacing:.02em;margin-left:2px}
+/* floating file chips */
+.hero-bubbles{position:absolute;inset:0;pointer-events:none}
+.float-chip{position:absolute;left:0;top:0;display:flex;align-items:center;gap:11px;padding:11px 16px 11px 12px;border-radius:16px;border:1px solid var(--line);
+  background:rgba(255,255,255,.86);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  box-shadow:0 24px 54px -28px rgba(46,70,126,.45),inset 0 1px 0 #fff;
+  white-space:nowrap;opacity:0;will-change:opacity,transform;z-index:2;pointer-events:none}
+.float-chip b{display:inline-grid;place-items:center;width:42px;height:42px;border-radius:10px;background:var(--grad);border:1px solid rgba(62,90,154,.2);color:var(--brand-deep-2);font-family:var(--mono);font-size:10px;letter-spacing:.06em}
+.float-chip span{display:flex;flex-direction:column;gap:1px;font-size:13px;font-weight:600;color:var(--ink);text-align:left}
+.float-chip small{font-family:var(--mono);font-size:10px;font-weight:400;color:var(--muted);letter-spacing:.02em}
+@media (max-width:1023px){.float-chip{display:none}}
+.scroll-hint{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;font-family:var(--mono);font-size:10px;letter-spacing:.26em;text-transform:uppercase;color:var(--muted);z-index:3}
+.scroll-hint i{width:1px;height:34px;background:linear-gradient(180deg,var(--brand-deep),transparent);transform-origin:top;animation:hintLine 2.2s var(--ease) infinite}
+@keyframes hintLine{0%{transform:scaleY(0);opacity:0}30%{opacity:1}100%{transform:scaleY(1);opacity:0}}
+.hero-foot{position:relative;z-index:3;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:rgba(255,255,255,.62);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.marquee{display:flex;overflow:hidden;white-space:nowrap;width:100%}
+.marquee-track{display:flex;flex:0 0 auto;min-width:100%;align-items:center;animation:marquee 34s linear infinite;will-change:transform}
+@keyframes marquee{to{transform:translateX(-100%)}}
+.hero-foot .marquee-track{padding:13px 0;font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;color:#5D6C84}
+.hero-foot .marquee-track span{display:inline-flex;align-items:center;gap:26px;padding-right:26px;white-space:nowrap}
+.hero-foot .marquee-track span::after{content:'';width:5px;height:5px;border-radius:50%;background:var(--brand-deep);opacity:.75}
+/* hero entrance fades (driven by body.loaded) */
+.hero-fade{opacity:0;transform:translateY(18px)}
+body.loaded .hero-fade{animation:fadeUp .9s var(--ease) both;animation-delay:var(--d,0ms)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+
+/* ============================================================
+   6. SECTIONS SHARED
+   ============================================================ */
+.section{position:relative;padding:118px 0}
+.section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:48px;margin-bottom:56px;position:relative;z-index:2}
+.section-head > div:first-child{flex:0 1 auto}
+.eyebrow{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--brand-deep)}
+.eyebrow::before{content:'';width:26px;height:1px;background:currentColor;opacity:.7}
+.section-title{margin-top:16px;font-size:clamp(32px,4.4vw,62px);line-height:1.11;letter-spacing:-.025em;font-weight:900;color:var(--ink);text-wrap:balance}
+.section-title em{font-style:normal;background:linear-gradient(100deg,#35508E 0%,#6C88C6 60%,#84A9C0 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+@supports not ((-webkit-text-stroke:1px #000) or (text-stroke:1px #000)){.section-title em{color:#35508E;background:none;-webkit-text-fill-color:currentColor}}
+.section-desc{flex:0 1 440px;font-size:15.5px;line-height:1.8;color:var(--ink-2);padding-bottom:6px}
+.footnote{margin-top:18px;font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted);text-align:right}
+
+/* ============================================================
+   7. STATS BAND
+   ============================================================ */
+.stats-wrap{padding:0 0 118px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line-2);border-bottom:1px solid var(--line-2)}
+.stat{position:relative;padding:40px 30px 34px;transition:background .35s ease;will-change:transform}
+.stat:hover{background:rgba(255,255,255,.75)}
+.stat + .stat::before{content:'';position:absolute;left:0;top:30px;bottom:30px;width:1px;background:var(--line)}
+.stat-num{display:flex;align-items:flex-start;gap:5px;font-weight:900;font-size:clamp(46px,4.9vw,74px);line-height:1;letter-spacing:-.045em;font-variant-numeric:tabular-nums;color:var(--ink)}
+.stat-num i{font-style:normal;font-size:clamp(15px,1.55vw,21px);font-weight:800;color:var(--brand-deep);margin-top:.32em;letter-spacing:0;font-family:var(--mono)}
+.stat-label{margin-top:14px;font-size:15.5px;font-weight:700;letter-spacing:.01em;color:var(--ink)}
+.stat-sub{margin-top:5px;font-family:var(--mono);font-size:11.5px;line-height:1.7;color:var(--muted);letter-spacing:.02em}
+.stat-bars{display:flex;align-items:flex-end;gap:4px;height:32px;margin-top:20px}
+.stat-bars i{flex:1;height:calc(var(--h) * 100%);border-radius:2px 2px 0 0;background:rgba(62,90,154,.24);transform-origin:50% 100%;transform:scaleY(0);transition:transform 1s var(--ease);transition-delay:calc(var(--n) * 55ms + 260ms)}
+.stats.in .stat-bars i{transform:scaleY(1)}
+.stat:hover .stat-bars i{background:rgba(62,90,154,.55)}
+
+/* ============================================================
+   8. CAPABILITY MAP (ORBIT)
+   ============================================================ */
+.map{overflow:hidden}
+.map::before{content:'';position:absolute;left:-10%;top:8%;width:760px;height:620px;pointer-events:none;
+  background:radial-gradient(closest-side,rgba(147,165,207,.28),rgba(228,239,233,.22) 55%,transparent 78%);filter:blur(10px)}
+.map-grid{display:grid;grid-template-columns:1.04fr .96fr;gap:56px;align-items:center}
+.orbit{position:relative;width:100%;max-width:560px;aspect-ratio:1/1;margin:0 auto}
+.orbit-ring{position:absolute;left:50%;top:50%;border-radius:50%;border:1.5px dashed rgba(24,34,58,.14);transform:translate(-50%,-50%);pointer-events:none}
+.orbit-ring.r1{width:34%;height:34%}
+.orbit-ring.r2{width:66%;height:66%;animation:spinRev 130s linear infinite}
+.orbit-ring.r3{width:94%;height:94%;border-color:rgba(62,90,154,.3);animation:spin 90s linear infinite}
+@keyframes spinRev{to{rotate:-360deg}}
+.orbit-core{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:170px;height:170px;border-radius:50%;z-index:3;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center;
+  background:radial-gradient(circle at 50% 30%,#FFFFFF,#E9F0F4 82%);border:1px solid rgba(62,90,154,.26);
+  box-shadow:0 0 0 12px rgba(147,165,207,.14),0 30px 70px -26px rgba(46,70,126,.5),inset 0 1px 0 #fff}
+.orbit-core::after{content:'';position:absolute;inset:-1px;border-radius:50%;border:1.5px solid rgba(62,90,154,.4);animation:corePulse 3.4s ease-out infinite;pointer-events:none}
+@keyframes corePulse{0%{transform:scale(1);opacity:.65}100%{transform:scale(1.42);opacity:0}}
+.core-mark{font-family:var(--mono);font-size:20px;font-weight:700;color:var(--brand-deep);letter-spacing:-.06em}
+.orbit-core b{font-size:15px;font-weight:800;letter-spacing:.01em;color:var(--ink)}
+.orbit-core small{font-family:var(--mono);font-size:10px;letter-spacing:.18em;color:var(--muted)}
+.orbit-beam{position:absolute;left:50%;top:50%;width:35%;height:1.5px;transform-origin:0 50%;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,rgba(62,90,154,.85),rgba(62,90,154,.05));
+  transform:rotate(var(--ang,-90deg)) scaleX(0);opacity:0;transition:transform .6s var(--ease),opacity .3s ease}
+.orbit-beam.on{opacity:1;transform:rotate(var(--ang,-90deg)) scaleX(1)}
+.onode{position:absolute;left:calc(50% + var(--x));top:calc(50% + var(--y));transform:translate(-50%,-50%);z-index:4;
+  display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:9px 16px 9px 28px;border-radius:16px;white-space:nowrap;
+  border:1px solid var(--line);background:rgba(255,255,255,.92);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  box-shadow:0 14px 32px -20px rgba(46,70,126,.45);
+  transition:border-color .3s ease,background .3s ease,box-shadow .3s ease,transform .3s var(--ease),opacity .3s ease}
+.onode i{position:absolute;left:12px;top:50%;width:7px;height:7px;margin-top:-3.5px;border-radius:50%;background:rgba(24,34,58,.22);transition:background .3s,box-shadow .3s}
+.onode span{font-size:14.5px;font-weight:700;letter-spacing:.02em;color:var(--ink);transition:color .3s}
+.onode small{font-family:var(--mono);font-size:9.5px;letter-spacing:.07em;color:var(--muted)}
+.onode:hover{border-color:rgba(62,90,154,.45);transform:translate(-50%,-50%) translateY(-3px)}
+.onode.active{border-color:var(--brand-deep);background:#fff;box-shadow:0 0 0 4px rgba(147,165,207,.28),0 18px 42px -18px rgba(46,70,126,.5)}
+.onode.active i{background:var(--brand-deep);box-shadow:0 0 0 4px rgba(147,165,207,.45)}
+.onode.active span{color:var(--brand-deep-2)}
+/* panel */
+.map-panel{position:relative;display:flex;flex-direction:column;min-height:452px;padding:34px 34px 30px;border-radius:var(--radius);overflow:hidden;
+  border:1px solid var(--line);background:linear-gradient(180deg,#FFFFFF,#FAFCFD);box-shadow:var(--shadow-m)}
+.mp-ghost{position:absolute;right:20px;top:2px;font-family:var(--mono);font-weight:800;font-size:104px;line-height:1;letter-spacing:-.08em;color:rgba(24,34,58,.06);pointer-events:none;user-select:none}
+.mp-body{display:flex;flex-direction:column;flex:1;position:relative;z-index:1}
+.map-panel.swap .mp-body{animation:swapIn .5s var(--ease) both}
+@keyframes swapIn{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.mp-meta{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;color:var(--brand-deep);text-transform:uppercase}
+.mp-body h3{margin-top:12px;font-size:clamp(28px,3vw,40px);font-weight:900;letter-spacing:-.02em;line-height:1.1;color:var(--ink)}
+.mp-body > p{margin-top:14px;font-size:15.5px;line-height:1.82;color:var(--ink-2);max-width:520px}
+.mp-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:24px}
+.mp-stat{padding:14px 16px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(180deg,#F3F7FA,#ECF3F3)}
+.mp-stat b{display:block;font-size:23px;font-weight:900;letter-spacing:-.03em;color:var(--brand-deep-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mp-stat span{display:block;margin-top:3px;font-size:12px;color:#5F6E86;line-height:1.5}
+.mp-log{margin-top:22px;list-style:none;padding:14px 18px;border-radius:16px;border:1px solid rgba(62,90,154,.16);background:linear-gradient(180deg,#F4F8FA,#EDF4F3);font-size:13px;line-height:1.95;color:#3E5070;overflow:hidden}
+.mp-log li{display:flex;gap:10px;animation:logIn .45s var(--ease) both;animation-delay:calc(var(--k) * 90ms + 120ms)}
+.mp-log li i{flex:0 0 auto;font-style:normal;color:var(--brand-deep)}
+.mp-log li span{min-width:0;overflow-wrap:anywhere}
+@keyframes logIn{from{opacity:0;transform:translateX(-8px)}to{opacity:1;transform:none}}
+.mp-cta{margin-top:20px;display:inline-flex;align-items:center;gap:8px;width:max-content;font-size:14px;font-weight:700;color:var(--brand-deep);transition:gap .3s var(--ease)}
+.mp-cta:hover{gap:13px}
+
+/* ============================================================
+   9. JOURNEY (FOREST TRAIL)
+   ============================================================ */
+.journey-section{overflow:hidden}
+.trail{position:relative;padding:2px 0 0;margin-top:0}
+.trail-woods{position:absolute;left:0;right:0;bottom:0;height:92px;pointer-events:none;overflow:hidden}
+.tr-tree{position:absolute;fill:rgba(120,156,148,.3);opacity:.72}
+.tr-tree.t1{left:.4%;bottom:2px;width:24px;height:32px}
+.tr-tree.t2{left:8%;bottom:8px;width:30px;height:40px;fill:rgba(120,146,180,.24)}
+.tr-tree.t3{left:25%;bottom:0;width:20px;height:27px}
+.tr-tree.t4{right:24%;bottom:6px;width:28px;height:38px;fill:rgba(120,156,148,.24)}
+.tr-tree.t5{right:11%;bottom:2px;width:24px;height:32px;fill:rgba(120,146,180,.24)}
+.tr-tree.t6{right:1.2%;bottom:8px;width:30px;height:40px}
+.tr-leaf{position:absolute;width:5px;height:5px;border-radius:50%;background:rgba(155,190,178,.55)}
+.tr-leaf.l1{left:5%;bottom:26px}.tr-leaf.l2{left:19%;bottom:12px;width:4px;height:4px}
+.tr-leaf.l3{left:37%;bottom:30px;background:rgba(147,165,207,.55)}.tr-leaf.l4{left:51%;bottom:10px;width:4px;height:4px}
+.tr-leaf.l5{right:37%;bottom:24px}.tr-leaf.l6{right:19%;bottom:8px;width:4px;height:4px}
+.tr-leaf.l7{right:5%;bottom:30px;background:rgba(147,165,207,.5)}.tr-leaf.l8{left:30%;bottom:6px;width:4px;height:4px}
+.trail-svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:1}
+.trail-base{fill:none;stroke:rgba(126,160,152,.48);stroke-width:2.8;stroke-linecap:round;stroke-dasharray:.5 9}
+.trail-done{fill:none;stroke:#3D5896;stroke-width:3;stroke-linecap:round;stroke-dasharray:0 1;filter:drop-shadow(0 0 6px rgba(93,120,190,.36))}
+.trail-bot{position:absolute;left:0;top:0;width:52px;height:52px;z-index:4;pointer-events:none;opacity:0;transform:translate3d(-200px,-200px,0);transition:opacity .5s ease;will-change:transform}
+.trail-bot.live{opacity:1}
+.trail-bot svg{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 8px 12px rgba(46,70,126,.26));animation:botBob .9s ease-in-out infinite alternate;transform-origin:50% 60%}
+@keyframes botBob{from{transform:translateY(0) rotate(-2.4deg)}to{transform:translateY(-3px) rotate(2.4deg)}}
+.trail-flag{position:absolute;left:0;top:0;z-index:3;pointer-events:none;opacity:0;transition:opacity .5s ease;transform:translate(-50%,-50%)}
+.trail-flag.live{opacity:1}
+.trail-flag i{font-style:normal;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:#fff;border:1px solid rgba(62,90,154,.28);font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--brand-deep);box-shadow:0 8px 18px -12px rgba(46,70,126,.45);white-space:nowrap}
+.trail-flag i::before{content:'';width:5px;height:5px;border-radius:50%;background:var(--brand-deep)}
+/* 横向六栏：卡片在上，蜿蜒小路在下 */
+.trail-list{position:relative;z-index:2;list-style:none;margin:0;padding:0 0 88px;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;align-items:stretch}
+.tstop{position:relative;display:flex}
+.tstop::before{content:'';position:absolute;left:50%;top:100%;width:0;height:22px;border-left:2px dotted rgba(126,160,152,.55);transform:translateX(-1px)}
+.tstop:nth-child(even)::before{height:40px}
+.tmark{position:absolute;left:50%;bottom:-66px;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:50%;display:grid;place-items:center;z-index:3;
+  background:#fff;border:1.5px solid rgba(62,90,154,.26);box-shadow:0 10px 22px -12px rgba(46,70,126,.45);
+  transition:background .5s ease,border-color .5s ease,box-shadow .5s ease,transform .5s var(--ease)}
+.tstop:nth-child(even) .tmark{bottom:-84px}
+.tmark i{font-style:normal;font-family:var(--mono);font-weight:800;font-size:13px;color:var(--brand-deep);transition:color .4s ease}
+.tmark::after{content:'';position:absolute;inset:-6px;border-radius:50%;border:1.5px solid rgba(62,90,154,.4);opacity:0;transform:scale(.8)}
+.tstop.on .tmark{background:linear-gradient(150deg,#3D5896,#5F7CBE);border-color:#3D5896;transform:translate(-50%,-50%) scale(1.08);box-shadow:0 14px 26px -12px rgba(46,70,126,.62),0 0 0 5px rgba(147,165,207,.28)}
+.tstop.on .tmark i{color:#fff}
+.tstop.on .tmark::after{animation:markRing 1.5s ease-out infinite}
+@keyframes markRing{0%{opacity:.7;transform:scale(.82)}100%{opacity:0;transform:scale(1.5)}}
+.tcard{position:relative;width:100%;display:flex;flex-direction:column;padding:14px 14px 12px;border-radius:18px;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow-s);
+  opacity:.58;transform:translateY(8px);transition:opacity .6s ease,transform .6s var(--ease),border-color .5s ease,box-shadow .5s ease,background .5s ease}
+.tstop.on .tcard{opacity:1;transform:none;border-color:rgba(62,90,154,.36);background:linear-gradient(180deg,#FFFFFF,#F6F9FB);box-shadow:0 22px 44px -30px rgba(46,70,126,.46)}
+.tstep{display:inline-block;align-self:flex-start;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;color:var(--brand-deep);padding:2px 8px;border-radius:999px;background:rgba(147,165,207,.16)}
+.tcard h3{margin-top:8px;display:block;font-size:17px;line-height:1.35;font-weight:800;letter-spacing:.01em;color:var(--ink)}
+.tcard h3 em{display:block;margin-top:2px;font-style:normal;font-size:11.5px;line-height:1.5;font-weight:500;color:var(--muted);letter-spacing:.02em}
+.tcard p{margin-top:7px;flex:1;font-size:12.8px;line-height:1.72;color:var(--ink-2)}
+.tnote{margin-top:10px;display:flex;flex-direction:column;gap:2px;padding:7px 9px;border-radius:10px;border:1px dashed rgba(62,90,154,.3);background:rgba(240,245,248,.8);font-size:11px;line-height:1.55;color:#3E5070}
+.tnote b{font-weight:700;color:var(--brand-deep)}
+.tnote span{min-width:0}
+.trail-bar{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+.trail-btn{gap:8px;height:42px;padding:0 20px;font-size:14px}
+.trail-btn svg{width:15px;height:15px}
+.trail-btn.walking{opacity:.72;pointer-events:none}
+.trail-status{margin:0;font-size:13px;line-height:1.6;color:var(--ink-2)}
+.trail-status b{color:var(--brand-deep);font-weight:700}
+@media (max-width:1000px){
+  .trail-woods{display:none}
+  .trail{padding:8px 0 4px}
+  .trail-list{display:flex;flex-direction:column;gap:22px;padding-bottom:0}
+  .tstop{display:block;min-height:0;padding-top:64px;--mx:26px}
+  .tstop:nth-child(even){--mx:46px}
+  .tstop::before{display:none}
+  .tmark{left:var(--mx);top:24px;bottom:auto;width:44px;height:44px}
+  .tstop:nth-child(even) .tmark{bottom:auto}
+  .tmark i{font-size:13.5px}
+  .tcard{width:calc(100% - 80px);margin:0 0 0 80px !important;padding:16px}
+  .tcard h3{font-size:18px}
+  .tcard h3 em{display:inline;margin-top:0;font-size:12.5px}
+  .tcard p{flex:none;font-size:14px}
+  .tnote{flex-direction:row;flex-wrap:wrap;gap:4px 10px;padding:9px 12px;font-size:12px}
+  .trail-bar{margin-top:18px;padding-top:16px}
+}
+
+/* ============================================================
+   10. CARD DECK
+   ============================================================ */
+.deck-section{padding-top:36px}
+.deck-wrap{position:relative}
+.deck{position:relative;--card-h:312px;height:calc(var(--card-h) * 2 + 18px + 36px)}
+.hcard{position:absolute;left:0;top:0;width:calc((100% - 90px) / 4);height:var(--card-h);outline:none;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none;
+  transition:transform .62s var(--ease);will-change:transform}
+.hcard.no-anim{transition:none !important}
+.hcard{cursor:pointer}
+.hcard.dragging{cursor:grabbing}
+.hcard-inner::after{content:'点击看效果 →';position:absolute;left:50%;top:50%;z-index:4;transform:translate(-50%,-36%);padding:8px 15px;border-radius:999px;background:rgba(24,34,58,.88);color:#fff;font-size:12px;font-weight:600;letter-spacing:.03em;white-space:nowrap;opacity:0;pointer-events:none;transition:opacity .3s ease,transform .35s var(--ease);box-shadow:0 14px 30px -12px rgba(16,24,39,.55)}
+.hcard:hover .hcard-inner::after,.hcard:focus-visible .hcard-inner::after{opacity:1;transform:translate(-50%,-50%)}
+.hcard.dragging .hcard-inner::after{opacity:0}
+.hcard.dragging .hcard-inner{transition:none;border-color:rgba(62,90,154,.55);box-shadow:0 36px 74px -28px rgba(46,70,126,.55),0 0 0 1px rgba(62,90,154,.3)}
+.hcard-inner{position:relative;display:flex;flex-direction:column;height:100%;padding:20px 20px 18px;border-radius:var(--radius);overflow:hidden;
+  border:1px solid var(--line);background:#fff;
+  box-shadow:0 22px 46px -30px rgba(46,70,126,.42),inset 0 1px 0 #fff;
+  transition:transform .3s var(--ease),border-color .3s ease,box-shadow .3s ease;will-change:transform}
+.hcard-inner::before{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s ease;
+  background:radial-gradient(360px circle at var(--mx,50%) var(--my,50%),rgba(147,165,207,.3),transparent 48%)}
+.hcard:hover .hcard-inner::before{opacity:1}
+.hcard:hover .hcard-inner{border-color:rgba(62,90,154,.38);box-shadow:0 30px 60px -30px rgba(46,70,126,.5),inset 0 1px 0 #fff}
+.hcard:focus-visible .hcard-inner{border-color:var(--brand-deep);box-shadow:0 0 0 3px rgba(147,165,207,.5)}
+.hcard.landed .hcard-inner{animation:landed .5s var(--ease)}
+@keyframes landed{0%{transform:scale(1.03)}55%{transform:scale(.988)}100%{transform:scale(1)}}
+.hcard-top{display:flex;align-items:center;justify-content:space-between;position:relative;z-index:1}
+.hcard-idx{font-family:var(--mono);font-size:11.5px;letter-spacing:.12em;color:var(--muted)}
+.hcard-icon{display:inline-grid;place-items:center;width:38px;height:38px;border-radius:12px;border:1px solid rgba(62,90,154,.16);background:linear-gradient(160deg,#F2F6FA,#E8F0EF);color:var(--brand-deep)}
+.hcard-icon svg{width:19px;height:19px}
+.hcard h3{margin-top:16px;font-size:23px;font-weight:800;letter-spacing:-.01em;line-height:1.2;color:var(--ink);position:relative;z-index:1}
+.hcard-quote{margin-top:8px;flex:1;font-size:13.5px;line-height:1.72;color:var(--ink-2);position:relative;z-index:1}
+.hcard-proof{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding-top:13px;border-top:1px solid var(--line);position:relative;z-index:1}
+.hcard-proof b{font-weight:900;font-size:25px;line-height:1;letter-spacing:-.035em;color:var(--brand-deep);white-space:nowrap}
+.hcard-proof b small{display:block;margin-top:5px;font-size:11px;font-weight:500;letter-spacing:0;color:var(--muted);white-space:nowrap}
+.hcard-tag{font-family:var(--mono);font-size:9px;letter-spacing:.12em;color:#5F6E86;padding:4px 7px;border-radius:999px;border:1px solid var(--line);background:#F7F9FB;white-space:nowrap}
+/* accent card — the Cochiti Lake gradient */
+.hcard[data-kind="accent"] .hcard-inner{background:linear-gradient(165deg,#93A5CF 0%,#BCD0E2 55%,#E4EFE9 100%);border-color:rgba(255,255,255,.65);box-shadow:0 30px 64px -30px rgba(62,90,154,.7),inset 0 1px 0 rgba(255,255,255,.6)}
+.hcard[data-kind="accent"] .hcard-inner::before{background:radial-gradient(360px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.55),transparent 50%)}
+.hcard[data-kind="accent"]:hover .hcard-inner{border-color:#fff;box-shadow:0 34px 70px -30px rgba(62,90,154,.75),inset 0 1px 0 rgba(255,255,255,.8)}
+.hcard[data-kind="accent"] .hcard-idx{color:rgba(24,34,58,.62)}
+.hcard[data-kind="accent"] .hcard-quote{color:rgba(24,34,58,.88)}
+.hcard[data-kind="accent"] .hcard-icon{border-color:rgba(24,34,58,.16);background:rgba(255,255,255,.5);color:var(--ink)}
+.hcard[data-kind="accent"] .hcard-proof{border-top-color:rgba(24,34,58,.2)}
+.hcard[data-kind="accent"] .hcard-proof b{color:var(--ink)}
+.hcard[data-kind="accent"] .hcard-proof b small{color:rgba(24,34,58,.7)}
+.hcard[data-kind="accent"] .hcard-tag{color:rgba(24,34,58,.82);border-color:rgba(24,34,58,.25);background:rgba(255,255,255,.4)}
+.deck-controls{display:flex;align-items:center;gap:12px;margin-top:22px;flex-wrap:wrap}
+.ctrl{display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 18px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font-size:13.5px;font-weight:600;color:var(--ink);box-shadow:var(--shadow-s);transition:border-color .3s,background .3s,transform .3s var(--ease),box-shadow .3s;will-change:transform}
+.ctrl:hover{border-color:rgba(62,90,154,.5);background:#F5F8FB;box-shadow:0 14px 32px -18px rgba(46,70,126,.42)}
+.ctrl svg{width:15px;height:15px}
+.ctrl-hint{margin-left:auto;font-family:var(--mono);font-size:11px;letter-spacing:.04em;color:var(--muted)}
+
+/* ============================================================
+   11. BIG MARQUEE
+   ============================================================ */
+.big-marquee{position:relative;padding:34px 0;overflow:hidden;border-top:1px solid var(--line);border-bottom:1px solid var(--line);--shift-a:0px;--shift-b:0px;
+  background:linear-gradient(180deg,#FFFFFF 0%,#EFF3F7 55%,#E9F1EE 100%)}
+.big-marquee .marquee{padding:2px 0;will-change:transform}
+.big-marquee .m-a{transform:translate3d(var(--shift-a),0,0)}
+.big-marquee .m-b{transform:translate3d(var(--shift-b),0,0)}
+.big-marquee .marquee-track{font-weight:900;font-size:clamp(42px,7.2vw,104px);line-height:1.08;letter-spacing:-.04em;text-transform:uppercase}
+.big-marquee .m-a .marquee-track{color:transparent;-webkit-text-stroke:1.4px rgba(24,34,58,.32);animation-duration:38s}
+.big-marquee .m-a .marquee-track span{display:inline-flex;align-items:center;gap:.34em;padding-right:.34em}
+.big-marquee .m-a .marquee-track span::after{content:'';width:.16em;height:.16em;border-radius:50%;background:var(--brand-deep);-webkit-text-stroke:0}
+.big-marquee .m-b .marquee-track{font-size:clamp(26px,4.2vw,58px);line-height:1.2;letter-spacing:-.02em;color:#46629F;animation-duration:46s;animation-direction:reverse}
+.big-marquee .m-b .marquee-track span{display:inline-flex;align-items:center;gap:.5em;padding-right:.5em}
+.big-marquee .m-b .marquee-track span::after{content:'✦';font-size:.42em;color:var(--brand);-webkit-text-stroke:0}
+
+/* ============================================================
+   12. DESIGN STORY + TRUST
+   ============================================================ */
+.story{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.story-card{position:relative;padding:34px 30px 30px;border-radius:var(--radius);border:1px solid var(--line);overflow:hidden;
+  background:#fff;box-shadow:var(--shadow-s);will-change:transform;transition:border-color .35s ease,box-shadow .35s ease}
+.story-card:hover{border-color:rgba(62,90,154,.35);box-shadow:0 28px 60px -36px rgba(46,70,126,.5)}
+.story-dot{position:absolute;border-radius:50%;background:var(--brand);opacity:.75;animation:floatDot 6s ease-in-out infinite alternate;animation-delay:var(--fd,0s);pointer-events:none}
+@keyframes floatDot{to{transform:translate3d(-10px,14px,0);opacity:.2}}
+.story-num{font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:var(--brand-deep)}
+.story-card h3{margin-top:20px;font-size:26px;font-weight:900;letter-spacing:-.015em;color:var(--ink)}
+.story-card p{margin-top:12px;font-size:15px;line-height:1.82;color:var(--ink-2);min-height:82px}
+.story-line{height:1px;margin:24px 0 20px;background:linear-gradient(90deg,rgba(62,90,154,.5),rgba(24,34,58,.06))}
+.story-icon{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:14px;border:1px solid rgba(62,90,154,.2);background:var(--grad);color:var(--ink)}
+.story-icon svg{width:22px;height:22px}
+.trust{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:20px;border:1px solid var(--line);border-radius:22px;overflow:hidden;background:#fff;box-shadow:var(--shadow-s)}
+.trust-item{display:flex;align-items:center;gap:14px;padding:22px 24px;position:relative}
+.trust-item + .trust-item::before{content:'';position:absolute;left:0;top:22px;bottom:22px;width:1px;background:var(--line)}
+.trust-item svg{flex:0 0 auto;width:24px;height:24px;color:var(--brand-deep)}
+.trust-item div{font-size:14.5px;font-weight:700;line-height:1.4;color:var(--ink)}
+.trust-item small{display:block;margin-top:3px;font-size:12px;font-weight:400;color:var(--muted);line-height:1.5}
+
+/* ============================================================
+   13. CTA
+   ============================================================ */
+.cta{position:relative;padding:136px 0 126px;text-align:center;overflow:hidden;border-top:1px solid var(--line);
+  background:linear-gradient(180deg,var(--bg) 0%,#EFF3F7 55%,#E7F0ED 100%)}
+.cta::before{content:'';position:absolute;left:50%;bottom:-46%;width:1100px;height:780px;transform:translateX(-50%);pointer-events:none;
+  background:radial-gradient(ellipse at 50% 50%,rgba(147,165,207,.5),rgba(228,239,233,.45) 44%,transparent 70%);filter:blur(12px)}
+.cta-ring{width:780px;height:780px;left:50%;top:52%;margin:-390px 0 0 -390px;opacity:.65;animation:spin 120s linear infinite}
+.cta .wrap{position:relative;z-index:2}
+.cta h2{font-weight:900;font-size:clamp(34px,5.6vw,80px);line-height:1.14;letter-spacing:-.03em;color:var(--ink);text-wrap:balance}
+.cta h2 em{font-style:normal;color:#3D5896;text-shadow:0 14px 40px rgba(147,165,207,.45)}
+.cta .ch{display:inline-block;opacity:0;transform:translateY(.7em) rotate(5deg)}
+.cta h2.in .ch{animation:chIn .72s var(--ease) both;animation-delay:calc(var(--k) * 26ms)}
+@keyframes chIn{from{opacity:0;transform:translateY(.7em) rotate(5deg)}to{opacity:1;transform:none}}
+.cta p{margin:22px auto 0;max-width:600px;font-size:16px;line-height:1.8;color:var(--ink-2)}
+.cta-actions{margin-top:34px;display:flex;justify-content:center;gap:14px;flex-wrap:wrap}
+.cta-meta{margin-top:24px;font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;color:var(--muted)}
+
+/* ============================================================
+   13.5 REAL RUNNING REEL
+   ============================================================ */
+.reel-section{position:relative;z-index:2;padding-top:40px}
+.reel{margin:0}
+.reel-frame{position:relative;border-radius:26px;padding:12px;background:linear-gradient(160deg,#FFFFFF,#EAF1F1);border:1px solid var(--line-2);box-shadow:0 40px 90px -46px rgba(46,70,126,.55),0 10px 30px -20px rgba(46,70,126,.25)}
+.reel-frame::before{content:'';position:absolute;inset:-2px;border-radius:28px;background:linear-gradient(140deg,rgba(147,165,207,.55),transparent 36%,rgba(164,206,196,.5));opacity:.55;z-index:-1;filter:blur(16px)}
+.reel-bar{display:flex;align-items:center;gap:14px;padding:6px 10px 12px}
+.rb-dots{display:flex;gap:6px}
+.rb-dots i{width:9px;height:9px;border-radius:50%;background:rgba(24,34,58,.16)}
+.rb-title{font-family:var(--mono);font-size:11.5px;letter-spacing:.08em;color:#51617A}
+.rb-live{margin-left:auto;display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:600;color:var(--brand-deep);padding:5px 11px;border-radius:999px;background:rgba(147,165,207,.18);border:1px solid rgba(62,90,154,.2);white-space:nowrap}
+.rb-live i{width:6px;height:6px;border-radius:50%;background:#3D9B7A;box-shadow:0 0 0 0 rgba(61,155,122,.5);animation:livePulse 2s ease-out infinite}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(61,155,122,.5)}70%{box-shadow:0 0 0 7px rgba(61,155,122,0)}100%{box-shadow:0 0 0 0 rgba(61,155,122,0)}}
+.reel-screen{position:relative;border-radius:18px;overflow:hidden;background:#0E1522;aspect-ratio:1280/740;box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.reel-screen video{width:100%;height:100%;display:block;object-fit:cover}
+.reel-bigplay{position:absolute;left:50%;top:50%;width:78px;height:78px;margin:-39px 0 0 -39px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.94);color:var(--brand-deep-2);transition:transform .35s var(--ease),opacity .3s ease,box-shadow .3s ease;animation:playPulse 2.6s ease-out infinite}
+.reel-bigplay svg{width:30px;height:30px;margin-left:4px}
+.reel-bigplay:hover{transform:scale(1.08)}
+.reel-bigplay.hide{opacity:0;pointer-events:none;transform:scale(.86);animation:none}
+@keyframes playPulse{0%{box-shadow:0 18px 44px -12px rgba(16,24,39,.55),0 0 0 0 rgba(255,255,255,.5)}70%{box-shadow:0 18px 44px -12px rgba(16,24,39,.55),0 0 0 22px rgba(255,255,255,0)}100%{box-shadow:0 18px 44px -12px rgba(16,24,39,.55),0 0 0 0 rgba(255,255,255,0)}}
+.reel-badge{position:absolute;left:16px;bottom:16px;display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;background:rgba(16,24,39,.72);color:#EAF1FA;font-size:12px;letter-spacing:.03em;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14)}
+.reel-badge i{width:6px;height:6px;border-radius:50%;background:#7BE0B4}
+.reel-cap{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;margin-top:20px;padding:0 6px}
+.reel-cap-main b{display:block;font-size:19px;font-weight:800;letter-spacing:-.01em;color:var(--ink)}
+.reel-cap-main span{display:block;margin-top:5px;font-family:var(--mono);font-size:11.5px;letter-spacing:.05em;color:var(--muted)}
+.reel-points{display:flex;gap:10px;flex-wrap:wrap;list-style:none;margin:0;padding:0}
+.reel-points li{padding:7px 13px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font-size:12.5px;font-weight:600;color:var(--ink-2);box-shadow:var(--shadow-s);display:inline-flex;align-items:center;gap:7px}
+.reel-points li::before{content:'';width:6px;height:6px;border-radius:50%;background:var(--brand-deep);opacity:.75}
+
+/* ============================================================
+   13.6 TASK DEMO MODAL
+   ============================================================ */
+.demo-modal{position:fixed;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;padding:20px;opacity:0;visibility:hidden;transition:opacity .3s ease,visibility .3s ease}
+.demo-modal.open{opacity:1;visibility:visible}
+.demo-backdrop{position:absolute;inset:0;background:rgba(16,24,39,.5);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.demo-dialog{position:relative;width:min(940px,100%);max-height:90vh;max-height:90svh;overflow:auto;padding:26px 28px 24px;border-radius:26px;background:#fff;border:1px solid rgba(255,255,255,.7);box-shadow:0 50px 110px -36px rgba(16,24,39,.6);transform:translateY(22px) scale(.97);transition:transform .42s var(--ease)}
+.demo-modal.open .demo-dialog{transform:none}
+.demo-close{position:absolute;right:16px;top:16px;z-index:5;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:#F2F5F8;color:var(--ink-2);border:1px solid var(--line);transition:background .25s,color .25s,transform .3s var(--ease)}
+.demo-close:hover{background:#E6EDF4;color:var(--ink);transform:rotate(90deg)}
+.demo-close svg{width:16px;height:16px}
+.demo-head{padding-right:44px}
+.demo-kicker{display:inline-block;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--brand-deep);padding:4px 10px;border-radius:999px;background:rgba(147,165,207,.16)}
+.demo-head h3{margin-top:10px;font-size:clamp(22px,2.6vw,30px);font-weight:900;letter-spacing:-.02em;color:var(--ink);line-height:1.15}
+.demo-head p{margin-top:6px;font-size:14.5px;line-height:1.7;color:var(--ink-2)}
+.demo-stage{margin-top:18px}
+.demo-foot{margin-top:14px;font-size:12.5px;line-height:1.7;color:var(--muted)}
+.dm-video-wrap{position:relative;border-radius:16px;overflow:hidden;background:#0E1522;box-shadow:0 20px 44px -24px rgba(16,24,39,.55)}
+.dm-video{display:block;width:100%;aspect-ratio:16/10;object-fit:contain;background:#0E1522}
+.dm-video.wide{aspect-ratio:16/9}
+.dm-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.dm-chips span{font-family:var(--mono);font-size:11px;letter-spacing:.05em;padding:5px 11px;border-radius:999px;border:1px solid var(--line-2);background:#F7F9FB;color:#51617A}
+/* demo 02: image understanding */
+.dm-img-demo{display:grid;grid-template-columns:300px 1fr;gap:22px;align-items:start}
+.dm-poster{position:relative;border-radius:16px;overflow:hidden;aspect-ratio:4/5;background:linear-gradient(165deg,#1C2E4A 0%,#2B4A6F 46%,#5E86B0 100%);color:#F4F1E8;padding:26px 22px;box-shadow:0 24px 48px -22px rgba(20,36,60,.55)}
+.dm-poster::before{content:'';position:absolute;right:-40px;top:-30px;width:180px;height:180px;border-radius:50%;background:radial-gradient(circle,rgba(232,184,92,.75),rgba(232,184,92,0) 68%)}
+.dm-poster .dp-kicker{font-family:var(--mono);font-size:10px;letter-spacing:.22em;color:#E8B85C}
+.dm-poster h4{position:relative;margin-top:12px;font-size:31px;font-weight:900;line-height:1.16;letter-spacing:-.01em}
+.dm-poster .dp-sub{position:relative;margin-top:12px;font-size:12px;line-height:1.7;color:rgba(244,241,232,.86)}
+.dm-poster .dp-host{position:absolute;left:22px;bottom:22px;font-size:11px;letter-spacing:.06em;padding:4px 9px;border-radius:6px;border:1px solid rgba(244,241,232,.38);color:#F4F1E8}
+.dm-poster .dp-scan{position:absolute;left:0;right:0;top:-20%;height:22%;background:linear-gradient(180deg,transparent,rgba(147,220,255,.32),transparent);animation:dpScan 2.8s ease-in-out infinite}
+@keyframes dpScan{0%{top:-22%}100%{top:104%}}
+.dm-poster .dp-box{position:absolute;border:1.6px solid #8FE3FF;border-radius:5px;opacity:0;box-shadow:0 0 0 1px rgba(143,227,255,.25),0 0 16px rgba(143,227,255,.3);animation:dpBox .5s ease forwards}
+.dm-poster .dp-box.b1{left:16px;top:54px;width:118px;height:30px;animation-delay:.5s}
+.dm-poster .dp-box.b2{left:38px;top:84px;width:88px;height:30px;animation-delay:.8s}
+.dm-poster .dp-box.b3{left:18px;top:122px;width:168px;height:34px;animation-delay:1.1s}
+@keyframes dpBox{from{opacity:0;transform:scale(1.06)}to{opacity:1;transform:none}}
+.dm-ocr h5{font-size:13px;font-weight:700;color:var(--ink);letter-spacing:.02em}
+.dm-ocr ul{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.dm-ocr li{display:flex;align-items:baseline;gap:10px;padding:10px 13px;border-radius:12px;border:1px solid var(--line);background:#F7F9FB;font-size:13.5px;color:var(--ink);opacity:0;transform:translateX(10px);animation:ocrIn .5s var(--ease) forwards;animation-delay:calc(var(--k) * .28s + .5s)}
+.dm-ocr li em{flex:0 0 auto;font-style:normal;font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--brand-deep);opacity:.9}
+@keyframes ocrIn{to{opacity:1;transform:none}}
+.dm-swatches{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.dm-sw{display:flex;align-items:center;gap:8px;padding:7px 11px 7px 8px;border-radius:12px;border:1px solid var(--line);background:#fff;font-size:12px;color:var(--ink-2)}
+.dm-sw i{width:22px;height:22px;border-radius:7px;border:1px solid rgba(24,34,58,.12)}
+.dm-sw b{font-family:var(--mono);font-size:10.5px;font-weight:600;color:var(--ink)}
+/* demo 03: transcript */
+.dm-audio{border-radius:16px;border:1px solid var(--line);background:#F7F9FB;padding:16px 18px}
+.dm-player{display:flex;align-items:center;gap:14px}
+.dm-playbtn{flex:0 0 auto;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(150deg,#3D5896,#5F7CBE);color:#fff;box-shadow:0 12px 24px -12px rgba(46,70,126,.6)}
+.dm-playbtn svg{width:17px;height:17px}
+.dm-wave{flex:1;display:flex;align-items:center;gap:3px;height:40px;min-width:0}
+.dm-wave i{flex:1;height:100%;border-radius:3px;background:rgba(62,90,154,.22);transform-origin:50% 50%;animation:waveBar 1s ease-in-out infinite alternate;animation-delay:var(--d,0s);transform:scaleY(var(--h,.4))}
+.dm-wave i.played{background:rgba(62,90,154,.78)}
+@keyframes waveBar{from{transform:scaleY(calc(var(--h,.4) * .45))}to{transform:scaleY(var(--h,.4))}}
+.dm-time{flex:0 0 auto;font-family:var(--mono);font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.dm-transcript{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:9px}
+.dm-transcript li{display:flex;gap:12px;align-items:flex-start;padding:11px 14px;border-radius:13px;background:#fff;border:1px solid var(--line);opacity:0;transform:translateY(8px);animation:ocrIn .55s var(--ease) forwards;animation-delay:calc(var(--k) * .8s + .3s)}
+.dm-transcript .tm{flex:0 0 auto;font-family:var(--mono);font-size:10.5px;color:var(--muted);padding-top:3px;width:42px}
+.dm-transcript .sp{flex:0 0 auto;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(147,165,207,.2);color:var(--brand-deep-2)}
+.dm-transcript .sp.s2{background:rgba(164,206,196,.36);color:#2F6B62}
+.dm-transcript .sp.s3{background:rgba(232,184,92,.24);color:#8A6116}
+.dm-transcript p{font-size:13.5px;line-height:1.7;color:var(--ink)}
+/* demo 06: file list */
+.dm-files-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dm-files-head b{font-size:14px;color:var(--ink)}
+.dm-files-head span{font-size:12px;color:var(--muted)}
+.dm-files{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dm-file{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow-s);opacity:0;transform:translateY(8px);animation:ocrIn .5s var(--ease) forwards;animation-delay:calc(var(--k) * .12s + .15s);transition:border-color .25s}
+.dm-file:hover{border-color:rgba(62,90,154,.42)}
+.dm-file b{flex:0 0 auto;display:grid;place-items:center;width:42px;height:42px;border-radius:11px;background:var(--grad);border:1px solid rgba(62,90,154,.18);font-family:var(--mono);font-size:9.5px;letter-spacing:.04em;color:var(--brand-deep-2)}
+.dm-file div{min-width:0;flex:1}
+.dm-file div tt{display:block;font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dm-file div small{display:block;margin-top:2px;font-family:var(--mono);font-size:10.5px;color:var(--muted)}
+.dm-file svg{flex:0 0 auto;width:17px;height:17px;color:var(--brand-deep)}
+/* demo 08: install */
+.dm-install{border-radius:16px;border:1px solid var(--line);background:#F7F9FB;padding:20px 22px}
+.dm-inst-top{display:flex;align-items:center;gap:14px}
+.dm-inst-icon{width:56px;height:56px;border-radius:16px;display:grid;place-items:center;background:linear-gradient(150deg,#3D5896,#6C88C6);color:#fff;font-family:var(--mono);font-weight:800;font-size:15px;letter-spacing:-.04em;box-shadow:0 14px 28px -14px rgba(46,70,126,.6)}
+.dm-inst-top b{display:block;font-size:16px;font-weight:800;color:var(--ink)}
+.dm-inst-top span{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
+.dm-inst-bar{margin-top:18px;height:10px;border-radius:999px;background:rgba(62,90,154,.12);overflow:hidden}
+.dm-inst-bar i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#93A5CF,#3D5896);animation:instFill 3.4s cubic-bezier(.3,.6,.3,1) forwards}
+@keyframes instFill{0%{width:2%}38%{width:46%}70%{width:78%}100%{width:100%}}
+.dm-inst-meta{display:flex;justify-content:space-between;gap:12px;margin-top:9px;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.dm-inst-steps{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.dm-inst-steps li{display:flex;align-items:center;gap:9px;padding:10px 13px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:13px;color:var(--ink);opacity:.35;animation:instStep .4s ease forwards;animation-delay:var(--d,0s)}
+.dm-inst-steps li i{flex:0 0 auto;width:19px;height:19px;border-radius:50%;display:grid;place-items:center;background:rgba(61,155,122,.16);color:#2F7D63;font-style:normal;font-size:11px;font-weight:800}
+@keyframes instStep{to{opacity:1}}
+.dm-inst-done{margin-top:16px;display:none;align-items:center;gap:10px;padding:12px 15px;border-radius:13px;background:rgba(164,206,196,.28);border:1px solid rgba(61,155,122,.3);font-size:13.5px;font-weight:600;color:#245C4C}
+.dm-inst-done.show{display:flex}
+.dm-inst-actions{margin-top:16px;display:flex;gap:10px;flex-wrap:wrap}
+
+/* ============================================================
+   14. FOOTER / TOAST
+   ============================================================ */
+footer{border-top:1px solid var(--line);padding:26px 0 34px;background:#F3F5F8}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.foot-links{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.foot-links a{transition:color .25s}
+.foot-links a:hover{color:var(--ink)}
+.replay{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink-2);padding:7px 14px;border-radius:999px;border:1px solid var(--line-2);background:#fff;box-shadow:var(--shadow-s);transition:border-color .3s,color .3s,background .3s}
+.replay:hover{border-color:rgba(62,90,154,.5);color:var(--brand-deep);background:#F5F8FB}
+.replay svg{width:13px;height:13px}
+.toast{position:fixed;left:50%;bottom:32px;z-index:420;max-width:min(560px,calc(100% - 32px));padding:13px 20px;border-radius:14px;font-size:13.5px;line-height:1.5;text-align:center;
+  background:rgba(16,24,39,.95);color:#EEF3FA;border:1px solid rgba(147,165,207,.5);box-shadow:0 22px 54px -18px rgba(16,24,39,.5);
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  opacity:0;transform:translate(-50%,14px);pointer-events:none;transition:opacity .3s ease,transform .35s var(--ease)}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+
+/* ============================================================
+   15. REVEAL
+   ============================================================ */
+[data-reveal]{opacity:0;transform:translateY(28px);transition:opacity .85s var(--ease),transform .85s var(--ease);transition-delay:var(--d,0ms)}
+[data-reveal="scale"]{transform:translateY(28px) scale(.975)}
+[data-reveal="left"]{transform:translateX(-28px)}
+[data-reveal].in{opacity:1;transform:none}
+
+/* ============================================================
+   16. RESPONSIVE
+   ============================================================ */
+@media (max-width:1080px){
+  .nav-links{display:none}
+  .nav-dl-meta{display:none}
+  .map-grid{gap:36px}
+  .stat{padding:34px 22px 30px}
+  .trust-item{padding:20px 18px;gap:11px}
+  .deck{--card-h:300px}
+  .hcard h3{font-size:21px}
+  .hcard-proof b{font-size:22px}
+}
+@media (max-width:900px){
+  .section{padding:88px 0}
+  .section-head{flex-direction:column;align-items:flex-start;gap:18px;margin-bottom:40px}
+  .section-desc{flex:none}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .stat:nth-child(3){border-top:1px solid var(--line)}
+  .stat:nth-child(3)::before{display:none}
+  .stat:nth-child(3),.stat:nth-child(4){padding-top:34px}
+  .stat + .stat::before{top:26px;bottom:26px}
+  .stats-wrap{padding-bottom:88px}
+  .footnote{text-align:left}
+  .map-grid{grid-template-columns:1fr;gap:34px}
+  .orbit{max-width:480px}
+  .map-panel{min-height:0}
+  .story{grid-template-columns:1fr}
+  .story-card p{min-height:0}
+  .trust{grid-template-columns:repeat(2,1fr)}
+  .trust-item:nth-child(3)::before{display:none}
+  .trust-item:nth-child(3),.trust-item:nth-child(4){border-top:1px solid var(--line)}
+  .cta{padding:104px 0 96px}
+  /* mobile deck = horizontal snap scroller */
+  .deck{display:flex;gap:14px;height:auto;overflow-x:auto;padding:6px 2px 20px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .deck::-webkit-scrollbar{display:none}
+  .hcard{position:relative;flex:0 0 min(76vw,290px);width:auto;height:300px;scroll-snap-align:center;transform:none !important}
+  .ctrl-hint{margin-left:0;width:100%}
+}
+@media (max-width:760px){
+  .wrap{width:min(var(--wrap),100% - 36px)}
+  .trail-list{gap:20px}
+  .tstop{--mx:24px;padding-top:62px}
+  .tstop:nth-child(even){--mx:42px}
+  .tmark{top:22px;width:42px;height:42px}
+  .tcard{width:calc(100% - 72px);margin:0 0 0 72px !important;padding:15px 15px}
+  .tcard h3{font-size:17px}
+  .tcard h3 em{font-size:12px}
+  .tcard p{font-size:13.8px}
+  .tnote{padding:8px 10px;font-size:11.5px}
+  .trail-bar{gap:12px}
+  .dm-img-demo{grid-template-columns:1fr}
+  .dm-poster{max-width:280px;margin:0 auto}
+  .dm-files{grid-template-columns:1fr}
+  .dm-inst-steps{grid-template-columns:1fr}
+  .demo-dialog{padding:22px 16px 18px;border-radius:22px}
+  .demo-close{right:12px;top:12px}
+  .rb-title{display:none}
+  .reel-frame{padding:8px;border-radius:20px}
+  .reel-bigplay{width:60px;height:60px;margin:-30px 0 0 -30px}
+  .reel-bigplay svg{width:24px;height:24px}
+  .reel-badge{left:10px;bottom:10px;font-size:11px;padding:6px 10px}
+  .reel-cap-main b{font-size:17px}
+  .hero{padding-top:84px}
+  .hero-title{font-size:clamp(28px,9vw,46px)}
+  .hero-sub{font-size:15px}
+  .scroll-hint{display:none}
+  .hero-composer{height:50px;padding:0 8px 0 14px}
+  .hc-text{font-size:13px}
+  .hc-key{height:32px;min-width:38px}
+  .onode{padding:8px 12px 8px 24px}
+  .onode span{font-size:13px}
+  .onode small{display:none}
+  .onode i{left:10px}
+  .orbit-core{width:126px;height:126px}
+  .orbit-core b{font-size:13px}
+  .core-mark{font-size:16px}
+  .orbit-core small{font-size:9px}
+  .mp-stats{gap:8px}
+  .mp-stat{padding:11px 12px}
+  .mp-stat b{font-size:19px}
+  .mp-stat span{font-size:11px}
+  .map-panel{padding:24px 20px 22px}
+  .mp-log{font-size:11px;padding:13px 14px}
+  .mp-log li{white-space:normal}
+  .big-marquee{padding:22px 0}
+  .foot{flex-direction:column;align-items:flex-start}
+}
+@media (max-width:560px){
+  .nav-cta .btn-ghost{display:none}
+  .stat{padding:28px 16px 26px}
+  .stat-num{font-size:44px}
+  .stat-label{font-size:14px}
+  .trust{grid-template-columns:1fr}
+  .trust-item + .trust-item::before{display:none}
+  .trust-item + .trust-item{border-top:1px solid var(--line)}
+  .hero-title{letter-spacing:-.02em}
+  .float-chip{display:none}
+}
+
+/* ============================================================
+   17. REDUCED MOTION
+   ============================================================ */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;animation-delay:0ms !important;transition-duration:.001ms !important;transition-delay:0ms !important}
+  html{scroll-behavior:auto}
+  [data-reveal]{opacity:1 !important;transform:none !important}
+  .hero-title .hl,.hero-fade,.float-chip{opacity:1 !important;transform:none !important}
+  .stat-bars i{transform:scaleY(1) !important}
+  .cta .ch{opacity:1 !important;transform:none !important}
+  .preloader{display:none !important}
+  .cursor-glow{display:none !important}
+  .marquee-track{animation:none !important}
+  .orbit-ring{animation:none !important}
+  .hero-ring,.cta-ring{animation:none !important}
+  .trail-done{filter:none}
+  .trail-bot svg{animation:none !important}
+  .tcard,.tmark{transition:none !important}
+  .dm-poster .dp-scan{display:none}
+}
+body.resetting *,body.resetting *::before,body.resetting *::after{animation:none !important;transition:none !important}
+body.resetting [data-reveal]{opacity:0 !important;transform:translateY(28px) !important}
+
+.btn[aria-disabled="true"],.btn.is-disabled{opacity:.55;cursor:not-allowed;filter:saturate(.55);box-shadow:none}
+.btn[aria-disabled="true"]:hover,.btn.is-disabled:hover{transform:none}
+</style>
+<style id="oa-i18n-style">
+.lang-switch{display:inline-flex;align-items:center;gap:2px;height:40px;padding:3px;border-radius:999px;border:1px solid var(--line-2);background:rgba(255,255,255,.72);-webkit-backdrop-filter:blur(12px) saturate(130%);backdrop-filter:blur(12px) saturate(130%);box-shadow:var(--shadow-s)}
+.lang-switch button{height:32px;min-width:38px;padding:0 11px;border-radius:999px;font-size:13px;font-weight:700;letter-spacing:.02em;color:var(--ink-2);transition:background .25s var(--ease),color .25s var(--ease),box-shadow .25s var(--ease)}
+.lang-switch button:hover{color:var(--ink)}
+.lang-switch button.is-active{background:var(--ink);color:#fff;box-shadow:0 6px 14px -8px rgba(24,34,58,.55)}
+html[lang="en"] .hcard-inner::after{content:'Click to preview →'}
+html.lang-en .hero-title .hl.outline{margin-right:.24em}
+html.lang-en .nav-links{gap:18px;font-size:13px;white-space:nowrap}
+@media (max-width:1080px){html.lang-en .nav-links{gap:14px;font-size:12.5px}}
+@media (max-width:640px){.lang-switch{height:36px;padding:2px}.lang-switch button{height:30px;min-width:34px;padding:0 9px;font-size:12px}}
+</style>
+</head>
+<body class="is-loading">
+
+<!-- ================= PRELOADER ================= -->
+<div class="preloader" id="preloader" aria-hidden="true">
+  <div class="pre-bg"></div>
+  <div class="pre-stage" id="preStage">
+    <div class="pre-files">
+      <span class="pf" style="--tx:-262px;--ty:-128px;--rot:-9deg;--d:.04s"><b>DOCX</b><i>秋季项目周报</i></span>
+      <span class="pf" style="--tx:250px;--ty:-136px;--rot:7deg;--d:.1s"><b>XLSX</b><i>预算分解表</i></span>
+      <span class="pf" style="--tx:-286px;--ty:86px;--rot:6deg;--d:.16s"><b>PPTX</b><i>周会汇报</i></span>
+      <span class="pf" style="--tx:272px;--ty:78px;--rot:-7deg;--d:.22s"><b>PDF</b><i>周报定稿</i></span>
+    </div>
+    <div class="pre-logo" id="preLogo"></div>
+    <div class="pre-prompt"><span class="pp-key">↵</span><span class="pp-text" id="preText"></span><i class="pp-caret"></i></div>
+    <div class="pre-floor"></div>
+  </div>
+</div>
+
+<div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+<div class="cursor-glow" id="cursorGlow" aria-hidden="true"></div>
+
+<!-- ================= NAV ================= -->
+<nav class="nav" id="nav" aria-label="主导航">
+  <div class="wrap nav-inner">
+    <a class="logo" href="#top" aria-label="Office Agent 首页">
+      <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#18223A" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z"/></svg></span>
+      OFFICE<span class="dash">-</span>AGENT
+    </a>
+    <div class="nav-links">
+      <a href="#map">能做什么</a>
+      <a href="#journey">六步旅程</a>
+      <a href="#tasks">任务卡</a>
+      <a href="#design">设计取舍</a>
+      <a href="#reel">运行实录</a>
+    </div>
+    <div class="nav-cta">
+      <div class="lang-switch" id="langSwitch" role="group" aria-label="切换语言 / Language" data-no-i18n>
+        <button type="button" data-lang="zh" class="is-active" aria-pressed="true" title="中文">中</button>
+        <button type="button" data-lang="en" aria-pressed="false" title="English">EN</button>
+      </div>
+      <a class="btn btn-ghost" href="/api/v1/download/desktop">下载桌面版 <span class="nav-dl-meta">v0.3.0 · 178 MB</span></a>
+      <a class="btn btn-accent" href="/login">登录</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ================= HERO ================= -->
+<header class="hero" id="top">
+  <div class="hero-bg" aria-hidden="true">
+    <div class="hero-grid"></div>
+    <svg class="dot-ring hero-ring" viewBox="0 0 400 400"><circle cx="200" cy="200" r="186"/></svg>
+    <div class="aurora aurora-1" data-depth="12"></div>
+    <div class="aurora aurora-2" data-depth="20"></div>
+    <div class="aurora aurora-3" data-depth="8"></div>
+    <div class="hero-bubbles" id="heroBubbles" aria-hidden="true">
+      <div class="float-chip" data-depth="10"><b>DOCX</b><span>季度市场复盘.docx<small>46 KB · 示例文档</small></span></div>
+      <div class="float-chip" data-depth="14"><b>XLSX</b><span>门店销售明细.xlsx<small>132 KB · 示例表格</small></span></div>
+      <div class="float-chip" data-depth="12"><b>PPTX</b><span>新品发布会提案.pptx<small>3.4 MB · 18 页</small></span></div>
+      <div class="float-chip" data-depth="16"><b>PDF</b><span>房屋租赁合同.pdf<small>8 页 · 示例文档</small></span></div>
+      <div class="float-chip" data-depth="10"><b>MP4</b><span>夏日海边旅拍.mp4<small>28s · 1080p</small></span></div>
+      <div class="float-chip" data-depth="13"><b>PNG</b><span>新品海报主视觉.png<small>2400×3200 · 示例图片</small></span></div>
+      <div class="float-chip" data-depth="15"><b>MP3</b><span>产品介绍配音.mp3<small>1 分 12 秒 · 示例配音</small></span></div>
+      <div class="float-chip" data-depth="11"><b>CSV</b><span>门店客流统计.csv<small>9,600 行 · 示例数据</small></span></div>
+    </div>
+  </div>
+
+  <div class="wrap hero-inner">
+    <span class="hero-badge hero-fade" style="--d:.5s"><span class="dot"></span>Office Agent · 住进你电脑里的办公小助手</span>
+    <h1 class="hero-title" aria-label="说一句话，拿走一份成品文件。">
+      <span class="line"><span class="hl" style="--d:.55s">说一句话，</span></span>
+      <span class="line"><span class="hl outline" style="--d:.68s">拿走</span><span class="hl accent" style="--d:.78s">一份成品文件</span><span class="hl accent" style="--d:.86s">。</span></span>
+    </h1>
+    <p class="hero-sub hero-fade" style="--d:.95s">文档、表格、PPT、PDF、图片、视频、配音，都<b>能生成</b>。它就在你自己的电脑上干活：翻文件、查资料、写内容、记下每一步，最后把能直接打开的真文件交到你手上。</p>
+    <div class="hero-composer hero-fade" style="--d:1.08s" title="试试这样说">
+      <span class="hc-spark" aria-hidden="true">✦</span>
+      <span class="hc-text" id="hcText" aria-hidden="true"></span><i class="hc-caret" aria-hidden="true"></i>
+      <span class="hc-key" aria-hidden="true">↵</span>
+      <span class="sr-only">试试这样说：把这份会议纪要整理成周报，附预算表和 PPT。</span>
+    </div>
+    <div class="hero-cta hero-fade" style="--d:1.2s">
+      <a class="btn btn-accent" href="/login">登录并开始 <span class="arrow">→</span></a>
+      <a class="btn btn-ghost" href="/api/v1/download/desktop">下载 Windows 版 <small>178 MB</small></a>
+    </div>
+  </div>
+
+  <div class="scroll-hint" aria-hidden="true"><span>Scroll</span><i></i></div>
+
+  <div class="hero-foot" aria-hidden="true">
+    <div class="marquee">
+      <div class="marquee-track">
+        <span>在自己电脑上运行</span><span>43 样本领</span><span>3 个分工小助手</span><span>能生成 Word · Excel · PPT · PDF · 图片 · 视频 · 配音</span><span>不联网也能干活</span><span>Office Agent v0.3.0</span>
+      </div>
+      <div class="marquee-track">
+        <span>在自己电脑上运行</span><span>43 样本领</span><span>3 个分工小助手</span><span>能生成 Word · Excel · PPT · PDF · 图片 · 视频 · 配音</span><span>不联网也能干活</span><span>Office Agent v0.3.0</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<main>
+<!-- ================= 01 CAPABILITY MAP ================= -->
+<section class="section map" id="map">
+  <div class="wrap">
+    <div class="section-head">
+      <div data-reveal="title">
+        <span class="eyebrow">01 / 它能帮你做什么</span>
+        <h2 class="section-title">五种本领，<br>长在<em>同一张工作台</em>上</h2>
+      </div>
+      <p class="section-desc" data-reveal style="--d:140ms">它不只是一个会聊天的窗口。做文件、看素材、出视频、查资料、记花销，五件事都在同一个工作台里连成一条线——点一下任意一项，看看它能帮你做出什么。</p>
+    </div>
+
+    <div class="map-grid">
+      <div class="orbit" id="orbit" data-reveal="scale" role="tablist" aria-label="Office Agent 能力版图">
+        <div class="orbit-ring r1" aria-hidden="true"></div>
+        <div class="orbit-ring r2" aria-hidden="true"></div>
+        <div class="orbit-ring r3" aria-hidden="true"></div>
+        <div class="orbit-beam" id="orbitBeam" aria-hidden="true"></div>
+        <div class="orbit-core" aria-hidden="true">
+          <span class="core-mark">&gt;_</span>
+          <b>office-agent</b>
+          <small>只在这台电脑上运行</small>
+        </div>
+        <button class="onode active" type="button" role="tab" aria-selected="true" data-node="0" style="--x:0%;--y:-37%"><i></i><span>交付文件</span><small>7 种成品</small></button>
+        <button class="onode" type="button" role="tab" aria-selected="false" data-node="1" style="--x:34.2%;--y:-11.4%"><i></i><span>读懂素材</span><small>图 · 文 · 录音 · 视频</small></button>
+        <button class="onode" type="button" role="tab" aria-selected="false" data-node="2" style="--x:21.2%;--y:29.9%"><i></i><span>生成视频</span><small>45 秒成片</small></button>
+        <button class="onode" type="button" role="tab" aria-selected="false" data-node="3" style="--x:-21.2%;--y:29.9%"><i></i><span>查资料</span><small>122 个专题</small></button>
+        <button class="onode" type="button" role="tab" aria-selected="false" data-node="4" style="--x:-34.2%;--y:-11.4%"><i></i><span>花销账本</span><small>每笔都记下</small></button>
+      </div>
+
+      <div class="map-panel" id="mapPanel" data-reveal="scale" style="--d:140ms" role="tabpanel" aria-live="polite">
+        <span class="mp-ghost" id="mpGhost" aria-hidden="true">01</span>
+        <div class="mp-body" id="mpBody"></div>
+      </div>
+    </div>
+    <p class="footnote">* 页面里的数字与条目来自项目演示记录，仅作展示。</p>
+  </div>
+</section>
+
+<!-- ================= STATS ================= -->
+<div class="stats-wrap">
+  <div class="wrap">
+    <div class="stats" data-reveal="scale">
+      <div class="stat">
+        <div class="stat-num"><span data-count="43">0</span><i>个</i></div>
+        <div class="stat-label">43 样本领，样样能干</div>
+        <div class="stat-sub">写文档 · 做表格 · 查资料 · 剪音视频<br>每做一步都留下记录</div>
+        <div class="stat-bars" aria-hidden="true"><i style="--h:.35;--n:0"></i><i style="--h:.7;--n:1"></i><i style="--h:.5;--n:2"></i><i style="--h:.95;--n:3"></i><i style="--h:.45;--n:4"></i><i style="--h:.8;--n:5"></i><i style="--h:.6;--n:6"></i><i style="--h:1;--n:7"></i><i style="--h:.7;--n:8"></i><i style="--h:.4;--n:9"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-num"><span data-count="7">0</span><i>类</i></div>
+        <div class="stat-label">成品都能生成</div>
+        <div class="stat-sub">文档 · 表格 · 幻灯片 · PDF<br>图片 · 视频 · 配音</div>
+        <div class="stat-bars" aria-hidden="true"><i style="--h:.8;--n:2"></i><i style="--h:.4;--n:0"></i><i style="--h:.9;--n:5"></i><i style="--h:.55;--n:1"></i><i style="--h:1;--n:7"></i><i style="--h:.45;--n:3"></i><i style="--h:.75;--n:6"></i><i style="--h:.35;--n:4"></i><i style="--h:.9;--n:8"></i><i style="--h:.6;--n:9"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-num"><span data-count="122">0</span><i>个</i></div>
+        <div class="stat-label">122 个知识专题，随时能查</div>
+        <div class="stat-sub">370 个章节 · 125 份资料<br>分成 10 个大类放好</div>
+        <div class="stat-bars" aria-hidden="true"><i style="--h:.3;--n:1"></i><i style="--h:.5;--n:4"></i><i style="--h:.8;--n:0"></i><i style="--h:.65;--n:6"></i><i style="--h:.95;--n:2"></i><i style="--h:.5;--n:8"></i><i style="--h:.7;--n:3"></i><i style="--h:.4;--n:5"></i><i style="--h:1;--n:9"></i><i style="--h:.75;--n:7"></i></div>
+      </div>
+      <div class="stat">
+        <div class="stat-num"><span data-count="92.3">0</span><i>%</i></div>
+        <div class="stat-label">重复的话，不用重复算</div>
+        <div class="stat-sub">近 30 天做了 703 次 · 平均 21.4 秒一次<br>一共只花了 ¥5.99</div>
+        <div class="stat-bars" aria-hidden="true"><i style="--h:.6;--n:3"></i><i style="--h:.35;--n:7"></i><i style="--h:.55;--n:1"></i><i style="--h:.9;--n:4"></i><i style="--h:.4;--n:8"></i><i style="--h:.75;--n:0"></i><i style="--h:.5;--n:5"></i><i style="--h:.85;--n:2"></i><i style="--h:.45;--n:6"></i><i style="--h:.7;--n:9"></i></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 02 JOURNEY ================= -->
+<section class="section journey-section" id="journey">
+  <div class="wrap">
+    <div class="section-head">
+      <div data-reveal="title">
+        <span class="eyebrow">02 / 跟着走一遍</span>
+        <h2 class="section-title">一句话下去，<br><em>六步</em>走完</h2>
+      </div>
+      <p class="section-desc" data-reveal style="--d:140ms">从听懂到交付，每一步都摊开给你看。下面以同一句话为例——「把这份会议纪要整理成周报，附预算表和汇报 PPT」——跟着小路慢慢走，看它怎么把事办完。</p>
+    </div>
+
+    <div class="trail" id="trail" data-reveal="scale">
+      <div class="trail-woods" aria-hidden="true">
+        <svg class="tr-tree t1" viewBox="0 0 48 64"><path d="M24 2 38 24H30L42 44H6L18 24H10z"/><rect x="22" y="44" width="4" height="16" rx="2"/></svg>
+        <svg class="tr-tree t2" viewBox="0 0 48 64"><path d="M24 2 38 24H30L42 44H6L18 24H10z"/><rect x="22" y="44" width="4" height="16" rx="2"/></svg>
+        <svg class="tr-tree t3" viewBox="0 0 48 64"><path d="M24 2 38 24H30L42 44H6L18 24H10z"/><rect x="22" y="44" width="4" height="16" rx="2"/></svg>
+        <svg class="tr-tree t4" viewBox="0 0 48 64"><path d="M24 2 38 24H30L42 44H6L18 24H10z"/><rect x="22" y="44" width="4" height="16" rx="2"/></svg>
+        <svg class="tr-tree t5" viewBox="0 0 48 64"><path d="M24 2 38 24H30L42 44H6L18 24H10z"/><rect x="22" y="44" width="4" height="16" rx="2"/></svg>
+        <svg class="tr-tree t6" viewBox="0 0 48 64"><path d="M24 2 38 24H30L42 44H6L18 24H10z"/><rect x="22" y="44" width="4" height="16" rx="2"/></svg>
+        <i class="tr-leaf l1"></i><i class="tr-leaf l2"></i><i class="tr-leaf l3"></i><i class="tr-leaf l4"></i><i class="tr-leaf l5"></i><i class="tr-leaf l6"></i><i class="tr-leaf l7"></i><i class="tr-leaf l8"></i>
+      </div>
+      <svg class="trail-svg" id="trailSvg" aria-hidden="true">
+        <path class="trail-base" id="trailBase" d=""/>
+        <path class="trail-done" id="trailDone" d=""/>
+      </svg>
+      <span class="trail-flag" id="trailFlag" aria-hidden="true"><i>起点</i></span>
+      <div class="trail-bot" id="trailBot" aria-hidden="true">
+        <svg viewBox="0 0 64 64" fill="none">
+          <ellipse cx="32" cy="59" rx="15" ry="2.6" fill="rgba(46,70,126,.18)"/>
+          <path d="M32 10V5" stroke="#2E467E" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="32" cy="4.2" r="2.6" fill="#3D5896"/>
+          <rect x="13" y="12" width="38" height="30" rx="13" fill="#FFFFFF" stroke="#2E467E" stroke-width="2.2"/>
+          <rect x="18" y="20" width="28" height="15" rx="7.5" fill="#EAF1F6" stroke="#93A5CF" stroke-width="1.2"/>
+          <circle cx="26" cy="27.5" r="3.1" fill="#2E467E"><animate attributeName="ry" values="3.1;.6;3.1" dur="3.6s" repeatCount="indefinite"/></circle>
+          <circle cx="38" cy="27.5" r="3.1" fill="#2E467E"><animate attributeName="ry" values="3.1;.6;3.1" dur="3.6s" repeatCount="indefinite"/></circle>
+          <path d="M28.5 34.2c1.9 1.5 5.1 1.5 7 0" stroke="#2E467E" stroke-width="1.8" stroke-linecap="round"/>
+          <rect x="20" y="44" width="24" height="12" rx="6" fill="#3D5896"/>
+          <circle cx="8" cy="35" r="4.6" fill="#93A5CF"/><circle cx="56" cy="35" r="4.6" fill="#93A5CF"/>
+        </svg>
+      </div>
+      <ol class="trail-list" id="trailList">
+        <li class="tstop" data-step="0">
+          <span class="tmark" aria-hidden="true"><i>1</i></span>
+          <div class="tcard">
+            <span class="tstep">第 1 步</span>
+            <h3>听明白 <em>一句话变成四样东西</em></h3>
+            <p>一句模糊的话，被它拆成周报、预算表、汇报 PPT 和定稿 PDF 四样成品。</p>
+            <div class="tnote"><b>它记下的目标</b><span>周报＋预算表＋汇报＋定稿</span></div>
+          </div>
+        </li>
+        <li class="tstop" data-step="1">
+          <span class="tmark" aria-hidden="true"><i>2</i></span>
+          <div class="tcard">
+            <span class="tstep">第 2 步</span>
+            <h3>排好计划 <em>先做什么、后做什么</em></h3>
+            <p>大任务拆成 6 件能打勾的小事，每件都写清“做成什么样才算完”。</p>
+            <div class="tnote"><b>它排好的计划</b><span>6 小步 · 预计 21 秒做完</span></div>
+          </div>
+        </li>
+        <li class="tstop" data-step="2">
+          <span class="tmark" aria-hidden="true"><i>3</i></span>
+          <div class="tcard">
+            <span class="tstep">第 3 步</span>
+            <h3>找材料 <em>读你给的文件，也查资料库</em></h3>
+            <p>读会议纪要，挑出 4 条决议、9 个关键数字；拿不准的去资料库查，并标出处。</p>
+            <div class="tnote"><b>它找到的材料</b><span>4 条决议 · 9 个数字 · 2 处依据</span></div>
+          </div>
+        </li>
+        <li class="tstop" data-step="3">
+          <span class="tmark" aria-hidden="true"><i>4</i></span>
+          <div class="tcard">
+            <span class="tstep">第 4 步</span>
+            <h3>动手做 <em>该用哪样本领就派哪样</em></h3>
+            <p>写文档、算表格、做幻灯片、导出 PDF；忙不过来就叫上 3 个分工小助手。</p>
+            <div class="tnote"><b>它用到的本领</b><span>Word · Excel · PPT · PDF</span></div>
+          </div>
+        </li>
+        <li class="tstop" data-step="4">
+          <span class="tmark" aria-hidden="true"><i>5</i></span>
+          <div class="tcard">
+            <span class="tstep">第 5 步</span>
+            <h3>自己先检查 <em>交给你之前先过一遍</em></h3>
+            <p>数字算错、表格对不平、页数不对，就退回去改，改好了再交。</p>
+            <div class="tnote"><b>它检查的结果</b><span>预算对得上 · 页数 10/10</span></div>
+          </div>
+        </li>
+        <li class="tstop" data-step="5">
+          <span class="tmark" aria-hidden="true"><i>6</i></span>
+          <div class="tcard">
+            <span class="tstep">第 6 步</span>
+            <h3>交到你手上 <em>真文件放好，随时能拿</em></h3>
+            <p>四份成品按类放好，能看、能下载、能再改；花了多少也记在账本里。</p>
+            <div class="tnote"><b>它交出的成品</b><span>周报 · 预算表 · 汇报 · 定稿 PDF</span></div>
+          </div>
+        </li>
+      </ol>
+    </div>
+
+    <div class="trail-bar" data-reveal>
+      <button class="btn btn-accent trail-btn" id="btnTrail" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>
+        <span id="btnTrailTxt">开始走一遍</span>
+      </button>
+      <p class="trail-status" id="trailStatus" aria-live="polite">点一下按钮，跟着小助手从起点走到终点；走完它会自己回到起点。</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 03 CARD DECK ================= -->
+<section class="section deck-section" id="tasks">
+  <div class="wrap">
+    <div class="section-head">
+      <div data-reveal="title">
+        <span class="eyebrow">03 / 点开看效果</span>
+        <h2 class="section-title">八张任务卡，<br>把效果<em>拿在手里</em>看</h2>
+      </div>
+      <p class="section-desc" data-reveal style="--d:140ms">不讲功能清单，只放八句你真会说的话。点一下任意一张卡，直接看它做出来的东西；也可以按住拖动、甩开、放下，或者点「洗牌」重新排布。</p>
+    </div>
+
+    <div class="deck-wrap" data-reveal="scale">
+      <div class="deck" id="deck" role="group" aria-label="八张任务卡：点一下看效果，可按住拖动，或使用下方按钮洗牌与复位">
+
+        <article class="hcard" data-i="0" data-kind="accent" tabindex="0" role="button" aria-label="任务卡 01，交付四件套：一句“把这份会议纪要整理成周报，附预算表和汇报 PPT”，同一次交出四份文件。点开看真实录屏">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">01 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3h7l4 4v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M15 3v4h4"/><path d="M4 8v11a2 2 0 0 0 2 2h9"/></svg></span></div>
+            <h3>交付四件套</h3>
+            <p class="hcard-quote">“把这份会议纪要整理成周报，附预算表和汇报 PPT。”</p>
+            <div class="hcard-proof"><b>4 份<small>文件 · 同一句话</small></b><span class="hcard-tag">一次交齐</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="1" tabindex="0" role="button" aria-label="任务卡 02，读懂图片：一句“这张会场照片里写了什么？主色是什么？”，读出画面文字、尺寸与主色。点开看效果">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">02 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 15.5l-4.6-4.6L7 20"/></svg></span></div>
+            <h3>看懂图片</h3>
+            <p class="hcard-quote">“这张会场照片里写了什么？主色是什么？”</p>
+            <div class="hcard-proof"><b>14 处<small>画面文字 · 主色 + 尺寸</small></b><span class="hcard-tag">看图</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="2" tabindex="0" role="button" aria-label="任务卡 03，录音转写：一句“把这段评审会录音转成文字，标出谁在说话”，3 分 41 秒录音转出 1,240 字。点开看效果">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">03 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3M8.5 21h7"/></svg></span></div>
+            <h3>录音转文字</h3>
+            <p class="hcard-quote">“把这段评审会录音转成文字，标出谁在说话。”</p>
+            <div class="hcard-proof"><b>1,240 字<small>3 分 41 秒录音</small></b><span class="hcard-tag">听写</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="3" tabindex="0" role="button" aria-label="任务卡 04，生成视频：一句“做一条 45 秒的科普短片，太阳为什么东升西落”，从脚本到成片。点开直接播放成片">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">04 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 9l5 3-5 3z"/></svg></span></div>
+            <h3>生成视频</h3>
+            <p class="hcard-quote">“做一条 45 秒的科普短片：太阳为什么东升西落。”</p>
+            <div class="hcard-proof"><b>45 秒<small>1080p 高清 · 带字幕 · 有配音</small></b><span class="hcard-tag">视频</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="4" tabindex="0" role="button" aria-label="任务卡 05，查资料：一句“公文格式里，正文一般用什么字体？”，回答带原文出处和来源。点开看真实录屏">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">05 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5"/><path d="M9 8h7M9 11.5h5"/></svg></span></div>
+            <h3>查资料</h3>
+            <p class="hcard-quote">“公文格式里，正文一般用什么字体？”</p>
+            <div class="hcard-proof"><b>有出处<small>答案从原文里找，附上来源</small></b><span class="hcard-tag">查资料</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="5" tabindex="0" role="button" aria-label="任务卡 06，找资料：一句“搜公文格式，把能下载的资料列个清单”，125 份资料可下载。点开看效果">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">06 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/><path d="M8.5 11h5M11 8.5v5"/></svg></span></div>
+            <h3>找现成资料</h3>
+            <p class="hcard-quote">“搜「公文格式」，把能下载的资料列个清单。”</p>
+            <div class="hcard-proof"><b>125 份<small>资料 · 分成 10 个大类</small></b><span class="hcard-tag">找资料</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="6" tabindex="0" role="button" aria-label="任务卡 07，查花销：一句“这 30 天花了多少？重复的内容省了多少？”，账本给出 703 次任务与省下的 92.3%。点开看真实录屏">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">07 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span></div>
+            <h3>查花销账本</h3>
+            <p class="hcard-quote">“这 30 天花了多少？重复的内容省了多少？”</p>
+            <div class="hcard-proof"><b>¥5.99<small>30 天 · 省下 92.3%</small></b><span class="hcard-tag">账本</span></div>
+          </div>
+        </article>
+
+        <article class="hcard" data-i="7" tabindex="0" role="button" aria-label="任务卡 08，装到桌面：一句“把 Office Agent 装到我自己的 Windows 上”，v0.3.0 安装包 178 MB。点开看安装效果">
+          <div class="hcard-inner">
+            <div class="hcard-top"><span class="hcard-idx">08 /</span><span class="hcard-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/><path d="M12 7v6M9.5 10.5L12 13l2.5-2.5"/></svg></span></div>
+            <h3>装到桌面</h3>
+            <p class="hcard-quote">“把 Office Agent 装到我自己的 Windows 上。”</p>
+            <div class="hcard-proof"><b>178 MB<small>一键安装 · v0.3.0</small></b><span class="hcard-tag">桌面版</span></div>
+          </div>
+        </article>
+
+      </div>
+
+      <div class="deck-controls">
+        <button class="ctrl" id="btnShuffle" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+          洗牌重排
+        </button>
+        <button class="ctrl" id="btnReset" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+          复位
+        </button>
+        <span class="ctrl-hint">点一下卡片看效果 · 按住拖动 · 松手回正 · 双击归位</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= BIG MARQUEE ================= -->
+<div class="big-marquee" id="bigMarquee" aria-hidden="true">
+  <div class="marquee m-a">
+    <div class="marquee-track"><span>说一句</span><span>就交付</span><span>在自己电脑上跑</span><span>交真文件</span><span>每步有记录</span><span>说一句</span><span>就交付</span><span>在自己电脑上跑</span><span>交真文件</span><span>每步有记录</span></div>
+    <div class="marquee-track"><span>说一句</span><span>就交付</span><span>在自己电脑上跑</span><span>交真文件</span><span>每步有记录</span><span>说一句</span><span>就交付</span><span>在自己电脑上跑</span><span>交真文件</span><span>每步有记录</span></div>
+  </div>
+  <div class="marquee m-b">
+    <div class="marquee-track"><span>把重复交给它</span><span>把创造留给你</span><span>只在自己电脑里运行</span><span>交真文件</span><span>每步都有记录</span><span>把重复交给它</span><span>把创造留给你</span><span>只在自己电脑里运行</span><span>交真文件</span><span>每步都有记录</span></div>
+    <div class="marquee-track"><span>把重复交给它</span><span>把创造留给你</span><span>只在自己电脑里运行</span><span>交真文件</span><span>每步都有记录</span><span>把重复交给它</span><span>把创造留给你</span><span>只在自己电脑里运行</span><span>交真文件</span><span>每步都有记录</span></div>
+  </div>
+</div>
+
+<!-- ================= 04 DESIGN ================= -->
+<section class="section" id="design">
+  <div class="wrap">
+    <div class="section-head">
+      <div data-reveal="title">
+        <span class="eyebrow">04 / 它为什么这样设计</span>
+        <h2 class="section-title">三件小事，<br>说清它的<em>取舍</em></h2>
+      </div>
+      <p class="section-desc" data-reveal style="--d:140ms">一个装在你自己电脑上的办公助手，最该看重什么？下面是 Office Agent 的三个回答。</p>
+    </div>
+
+    <div class="story">
+      <article class="story-card" data-reveal>
+        <span class="story-dot" style="right:14%;top:18%;width:8px;height:8px;--fd:0s" aria-hidden="true"></span>
+        <span class="story-dot" style="right:25%;top:30%;width:5px;height:5px;--fd:-2.4s" aria-hidden="true"></span>
+        <span class="story-num">A — 01</span>
+        <h3>先照顾你的电脑</h3>
+        <p>它住的地方，就是你自己的电脑：你的文件、做出来的成品、每一次的花费记录，都只存在这台电脑的硬盘上。把要用的模型填好之后，断了网也能照常干活。</p>
+        <div class="story-line"></div>
+        <div class="story-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M12.5 15H17"/></svg></div>
+      </article>
+      <article class="story-card" data-reveal style="--d:140ms">
+        <span class="story-dot" style="right:16%;top:16%;width:9px;height:9px;--fd:-1.2s" aria-hidden="true"></span>
+        <span class="story-dot" style="right:28%;top:28%;width:5px;height:5px;--fd:-3.6s" aria-hidden="true"></span>
+        <span class="story-num">A — 02</span>
+        <h3>直接交成品文件</h3>
+        <p>不是让你从聊天框里复制粘贴，而是把做好的文件直接交给你：Word、Excel、PPT、PDF、视频都有，按类型和对话分门别类放好，点开就能用、能改、能转发。</p>
+        <div class="story-line"></div>
+        <div class="story-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14.5l2.2 2.2L15.5 12"/></svg></div>
+      </article>
+      <article class="story-card" data-reveal style="--d:280ms">
+        <span class="story-dot" style="right:12%;top:22%;width:7px;height:7px;--fd:-2.8s" aria-hidden="true"></span>
+        <span class="story-dot" style="right:26%;top:14%;width:5px;height:5px;--fd:-.8s" aria-hidden="true"></span>
+        <span class="story-num">A — 03</span>
+        <h3>每件事都有记录</h3>
+        <p>每做一步都留下记录，花了多少钱也记在账本上：近 30 天做了 703 次，重复的内容省下了 92.3% 的计算。快了多少、钱花在哪，一眼就能看明白。</p>
+        <div class="story-line"></div>
+        <div class="story-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></svg></div>
+      </article>
+    </div>
+
+    <div class="trust" data-reveal style="margin-top:20px">
+      <div class="trust-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/></svg>
+        <div>只装在自己电脑上<small>文件和成品只留在本机硬盘</small></div>
+      </div>
+      <div class="trust-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+        <div>登录后才开工<small>先登录再使用，每个人的对话互不打扰</small></div>
+      </div>
+      <div class="trust-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg>
+        <div>每一步都记下来<small>每次动手干活都留一条记录</small></div>
+      </div>
+      <div class="trust-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7.5 10.5L12 15l4.5-4.5"/><path d="M4 19h16"/></svg>
+        <div>一键装到桌面<small>Windows 版 · v0.3.0 · 178 MB</small></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 05 REAL RUNNING REEL ================= -->
+<section class="section reel-section" id="reel">
+  <div class="wrap">
+    <div class="section-head">
+      <div data-reveal="title">
+        <span class="eyebrow">05 / 真实运行实录</span>
+        <h2 class="section-title">不只听它说，<br>看它<em>真正跑起来</em></h2>
+      </div>
+      <p class="section-desc" data-reveal style="--d:140ms">这不是特效动画，而是 Office Agent 在电脑上真实运行时的录屏：从输入一句自己的想法，到它理解、分步执行、生成成品 Word 文档，全程实录、没有剪辑。</p>
+    </div>
+
+    <figure class="reel" data-reveal="scale">
+      <div class="reel-frame">
+        <div class="reel-bar" aria-hidden="true">
+          <span class="rb-dots"><i></i><i></i><i></i></span>
+          <span class="rb-title">Office Agent v0.3.0 · 从输入到成品 · 真实运行录屏</span>
+          <span class="rb-live"><i></i>在自己电脑上运行</span>
+        </div>
+        <div class="reel-screen">
+          <video id="reelVideo" muted loop playsinline preload="metadata" data-media="flow" aria-label="Office Agent 从输入想法到成品交付的真实运行录屏"></video>
+          <button class="reel-bigplay" id="reelPlay" type="button" aria-label="播放运行录屏">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6c0 .9 1 1.4 1.7.9l10.2-6.8c.6-.4.6-1.4 0-1.8L9.7 4.3C9 3.8 8 4.3 8 5.2z"/></svg>
+          </button>
+          <span class="reel-badge"><i></i>真实录屏 · 不是动画演示</span>
+        </div>
+      </div>
+      <figcaption class="reel-cap">
+        <div class="reel-cap-main"><b>从一句想法，到成品交到手里</b><span>00:24 实录 · 输入到生成全程 · 本地运行 · 静音循环播放</span></div>
+        <ul class="reel-points">
+          <li>输入自己的想法</li>
+          <li>实时看到每一步</li>
+          <li>自动生成 Word 成品</li>
+          <li>文件自动收好</li>
+        </ul>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================= CTA ================= -->
+<section class="cta" id="try">
+  <svg class="dot-ring cta-ring" viewBox="0 0 400 400" aria-hidden="true"><circle cx="200" cy="200" r="186"/></svg>
+  <div class="wrap">
+    <h2 data-reveal="title"><span class="ch" style="--k:0">把</span><span class="ch" style="--k:1">重</span><span class="ch" style="--k:2">复</span><span class="ch" style="--k:3">，</span><span class="ch" style="--k:4">交</span><span class="ch" style="--k:5">给</span><span class="ch" style="--k:6">它</span><span class="ch" style="--k:7">。</span><br><em><span class="ch" style="--k:8">把</span><span class="ch" style="--k:9">创</span><span class="ch" style="--k:10">造</span><span class="ch" style="--k:11">，</span><span class="ch" style="--k:12">留</span><span class="ch" style="--k:13">给</span><span class="ch" style="--k:14">你</span><span class="ch" style="--k:15">。</span></em></h2>
+    <p data-reveal style="--d:140ms">登录后在浏览器里直接用，或者把桌面版装到自己的 Windows 电脑上——你的数据和成品，都留在你的电脑里。还没有账号的，可以在登录页直接注册。</p>
+    <div class="cta-actions" data-reveal style="--d:240ms">
+      <a class="btn btn-accent" href="/login">登录并开始 <span class="arrow">→</span></a>
+      <a class="btn btn-ghost" href="/api/v1/download/desktop">下载 Windows 版 <small>178 MB</small></a>
+    </div>
+    <div class="cta-meta" data-reveal style="--d:320ms">Office Agent v0.3.0 · Windows 版 · 178 MB 安装包 · 下载断了还能接着下</div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <span>© 2026 Office Agent · 产品展示页 · 页面里的数字来自演示记录，仅作展示</span>
+    <div class="foot-links">
+      <a href="#map">能做什么</a><a href="#journey">六步旅程</a><a href="#tasks">任务卡</a><a href="#design">设计取舍</a><a href="#reel">运行实录</a>
+      <button class="replay" id="btnReplay" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>重播进场</button>
+    </div>
+  </div>
+</footer>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ================= DEMO MODAL ================= -->
+<div class="demo-modal" id="demoModal" aria-hidden="true">
+  <div class="demo-backdrop" data-demo-close></div>
+  <div class="demo-dialog" role="dialog" aria-modal="true" aria-labelledby="demoTitle">
+    <button class="demo-close" type="button" data-demo-close aria-label="关闭演示">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <div class="demo-head">
+      <span class="demo-kicker" id="demoKicker">任务卡 · 示例效果</span>
+      <h3 id="demoTitle">看效果</h3>
+      <p id="demoQuote"></p>
+    </div>
+    <div class="demo-stage" id="demoStage"></div>
+    <p class="demo-foot" id="demoFoot"></p>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

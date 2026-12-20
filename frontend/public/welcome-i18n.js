@@ -243,8 +243,8 @@
       'Task card 01, four-file bundle: “turn these meeting notes into a weekly report, with a budget sheet and slides” delivers four files at once. Click to watch the real run.',
     '任务卡 02，读懂图片：一句“这张会场照片里写了什么？主色是什么？”，读出画面文字、尺寸与主色。点开看效果':
       'Task card 02, read an image: “what’s written in this venue photo? What’s its main color?” reads text, size and dominant color. Click to preview.',
-    '任务卡 03，录音转写：一句“把这段评审会录音转成文字，标出谁在说话”，3 分 41 秒录音转出 1,240 字。点开看效果':
-      'Task card 03, transcribe audio: “turn this review meeting recording into text and label the speakers” turns 3:41 of audio into 1,240 characters. Click to preview.',
+    '任务卡 03，录音转文字：点开直接试用，录一段话或选一个音频文件，本机转成文字。':
+      'Task card 03, audio to text: open to try it right away — record a sentence or pick an audio file, and it transcribes on this computer.',
     '任务卡 04，生成视频：一句“做一条 45 秒的科普短片，太阳为什么东升西落”，从脚本到成片。点开直接播放成片':
       'Task card 04, generate video: “make a 45-second explainer on why the sun rises in the east” goes from script to final cut. Click to play.',
     '任务卡 05，查资料：一句“公文格式里，正文一般用什么字体？”，回答带原文出处和来源。点开看真实录屏':
@@ -268,10 +268,10 @@
     '画面文字 · 主色 + 尺寸': 'Text · dominant color + size',
     '看图': 'Look',
     '录音转文字': 'Transcribe audio',
-    '“把这段评审会录音转成文字，标出谁在说话。”':
-      '“Transcribe this review meeting recording and label the speakers.”',
-    '1,240 字': '1,240 chars',
-    '3 分 41 秒录音': '3:41 audio',
+    '“把这段录音转成文字。”': '“Turn this recording into text.”',
+    '点开就试': 'Try it live',
+    '录一段或选音频文件': 'Record or pick an audio file',
+    '在线试用': 'Live try-out',
     '听写': 'Dictate',
     '“做一条 45 秒的科普短片：太阳为什么东升西落。”':
       '“Make a 45-second explainer: why does the sun rise in the east and set in the west?”',
@@ -394,6 +394,32 @@
     '暖金': 'Warm gold',
     '米白': 'Off-white',
     '03 / 示例演示 · 录音转文字': '03 / Sample demo · Audio to text',
+    '03 / 在线试用 · 录音转文字': '03 / Live try-out · Audio to text',
+    '在线试用：直接调用本机的语音转写接口（faster-whisper）。录音只在本机内存里过一遍，不落盘、不上云；关掉弹窗录音就停。':
+      'Live try-out: calls this computer’s local speech-to-text endpoint (faster-whisper). Audio passes through memory only — never saved to disk or uploaded; closing the dialog stops recording.',
+    '点一下麦克风，说句话试试': 'Tap the mic and say a sentence',
+    '录完自动转成文字 · 最长 60 秒 · 音频只在本机内存里转写，不落盘、不上云':
+      'Transcribes automatically when you stop · up to 60 s · audio stays in local memory, never saved or uploaded',
+    '正在打开麦克风…': 'Opening the microphone…',
+    '浏览器会问你要不要允许使用麦克风': 'Your browser will ask for microphone permission',
+    '正在听… 说完点一下停止': 'Listening… tap again to stop',
+    '音频只在本机处理 · 关掉弹窗或满 60 秒会自动停止': 'Processed on this computer only · stops when you close the dialog or at 60 s',
+    '正在本机转写，稍等几秒…': 'Transcribing on this computer — a few seconds…',
+    'faster-whisper · 音频不落盘、不上云': 'faster-whisper · audio never saved or uploaded',
+    '转写完成，换一段再试试': 'Done — record another one to try again',
+    '结果来自本机 faster-whisper 真实转写 · 音频不落盘、不上云': 'Real transcription from local faster-whisper · audio never saved or uploaded',
+    '开始录音': 'Start recording',
+    '停止并转写': 'Stop & transcribe',
+    '正在转写': 'Transcribing',
+    '没有麦克风，或手边有音频文件？': 'No mic, or have an audio file handy?',
+    '选一个音频文件转写': 'Pick an audio file to transcribe',
+    '转写结果': 'Transcript',
+    '复制': 'Copy',
+    '已复制': 'Copied',
+    '这是独立预览文件': 'This is a standalone preview file',
+    '录音和转写要调用本机服务。点下面的按钮，在服务页面里打开这个预览（同一份文件、同一份代码，无需改动任何源码）就能直接试用。':
+      'Recording and transcription call the local service. Open this preview from the service page below — same file, same code, no source changes — and try it right away.',
+    '打开可试用版预览 →': 'Open the try-out preview →',
     '示例演示：文字和说话人是示例内容。真实使用时会把整段录音逐字写出来，并标清每句话是谁说的、从第几秒开始。':
       'Sample demo: text and speakers are illustrative. In real use it transcribes the full audio word by word with speaker and start time.',
     '主持人': 'Host',
