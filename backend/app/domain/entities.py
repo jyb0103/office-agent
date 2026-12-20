@@ -148,3 +148,14 @@ class UploadInfo:
     parsed: bool = True
     #: 素材状态：ready 可用 / processing 识别中（OCR、转写）/ failed 识别失败
     status: str = "ready"
+
+
+@dataclass
+class LoginThrottle:
+    """按账号记录的登录失败状态（落库共享，多 worker 下同样生效）。"""
+
+    username: str
+    failed_count: int = 0
+    first_failed_ts: float = 0.0
+    last_failed_ts: float = 0.0
+    locked_until_ts: float | None = None

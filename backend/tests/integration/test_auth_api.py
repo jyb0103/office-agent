@@ -207,3 +207,76 @@ def test_reset_requires_existing_account_and_https(tmp_path: Path) -> None:
             follow_redirects=False,
         )
         assert response.status_code in (307, 403)
+
+
+def test_login_is_locked_per_account_after_failures(tmp_path: Path) -> None:
+    """按账号防爆破：连续失败到阈值后锁定，锁定期内正确密码也返回 429。"""
+    app = make_app(tmp_path, auth_login_max_failures=3, auth_login_lock_seconds=60)
+    with TestClient(app, base_url="https://testserver") as client:
+        _setup(client)
+        for expected in (401, 401, 429):
+            response = client.post(
+                "/api/v1/auth/login", json={"username": "admin", "password": "Wrong-Horse-9"}
+            )
+            assert response.status_code == expected, response.text
+        locked = client.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": "Wrong-Horse-9"}
+        )
+        assert locked.status_code == 429
+        assert locked.json()["error"]["code"] == "RATE_LIMITED"
+        assert int(locked.headers["retry-after"]) >= 1
+        # 锁定期内即使密码正确也不放行
+        correct = client.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": PASSWORD}
+        )
+        assert correct.status_code == 429
+        assert correct.json()["error"]["details"]["retry_after"] >= 1
+
+
+def test_reset_behind_trusted_proxy_requires_loopback_forwarded_chain(tmp_path: Path) -> None:
+    """trust_proxy_headers=true + 本机反代：不能因为 peer=127.0.0.1 就把远端请求当本机。"""
+    app = make_app(tmp_path, trust_proxy_headers=True)
+    payload = {"username": NEW_USERNAME, "password": NEW_PASSWORD}
+    with TestClient(app, base_url="https://testserver", client=("127.0.0.1", 50000)) as client:
+        _setup(client)
+        # 代理转发的远端客户端
+        remote = client.post(
+            "/api/v1/auth/reset", json=payload, headers={"x-forwarded-for": "203.0.113.9"}
+        )
+        assert remote.status_code == 403
+        assert "本机" in remote.text
+        # 客户端伪造前缀、代理在右侧追加真实远端地址：整条链有非回环地址就拒绝
+        spoofed = client.post(
+            "/api/v1/auth/reset",
+            json=payload,
+            headers={"x-forwarded-for": "127.0.0.1, 203.0.113.9"},
+        )
+        assert spoofed.status_code == 403
+        # X-Real-IP 声明远端同样拒绝
+        real_ip = client.post(
+            "/api/v1/auth/reset", json=payload, headers={"x-real-ip": "203.0.113.9"}
+        )
+        assert real_ip.status_code == 403
+        # 打开代理信任却没有转发头：无法确认来源，fail closed
+        missing = client.post("/api/v1/auth/reset", json=payload)
+        assert missing.status_code == 403
+        # 转发链全是本机地址才放行
+        local = client.post(
+            "/api/v1/auth/reset", json=payload, headers={"x-forwarded-for": "127.0.0.1"}
+        )
+        assert local.status_code == 200, local.text
+        assert local.json()["username"] == NEW_USERNAME
+
+
+def test_reset_rejects_forwarded_remote_client_even_without_trust_flag(tmp_path: Path) -> None:
+    """未开启 TRUST_PROXY_HEADERS 但请求带着非本机转发地址：说明前有代理，同样拒绝。"""
+    app = make_app(tmp_path)  # trust_proxy_headers 默认 false
+    with TestClient(app, base_url="https://testserver", client=("127.0.0.1", 50000)) as client:
+        _setup(client)
+        response = client.post(
+            "/api/v1/auth/reset",
+            json={"username": NEW_USERNAME, "password": NEW_PASSWORD},
+            headers={"x-forwarded-for": "203.0.113.9"},
+        )
+        assert response.status_code == 403
+        assert NEW_PASSWORD not in response.text

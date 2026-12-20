@@ -191,3 +191,191 @@ def test_resume_polls_database_when_event_came_from_another_worker() -> None:
     assert [(chunk.seq, chunk.event) for chunk in chunks] == [(2, "message.completed")]
     # 订阅没有残留（finally 里 _unsubscribe 会顺手清掉空集合）
     assert service._broker == {}
+
+
+# ---------- 取消竞态：显式取消标记跟着运行句柄走，终态不被误记为取消 ----------
+
+
+class _FakeRuns:
+    def __init__(self, run: Any) -> None:
+        self.row = run
+
+    def get(self, run_id: str) -> Any:
+        return self.row if self.row.id == run_id else None
+
+    def update(self, run: Any) -> Any:
+        self.row = run
+        return run
+
+
+class _FakeEvents:
+    def __init__(self) -> None:
+        self.appended: list[Any] = []
+
+    def append(self, event: Any) -> Any:
+        self.appended.append(event)
+        return event
+
+    def max_seq(self, run_id: str) -> int:
+        return max((item.seq for item in self.appended if item.run_id == run_id), default=0)
+
+
+class _FakeApprovals:
+    def list_by_thread(self, thread_id: str, run_id: str) -> list[Any]:
+        return []
+
+
+def _bare_run_service(run: Any) -> Any:
+    from app.services.run_service import RunService
+
+    service = object.__new__(RunService)
+    service.runs = _FakeRuns(run)
+    service.events = _FakeEvents()
+    service.approvals = _FakeApprovals()
+    service._broker = {}
+    service._active = {}
+    service._auto_title_threads = set()
+    return service
+
+
+def _run_row() -> Any:
+    from app.domain.enums import RunStatus
+
+    return SimpleNamespace(
+        id="run_cancel_race",
+        thread_id="th_1",
+        status=RunStatus.RUNNING.value,
+        mode="mock",
+        engine="mock",
+        provider="mock",
+        model="mock",
+        tokens=0,
+        cost_cny=0.0,
+        started_at="2026-12-20T10:00:00+08:00",
+        finished_at=None,
+        error_code=None,
+        extra={},
+    )
+
+
+def test_cancel_during_post_completion_retitle_is_recorded_as_completed() -> None:
+    """引擎已交出 run.completed、只差自动标题这一步时来了取消：不能把已完成记成取消。"""
+    from app.agents.engine_protocol import EngineEvent
+    from app.core.events import MESSAGE_COMPLETED, RUN_CANCELLED, RUN_COMPLETED
+    from app.domain.enums import RunStatus
+    from app.services.run_service import _ActiveRun
+
+    async def scenario() -> None:
+        run = _run_row()
+        service = _bare_run_service(run)
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_retitle(ctx: Any) -> None:
+            entered.set()
+            await release.wait()
+
+        service._retitle_if_auto = slow_retitle
+
+        async def engine_run(ctx: Any):
+            yield EngineEvent(
+                MESSAGE_COMPLETED,
+                {"type": MESSAGE_COMPLETED, "run_id": run.id, "channel": "reply", "content": "做完了"},
+            )
+            yield EngineEvent(
+                RUN_COMPLETED,
+                {
+                    "type": RUN_COMPLETED,
+                    "run_id": run.id,
+                    "status": "completed",
+                    "tokens": 0,
+                    "cost_cny": 0,
+                },
+            )
+
+        selection = SimpleNamespace(
+            engine=SimpleNamespace(name="mock", run=engine_run),
+            mode="mock",
+            provider="mock",
+            model="mock",
+        )
+        ctx = SimpleNamespace(
+            context_meta={},
+            thread_id="th_1",
+            degraded=False,
+            message="hi",
+            uploads=[],
+            response_language="zh",
+            model="mock",
+        )
+        queue: asyncio.Queue[Any] = asyncio.Queue()
+        active = _ActiveRun()
+        task = asyncio.create_task(service._produce(run, ctx, selection, queue, active))
+        active.task = task
+        service._active[run.id] = active
+
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        # 模拟用户此刻按停止 / 重复取消：标记在句柄上，异常正好落在自动标题的 await 上
+        active.explicit_cancel = True
+        task.cancel()
+        await asyncio.wait_for(task, timeout=2)
+
+        assert run.status == RunStatus.COMPLETED.value
+        events = [item.event for item in service.events.appended]
+        assert RUN_COMPLETED in events and RUN_CANCELLED not in events
+        assert service._active == {}  # 句柄由生产者自己清理
+
+    asyncio.run(scenario())
+
+
+def test_late_cancel_signal_never_overwrites_a_terminal_run() -> None:
+    """运行已经落成终态（例如刚完成）时迟到的取消信号只被忽略，不会补写 run.cancelled。"""
+    from app.agents.engine_protocol import EngineEvent
+    from app.core.events import RUN_CANCELLED, RUN_COMPLETED
+    from app.domain.enums import RunStatus
+    from app.services.run_service import _ActiveRun
+
+    async def scenario() -> None:
+        run = _run_row()
+        service = _bare_run_service(run)
+        started = asyncio.Event()
+
+        async def engine_run(ctx: Any):
+            started.set()
+            await asyncio.sleep(30)
+            yield EngineEvent(RUN_COMPLETED, {"type": RUN_COMPLETED, "run_id": run.id})
+
+        selection = SimpleNamespace(
+            engine=SimpleNamespace(name="mock", run=engine_run),
+            mode="mock",
+            provider="mock",
+            model="mock",
+        )
+        ctx = SimpleNamespace(
+            context_meta={},
+            thread_id="th_1",
+            degraded=False,
+            message="hi",
+            uploads=[],
+            response_language="zh",
+            model="mock",
+        )
+        queue: asyncio.Queue[Any] = asyncio.Queue()
+        active = _ActiveRun()
+        task = asyncio.create_task(service._produce(run, ctx, selection, queue, active))
+        active.task = task
+        service._active[run.id] = active
+        await asyncio.wait_for(started.wait(), timeout=2)
+
+        # 库里已经是终态（生产者在别处收尾完成），取消信号现在才到
+        run.status = RunStatus.COMPLETED.value
+        active.explicit_cancel = True
+        task.cancel()
+        await asyncio.wait_for(task, timeout=2)
+
+        assert run.status == RunStatus.COMPLETED.value
+        events = [item.event for item in service.events.appended]
+        assert RUN_CANCELLED not in events and RUN_COMPLETED not in events
+        assert service._active == {}
+
+    asyncio.run(scenario())

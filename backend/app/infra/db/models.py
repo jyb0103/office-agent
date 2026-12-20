@@ -229,3 +229,15 @@ class ModelCallModel(Base):
         Index("ix_model_calls_run", "run_id"),
         Index("ix_model_calls_purpose", "purpose", "created_at"),
     )
+
+
+class LoginThrottleModel(Base):
+    """按账号记录连续登录失败与锁定截止时间（epoch 秒，多 worker 共享）。"""
+
+    __tablename__ = "login_throttle"
+
+    username: Mapped[str] = mapped_column(String(64), primary_key=True)
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    first_failed_ts: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    last_failed_ts: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    locked_until_ts: Mapped[float | None] = mapped_column(Float, nullable=True)

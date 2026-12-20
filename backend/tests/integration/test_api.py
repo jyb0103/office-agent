@@ -25,7 +25,10 @@ def test_health_v1_fields(client: httpx.Client):
     assert body["model"] == "mock-scripted"
     assert body["degraded"] is False
     assert body["tools"] >= 6
-    assert body["subagents"] == 3
+    # 只统计已实现的子智能体：占位（NOT_IMPLEMENTED）不对外暴露、不计入健康检查
+    assert body["subagents"] == 1
+    # planned 的 deepagents 不进 /health 的 engines 能力清单
+    assert "deepagents" not in body["engines"]
     # 只断言内置那个技能在：技能库里的技能可以一键装进 app/skills，
     # 装完这里会多几条，用相等断言会让「装过技能的环境」全部挂掉。
     assert "weekly-report" in body["skills"]
@@ -286,7 +289,8 @@ def test_settings_models_and_extensions(client: httpx.Client):
     tools = client.get("/api/v1/tools").json()["tools"]
     assert {tool["name"] for tool in tools} >= {"file.read", "doc.generate_report", "file.delete"}
     subagents = client.get("/api/v1/subagents").json()["subagents"]
-    assert {item["name"] for item in subagents} == {"doc_agent", "sheet_agent", "research_agent"}
+    assert {item["name"] for item in subagents} == {"doc_agent"}
+    assert all(item["status"] == "implemented" for item in subagents)
     skills = client.get("/api/v1/skills").json()["skills"]
     # 技能目录就是运行时真实目录，用户可能在界面上装/卸技能，别把顺序和数量写死
     assert "weekly-report" in {item["name"] for item in skills}

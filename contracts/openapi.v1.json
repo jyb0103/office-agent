@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "office-agent-mvp",
-    "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /\nAPPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /\nPAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /\nAPPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
+    "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（单一来源 domain/enums.py · ErrorCode，与 core/errors.py 共用）：\nBAD_REQUEST / NOT_FOUND / CONFLICT / APPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR / PAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR / APPROVAL_TIMEOUT / UNAUTHORIZED / FORBIDDEN / RATE_LIMITED / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
     "version": "0.3.0"
   },
   "paths": {
@@ -20,6 +20,47 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/i18n/translate": {
+      "post": {
+        "tags": [
+          "i18n"
+        ],
+        "summary": "批量翻译界面文本",
+        "operationId": "translate_api_v1_i18n_translate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranslateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1503,12 +1544,52 @@
         }
       }
     },
+    "/api/v1/artifacts/{artifact_id}/open-apps": {
+      "get": {
+        "tags": [
+          "artifacts"
+        ],
+        "summary": "当前产物可用于打开的本机程序",
+        "operationId": "artifact_open_apps_api_v1_artifacts__artifact_id__open_apps_get",
+        "parameters": [
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/artifacts/{artifact_id}/open": {
       "post": {
         "tags": [
           "artifacts"
         ],
-        "summary": "用系统默认程序打开（装了 WPS 即用 WPS）",
+        "summary": "用系统程序打开（默认程序 / 已检测程序 / 打开方式选择器）",
         "operationId": "open_artifact_api_v1_artifacts__artifact_id__open_post",
         "parameters": [
           {
@@ -1519,6 +1600,24 @@
               "type": "string",
               "title": "Artifact Id"
             }
+          },
+          {
+            "name": "app_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "目标程序 id：不传或 system 用系统文件关联；choose 打开系统「打开方式」窗口",
+              "title": "App Id"
+            },
+            "description": "目标程序 id：不传或 system 用系统文件关联；choose 打开系统「打开方式」窗口"
           }
         ],
         "responses": {
@@ -4126,6 +4225,27 @@
         }
       }
     },
+    "/api/v1/download/desktop/save": {
+      "post": {
+        "tags": [
+          "download"
+        ],
+        "summary": "把桌面端安装包直接保存到本机下载文件夹（公开；不经过浏览器下载）",
+        "operationId": "save_desktop_api_v1_download_desktop_save_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavePackageOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tools": {
       "get": {
         "tags": [
@@ -4204,7 +4324,7 @@
         "tags": [
           "extensions"
         ],
-        "summary": "已注册子智能体（1 实现 + 2 占位）",
+        "summary": "已实现的子智能体目录",
         "operationId": "list_subagents_api_v1_subagents_get",
         "responses": {
           "200": {
@@ -6593,6 +6713,60 @@
             "description": "仓库当前 HEAD；与 git_sha 不同说明后端进程比代码旧，需要重启",
             "default": ""
           },
+          "src_fp_frontend": {
+            "type": "string",
+            "title": "Src Fp Frontend",
+            "description": "前端源码内容指纹（进程启动时的快照）；拿不到为空串",
+            "default": ""
+          },
+          "src_fp_backend": {
+            "type": "string",
+            "title": "Src Fp Backend",
+            "description": "后端源码内容指纹（进程启动时的快照）；拿不到为空串",
+            "default": ""
+          },
+          "src_fp_frontend_live": {
+            "type": "string",
+            "title": "Src Fp Frontend Live",
+            "description": "前端源码内容指纹（现读）；与前端构建时带进产物的指纹不同 = 界面该重建",
+            "default": ""
+          },
+          "src_fp_backend_live": {
+            "type": "string",
+            "title": "Src Fp Backend Live",
+            "description": "后端源码内容指纹（现读）；与启动快照不同 = 后端进程该重启",
+            "default": ""
+          },
+          "dist_newer_than_src": {
+            "type": "boolean",
+            "title": "Dist Newer Than Src",
+            "description": "frontend/dist 是否不比任何前端源码旧；指纹对不上但它为 true 时不提示（避免误报）",
+            "default": false
+          },
+          "dist_built_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dist Built At",
+            "description": "frontend/dist/index.html 的修改时间（epoch 秒）；没有产物时为 null"
+          },
+          "src_last_modified_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Src Last Modified At",
+            "description": "前端源码里最新一个文件的修改时间（epoch 秒）；用于把「构建几点、源码几点改的」摆给用户看"
+          },
           "mode": {
             "type": "string",
             "title": "Mode",
@@ -8569,7 +8743,7 @@
               }
             ],
             "title": "Thread Id",
-            "description": "当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）"
+            "description": "当前会话 id：只用来带上会话标题与已上传素材（文件名 + 正文开头一段），让改写贴着这份材料（不读消息正文）"
           }
         },
         "type": "object",
@@ -9118,10 +9292,84 @@
             ],
             "title": "Doc Style",
             "description": "本轮文档格式（用户在输入区「文档格式」里点的那几项）：font（中文字体）/ font_en / size（字号，如 12 或「小四」）/ bold / italic / underline / line（行距，如 1.5 或「固定值28磅」）/ indent_chars（首行缩进字符数）/ align（justify/left/center/right）。缺省表示不干预，由 Agent 按版式预设决定"
+          },
+          "locale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locale",
+            "description": "界面语言：zh | en。英文界面下，无论用户消息用中文还是英文，Agent 面向用户的回复都必须使用英文，自动会话标题也用英文生成"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reasoning Effort",
+            "description": "模型推理强度：low（默认）| high | max（兼容旧档 medium→high）。DeepSeek 供应商会真实下发 reasoning_effort，其他供应商不支持时忽略"
           }
         },
         "type": "object",
         "title": "RunRequestIn"
+      },
+      "SavePackageOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "saved": {
+            "type": "boolean",
+            "title": "Saved",
+            "description": "安装包是否已经在本机下载文件夹里"
+          },
+          "reused": {
+            "type": "boolean",
+            "title": "Reused",
+            "description": "下载文件夹里已有同一份安装包，没有重复复制"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename",
+            "description": "保存后的文件名"
+          },
+          "size": {
+            "type": "integer",
+            "title": "Size",
+            "description": "字节数"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "保存到本机磁盘的完整路径"
+          },
+          "folder": {
+            "type": "string",
+            "title": "Folder",
+            "description": "所在文件夹"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "saved",
+          "reused",
+          "filename",
+          "size",
+          "path",
+          "folder"
+        ],
+        "title": "SavePackageOut",
+        "description": "「保存到下载文件夹」的结果：不走浏览器下载，由本机服务直接落盘。"
       },
       "SettingSecretOut": {
         "properties": {
@@ -10929,6 +11177,46 @@
           "enabled"
         ],
         "title": "ToolPatchOut"
+      },
+      "TranslateIn": {
+        "properties": {
+          "texts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 120,
+            "title": "Texts"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target",
+            "default": "en"
+          }
+        },
+        "type": "object",
+        "title": "TranslateIn"
+      },
+      "TranslateOut": {
+        "properties": {
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          },
+          "translations": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Translations"
+          }
+        },
+        "type": "object",
+        "required": [
+          "trace_id",
+          "translations"
+        ],
+        "title": "TranslateOut"
       },
       "UpdateCheckOut": {
         "properties": {

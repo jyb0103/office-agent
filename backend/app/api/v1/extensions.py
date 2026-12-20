@@ -33,7 +33,7 @@ def patch_tool(
 
 
 @router.get(
-    "/subagents", response_model=SubagentListOut, summary="已注册子智能体（1 实现 + 2 占位）"
+    "/subagents", response_model=SubagentListOut, summary="已实现的子智能体目录"
 )
 def list_subagents(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {

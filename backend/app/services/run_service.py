@@ -169,6 +169,19 @@ class RunChunk:
     comment: str | None = None
 
 
+@dataclass
+class _ActiveRun:
+    """一次运行的生产者句柄。
+
+    「用户显式按了停止」这个标记必须跟着这次运行的生产者走，而不是放进按 run_id
+    索引的共享集合：否则断流触发的 cancel 与 API 的 cancel 交错时，后写入的
+    集合成员会把一次已经跑完/正在按完成收尾的运行误判成用户取消。
+    """
+
+    task: asyncio.Task[None] | None = None
+    explicit_cancel: bool = False
+
+
 class RunService:
     #: 每个 SSE 订阅者 / 主消费者队列的上限。增量帧（delta / thinking / 注释）满了就丢，
     #: 关键帧（落库事件与终态）满了就挤掉最旧的一帧——慢客户端不能把生产者无限拖住，
@@ -210,9 +223,9 @@ class RunService:
         # 一轮请求的「规范化 → 附件归属 → 上下文计划」全在这一层，run 只负责编排
         self.conversation = ConversationService(settings, messages, artifacts)
         self._broker: dict[str, set[asyncio.Queue[RunChunk | None]]] = {}
-        self._active: dict[str, asyncio.Task[None]] = {}
-        # 用户显式按过「停止」的运行：断流触发的 cancel 不在此列
-        self._explicit_cancel: set[str] = set()
+        #: 活跃生产者句柄（run_id -> _ActiveRun）；由 _produce 的 finally 负责移除，
+        #: 这样「运行已取消但生产者还在收尾」的窗口里 cancel() 仍能看到它。
+        self._active: dict[str, _ActiveRun] = {}
         # 标题还是自动生成、可以再优化的会话（用户手动改过名的不在此列）
         self._auto_title_threads: set[str] = set()
 
@@ -327,10 +340,12 @@ class RunService:
             thread_id,
             extra={"event": "run_started", "thread_id": thread_id, "run_id": run_id},
         )
+        active = _ActiveRun()
         producer = asyncio.create_task(
-            self._produce(run, ctx, selection, queue), name=f"run:{run_id}"
+            self._produce(run, ctx, selection, queue, active), name=f"run:{run_id}"
         )
-        self._active[run_id] = producer
+        active.task = producer
+        self._active[run_id] = active
         _ = thread  # 仅用于存在性校验
         try:
             while True:
@@ -340,8 +355,10 @@ class RunService:
                 yield item
         finally:
             if not producer.done():
+                # 页面关闭/客户端断流：取消生产者，但不置 explicit_cancel。
+                # 不在这里 pop _active：交给 _produce 的 finally，避免取消收尾期间
+                # cancel() 误以为「进程内没有活跃生产者」而绕过它直接写库。
                 producer.cancel()
-            self._active.pop(run_id, None)
             self._close_broker(run_id)
             reset_log_context(ctx_tokens)
 
@@ -351,6 +368,7 @@ class RunService:
         ctx: RunContext,
         selection: Any,
         queue: asyncio.Queue[RunChunk | None],
+        active: _ActiveRun,
     ) -> None:
         # 账本归口：这条 task 里发生的所有模型调用（理解层 + 主循环 + 收尾的
         # 自动标题）都记到这次运行名下。ContextVar 随 create_task 一起复制，
@@ -359,6 +377,8 @@ class RunService:
         seq = 0
         terminal = False
         answered = False
+        # 引擎已经交出 run.completed（终态帧本身可能还在等自动标题这一步）
+        completed_event_seen = False
         try:
             # 压缩过上下文就先报一声：前端可忽略，排障时要能看出「模型看到的历史被裁过」
             if ctx.context_meta.get("dropped_turns"):
@@ -377,8 +397,11 @@ class RunService:
                     self._push(queue, chunk)
                     continue
                 if engine_event.event == RUN_COMPLETED:
+                    completed_event_seen = True
                     # 先定标题再推终态帧：前端收到 run.completed 就会停读并刷新列表，
                     # 若放在推流后面，命名还没完成就断流，列表只能看到中文截断标题。
+                    # 注意：这一步是 await，取消可能在这里插进来，所以上面先记下
+                    # completed_event_seen，收尾时不能把已完成的一轮记成用户取消。
                     await self._retitle_if_auto(ctx)
                 seq += 1
                 entity = RunEventEntity(
@@ -414,9 +437,21 @@ class RunService:
             task = asyncio.current_task()
             if task is not None:
                 task.uncancel()
-            if answered and run.id not in self._explicit_cancel:
-                # 正式答复已经完整发出去了，这次断流只是页面关了或客户端收工。
-                # 按「取消」收尾会把一次跑完的运行记成 0 tokens，审计对不上账。
+            # 先看库里的真实状态：如果这次运行已经是终态（例如终态帧刚落完库、
+            # 或者已被启动恢复标记过），取消只是迟到的信号，不能覆盖已有结局。
+            current = self.runs.get(run.id)
+            if current is not None and current.status != RunStatus.RUNNING.value:
+                logger.info(
+                    "运行已处于终态，忽略迟到的取消信号 run_id=%s status=%s",
+                    run.id,
+                    current.status,
+                    extra={"event": "run_cancel_ignored", "run_id": run.id},
+                )
+                return
+            if answered and (not active.explicit_cancel or completed_event_seen):
+                # 正式答复已经完整发出去了（或引擎已交出 run.completed，只差收尾），
+                # 这次断流/取消只是页面关了或客户端收工，不能把一次跑完的运行记成
+                # 「取消」——那会把它记成 0 tokens，审计对不上账。
                 done = EngineEvent(
                     RUN_COMPLETED,
                     build_event(
@@ -461,11 +496,12 @@ class RunService:
             self._publish(run.id, chunk)
             self._push(queue, chunk)
         finally:
-            self._explicit_cancel.discard(run.id)
+            # 只移除属于自己的句柄：同一 run_id 的新句柄不能被旧生产者误删
+            if self._active.get(run.id) is active:
+                self._active.pop(run.id, None)
             call_journal.reset(scope_token)
             self._enqueue(queue, None)
             self._close_broker(run.id)
-            self._active.pop(run.id, None)
 
     async def _retitle_if_auto(self, ctx: RunContext) -> None:
         """首轮结束后用模型把自动标题换成更贴题的名字（失败就保留原样）。"""
@@ -503,13 +539,24 @@ class RunService:
                 "status": run.status,
                 "idempotent": True,
             }
-        producer = self._active.get(run_id)
-        if producer is not None:
-            # 记下「是用户按了停止」：客户端断流也会走到 producer.cancel()，
-            # 两者的收尾不一样（见 _produce 的 CancelledError 分支）。
-            self._explicit_cancel.add(run_id)
+        active = self._active.get(run_id)
+        producer = active.task if active is not None else None
+        if active is not None and producer is not None and not producer.done():
+            # 记在本次运行的句柄上（不是全局集合）：「是用户按了停止」只影响这次
+            # 生产者收尾，不会被另一次断流/重复取消的写入时机串改。
+            active.explicit_cancel = True
             producer.cancel()
             await asyncio.wait({producer}, timeout=5.0)
+        elif active is not None and producer is not None:
+            # 句柄还在但生产者已结束（还没走到 finally 清理）：以它落库的终态为准，
+            # 不要绕过它再写一条 run.cancelled 覆盖已经完成的结果。
+            refreshed = self.runs.get(run_id)
+            return {
+                "run_id": run_id,
+                "cancelled": bool(refreshed and refreshed.status == RunStatus.CANCELLED.value),
+                "status": refreshed.status if refreshed else run.status,
+                "idempotent": True,
+            }
         else:
             # 进程内没有活跃生产者（例如服务重启后）：补一条 run.cancelled 事件
             seq = self.events.max_seq(run_id) + 1
@@ -521,11 +568,13 @@ class RunService:
             self._finish_cancelled(run)
             self._cancel_pending_approvals(run)
         refreshed = self.runs.get(run_id)
-        if refreshed is not None and refreshed.status == RunStatus.CANCELLED.value:
+        is_cancelled = bool(refreshed and refreshed.status == RunStatus.CANCELLED.value)
+        if is_cancelled and refreshed is not None:
             self._cancel_pending_approvals(refreshed)
         return {
             "run_id": run_id,
-            "cancelled": True,
+            # 若生产者收尾时按「已完成」落库（终态帧已发），就不能谎报取消成功
+            "cancelled": is_cancelled,
             "status": refreshed.status if refreshed else RunStatus.CANCELLED.value,
             "idempotent": False,
         }

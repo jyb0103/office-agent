@@ -258,6 +258,13 @@ class Settings(BaseSettings):
     auth_cookie_samesite: str = "strict"
     auth_password_min_length: int = 12
     auth_username_min_length: int = 3
+    # 按账号的登录失败锁定：窗口内连续失败达到阈值后锁定一段时间（状态落库，多 worker 共享）。
+    auth_login_max_failures: int = 5
+    auth_login_failure_window_seconds: int = 900
+    auth_login_lock_seconds: int = 900
+    # 素材识别（OCR / 转写）跑在进程内线程池：启动时把超过该阈值仍停在 processing 的
+    # 遗留任务收口为可重试（多 worker 下避免误伤其他 worker 正在跑的任务）。
+    recognition_stale_seconds: int = 7200
     # ---- 解析防护（压缩炸弹 / 超大文档）----
     max_uncompressed_mb: int = 256
     max_archive_entries: int = 2000

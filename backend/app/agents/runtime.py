@@ -177,11 +177,18 @@ class AgentRuntime:
             "degraded_reason": self.degraded_reason,
             "mock": self.settings.mode == "mock" or self.degraded,
             "tools": len(self.tools.names()),
-            "subagents": len(self.subagents.all()),
+            # 只上报已实现的子智能体：research_agent / sheet_agent 还是占位（调用返回
+# NOT_IMPLEMENTED），不能出现在 /subagents 目录、健康检查计数或给模型的清单里。
+            "subagents": len(self.subagent_list()),
             "skills": sorted(self.skills),
             "prompt_version": self.prompt_version,
-            # 契约里是英文 id 列表（前端 mock 也照这个写），中文展示名不进接口
-            "engines": [engine["id"] for engine in engine_capabilities()],
+            # 契约里是英文 id 列表（前端 mock 也照这个写），中文展示名不进接口；
+            # 只列已实现引擎，planned 的 deepagents 不进 /health 的能力清单。
+            "engines": [
+                engine["id"]
+                for engine in engine_capabilities()
+                if engine.get("status") == "implemented"
+            ],
             "approval_tools": list(self.approval_tools),
         }
 
@@ -192,7 +199,8 @@ class AgentRuntime:
         return self.tools.snapshot()
 
     def subagent_list(self) -> list[dict[str, Any]]:
-        return [spec.to_dict() for spec in self.subagents.all()]
+        """对外可见的子智能体目录：占位（status != implemented）的不暴露。"""
+        return [spec.to_dict() for spec in self.subagents.all() if spec.status == "implemented"]
 
 
 def load_prompt(name: str = "system.md") -> tuple[str, str]:

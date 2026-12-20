@@ -164,3 +164,28 @@ def test_run_usage_and_actual_provider_helpers():
     assert RunService._actual_provider({}, "deepseek", "mock") == "mock"
     # 无 usage 时回退事件顶层字段
     assert RunService._usage_metrics({"tokens": 9, "cost_cny": 0.1}) == (9, 0.1)
+
+
+def test_error_code_has_a_single_definition() -> None:
+    """domain.enums.ErrorCode 与 core.errors.ErrorCode 必须是同一个枚举，目录/状态码不许漏。"""
+    from app.core import errors as core_errors
+    from app.domain import enums as domain_enums
+
+    assert core_errors.ErrorCode is domain_enums.ErrorCode
+    codes = {code.value for code in domain_enums.ErrorCode}
+    assert set(core_errors.ERROR_CODE_CATALOG) == codes
+    assert {code.value for code in core_errors._STATUS_BY_CODE} == codes
+    # infra/parsing.py 用的是 domain 这一份：两边同一类型，值也一致
+    from app.infra.parsing import ParseFailure
+
+    assert ParseFailure("x").code == core_errors.ErrorCode.FILE_PARSE_ERROR
+    assert ParseFailure("x").code is domain_enums.ErrorCode.FILE_PARSE_ERROR
+
+
+def test_event_name_enum_matches_core_events() -> None:
+    """domain.enums.EventName 与 core/events.py 的常量清单必须逐项一致。"""
+    from app.core import events
+    from app.domain.enums import EventName
+
+    assert {name.value for name in EventName} == set(events.EVENT_NAMES)
+    assert {name.value for name in EventName} == set(events.REQUIRED_FIELDS)

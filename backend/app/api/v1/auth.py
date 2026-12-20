@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 from typing import Any
 
 from fastapi import APIRouter, Request, Response
@@ -28,8 +29,40 @@ from ...core.errors import AppError, ErrorCode
 
 router = APIRouter(tags=["auth"])
 
-# 只有回环地址（以及 TestClient 的默认客户端名）能触发无凭据重置。
-_LOCAL_CLIENT_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "::1", "localhost", "testclient"})
+
+def _strip_host(raw: str) -> str:
+    """把 `Host` / 转发头里的地址收成纯主机名（去掉端口、IPv6 方括号、引号与空白）。"""
+    host = (raw or "").strip().strip('"').lower()
+    if host.startswith("["):  # [::1]:8443
+        end = host.find("]")
+        return host[1:end] if end > 0 else host
+    if host.count(":") == 1:  # 127.0.0.1:50000 / example.com:443
+        host = host.split(":", 1)[0]
+    return host.strip()
+
+
+def _is_loopback(host: str) -> bool:
+    if not host:
+        return False
+    if host in ("localhost", "::1", "0:0:0:0:0:0:0:1"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host.startswith("127.")
+
+
+def _forwarded_client_hosts(request: Request) -> list[str]:
+    """转发头里声明的客户端地址链（X-Forwarded-For 全链 + X-Real-IP）。"""
+    hosts: list[str] = []
+    for value in request.headers.getlist("x-forwarded-for"):
+        for part in value.split(","):
+            if part.strip():
+                hosts.append(_strip_host(part))
+    for value in request.headers.getlist("x-real-ip"):
+        if value.strip():
+            hosts.append(_strip_host(value))
+    return hosts
 
 
 def _require_https(request: Request, container: ContainerDep) -> None:
@@ -43,14 +76,36 @@ def _require_https(request: Request, container: ContainerDep) -> None:
 
 
 def _require_local_request(request: Request, container: ContainerDep) -> None:
-    """无凭据重置是本机专属能力：远程客户端（含局域网）一律拒绝。"""
-    if not container.settings.local_guard:
+    """无凭据重置是本机专属能力：远程客户端（含局域网、经代理转发的远端）一律拒绝。
+
+    不能只看 `request.client.host`：部署在反向代理后时，peer 是代理自己的地址
+    （常为 127.0.0.1），远端客户端会被误判成「本机」。因此：
+    - 开启 `TRUST_PROXY_HEADERS` 时，必须由转发头证明客户端链全是回环地址；
+      没有转发头（无法确认）或链上任何一跳不是回环地址都拒绝（fail closed）；
+    - 未开启代理信任但带了外部转发头时同样拒绝，防止代理与配置不一致时被绕过。
+    """
+    settings = container.settings
+    if not settings.local_guard:
         return
     raw = (request.client.host if request.client else "") or ""
-    host = raw.strip().lower().strip("[]")
-    if host in _LOCAL_CLIENT_HOSTS or host.startswith("127."):
+    peer = _strip_host(raw)
+    test_client_ok = peer == "testclient" and not settings.is_prod
+    if not (test_client_ok or _is_loopback(peer)):
+        raise AppError(ErrorCode.FORBIDDEN, "重置账号只能在本机操作")
+
+    forwarded = _forwarded_client_hosts(request)
+    if settings.trust_proxy_headers:
+        if not forwarded or any(not _is_loopback(host) for host in forwarded):
+            raise AppError(
+                ErrorCode.FORBIDDEN,
+                "重置账号只能在本机操作：当前请求经过代理转发，无法确认来自本机",
+            )
         return
-    raise AppError(ErrorCode.FORBIDDEN, "重置账号只能在本机操作")
+    if any(not _is_loopback(host) for host in forwarded):
+        raise AppError(
+            ErrorCode.FORBIDDEN,
+            "重置账号只能在本机操作：请求由代理转发了非本机客户端",
+        )
 
 
 def _set_session_cookie(response: Response, container: ContainerDep, session_id: str) -> None:

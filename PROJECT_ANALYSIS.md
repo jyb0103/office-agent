@@ -67,13 +67,15 @@ office-agent-mvp/
 │       ├── domain/                 # entities/enums/ports（纯 dataclass + Protocol，零框架依赖）
 │       ├── services/               # 业务编排：thread/run/approval/artifact/settings/model/template/skill/usage
 │       ├── agents/                 # runtime（装配）+ engine_protocol + mock/real engine + model_router
-│       ├── tools/                  # spec.py（扩展点）+ registry + builtin/{file,doc,mail,todo,xlsx}
-│       ├── connectors/             # 连接器抽象 + mail_mock + mail_imap（只读骨架）+ registry
-│       ├── subagents/              # 子智能体：spec/registry + 1 实现（doc_agent）+ 2 占位
-│       ├── skills/weekly-report/   # SKILL.md（frontmatter 声明触发词/启停）
+│       ├── tools/                  # registry + builtin（file/doc/xlsx/video/voice/web/mcp 等内置工具）
+│       ├── providers/              # 模型供应商适配（DeepSeek / 千问 / GLM 等，OpenAI 兼容协议）
+│       ├── mcp/                    # MCP（stdio）客户端与工具桥接
+│       ├── subagents/              # 子智能体：spec/registry + 1 实现（doc_agent）；sheet/research 占位不对外暴露
+│       ├── skills/                 # 已安装技能：SKILL.md（frontmatter 声明触发词/启停）
+│       ├── skills_catalog/         # 技能库：可一键添加的内置技能
 │       ├── prompts/system.md       # 版本化系统提示词（含 version frontmatter）
 │       ├── plugins.py              # entry points 插件加载
-│       └── infra/                  # db（SQLAlchemy+Alembic+仓储）/ storage / parsing / http / mail
+│       └── infra/                  # db（SQLAlchemy+Alembic+仓储）/ storage / parsing / http
 ├── frontend/                       # React SPA
 │   ├── package.json                # 依赖与脚本（dev/build/test/lint/gen:api/e2e）
 │   ├── vite.config.ts / vitest.config.ts / playwright.config.ts

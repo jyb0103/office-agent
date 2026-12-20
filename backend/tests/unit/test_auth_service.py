@@ -228,3 +228,106 @@ def test_cli_set_password_keeps_username_but_revokes_sessions(service: AuthServi
     assert service.authenticate(session.id) is None
     assert service.users.get_by_username("admin") is not None
     service.login("admin", NEW_PASSWORD)
+
+
+def test_login_locks_account_after_repeated_failures(monkeypatch: pytest.MonkeyPatch) -> None:
+    """按账号防爆破：窗口内连续失败到阈值就锁定，锁定期内连正确密码也不放行。"""
+    import app.services.auth_service as auth_module
+
+    settings = Settings(
+        auth_required=True,
+        https_only=True,
+        auth_password_min_length=12,
+        auth_login_max_failures=3,
+        auth_login_failure_window_seconds=600,
+        auth_login_lock_seconds=120,
+    )
+    service = AuthService(FakeUsers(), FakeSessions(), settings, throttle=_FakeThrottle())
+    service.bootstrap("admin", "Correct-Horse-9")
+
+    clock = {"now": 1_000_000.0}
+    monkeypatch.setattr(auth_module.time, "time", lambda: clock["now"])
+
+    for _ in range(2):
+        with pytest.raises(AppError) as failed:
+            service.login("admin", "Wrong-Horse-9")
+        assert failed.value.code == ErrorCode.UNAUTHORIZED
+
+    # 第 3 次失败触发锁定：本次直接返回 RATE_LIMITED + retry_after
+    with pytest.raises(AppError) as locked:
+        service.login("admin", "Wrong-Horse-9")
+    assert locked.value.code == ErrorCode.RATE_LIMITED
+    assert locked.value.status_code == 429
+    assert locked.value.details["retry_after"] == 120
+
+    # 锁定期内即使密码正确也拒绝，且不再做密码校验（不消耗 Argon2）
+    with pytest.raises(AppError) as still_locked:
+        service.login("admin", "Correct-Horse-9")
+    assert still_locked.value.code == ErrorCode.RATE_LIMITED
+
+    # 锁定到期后正确密码可以登录，并清空失败计数
+    clock["now"] += 121
+    session, user = service.login("admin", "Correct-Horse-9")
+    assert user.username == "admin" and session.id
+    assert service.throttle.get("admin") is None
+
+
+def test_login_success_resets_failure_streak(monkeypatch: pytest.MonkeyPatch) -> None:
+    """失败一次后成功登录会清零计数，之前的失败不会拖累下一次。"""
+    import app.services.auth_service as auth_module
+
+    settings = Settings(
+        auth_required=True,
+        https_only=True,
+        auth_password_min_length=12,
+        auth_login_max_failures=3,
+        auth_login_failure_window_seconds=600,
+        auth_login_lock_seconds=120,
+    )
+    service = AuthService(FakeUsers(), FakeSessions(), settings, throttle=_FakeThrottle())
+    service.bootstrap("admin", "Correct-Horse-9")
+
+    clock = {"now": 2_000_000.0}
+    monkeypatch.setattr(auth_module.time, "time", lambda: clock["now"])
+    with pytest.raises(AppError):
+        service.login("admin", "Wrong-Horse-9")
+    service.login("admin", "Correct-Horse-9")
+    for _ in range(2):
+        with pytest.raises(AppError) as failed:
+            service.login("admin", "Wrong-Horse-9")
+        assert failed.value.code == ErrorCode.UNAUTHORIZED
+
+
+class _FakeThrottle:
+    """与 SqlLoginThrottleRepository 同语义的内存实现。"""
+
+    def __init__(self) -> None:
+        self.rows: dict[str, object] = {}
+
+    def get(self, username: str):
+        from app.domain.entities import LoginThrottle
+
+        row = self.rows.get(username)
+        return LoginThrottle(**vars(row)) if row is not None else None
+
+    def record_failure(self, username: str, *, now: float, window_seconds: int, max_failures: int, lock_seconds: int):
+        from app.domain.entities import LoginThrottle
+
+        row = self.rows.get(username)
+        if row is None:
+            row = LoginThrottle(username=username, first_failed_ts=now)
+            self.rows[username] = row
+        lock_expired = row.locked_until_ts is not None and now >= row.locked_until_ts
+        window_expired = now - row.first_failed_ts > max(1, window_seconds)
+        if lock_expired or window_expired:
+            row.failed_count = 0
+            row.first_failed_ts = now
+            row.locked_until_ts = None
+        row.failed_count += 1
+        row.last_failed_ts = now
+        if row.failed_count >= max(1, max_failures):
+            row.locked_until_ts = now + max(1, lock_seconds)
+        return LoginThrottle(**vars(row))
+
+    def clear(self, username: str) -> None:
+        self.rows.pop(username, None)

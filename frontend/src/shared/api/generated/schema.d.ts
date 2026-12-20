@@ -16,6 +16,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/i18n/translate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 批量翻译界面文本 */
+        post: operations["translate_api_v1_i18n_translate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me": {
         parameters: {
             query?: never;
@@ -457,6 +474,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/artifacts/{artifact_id}/open-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前产物可用于打开的本机程序 */
+        get: operations["artifact_open_apps_api_v1_artifacts__artifact_id__open_apps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/artifacts/{artifact_id}/open": {
         parameters: {
             query?: never;
@@ -466,7 +500,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 用系统默认程序打开（装了 WPS 即用 WPS） */
+        /** 用系统程序打开（默认程序 / 已检测程序 / 打开方式选择器） */
         post: operations["open_artifact_api_v1_artifacts__artifact_id__open_post"];
         delete?: never;
         options?: never;
@@ -1439,6 +1473,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/download/desktop/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 把桌面端安装包直接保存到本机下载文件夹（公开；不经过浏览器下载） */
+        post: operations["save_desktop_api_v1_download_desktop_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tools": {
         parameters: {
             query?: never;
@@ -1480,7 +1531,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 已注册子智能体（1 实现 + 2 占位） */
+        /** 已实现的子智能体目录 */
         get: operations["list_subagents_api_v1_subagents_get"];
         put?: never;
         post?: never;
@@ -2718,6 +2769,46 @@ export interface components {
              */
             git_sha_live: string;
             /**
+             * Src Fp Frontend
+             * @description 前端源码内容指纹（进程启动时的快照）；拿不到为空串
+             * @default
+             */
+            src_fp_frontend: string;
+            /**
+             * Src Fp Backend
+             * @description 后端源码内容指纹（进程启动时的快照）；拿不到为空串
+             * @default
+             */
+            src_fp_backend: string;
+            /**
+             * Src Fp Frontend Live
+             * @description 前端源码内容指纹（现读）；与前端构建时带进产物的指纹不同 = 界面该重建
+             * @default
+             */
+            src_fp_frontend_live: string;
+            /**
+             * Src Fp Backend Live
+             * @description 后端源码内容指纹（现读）；与启动快照不同 = 后端进程该重启
+             * @default
+             */
+            src_fp_backend_live: string;
+            /**
+             * Dist Newer Than Src
+             * @description frontend/dist 是否不比任何前端源码旧；指纹对不上但它为 true 时不提示（避免误报）
+             * @default false
+             */
+            dist_newer_than_src: boolean;
+            /**
+             * Dist Built At
+             * @description frontend/dist/index.html 的修改时间（epoch 秒）；没有产物时为 null
+             */
+            dist_built_at?: number | null;
+            /**
+             * Src Last Modified At
+             * @description 前端源码里最新一个文件的修改时间（epoch 秒）；用于把「构建几点、源码几点改的」摆给用户看
+             */
+            src_last_modified_at?: number | null;
+            /**
              * Mode
              * @description mock | real
              */
@@ -3953,7 +4044,7 @@ export interface components {
             output_format?: string | null;
             /**
              * Thread Id
-             * @description 当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）
+             * @description 当前会话 id：只用来带上会话标题与已上传素材（文件名 + 正文开头一段），让改写贴着这份材料（不读消息正文）
              */
             thread_id?: string | null;
         };
@@ -4205,6 +4296,54 @@ export interface components {
             doc_style?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Locale
+             * @description 界面语言：zh | en。英文界面下，无论用户消息用中文还是英文，Agent 面向用户的回复都必须使用英文，自动会话标题也用英文生成
+             */
+            locale?: string | null;
+            /**
+             * Reasoning Effort
+             * @description 模型推理强度：low（默认）| high | max（兼容旧档 medium→high）。DeepSeek 供应商会真实下发 reasoning_effort，其他供应商不支持时忽略
+             */
+            reasoning_effort?: string | null;
+        };
+        /**
+         * SavePackageOut
+         * @description 「保存到下载文件夹」的结果：不走浏览器下载，由本机服务直接落盘。
+         */
+        SavePackageOut: {
+            /** Trace Id */
+            trace_id: string;
+            /**
+             * Saved
+             * @description 安装包是否已经在本机下载文件夹里
+             */
+            saved: boolean;
+            /**
+             * Reused
+             * @description 下载文件夹里已有同一份安装包，没有重复复制
+             */
+            reused: boolean;
+            /**
+             * Filename
+             * @description 保存后的文件名
+             */
+            filename: string;
+            /**
+             * Size
+             * @description 字节数
+             */
+            size: number;
+            /**
+             * Path
+             * @description 保存到本机磁盘的完整路径
+             */
+            path: string;
+            /**
+             * Folder
+             * @description 所在文件夹
+             */
+            folder: string;
         };
         /** SettingSecretOut */
         SettingSecretOut: {
@@ -5142,6 +5281,25 @@ export interface components {
              */
             disabled?: string[];
         };
+        /** TranslateIn */
+        TranslateIn: {
+            /** Texts */
+            texts?: string[];
+            /**
+             * Target
+             * @default en
+             */
+            target: string;
+        };
+        /** TranslateOut */
+        TranslateOut: {
+            /** Trace Id */
+            trace_id: string;
+            /** Translations */
+            translations: {
+                [key: string]: string;
+            };
+        };
         /** UpdateCheckOut */
         UpdateCheckOut: {
             /** Trace Id */
@@ -5524,6 +5682,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthOut"];
+                };
+            };
+        };
+    };
+    translate_api_v1_i18n_translate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranslateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6524,9 +6715,43 @@ export interface operations {
             };
         };
     };
-    open_artifact_api_v1_artifacts__artifact_id__open_post: {
+    artifact_open_apps_api_v1_artifacts__artifact_id__open_apps_get: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                artifact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    open_artifact_api_v1_artifacts__artifact_id__open_post: {
+        parameters: {
+            query?: {
+                /** @description 目标程序 id：不传或 system 用系统文件关联；choose 打开系统「打开方式」窗口 */
+                app_id?: string | null;
+            };
             header?: never;
             path: {
                 artifact_id: string;
@@ -8556,6 +8781,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    save_desktop_api_v1_download_desktop_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavePackageOut"];
+                };
             };
         };
     };
