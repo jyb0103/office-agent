@@ -453,6 +453,18 @@ def watermark(path: str | Path, out_path: str | Path, text: str, opacity: float 
 
 
 def _table_block(rows: Sequence[Sequence[Any]], style: ParagraphStyle) -> Table:
+    # 行数多的表压紧一点：字号小一号、上下留白减半。
+    # 2026-12-18 验收里要 3–4 页的指引出了 6 页，最后一页只有 200 字、是一张对照表的尾巴。
+    # 长表不压紧就会整张溢出到下一页，留下一页残表。
+    compact = len(rows) > 8
+    if compact:
+        style = ParagraphStyle(
+            f"{style.name}_compact",
+            parent=style,
+            fontSize=max(style.fontSize - 1.2, 7.0),
+            leading=max(style.leading - 2.0, style.fontSize + 2.0),
+        )
+    padding = 2 if compact else 4
     data = [[Paragraph(_escape(cell), style) for cell in row] for row in rows]
     table = Table(data, hAlign="LEFT", repeatRows=1 if rows else 0)
     table.setStyle(
@@ -461,8 +473,8 @@ def _table_block(rows: Sequence[Sequence[Any]], style: ParagraphStyle) -> Table:
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#B9C0CC")),
                 ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#EEF1F6")),
                 ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("TOPPADDING", (0, 0), (-1, -1), 4),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), padding),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), padding),
             ]
         )
     )

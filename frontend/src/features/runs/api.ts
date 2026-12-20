@@ -1,5 +1,5 @@
 /** 运行、事件回放与审批接口（feature: runs，正式 /api/v1）。 */
-import { API_V1_BASE, isMockMode } from '../../shared/config/runtime';
+import { API_V1_BASE, apiAuthHeaders, isMockMode } from '../../shared/config/runtime';
 import {
   ApiError,
   encodeId,
@@ -54,7 +54,7 @@ export interface RetryRunResult {
 async function startRetryStream(runId: string, signal?: AbortSignal): Promise<string | null> {
   const response = await fetch(`${API_V1_BASE}/runs/${encodeURIComponent(runId)}/retry`, {
     method: 'POST',
-    headers: { Accept: 'text/event-stream' },
+    headers: { Accept: 'text/event-stream', ...apiAuthHeaders() },
     signal,
     cache: 'no-store',
   });

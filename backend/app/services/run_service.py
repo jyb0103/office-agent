@@ -16,7 +16,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from ..agents.engine_protocol import EngineEvent, RunContext, normalize_approval_mode
+from ..agents.engine_protocol import (
+    EngineEvent,
+    RunContext,
+    normalize_approval_mode,
+    normalize_reasoning_effort,
+)
 from ..agents.model_router import ModelUnavailableError
 from ..agents.runtime import AgentRuntime
 from ..core import call_journal
@@ -103,6 +108,14 @@ def _compact_tool_output(tool: str, output: Any) -> dict[str, Any]:
         }
     if tool in {"web.fetch", "web_fetch"}:
         return {k: output.get(k) for k in _WEB_FETCH_FIELDS if output.get(k) is not None}
+    if tool == "skill.open":
+        # 右栏「技能」分组和历史回放要靠 name/title 识别当时用了哪个技能；
+        # 正文（body）体积大且属于提示词内容，依旧不进历史。
+        return {
+            key: output.get(key)
+            for key in ("name", "title", "already_opened")
+            if output.get(key) is not None
+        }
     if tool == "mcp.servers":
         # 只留「有没有配、哪几台」，命令与超时属于本机配置，不回传给前端。
         # 界面要靠 enabled 判断这一行值不值得显示：没配 MCP 时的空转不该占位。
@@ -233,8 +246,12 @@ class RunService:
         approval_mode: str | None = None,
         attachment_ids: list[str] | None = None,
         doc_style: dict[str, Any] | None = None,
+        locale: str | None = None,
+        reasoning_effort: str | None = None,
     ) -> AsyncIterator[RunChunk]:
         thread = self.threads.get(thread_id)
+        response_language = "en" if str(locale or "").strip().lower().startswith("en") else "zh"
+        effort = normalize_reasoning_effort(reasoning_effort)
         approval_rules = self.settings_service.approval_rules()
         engine_pref = self.settings.engine_kind
         # 路由层开流前已查过；这里再查一次防的是绕过路由直调 start 的调用方
@@ -266,6 +283,7 @@ class RunService:
             provider=selection.provider,
             model=selection.model,
             started_at=now_iso(),
+            extra={"reasoning_effort": effort},
         )
         self.runs.add(run)
         # 用户消息带上本轮附件快照：重试、审计、历史回放都靠它还原现场
@@ -294,11 +312,13 @@ class RunService:
             prompt_extra=prompt_extra,
             project=project,
             approval_mode=normalize_approval_mode(approval_mode),
+            reasoning_effort=effort,
             history=turn.plan.messages,
             context_summary=turn.plan.summary,
             context_meta=turn.plan.meta(),
             doc_style=dict(doc_style or {}),
             delivered=self._delivered_files(thread_id),
+            response_language=response_language,
         )
         logger.info(
             "运行开始 mode=%s engine=%s thread=%s",
@@ -356,6 +376,10 @@ class RunService:
                     chunk = RunChunk(None, None, comment=engine_event.comment)
                     self._push(queue, chunk)
                     continue
+                if engine_event.event == RUN_COMPLETED:
+                    # 先定标题再推终态帧：前端收到 run.completed 就会停读并刷新列表，
+                    # 若放在推流后面，命名还没完成就断流，列表只能看到中文截断标题。
+                    await self._retitle_if_auto(ctx)
                 seq += 1
                 entity = RunEventEntity(
                     run_id=run.id,
@@ -378,9 +402,6 @@ class RunService:
                     answered = True
                 if engine_event.event in TERMINAL_EVENTS:
                     terminal = True
-                    if engine_event.event == RUN_COMPLETED:
-                        # 跑完再定标题：此时素材已解析、主题已明确，取出来的名字比截断首句贴题
-                        await self._retitle_if_auto(ctx)
                     self._finish_run(run, engine_event, selection.mode)
             if not terminal:
                 failed = self._internal_failure(run, "运行意外结束")
@@ -454,7 +475,10 @@ class RunService:
         self._auto_title_threads.discard(thread_id)
         try:
             title = await suggest_title(
-                self.runtime.router, ctx.message, [upload.filename for upload in ctx.uploads]
+                self.runtime.router,
+                ctx.message,
+                [upload.filename for upload in ctx.uploads],
+                language=ctx.response_language,
             )
             if not title:
                 return
@@ -855,12 +879,19 @@ class RunService:
         ]
         writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
+
+        def _csv_safe(value: Any) -> Any:
+            # 防 CSV 公式注入：会话标题 / 文件名以 = + - @ 开头时 Excel 会当公式执行
+            if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+                return "'" + value
+            return value
+
         for record in records:
-            row = dict(record)
-            row["approvals"] = "; ".join(
-                f"{item['tool']}:{item['decision']}" for item in record["approvals"]
+            row = {key: _csv_safe(value) for key, value in record.items() if key in fields}
+            row["approvals"] = _csv_safe(
+                "; ".join(f"{item['tool']}:{item['decision']}" for item in record["approvals"])
             )
-            row["artifacts"] = "; ".join(item["filename"] for item in record["artifacts"])
+            row["artifacts"] = _csv_safe("; ".join(item["filename"] for item in record["artifacts"]))
             writer.writerow(row)
         return (
             buffer.getvalue().encode("utf-8-sig"),

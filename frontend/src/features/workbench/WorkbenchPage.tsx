@@ -11,7 +11,14 @@ import { isMockMode } from '../../shared/config/runtime';
 import { errorMessage } from '../../shared/lib/api';
 import { fetchRemoteFile } from '../../shared/lib/download';
 import { useUiScale } from '../../shared/lib/theme';
-import { MAX_UPLOAD_BYTES, artifactsApi } from '../artifacts';
+import {
+  MAX_UPLOAD_BYTES,
+  PREVIEW_REST_WIDTH,
+  artifactsApi,
+  readPreviewWidth,
+  writePreviewWidth,
+  type PreviewPanelWidth,
+} from '../artifacts';
 import { AuditDrawer } from '../audit';
 import { ProjectsSection, useProjects } from '../projects';
 import { SessionList } from '../sessions';
@@ -24,6 +31,7 @@ import { EmptyState } from './components/EmptyState';
 import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
+import { usePanelSlide } from './use-panel-slide';
 import { useWorkbench } from './state/useWorkbench';
 import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { DocStyle } from '../../shared/config/doc-style';
@@ -111,6 +119,22 @@ export function WorkbenchPage() {
   const approvalRef = useRef<HTMLDivElement>(null);
   // 右栏默认收起：交付物已经摆在对话里，仓库是「回头翻」时才展开的次要视图
   const [rightOpen, setRightOpen] = useState(false);
+  // 右栏预览展开宽度三档（480/560/620 逻辑 px），跨会话持久化；预览关闭后 aside 回到 288px
+  const [previewWidth, setPreviewWidth] = useState<PreviewPanelWidth>(() => readPreviewWidth());
+  const [panelPreviewOpen, setPanelPreviewOpen] = useState(false);
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1920 : window.innerWidth,
+  );
+  const handlePreviewWidthChange = useCallback((width: PreviewPanelWidth) => {
+    setPreviewWidth(width);
+    writePreviewWidth(width);
+  }, []);
+  useEffect(() => {
+    const update = () => setViewportWidth(window.innerWidth);
+    update();
+    window.addEventListener('resize', update);
+    return () => window.removeEventListener('resize', update);
+  }, []);
   // 左栏与右栏各自独立收起：左栏收成图标条（桌面端惯例），右栏整体隐藏
   const [leftOpen, setLeftOpen] = useState(() => {
     if (typeof window === 'undefined') return true;
@@ -288,9 +312,28 @@ export function WorkbenchPage() {
     void controller.openAudit();
   };
 
+  /**
+   * 预览展开时尽量把右栏撑到用户选定的档位，但给主对话留出至少约 430 逻辑 px：
+   * 1920×1080 下 480/560/620 均原样生效；窄屏（如 1024）自动收窄，避免主对话被压没。
+   */
+  const logicalViewport = viewportWidth / Math.max(0.1, viewScale);
+  const leftRailLogical = leftOpen ? 232 / 0.9 : 52;
+  const previewPanelWidth = Math.min(
+    previewWidth,
+    Math.max(440, Math.floor(logicalViewport - leftRailLogical - 54 - 430)),
+  );
+  const panelTargetWidth = panelPreviewOpen ? previewPanelWidth : PREVIEW_REST_WIDTH;
+  const panelSlideState = usePanelSlide({
+    targetWidth: panelTargetWidth,
+    active: rightOpen && isDesktop,
+    layoutKey: `${viewportWidth}:${viewScale.toFixed(3)}`,
+  });
+  const { asideRef: panelAsideRef } = panelSlideState;
+
   const rightPanel = (
     <RightPanel
       artifacts={state.artifacts}
+      timeline={state.timeline}
       canAudit={canAudit}
       onOpenAudit={openAudit}
       onOpenAllArtifacts={() => {
@@ -303,6 +346,12 @@ export function WorkbenchPage() {
         );
       }}
       onAddArtifact={addArtifactToChat}
+      onOpenSkill={(name) =>
+        navigate('/skills', { state: { openSkill: name }, viewTransition: true })
+      }
+      previewWidth={previewWidth}
+      onPreviewWidthChange={handlePreviewWidthChange}
+      onPreviewOpenChange={setPanelPreviewOpen}
     />
   );
 
@@ -313,7 +362,10 @@ export function WorkbenchPage() {
        独立窗口里：窗口按钮浮在右上角，面板不再整体往下挪（上一版在这里加
        标题栏高度 + 10px，标题栏下面就空出一条，左栏顶部像悬在半空），改成
        四边一样的 10px，把按钮那一条交给各面板内部的 `.window-inset-top`。 */
-    <div className="oa-canvas wb-canvas h-dvh overflow-hidden" data-testid="workbench-viewport">
+    <div
+      className="oa-canvas wb-canvas h-dvh overflow-hidden"
+      data-testid="workbench-viewport"
+    >
       {/* 布板先按 1/scale 放大、再缩回 scale：视觉上始终铺满窗口，
           任何分辨率都不会露出画布外的灰边。 */}
       <div
@@ -327,7 +379,7 @@ export function WorkbenchPage() {
       >
         <div
           data-testid="workbench-shell"
-          className="oa-canvas wb-shell flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
+          className="oa-canvas wb-shell relative flex h-full gap-[10px] overflow-hidden p-[10px] text-ink"
         >
           <div
             className="hidden shrink-0 overflow-hidden transition-[width] duration-200 ease-out md:flex"
@@ -408,6 +460,7 @@ export function WorkbenchPage() {
                 status={state.status}
                 artifacts={state.artifacts}
                 currentRunId={state.runId}
+                runError={state.runError}
                 onAddArtifact={addArtifactToChat}
                 threadTitle={state.threadTitle}
                 emptyState={
@@ -528,8 +581,18 @@ export function WorkbenchPage() {
           </div>
 
           {rightOpen && isDesktop ? (
-            <aside className="oa-panel wb-panel window-inset-top content-in hidden w-panel shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex">
-              {rightPanel}
+            /*
+             * R67：右栏留在 flex 流里，宽度由 CSS transition 补间；主对话是 flex-1 兄弟节点，
+             * 在同一帧布局里同步伸缩，边界始终贴合。过渡期间内部内容冻结宽度（见 use-panel-slide），
+             * 不再有 JS 逐帧写样式、整页重渲染或覆盖层遮挡。
+             */
+            <aside
+              key="panel-aside"
+              ref={panelAsideRef}
+              className="oa-panel wb-panel wb-panel-resizable window-inset-top content-in hidden shrink-0 flex-col overflow-hidden rounded-panel border border-line shadow-panel lg:flex"
+              style={{ width: `${panelTargetWidth}px` }}
+            >
+              <div className="wb-right-inner flex h-full min-w-0 flex-col">{rightPanel}</div>
             </aside>
           ) : null}
 
@@ -547,7 +610,10 @@ export function WorkbenchPage() {
                 className="modal-backdrop absolute inset-0 cursor-default bg-[#101828]/35 backdrop-blur-[1px]"
                 onClick={() => setRightOpen(false)}
               />
-              <div className="oa-panel modal-panel rise-in relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line shadow-pop">
+              <div
+                className="oa-panel modal-panel rise-in relative flex h-full w-panel max-w-[92vw] flex-col overflow-hidden rounded-panel border border-line shadow-pop transition-[width] duration-200 ease-out"
+                style={panelPreviewOpen ? { width: `min(92vw, ${previewWidth}px)` } : undefined}
+              >
                 {rightPanel}
               </div>
             </div>

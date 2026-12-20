@@ -265,7 +265,11 @@ describe('ChatStream', () => {
     ];
     const { rerender } = render(<ChatStream items={split} status="streaming" emptyState={null} />);
 
-    // 运行中默认摊开（标题是「收起执行过程」），不用先点一下才看得到思路。
+    // 运行中默认折叠成一行（标题是「展开执行过程」），不把过程铺满对话；点开才看思路。
+    const collapsed = screen.getByTitle('展开执行过程');
+    expect(collapsed).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('region', { name: '思路' })).toBeNull();
+    fireEvent.click(collapsed);
     const activity = screen.getByTitle('收起执行过程');
     expect(activity).toHaveAttribute('aria-expanded', 'true');
 
@@ -279,6 +283,8 @@ describe('ChatStream', () => {
     const liveDeep = screen.getByRole('region', { name: '深度思考原文' });
     expect(within(liveDeep).getByText(reasoning)).toBeInTheDocument();
 
+    // 收起后切到完成态，此时应回到「已完成」一行折叠态
+    fireEvent.click(screen.getByTitle('收起执行过程'));
     rerender(<ChatStream items={split} status="done" emptyState={null} />);
 
     // 跑完：主对话不再留「思路」，但推理原文还在深度思考里
@@ -364,10 +370,15 @@ describe('ChatStream', () => {
     const { rerender } = render(
       <ChatStream items={traceItems} status="streaming" emptyState={null} />,
     );
-    // 运行中默认摊开：计划、明细、子智能体、深度思考入口都在，
-    // 靠分层控制体量，而不是把整块藏成一行。
-    const activity = screen.getByTitle('收起执行过程');
-    expect(activity).toHaveAttribute('aria-expanded', 'true');
+    // 运行中默认折叠（2026-12-18 用户要求）：只露一行状态 + 计划进度，
+    // 点「展开过程」才铺出明细、子智能体和深度思考入口。
+    const activity = screen.getByTitle('展开执行过程');
+    expect(activity).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('文档智能体')).toBeNull();
+    expect(screen.queryByRole('button', { name: /深度思考/ })).toBeNull();
+
+    fireEvent.click(activity);
+    expect(screen.getByTitle('收起执行过程')).toHaveAttribute('aria-expanded', 'true');
     const summary = screen.getByRole('button', { name: /深度思考/ });
     expect(summary).not.toHaveTextContent('1/2');
     expect(summary).not.toHaveTextContent('段');
@@ -378,7 +389,7 @@ describe('ChatStream', () => {
     expect(screen.getByText('先确认这一轮到底要交付什么，再决定读哪些素材。')).toBeInTheDocument();
 
     // 想收起来时点这一行仍然能收成一行。
-    fireEvent.click(activity);
+    fireEvent.click(screen.getByTitle('收起执行过程'));
     expect(screen.queryByText('文档智能体')).toBeNull();
     fireEvent.click(screen.getByTitle('展开执行过程'));
 
@@ -453,7 +464,9 @@ describe('ChatStream', () => {
       expect(screen.queryByLabelText('本次产物')).toBeNull();
     });
 
-    it('上一轮的旧产物不受影响，不会闪一下再回来', () => {
+    it('执行过程中连上一轮的旧产物也一起收起来：跑的时候不要有产物栏', () => {
+      // 2026-12-18 用户要求：执行过程中产物这一栏整块不出现，任务结束后再出现。
+      // 以前只压本轮，屏幕上还挂着上一轮 12MB 的旧 mp4，看着像已经交付了。
       render(
         <ChatStream
           items={[]}
@@ -463,7 +476,7 @@ describe('ChatStream', () => {
           emptyState={null}
         />,
       );
-      expect(screen.getByLabelText('本次产物')).toBeInTheDocument();
+      expect(screen.queryByLabelText('本次产物')).toBeNull();
     });
 
     it('跑完了就直接摆出来（思考被设置隐藏时也一样）', () => {
@@ -478,6 +491,28 @@ describe('ChatStream', () => {
       );
       expect(screen.getByLabelText('本次产物')).toBeInTheDocument();
     });
+  });
+
+  it('中断的那一轮显示「已中断」并默认摊开过程，不装作已完成', () => {
+    // 2026-12-18 用户反馈：运行被中断后，过程整块消失、只留一行「已完成」，
+    // 看起来像思维链崩了。真实事件里这种轮次是「用户说过话、没有 assistant 回复」。
+    const interrupted: TimelineItem[] = [
+      { kind: 'message', id: 'u1', message: message({ role: 'user', content: '做个视频' }) },
+      { kind: 'thinking', id: 't1', thinking: thinking({ content: '先看素材' }) },
+    ];
+    render(
+      <ChatStream
+        items={interrupted}
+        status="error"
+        runError={{ message: '服务重启，这次运行已中断' }}
+        emptyState={null}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /已中断/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /已完成/ })).toBeNull();
+    expect(screen.getByText('服务重启，这次运行已中断')).toBeInTheDocument();
+    // 默认摊开：过程就在眼前，不用再点一次。
+    expect(screen.getByText('先看素材')).toBeInTheDocument();
   });
 
   it('没有推理原文、也没有计划时，不显示空的深度思考入口', () => {
@@ -989,48 +1024,61 @@ describe('ExecutionTrace 任务进度', () => {
     },
   ];
 
-  it('深度思考折叠时，主对话用三层结构只露当前任务、当前步和下一步', () => {
+  it('运行中默认只露一行当前动作，不再铺计划步骤清单', () => {
     render(<ChatStream items={planItems} status="streaming" emptyState={null} />);
 
-    const progress = screen.getByRole('region', { name: '任务进度：整理摘要' });
-    expect(within(progress).getByText('第 4 步 / 共 4 步')).toBeInTheDocument();
-    expect(within(progress).getByText('前 3 步已完成')).toBeInTheDocument();
-    expect(within(progress).getByText('统一标题层级')).toBeInTheDocument();
-    expect(within(progress).getByText('生成摘要文档')).toBeInTheDocument();
     // 当前动作是真实工具摘要，不是拿计划文案冒充执行状态。
-    expect(within(progress).getByText('正在读取第 4 份素材')).toBeInTheDocument();
-    expect(within(progress).queryByText('读取四份素材')).toBeNull();
+    expect(screen.getByText('正在读取第 4 份素材')).toBeInTheDocument();
+    expect(screen.getByText('执行中')).toBeInTheDocument();
+    // 旧的三层进度卡（步数 + 前 N 步合并 + 待开始）默认不再出现。
+    expect(screen.queryByRole('region', { name: '任务进度：整理摘要' })).toBeNull();
+    expect(screen.queryByText('第 4 步 / 共 4 步')).toBeNull();
+    expect(screen.queryByText('前 3 步已完成')).toBeNull();
+    expect(screen.queryByText('生成摘要文档')).toBeNull();
+    expect(screen.queryByText('待开始')).toBeNull();
   });
 
-  it('计划没带 task_title 时退回当前会话标题', () => {
-    const noTitleItems = planItems.map((item) =>
-      item.kind === 'plan'
-        ? { ...item, plan: { ...item.plan, task_title: undefined } }
-        : item,
+  it('计划更新时，新的当前步骤会替换掉旧的一行动作', () => {
+    const nextPlanItems: TimelineItem[] = [
+      { kind: 'message', id: 'u1', message: message({ role: 'user', content: '把材料整理成摘要' }) },
+      {
+        kind: 'plan',
+        id: 'p2',
+        plan: {
+          run_id: 'r1',
+          task_title: '整理摘要',
+          todos: [
+            { id: '1', content: '读取四份素材', status: 'completed' },
+            { id: '2', content: '核对章节结构', status: 'completed' },
+            { id: '3', content: '统一标题层级', status: 'completed' },
+            { id: '4', content: '生成摘要文档', status: 'completed' },
+            { id: '5', content: '核对最终页码', status: 'in_progress' },
+          ],
+          updated_at: AT,
+        },
+      },
+    ];
+    const { rerender } = render(
+      <ChatStream items={nextPlanItems} status="streaming" emptyState={null} />,
     );
-    render(
-      <ChatStream
-        items={noTitleItems}
-        status="streaming"
-        emptyState={null}
-        threadTitle="整理摘要"
-      />,
-    );
-    expect(screen.getByRole('region', { name: '任务进度：整理摘要' })).toBeInTheDocument();
+    expect(screen.getByText('核对最终页码')).toBeInTheDocument();
+    expect(screen.queryByText('生成摘要文档')).toBeNull();
+
+    rerender(<ChatStream items={planItems} status="streaming" emptyState={null} />);
+    expect(screen.getByText('正在读取第 4 份素材')).toBeInTheDocument();
+    expect(screen.queryByText('核对最终页码')).toBeNull();
   });
 
-  it('内核兜底计划标明「按已发生动作整理」，模型自己排的不加这行字', () => {
-    const kernelItems = planItems.map((item) =>
-      item.kind === 'plan' ? { ...item, plan: { ...item.plan, source: 'kernel' as const } } : item,
-    );
-    const { unmount } = render(
-      <ChatStream items={kernelItems} status="streaming" emptyState={null} />,
-    );
-    const progress = screen.getByRole('region', { name: '任务进度：整理摘要' });
-    expect(within(progress).getByText('按已发生动作整理')).toBeInTheDocument();
-    unmount();
-
+  it('展开过程后完整计划收进紧凑单行列表，不显示步数或待开始', () => {
     render(<ChatStream items={planItems} status="streaming" emptyState={null} />);
+    fireEvent.click(screen.getByTitle('展开执行过程'));
+
+    const trace = screen.getByTestId('plan-trace-rows');
+    expect(within(trace).getByText('读取四份素材')).toBeInTheDocument();
+    expect(within(trace).getByText('统一标题层级')).toBeInTheDocument();
+    expect(within(trace).getByText('生成摘要文档')).toBeInTheDocument();
+    expect(screen.queryByText('第 4 步 / 共 4 步')).toBeNull();
+    expect(screen.queryByText('待开始')).toBeNull();
     expect(screen.queryByText('按已发生动作整理')).toBeNull();
   });
 });

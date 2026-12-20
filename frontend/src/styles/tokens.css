@@ -1468,45 +1468,57 @@ a:focus:not(:focus-visible),
     0 0 48px -14px color-mix(in srgb, var(--color-warn) 24%, transparent);
 }
 
-/* 语音输入：输入框自己发光，不在对话流里插「正在听」的文字。
-   颜色只取品牌蓝：亮缘是品牌蓝混白、底边是品牌蓝混 line，暗色下同一套变量
-   会自动变亮，不另开一套「录音专属色」。2px 边框 + 一道 3.2s 绕行的亮弧，
-   比整圈呼吸更容易被余光看见，又不会像彩色跑马灯那样抢正文。 */
+/* 语音输入：输入框亮起蓝色流光，不在对话流里插「正在听」的文字。
+   颜色只取品牌蓝：整圈是品牌蓝混 line 的常亮底环，一道白热头部的蓝色拖尾
+   2.4s 顺时针绕一圈；每 0.6s 走 1/4 圈，每一段都用强缓出（快起急停），
+   所以视觉上是贴着四个圆角一格一格「流」过去，而不是匀速转圈。
+   注意：必须画在 ::after 上；.wb-canvas .wb-composer::before 被 3724 行
+   统一 display:none（去顶沿白边），画在 ::before 上会被整条隐藏。 */
 @property --composer-voice-angle {
   syntax: '<angle>';
   inherits: false;
   initial-value: 0deg;
 }
 
-.composer-voice {
+.wb-canvas .wb-composer.composer-voice {
   border-color: transparent;
-  animation: composer-voice-aura 3.2s ease-in-out infinite;
+  border-radius: calc(20px / 0.9);
+  animation: none;
+  box-shadow:
+    var(--shadow-card),
+    0 0 0 0.5px color-mix(in srgb, var(--color-brand) 30%, transparent),
+    0 0 22px -7px color-mix(in srgb, var(--color-brand) 40%, transparent),
+    0 0 56px -24px color-mix(in srgb, var(--color-brand) 46%, transparent);
 }
-.composer-voice::before {
+.wb-canvas .wb-composer.composer-voice::after {
   content: '';
   position: absolute;
   inset: -1px;
   z-index: 20;
-  padding: 2px;
-  border-radius: calc(var(--radius-panel, 1rem) + 1px);
-  background-color: color-mix(in srgb, var(--color-brand) 30%, var(--color-line));
+  padding: 3px;
+  border-radius: calc(20px / 0.9 + 1px);
+  background-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-line));
   background-image: conic-gradient(
     from var(--composer-voice-angle),
-    transparent 0deg 170deg,
-    color-mix(in srgb, var(--color-brand) 26%, transparent) 230deg,
-    color-mix(in srgb, var(--color-brand) 76%, transparent) 290deg,
-    var(--color-brand) 318deg,
-    color-mix(in srgb, white 76%, var(--color-brand)) 331deg,
-    var(--color-brand) 344deg,
-    transparent 358deg 360deg
+    transparent 0deg 36deg,
+    color-mix(in srgb, var(--color-brand) 22%, transparent) 78deg,
+    color-mix(in srgb, var(--color-brand) 64%, transparent) 130deg,
+    var(--color-brand) 184deg,
+    #5aa8ff 216deg,
+    #ffffff 240deg,
+    #4d9bff 262deg,
+    color-mix(in srgb, var(--color-brand) 66%, transparent) 306deg,
+    transparent 342deg 360deg
   );
   -webkit-mask:
     linear-gradient(#000 0 0) content-box,
     linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--color-brand) 42%, transparent));
-  animation: composer-voice-orbit 3.2s linear infinite;
+  filter:
+    drop-shadow(0 0 6px color-mix(in srgb, var(--color-brand) 82%, transparent))
+    drop-shadow(0 0 15px color-mix(in srgb, var(--color-brand) 45%, transparent));
+  animation: composer-voice-orbit 2.4s linear infinite;
   pointer-events: none;
 }
 .composer-voice [aria-label='语音输入'] {
@@ -1541,25 +1553,11 @@ a:focus:not(:focus-visible),
 }
 
 @keyframes composer-voice-orbit {
-  to {
-    --composer-voice-angle: 360deg;
+  0% {
+    --composer-voice-angle: 0deg;
   }
-}
-@keyframes composer-voice-aura {
-  0%,
   100% {
-    box-shadow:
-      var(--shadow-card),
-      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 24%, transparent),
-      0 0 22px -7px color-mix(in srgb, var(--color-brand) 36%, transparent),
-      0 0 56px -24px color-mix(in srgb, var(--color-brand) 44%, transparent);
-  }
-  50% {
-    box-shadow:
-      var(--shadow-card),
-      0 0 0 0.5px color-mix(in srgb, var(--color-brand) 38%, transparent),
-      0 0 30px -7px color-mix(in srgb, var(--color-brand) 52%, transparent),
-      0 0 76px -24px color-mix(in srgb, var(--color-brand) 60%, transparent);
+    --composer-voice-angle: 360deg;
   }
 }
 @keyframes composer-voice-mic {
@@ -1574,18 +1572,18 @@ a:focus:not(:focus-visible),
 
 /* 系统要求减少动效时保留一圈静态极光蓝，不转、不呼吸，也不影响可读性。 */
 @media (prefers-reduced-motion: reduce) {
-  .composer-voice,
-  .composer-voice::before,
+  .wb-canvas .wb-composer.composer-voice,
+  .wb-canvas .wb-composer.composer-voice::after,
   .composer-voice [aria-label='语音输入'] {
     animation: none;
   }
-  .composer-voice {
+  .wb-canvas .wb-composer.composer-voice {
     box-shadow:
       var(--shadow-card),
       0 0 0 0.5px color-mix(in srgb, var(--color-brand) 28%, transparent),
       0 0 24px -8px color-mix(in srgb, var(--color-brand) 36%, transparent);
   }
-  .composer-voice::before {
+  .wb-canvas .wb-composer.composer-voice::after {
     background-image: none;
   }
 }
@@ -1649,6 +1647,23 @@ a:focus:not(:focus-visible),
   }
 }
 .doc-paper--full.doc-paper--table {
+  max-width: 100%;
+}
+
+/* 右栏内嵌预览（第六十轮）：纸铺满展开后的右栏宽度，不再套 720px 的弹窗阅读宽度；
+   留白按 560 逻辑宽的面板重新收敛，表格仍保持横向滚动。 */
+.doc-paper--inline {
+  width: 100%;
+  max-width: 100%;
+  padding: 24px 24px 30px;
+  border-radius: 14px;
+}
+@media (min-width: 640px) {
+  .doc-paper--inline {
+    padding: 26px 28px 34px;
+  }
+}
+.doc-paper--inline.doc-paper--table {
   max-width: 100%;
 }
 
@@ -2618,7 +2633,37 @@ html.dark {
   background: var(--oa-wb-panel-bg);
   border-color: var(--oa-wb-panel-border);
   box-shadow: var(--oa-wb-panel-shadow);
-  backdrop-filter: blur(24px) saturate(140%);
+  /* R62：显式关掉 .oa-panel 继承下来的 backdrop-filter(blur 22px)。
+     上一次只删掉了本规则里的 backdrop-filter，但 .oa-panel 的模糊仍然生效；
+     毛玻璃几乎看不出差别，但整页 scale 下右栏抽拉时每帧重采样极贵，必须置 none。 */
+  backdrop-filter: none;
+}
+/* R67：右栏宽度用纯 CSS transition 补间（与 preview-width.ts 的 PREVIEW_SLIDE_MS /
+   PREVIEW_SLIDE_EASING 保持一致），主对话 flex-1 在同一帧布局里同步伸缩。
+   不再在抽拉期间关闭左栏毛玻璃/去掉面板阴影/临时提层——那些做法会让画面在动画起止
+   突然变糊或变平，看起来像闪屏；现在动画前后外观完全一致。 */
+.wb-canvas aside.wb-panel.wb-panel-resizable {
+  transition: width 320ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+/* 常驻合成层提示（只给主对话与右栏外框，不给内部内容层）：
+   主对话与右栏各自作为独立合成层，右栏宽度变化时只重绘/重合成这两块，
+   不再牵连左栏毛玻璃与背景；内部内容保持正常绘制，随宽度逐帧重排时文字始终清晰，
+   不会被旧宽度的合成纹理拉糊或裁切。 */
+.wb-canvas main.wb-panel,
+.wb-canvas aside.wb-panel {
+  will-change: transform;
+}
+/* R71：切换三档比例时不再把 .wb-right-inner 冻结成固定宽度——冻结宽度大于外框时，
+   overflow-hidden 会把标题与正文左侧裁掉，动画结束重排后才重新露出。
+   现在内部容器始终 100% 跟随外框宽度，文字全程可见、逐帧自然重排，不做隐藏/淡出。 */
+/* 关闭预览的收缩期间预览仍留在原位，但不接受指针，避免中途误点宽度档位。 */
+.wb-canvas aside.wb-panel [data-closing='true'] {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-canvas aside.wb-panel.wb-panel-resizable {
+    transition: none;
+  }
 }
 .wb-canvas .wb-panel::before {
   content: '';
@@ -3661,6 +3706,18 @@ html.dark .sk-canvas {
   }
 }
 
+/* R79 过程行逐条淡入：执行明细 / 思路行同一批挂载时，按 animation-delay 错开 140–170ms，
+   避免「啪」一下全铺开（2026-12-18 用户反馈）。内容始终在 DOM 里，只是各自晚一点出现，
+   所以不影响测试与读屏；关闭动效偏好时直接不播。 */
+.trace-row-in {
+  animation: task-step-in 0.26s cubic-bezier(0.22, 0.8, 0.36, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-row-in {
+    animation: none;
+  }
+}
+
 /* =====================================================================
    R56 统一收口
    1）去掉全局「顶沿渐变白边」：面板/卡片统一只用 1px 正常边框
@@ -3872,4 +3929,35 @@ html.dark .st-canvas .oa-topbar-actions button.bg-brand-solid {
 }
 .st-canvas main section button[role='switch'][aria-checked='true'] > span {
   transform: translateX(22px);
+}
+
+/* 预览底部下载按钮：清新薄荷绿，替代原品牌蓝主按钮 */
+.oa-download-fresh.oa-download-fresh {
+  background-image: linear-gradient(135deg, #f0fdf8 0%, #d8f7ed 55%, #c8f3e6 100%);
+  border-color: #a7e6d5;
+  color: #0a6b5a;
+  box-shadow: 0 1px 2px rgba(15, 118, 96, 0.08);
+}
+.oa-download-fresh.oa-download-fresh:hover,
+.oa-download-fresh.oa-download-fresh:active {
+  background-image: linear-gradient(135deg, #e4fbf3 0%, #c8f2e5 55%, #b8eedf 100%);
+  border-color: #82dcc7;
+  color: #075a4b;
+}
+.oa-download-fresh.oa-download-fresh svg {
+  color: #0d9a80;
+}
+html.dark .oa-download-fresh.oa-download-fresh {
+  background-image: linear-gradient(135deg, #123b35 0%, #0f4a40 100%);
+  border-color: #2c7568;
+  color: #d6fff4;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+html.dark .oa-download-fresh.oa-download-fresh:hover,
+html.dark .oa-download-fresh.oa-download-fresh:active {
+  background-image: linear-gradient(135deg, #17473f 0%, #13594c 100%);
+  border-color: #3f9a88;
+}
+html.dark .oa-download-fresh.oa-download-fresh svg {
+  color: #7cf0d8;
 }

@@ -1657,7 +1657,7 @@ describe('产物元数据与审计', () => {
     expect(result.current.state.notice).toBeNull();
   });
 
-  it('通知 5 秒后自动消失', async () => {
+  it('通知 2 秒后自动消失', async () => {
     vi.useFakeTimers();
     try {
       const { result } = renderHook(() => useWorkbench());
@@ -1667,7 +1667,7 @@ describe('产物元数据与审计', () => {
       expect(result.current.state.notice).not.toBeNull();
 
       act(() => {
-        vi.advanceTimersByTime(5000);
+        vi.advanceTimersByTime(2000);
       });
       expect(result.current.state.notice).toBeNull();
     } finally {

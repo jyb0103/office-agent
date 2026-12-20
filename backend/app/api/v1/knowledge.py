@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
@@ -262,7 +263,8 @@ async def search(
     lang: str = "",
     template: str = "",
 ) -> dict[str, Any]:
-    return knowledge_store().search(
+    return await asyncio.to_thread(
+        knowledge_store().search,
         q,
         top_k,
         source=source,
@@ -277,28 +279,28 @@ async def search(
 
 @router.get("/stats", response_model=KnowledgeStatsOut, summary="知识库语料规模")
 async def stats() -> dict[str, Any]:
-    return knowledge_store().stats()
+    return await asyncio.to_thread(knowledge_store().stats)
 
 
 @router.get("/cnki-profile", summary="知网学位论文风格画像")
 async def cnki_profile() -> dict[str, Any]:
     """论文格式/翻译/修改共用的规则画像；只读，更新走 backend/scripts/update_cnki_corpus.py。"""
-    return profile_summary()
+    return await asyncio.to_thread(profile_summary)
 
 
 @router.get("/collections", response_model=list[KnowledgeCollectionOut], summary="知识域清单")
 async def collections() -> list[dict[str, Any]]:
-    return knowledge_store().collections()
+    return await asyncio.to_thread(knowledge_store().collections)
 
 
 @router.get("/documents", response_model=list[KnowledgeDocumentOut], summary="知识库文档清单")
 async def documents(collection: str = "") -> list[dict[str, Any]]:
-    return knowledge_store().documents(collection)
+    return await asyncio.to_thread(knowledge_store().documents, collection)
 
 
 @router.get("/outline", response_model=KnowledgeOutlineOut, summary="知识库目录")
 async def outline(source: str = "", collection: str = "") -> dict[str, Any]:
-    return knowledge_store().outline(source, collection=collection)
+    return await asyncio.to_thread(knowledge_store().outline, source, collection=collection)
 
 
 @router.get("/open/{chunk_id}", response_model=KnowledgeOpenOut, summary="按片段定位打开原文")
@@ -306,7 +308,7 @@ async def open_chunk(
     chunk_id: str,
     max_chars: int = Query(2000, ge=1, le=8000),
 ) -> dict[str, Any]:
-    result = knowledge_store().open(chunk_id, max_chars)
+    result = await asyncio.to_thread(knowledge_store().open, chunk_id, max_chars)
     if result is None:
         raise HTTPException(status_code=404, detail="知识库里没有这个片段")
     return result
@@ -322,7 +324,8 @@ async def find(
     lang: str = "",
     template: str = "",
 ) -> dict[str, Any]:
-    return knowledge_store().find(
+    return await asyncio.to_thread(
+        knowledge_store().find,
         pattern,
         source=source,
         limit=limit,
@@ -347,7 +350,7 @@ async def retrieve(payload: KnowledgeRetrieveIn) -> dict[str, Any]:
         top_k=payload.top_k,
         reason=payload.purpose or "页面检索",
     )
-    brief = build_brief(knowledge_store(), plan)
+    brief = await asyncio.to_thread(build_brief, knowledge_store(), plan)
     return brief.to_dict()
 
 
@@ -355,7 +358,8 @@ async def retrieve(payload: KnowledgeRetrieveIn) -> dict[str, Any]:
 async def cite_verify(payload: KnowledgeCiteVerifyIn) -> dict[str, Any]:
     from ...agents.knowledge_planner import verify_citations
 
-    return verify_citations(
+    return await asyncio.to_thread(
+        verify_citations,
         knowledge_store(),
         [item.model_dump() for item in payload.citations],
     )
@@ -375,4 +379,4 @@ async def review(payload: KnowledgeReviewBatchIn) -> dict[str, Any]:
     from ...services.knowledge_review import review_batch
 
     packs = [item.model_dump() for item in payload.packs]
-    return review_batch(packs)
+    return await asyncio.to_thread(review_batch, packs)

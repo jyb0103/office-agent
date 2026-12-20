@@ -45,6 +45,16 @@ __all__ = [
 
 
 class DeepSeekProvider(OpenAICompatibleProvider):
+    """DeepSeek：支持顶层 reasoning_effort（low / high / max，medium 映射 high）。"""
+
+    def _reasoning_payload(self, effort: str | None) -> dict[str, str]:
+        normalized = (effort or "").strip().lower()
+        if normalized == "medium":
+            normalized = "high"
+        if normalized in {"low", "high", "max"}:
+            return {"reasoning_effort": normalized}
+        return {}
+
     def __init__(
         self,
         settings: Settings,

@@ -12,7 +12,7 @@ export type ToastTone = 'info' | 'ok' | 'warn' | 'danger';
 
 export interface ToastOptions {
   tone?: ToastTone;
-  /** 自动消失时间（ms），传 0 表示常驻直到手动关闭。默认 3200。 */
+  /** 自动消失时间（ms），传 0 表示常驻直到手动关闭。默认 2000。 */
   duration?: number;
 }
 

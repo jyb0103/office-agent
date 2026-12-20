@@ -6,7 +6,7 @@
  *   features/audit/api.ts、features/settings/api.ts
  * 组件不直接调用本模块（数据请求只在 hooks / feature api 层）。
  */
-import { API_BASE, API_V1_BASE, REQUEST_TIMEOUT_MS } from '../config/runtime';
+import { API_BASE, API_V1_BASE, REQUEST_TIMEOUT_MS, apiAuthHeaders } from '../config/runtime';
 import { emitBackendStatus } from './backend-status';
 import { beginRequest, endRequest } from './net-activity';
 import type { ApiResponse } from '../types/api';
@@ -111,6 +111,7 @@ export async function requestWithBase<T>(
       headers: {
         Accept: 'application/json',
         ...(options.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
+        ...apiAuthHeaders(),
         ...options.headers,
       },
       body: options.body,

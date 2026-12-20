@@ -48,7 +48,7 @@ router = APIRouter(tags=["threads"])
         }
     },
 )
-async def create_thread(
+def create_thread(
     request: Request, container: ContainerDep, body: ThreadCreateIn | None = None
 ) -> dict[str, Any]:
     thread = container.threads.create(body.title if body else None)
@@ -69,7 +69,7 @@ async def create_thread(
     response_model=ThreadListOut,
     summary="会话列表（搜索 + 分页；all=true 时一次返回全量，置顶优先）",
 )
-async def list_threads(
+def list_threads(
     request: Request,
     container: ContainerDep,
     q: str | None = Query(default=None, description="按标题或 ID 搜索"),
@@ -91,7 +91,7 @@ async def list_threads(
 
 
 @router.get("/threads/{thread_id}", response_model=ThreadDetailEnvelope, summary="会话详情")
-async def get_thread(thread_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
+def get_thread(thread_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
     detail = container.threads.detail(thread_id)
     # 思考不写进 messages：它从 run_events 里还原，刷新后仍在原处
     detail["thinking"] = container.runs.thinking_by_thread(thread_id)
@@ -105,7 +105,7 @@ async def get_thread(thread_id: str, request: Request, container: ContainerDep) 
     response_model=ThreadCreateOut,
     summary="重命名 / 置顶",
 )
-async def update_thread(
+def update_thread(
     thread_id: str,
     body: ThreadUpdateIn,
     request: Request,
@@ -130,7 +130,7 @@ async def update_thread(
     status_code=status.HTTP_204_NO_CONTENT,
     summary="软删会话（列表不再返回）",
 )
-async def delete_thread(thread_id: str, container: ContainerDep) -> None:
+def delete_thread(thread_id: str, container: ContainerDep) -> None:
     container.threads.soft_delete(thread_id)
 
 
@@ -139,7 +139,7 @@ async def delete_thread(thread_id: str, container: ContainerDep) -> None:
     response_model=ThreadReorderOut,
     summary="重排会话顺序（左栏拖动排序）",
 )
-async def reorder_threads(
+def reorder_threads(
     body: ThreadReorderIn,
     request: Request,
     container: ContainerDep,
@@ -162,7 +162,7 @@ async def reorder_threads(
         },
     },
 )
-async def bulk_delete_threads(
+def bulk_delete_threads(
     body: ThreadBulkDeleteIn,
     request: Request,
     container: ContainerDep,

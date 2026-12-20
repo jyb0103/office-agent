@@ -17,6 +17,7 @@ from . import (
     feedback,
     files,
     health,
+    i18n,
     knowledge,
     models,
     projects,
@@ -34,6 +35,7 @@ from . import (
 
 api_router = APIRouter()
 api_router.include_router(health.router)
+api_router.include_router(i18n.router)
 api_router.include_router(auth.router)
 api_router.include_router(threads.router)
 api_router.include_router(files.router)

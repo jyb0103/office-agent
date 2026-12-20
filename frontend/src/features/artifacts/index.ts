@@ -4,6 +4,18 @@ export { ArtifactCard } from './ArtifactCard';
 export { artifactTypeStyle, stripExtension } from './type-style';
 export { ArtifactActions } from './components/ArtifactActions';
 export { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
+export { ArtifactInlinePreview } from './components/ArtifactInlinePreview';
+export {
+  PREVIEW_WIDTH_OPTIONS,
+  PREVIEW_WIDTH_STORAGE_KEY,
+  DEFAULT_PREVIEW_WIDTH,
+  PREVIEW_REST_WIDTH,
+  PREVIEW_SLIDE_MS,
+  PREVIEW_SLIDE_EASING,
+  readPreviewWidth,
+  writePreviewWidth,
+} from './preview-width';
+export type { PreviewPanelWidth } from './preview-width';
 export {
   artifactsApi,
   ACCEPTED_UPLOAD_EXTENSIONS,

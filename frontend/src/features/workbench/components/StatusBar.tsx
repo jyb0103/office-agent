@@ -12,7 +12,6 @@ import {
   IconX,
 } from '../../../shared/ui/Icons';
 import { Badge, Button, IconButton } from '../../../shared/ui/primitives';
-import { LanguageToggle } from '../../../shared/i18n';
 import type { RunErrorInfo, RunMode } from '../../../shared/types/events';
 import type { ConnectionState, HealthState, Notice } from '../state/workbench';
 
@@ -146,8 +145,6 @@ export function StatusBar({
         ) : null}
 
         <div className="ml-auto flex items-center gap-1">
-          {/* 中英切换：与主题、右栏开关同排，三个入口（展示页 / 登录页 / 工作台）共用一份语言偏好 */}
-          <LanguageToggle className="mr-1" />
           {/* 主题：只留一枚太阳/月亮图标，跟右栏开关同排。
               不上文字标签——标题行是「静默」的一行，图标一眼够用。 */}
           <IconButton label={themeLabel} onClick={toggleTheme} className="wb-topbar-btn">

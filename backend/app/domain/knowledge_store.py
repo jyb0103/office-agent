@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -110,6 +111,9 @@ class KnowledgeStore:
         self._documents: dict[str, Document] = {}
         self._index: Index | None = None
         self._filtered_indexes: dict[tuple[str, str, str, str, str, str, str], Index] = {}
+        # 接口层会把检索/审查放进线程池执行（见 api/v1/knowledge.py），
+        # 懒加载与过滤索引缓存需要在并发线程下串行化。
+        self._lock = threading.RLock()
 
     def _stamp_of(self) -> tuple[int, int]:
         try:
@@ -119,6 +123,10 @@ class KnowledgeStore:
         return (stat.st_mtime_ns, stat.st_size)
 
     def _load(self) -> None:
+        with self._lock:
+            self._load_unlocked()
+
+    def _load_unlocked(self) -> None:
         stamp = self._stamp_of()
         if self._index is not None and self._stamp == stamp:
             return
@@ -286,26 +294,27 @@ class KnowledgeStore:
             lang.strip().lower(),
             template.strip(),
         )
-        if not any(key):
-            return self._index or Index([])
-        index = self._filtered_indexes.get(key)
-        if index is None:
-            index = Index(
-                [
-                    passage.to_block()
-                    for passage in self._filtered(
-                        source,
-                        kind,
-                        tag,
-                        collection,
-                        doc_type,
-                        lang,
-                        template,
-                    )
-                ]
-            )
-            self._filtered_indexes[key] = index
-        return index
+        with self._lock:
+            if not any(key):
+                return self._index or Index([])
+            index = self._filtered_indexes.get(key)
+            if index is None:
+                index = Index(
+                    [
+                        passage.to_block()
+                        for passage in self._filtered(
+                            source,
+                            kind,
+                            tag,
+                            collection,
+                            doc_type,
+                            lang,
+                            template,
+                        )
+                    ]
+                )
+                self._filtered_indexes[key] = index
+            return index
 
     def _hit(self, passage: Passage, score: float) -> dict[str, Any]:
         section = f"§{passage.section}" if passage.section else f"第 {passage.chunk_index + 1} 块"

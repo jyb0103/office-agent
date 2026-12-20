@@ -8,6 +8,8 @@
 - `mcp.call` 默认按高危处理：外部工具能做什么，本系统无法预先保证。只有
   调用方显式声明 `read_only=True` 时才按只读放行——这个声明也写进结果，
   出了事能追到是哪一次调用。
+- 服务器支持 stdio 与 Streamable HTTP；`mcp.resources` / `mcp.read_resource`
+  只读读取服务器暴露的资源（文档、数据），不启动外部写操作。
 """
 
 from __future__ import annotations
@@ -29,7 +31,7 @@ def _call_effect(args: dict[str, Any]) -> str:
 
 @tool(
     "mcp.servers",
-    "列出已配置的 MCP 服务器（名称、命令、超时）。只看配置，不启动进程",
+    "列出已配置的 MCP 服务器（名称、传输方式 stdio/http、命令或地址、超时）。只看配置，不启动进程",
     risk="low",
 )
 def mcp_servers(ctx: ToolContext) -> dict[str, Any]:
@@ -77,6 +79,102 @@ def mcp_tools(ctx: ToolContext, server: str) -> dict[str, Any]:
         "total": len(summary),
         "tools": summary,
         "_summary": f"{config.name} 提供 {len(summary)} 个工具",
+    }
+
+
+@tool(
+    "mcp.resources",
+    "列出 MCP 服务器暴露的资源（resources 与 resourceTemplates：uri、名称、说明、MIME）。"
+    "想读取服务器自带文档/数据时先用它查 uri，再用 mcp.read_resource 读取；只读",
+    risk="low",
+)
+def mcp_resources(ctx: ToolContext, server: str) -> dict[str, Any]:
+    configs = _configs(ctx)
+    config = configs.get(str(server or "").strip().lower())
+    if config is None:
+        return {
+            "ok": False,
+            "error": f"没有这个 MCP 服务器：{server}",
+            "available": sorted(configs),
+        }
+    try:
+        with McpClient(config) as client:
+            data = client.list_resources()
+    except McpError as exc:
+        return {"ok": False, "error": str(exc), "server": config.name}
+    resources = [
+        {
+            "uri": str(item.get("uri") or ""),
+            "name": str(item.get("name") or "")[:120],
+            "description": str(item.get("description") or "")[:200],
+            "mimeType": str(item.get("mimeType") or ""),
+        }
+        for item in data.get("resources") or []
+        if isinstance(item, dict) and item.get("uri")
+    ]
+    templates = [
+        {
+            "uriTemplate": str(item.get("uriTemplate") or ""),
+            "name": str(item.get("name") or "")[:120],
+            "description": str(item.get("description") or "")[:200],
+            "mimeType": str(item.get("mimeType") or ""),
+        }
+        for item in data.get("resourceTemplates") or []
+        if isinstance(item, dict) and item.get("uriTemplate")
+    ]
+    return {
+        "ok": True,
+        "server": config.name,
+        "total": len(resources),
+        "resources": resources[:80],
+        "resource_templates": templates[:40],
+        "_summary": f"{config.name} 提供 {len(resources)} 个资源、{len(templates)} 个资源模板",
+    }
+
+
+@tool(
+    "mcp.read_resource",
+    "读取 MCP 服务器的一个资源（参数 uri 来自 mcp.resources）；只读，"
+    "文本内容最多返回前 6000 字，二进制资源只回报类型与大小",
+    risk="low",
+)
+def mcp_read_resource(ctx: ToolContext, server: str, uri: str) -> dict[str, Any]:
+    configs = _configs(ctx)
+    config = configs.get(str(server or "").strip().lower())
+    if config is None:
+        return {
+            "ok": False,
+            "error": f"没有这个 MCP 服务器：{server}",
+            "available": sorted(configs),
+        }
+    target = str(uri or "").strip()
+    if not target:
+        return {"ok": False, "error": "缺少 uri"}
+    try:
+        with McpClient(config) as client:
+            result = client.read_resource(target)
+    except McpError as exc:
+        return {"ok": False, "error": str(exc), "server": config.name, "uri": target}
+    contents = result.get("contents") if isinstance(result, dict) else None
+    texts: list[str] = []
+    items: list[dict[str, Any]] = []
+    for entry in contents if isinstance(contents, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        mime = str(entry.get("mimeType") or entry.get("mime_type") or "")
+        if entry.get("text") is not None:
+            text = str(entry.get("text") or "")
+            texts.append(text)
+            items.append({"uri": str(entry.get("uri") or target), "mimeType": mime, "chars": len(text)})
+        elif entry.get("blob") is not None:
+            items.append({"uri": str(entry.get("uri") or target), "mimeType": mime, "blob_base64_chars": len(str(entry.get("blob") or ""))})
+    return {
+        "ok": True,
+        "server": config.name,
+        "uri": target,
+        "items": items,
+        "text": "\n\n".join(texts)[:6000],
+        "_summary": f"已读取 {config.name} 的资源 {target}（{len(texts)} 段文本）",
     }
 
 

@@ -54,16 +54,32 @@ async def dictation(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="本机听写不可用：faster-whisper 没装好。装好后重启后端，或先用浏览器识别",
         )
-    data = await file.read()
+    def _too_large(size: int | None = None) -> HTTPException:
+        actual = f"{size / 1024 / 1024:.1f} MB，" if size is not None else ""
+        return HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"这段录音 {actual}超过 25MB；单段上限 5 分钟，分几段录",
+        )
+
+    # 先看声明大小，再按上限分块读；避免误传大文件时一次性整包读进内存。
+    declared = getattr(file, "size", None)
+    if isinstance(declared, int) and declared > MAX_DICTATION_BYTES:
+        raise _too_large(declared)
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_DICTATION_BYTES:
+            raise _too_large(total)
+        chunks.append(chunk)
+    data = b"".join(chunks)
     if not data:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="没有收到录音内容，重录一次",
-        )
-    if len(data) > MAX_DICTATION_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"这段录音 {len(data) / 1024 / 1024:.1f} MB，超过 25MB；单段上限 5 分钟，分几段录",
         )
     try:
         # 转写是纯 CPU/GPU 阻塞活，放线程里跑，别把事件循环（SSE）一起卡住

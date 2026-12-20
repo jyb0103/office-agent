@@ -20,6 +20,7 @@ import subprocess
 import sys
 from typing import Any
 
+from ...core.subprocess_utils import run_with_tree_kill
 from ..spec import ToolContext, tool
 
 TIMEOUT_SECONDS = 25
@@ -327,7 +328,7 @@ def analyze_material(ctx: ToolContext, files: list[str] | None = None) -> dict[s
         for upload in uploads
     ]
     try:
-        completed = subprocess.run(  # noqa: S603 - 固定脚本、只读、环境变量白名单
+        completed = run_with_tree_kill(  # noqa: S603 - 固定脚本、只读、环境变量白名单
             [sys.executable, "-c", _SCRIPT],
             cwd=os.path.dirname(os.path.abspath(__file__)),
             env=_child_env(inputs),

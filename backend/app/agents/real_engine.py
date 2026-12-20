@@ -279,6 +279,7 @@ _REASONING_HIGH_VALUE_TOOLS = {
     "doc.format_thesis",
     "file.write",
     "file.delete",
+    "media.create_video",
     "media.render_video",
     "code.run_python",
 }
@@ -312,6 +313,7 @@ TOOL_VERB = {
     "doc.analyze_material": "过一遍素材结构",
     "doc.generate_report": "生成文件",
     "doc.format_thesis": "排版论文",
+    "media.create_video": "模板成片",
     "media.render_video": "合成视频",
     "sheet.generate": "生成表格",
     "pdf.inspect": "看 PDF",
@@ -333,6 +335,7 @@ TOOL_VERB_EN = {
     "doc.analyze_material": "review the material",
     "doc.generate_report": "write the document",
     "doc.format_thesis": "format the thesis",
+    "media.create_video": "make the video",
     "media.render_video": "render the video",
     "sheet.generate": "build the sheet",
     "pdf.inspect": "inspect the PDF",
@@ -388,6 +391,7 @@ _MICRO_FALLBACK = {
     "file.search": "先把手头的素材翻一遍。",
     "skill.open": "先看这类活有没有现成做法。",
     "skill.route": "先看这类活有没有现成做法。",
+    "media.create_video": "先定模板与分镜，再把素材配进去。",
     "media.render_video": "先把画面素材看一遍。",
     "pdf.inspect": "先看 PDF 里到底写了什么。",
     "image.inspect": "先把图看清楚再决定。",
@@ -1916,7 +1920,7 @@ class RealEngine:
         tool_ctx = self._tool_context(ctx)
         tool_ctx.knowledge_citations = ctx.knowledge_citations
         router = self.router
-        router.begin_run()
+        router.begin_run(reasoning_effort=ctx.reasoning_effort)
 
         def event(name: str, **data: Any) -> dict[str, Any]:
             if name == PLAN_UPDATED and not data.get("task_title"):
@@ -1951,6 +1955,7 @@ class RealEngine:
                 provider=provider,
                 started_at=now_iso(),
                 degraded=ctx.degraded,
+                reasoning_effort=ctx.reasoning_effort,
             ),
         )
 
@@ -2356,6 +2361,16 @@ class RealEngine:
                 ctx, event, final_text, self._message_id(ctx, "final")
             ):
                 yield engine_event
+        elif self._stop_reason in ("token_budget", "max_steps", "no_progress"):
+            # 模型自己说过话，但这一轮是撞着上限 / 空转停的：它那句「做好了」未必成立。
+            # 2026-12-18 的真实事故：预算耗尽后模型已经放过话，引擎因为「说过话」就不再补
+            # 任何说明，用户拿着半成品当真。说过话也要补一句为什么停。
+            note = self._closing_note()
+            if note:
+                async for engine_event in self._stream_text(
+                    ctx, event, note, self._message_id(ctx, "final")
+                ):
+                    yield engine_event
 
         async for depth_event in self._settle_batched_reasoning(
             ctx, event, fallback_batch_task
@@ -2771,8 +2786,9 @@ class RealEngine:
             if self.tools.get("mcp.call") and self.router.settings.mcp_server_configs:
                 parts.append(
                     "# 外部工具（MCP）\n"
-                    "已配置 MCP 服务器。需要访问本机文件系统/数据库/内部服务时，"
+                    "已配置 MCP 服务器（支持本地 stdio 与远程 Streamable HTTP）。需要访问外部工具时，"
                     "先 `mcp.servers` 看清单、`mcp.tools` 看参数，再 `mcp.call`；"
+                    "服务器自带文档/数据可用 `mcp.resources` + `mcp.read_resource` 读取；"
                     "只读查询传 `read_only=true`。"
                 )
         except Exception as exc:  # 配置读坏了不该阻断本轮对话
@@ -2780,6 +2796,14 @@ class RealEngine:
         if auth_note:
             # 放最后一个：它每轮都变，也最需要压住「顺手做一版」的惯性。
             parts.append(auth_note)
+        if getattr(ctx, "response_language", "zh") == "en":
+            # 英文界面硬约束：无论用户消息用中文还是英文，面向用户的自然语言回答必须是英文。
+            parts.append(
+                "# 回复语言（最高优先级）\n"
+                "当前界面语言为英文。无论用户用中文还是英文提问，你面向用户的所有自然语言输出——"
+                "正文回答、进度说明、计划、提问、交付说明与总结——都必须使用英文。"
+                "只有当用户明确要求翻译成其他语言或生成其他语言的内容时，才可使用对应语言。"
+            )
         return "\n\n".join(parts)
 
     def _initial_messages(
@@ -2857,12 +2881,12 @@ class RealEngine:
         }
 
     def _current_plan(self, tool_ctx: ToolContext) -> list[dict[str, Any]]:
-        """当前计划：只认模型自己写的那份。
+        """当前计划快照：返回逐项拷贝，避免收尾原地改状态时污染历史事件。
 
-        内核不再有兜底步骤表。以前不管问什么，面板里都是那三四行，
-        用户看到的是模板在演，而不是这个人打算怎么干。
+        模型自己用 todo.write 排过计划时它就是唯一来源；否则由内核按已发生的
+        真实工具动作逐步整理一份兜底计划（见 `_kernel_plan_todos`）。
         """
-        return list(tool_ctx.todos)
+        return [dict(todo) for todo in tool_ctx.todos]
 
     def _mark_plan_done(self, tool_ctx: ToolContext) -> None:
         """收尾：只安顿「正在做的那一步」，不替模型把没做的步骤打勾。
@@ -3465,8 +3489,8 @@ class RealEngine:
         elif spec.name == "file.search" and ok and raw_result is not None:
             observation = self._passage_observation(observation, raw_result)
         messages.append(self._tool_message(call_id, observation))
-        # 计划面板只在模型自己写过步骤时存在，且只有它自己更新状态时才重发——
-        # 不再由内核按「调了哪个工具」猜进度（读一次文件就勾掉一步，那不是真进度）。
+        # 模型自己用 todo.write 排了计划时，以模型计划为准；没排过时由内核按已发生的
+        # 真实工具动作逐条补进度（每做成一步发一版快照），界面看到的是逐步推进。
         if spec.name == "todo.write" and tool_ctx.todos:
             self._use_model_plan = True
             # 模型自己排的计划优先：内核那份兜底直接作废，别让两套步骤打架。
@@ -3475,13 +3499,15 @@ class RealEngine:
                 PLAN_UPDATED,
                 event(
                     PLAN_UPDATED,
+                    # _current_plan 已逐项拷贝：收尾 _mark_plan_done 原地改 todo 字典时，
+                    # 已入队的旧事件不会跟着变成最终完成态。
                     todos=self._current_plan(tool_ctx),
                     # 阶段短句由「正在做什么」决定：模型刚写完计划时还没有具体动作，
                     # 所以这里只带计划本身；阶段由后续 tool 事件在前端补出。
                 ),
             )
         elif not self._use_model_plan and not self._had_rejection:
-            # 模型没排计划、但这轮已经真做了两件以上的事：按已发生的动作补一份，
+            # 模型没排计划：按已发生的真实动作整理一份，每完成一步发一版，
             # 标 source=kernel，界面上明写「按已发生动作整理」，不冒充事前计划。
             todos = self._kernel_plan_todos()
             if todos:
@@ -4429,13 +4455,20 @@ class RealEngine:
         补的这句来自 `_closing_note()`，只讲结果和下一步，不出现步数 / 预算 / token
         之类的自家计量——那些只进日志（见 `run_step_cap` / `run_token_budget`）。
         """
+        note = self._closing_note()
+        said = (last_text or "").strip()
+        truncated = self._stop_reason in ("token_budget", "max_steps", "no_progress")
         if tool_ctx.artifact_ids:
             artifact = tool_ctx.artifacts.get(tool_ctx.artifact_ids[-1])
             name = f"《{artifact.filename}》" if artifact else "文件"
+            if truncated:
+                # 撞着上限 / 空转停的：手上这点产物是半成品，不能说「做好了」。
+                # 2026-12-18 的真实事故：预算耗尽时最后登记的产物是一张调试抽帧，
+                # 引擎却照着「有产物」回了「做好了，《_probe_c_2s_frame.png》已经放进产物仓库」。
+                head = f"这一轮没做完就停了，目前只出了 {name}，剩下的部分没完成。"
+                return f"{head}\n\n{note}" if note else head
             return f"做好了，{name}已经放进产物仓库。"
 
-        said = (last_text or "").strip()
-        note = self._closing_note()
         if said and note:
             return f"{said}\n\n{note}"
         if said:

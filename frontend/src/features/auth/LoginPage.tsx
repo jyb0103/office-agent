@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { errorMessage } from '../../shared/lib/api';
 import { validatePasswordLocal, validateUsernameLocal } from './api';
 import { useAuth } from './AuthContext';
-import { LanguageToggle } from '../../shared/i18n';
 import './login.css';
 
 type Mode = 'login' | 'setup' | 'reset';
@@ -171,7 +170,6 @@ export function LoginPage() {
             <span>Office Agent</span>
           </a>
           <div className="oa-login-top-actions">
-            <LanguageToggle className="oa-login-lang" />
             <a className="oa-login-back" href="/welcome">
               <i aria-hidden="true">←</i> 返回展示页
             </a>

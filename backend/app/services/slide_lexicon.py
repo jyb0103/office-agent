@@ -27,9 +27,16 @@ __all__ = [
     "SLIDE_TYPES",
     "THEMES",
     "THEME_NAMES",
+    "DESIGN_FAMILIES",
+    "FAMILY_NAMES",
+    "THEME_FAMILY",
     "layout_spec",
     "resolve_layout",
     "resolve_theme",
+    "resolve_family",
+    "explain_family",
+    "infer_theme",
+    "explain_theme",
     "slide_size",
 ]
 
@@ -97,6 +104,12 @@ SLIDE_LAYOUTS: dict[str, dict[str, object]] = {
     "image": {"bullets": 4, "align": "left", "hero": False},
     # 图表页：第一列是分类，其余数值列做原生柱/折线/饼图
     "chart": {"bullets": 3, "align": "left", "hero": False},
+    # 时间线：3–5 个阶段/里程碑，每个一条短说明；适合发展历程、实施计划
+    "timeline": {"bullets": 5, "align": "left", "hero": False},
+    # 矩阵：2×2 四象限（SWOT/优先级/用户分层），每格 2–4 条短句
+    "matrix": {"bullets": 4, "align": "left", "hero": False},
+    # 图集：2–6 张图并排展示，每张一句图注；适合案例集、产品多角度、活动回顾
+    "gallery": {"bullets": 6, "align": "left", "hero": False},
 }
 
 #: 版式的口语写法。模型和用户会写「封面页」「目录页」「分节页」「对比页」。
@@ -197,6 +210,32 @@ SLIDE_TYPES: dict[str, str] = {
     "柱状图": "chart",
     "折线图": "chart",
     "饼图": "chart",
+    "timeline": "timeline",
+    "process": "timeline",
+    "roadmap": "timeline",
+    "steps": "timeline",
+    "时间线": "timeline",
+    "时间轴": "timeline",
+    "发展历程": "timeline",
+    "里程碑": "timeline",
+    "路线图": "timeline",
+    "实施计划": "timeline",
+    "推进计划": "timeline",
+    "流程": "timeline",
+    "matrix": "matrix",
+    "quadrant": "matrix",
+    "quadrants": "matrix",
+    "swot": "matrix",
+    "四象限": "matrix",
+    "矩阵": "matrix",
+    "象限": "matrix",
+    "态势分析": "matrix",
+    "gallery": "gallery",
+    "多图": "gallery",
+    "图集": "gallery",
+    "图片墙": "gallery",
+    "画廊": "gallery",
+    "案例集": "gallery",
 }
 
 
@@ -325,6 +364,24 @@ THEMES: dict[str, dict[str, str]] = {
         "surface": "FFFFFF", "tint": "F9ECE3", "accent2": "C0913C", "muted": "7C655B",
         "line": "EBD9CD", "grad_start": "7A1512", "grad_end": "D0452E", "grad_ang": "2700000", "dark": "0",
     },
+    # 国风：宣纸米白 + 朱砂 + 松绿，传统/古风/新中式题材，避免硬落商务蓝
+    "国风": {
+        "bg": "F7F1E6", "title": "2B2118", "body": "4A3A2C", "accent": "9E2F24",
+        "surface": "FFFBF2", "tint": "F1E5D0", "accent2": "2F5D50", "muted": "7A6A58",
+        "line": "E2D4BE", "grad_start": "3D2B1F", "grad_end": "8C3A2B", "grad_ang": "2700000", "dark": "0",
+    },
+    # 像素：8-bit 复古游戏盘，深底高饱和撞色，像素/街机/独立游戏题材
+    "像素": {
+        "bg": "10131C", "title": "F8F8F2", "body": "D8E0F0", "accent": "FFD43B",
+        "surface": "1B2233", "tint": "232D45", "accent2": "4DD4FF", "muted": "9AA6C0",
+        "line": "36415E", "grad_start": "1B2A6B", "grad_end": "7A3FC4", "grad_ang": "2700000", "dark": "1",
+    },
+    # 霓虹：近黑底 + 品红/青色霓虹，赛博朋克/电音/潮酷发布
+    "霓虹": {
+        "bg": "090A12", "title": "F8F5FF", "body": "D9D4EE", "accent": "FF3CAC",
+        "surface": "161428", "tint": "211B3D", "accent2": "2DE2E6", "muted": "A39CC4",
+        "line": "36305A", "grad_start": "140B2E", "grad_end": "C81E8C", "grad_ang": "2700000", "dark": "1",
+    },
 }
 
 #: 主题的口语写法。
@@ -381,6 +438,27 @@ _THEME_ALIASES: dict[str, str] = {
     "黑金": "暗夜",
     "crimson": "赤金",
     "gold": "赤金",
+    "国风": "国风",
+    "中国风": "国风",
+    "古风": "国风",
+    "水墨": "国风",
+    "水墨风": "国风",
+    "新中式": "国风",
+    "宋韵": "国风",
+    "古韵": "国风",
+    "像素": "像素",
+    "像素风": "像素",
+    "8bit": "像素",
+    "8-bit": "像素",
+    "pixel": "像素",
+    "街机": "像素",
+    "霓虹": "霓虹",
+    "霓虹风": "霓虹",
+    "赛博": "霓虹",
+    "赛博朋克": "霓虹",
+    "cyberpunk": "霓虹",
+    "neon": "霓虹",
+    "蒸汽波": "霓虹",
 }
 
 
@@ -393,3 +471,367 @@ def resolve_theme(name: str | None) -> dict[str, str]:
 
 #: 配色方案的名字清单，给提示词用。
 THEME_NAMES: tuple[str, ...] = tuple(THEMES)
+
+
+# --------------------------------------------------------------------------- #
+# 五、按提示词推断主题
+# --------------------------------------------------------------------------- #
+#: 明确点名主题色/主题名时优先级最高（用户说「用红色」「要深色科技风」）。
+#: 长词放前面，避免「蓝」先命中「藏蓝」之类的误判。
+_THEME_EXPLICIT_KEYWORDS: tuple[tuple[str, str], ...] = (
+    ("赛博朋克", "霓虹"),
+    ("蒸汽波", "霓虹"),
+    ("新中式", "国风"),
+    ("中国风", "国风"),
+    ("水墨风", "国风"),
+    ("国风", "国风"),
+    ("古风", "国风"),
+    ("水墨", "国风"),
+    ("宋韵", "国风"),
+    ("像素风", "像素"),
+    ("像素", "像素"),
+    ("8-bit", "像素"),
+    ("8bit", "像素"),
+    ("霓虹", "霓虹"),
+    ("赛博", "霓虹"),
+    ("藏蓝", "暖砂"),
+    ("米金", "暖砂"),
+    ("红金", "党政红"),
+    ("黑金", "暗夜"),
+    ("暗夜", "暗夜"),
+    ("赤金", "赤金"),
+    ("党政红", "党政红"),
+    ("商务蓝", "商务蓝"),
+    ("极光", "极光"),
+    ("海盐", "海盐"),
+    ("松林", "松林"),
+    ("暮霞", "暮霞"),
+    ("莓紫", "莓紫"),
+    ("暖砂", "暖砂"),
+    ("极简", "极简"),
+    ("深色", "深色"),
+    ("暗色", "深色"),
+    ("学术", "学术"),
+    ("紫色", "莓紫"),
+    ("紫调", "莓紫"),
+    ("紫色系", "莓紫"),
+    ("深蓝", "暗夜"),
+    ("海军蓝", "暗夜"),
+    ("渐变蓝", "极光"),
+    ("青蓝", "海盐"),
+    ("墨绿", "松林"),
+    ("绿色", "松林"),
+    ("清新", "松林"),
+    ("黑白", "极简"),
+    ("极简风", "极简"),
+    ("简洁", "极简"),
+    ("蓝色", "极光"),
+    ("红色", "党政红"),
+    ("中国红", "党政红"),
+    ("党建红", "党政红"),
+    ("金色", "赤金"),
+    ("暖色", "暖砂"),
+    ("米色", "暖砂"),
+    ("莫兰迪", "暖砂"),
+    ("粉紫", "莓紫"),
+    ("活力", "暮霞"),
+    ("橙红", "暮霞"),
+    # 英文/中英混排提示词
+    ("red", "党政红"),
+    ("crimson", "党政红"),
+    ("navy", "暗夜"),
+    ("dark", "深色"),
+    ("black", "暗夜"),
+    ("monochrome", "极简"),
+    ("minimal", "极简"),
+    ("white", "极简"),
+    ("purple", "莓紫"),
+    ("berry", "莓紫"),
+    ("pink", "莓紫"),
+    ("green", "松林"),
+    ("forest", "松林"),
+    ("ocean", "海盐"),
+    ("blue", "极光"),
+    ("gradient", "极光"),
+    ("gold", "赤金"),
+    ("warm", "暖砂"),
+    ("sand", "暖砂"),
+    ("sunset", "暮霞"),
+)
+
+#: 没明确说配色时，按内容题材推断气质；靠前的先匹配。
+#: 每条是 (题材关键词, 主题名, 推断理由)。
+_THEME_CONTENT_RULES: tuple[tuple[tuple[str, ...], str, str], ...] = (
+    (
+        ("党建", "党课", "党支部", "党委", "团课", "政务", "政府工作", "乡村振兴", "主题教育", "抗战", "党史", "红色教育", "检察", "法院", "纪委", "政协", "人大", "思想教育"),
+        "党政红",
+        "党建/政务题材 → 党政红，庄重、对比强、投影稳",
+    ),
+    (
+        ("年会", "表彰", "颁奖", "动员", "誓师", "庆典", "校庆", "盛典", "答谢", "周年", "团建", "入职", "毕业典礼", "迎新"),
+        "赤金",
+        "庆典/表彰题材 → 赤金，热烈但有秩序",
+    ),
+    (
+        ("答辩", "开题", "文献综述", "毕业论文", "学位论文", "课题", "科研", "学术报告", "研究报告", "论文", "文献汇报", "实验报告", "课程论文", "说课"),
+        "学术",
+        "学术/答辩题材 → 学术灰绿，克制耐读",
+    ),
+    (
+        ("发布会", "产品发布", "新品发布", "技术分享", "架构", "大模型", "人工智能", "芯片", "自动驾驶", "科技", "未来", "赛博", "黑客松", "开发者", "AI", "算法", "黑科技", "软件", "云计算", "大数据"),
+        "深色",
+        "科技/发布题材 → 深色科技，暗底 + 冷色高亮",
+    ),
+    (
+        ("品牌", "营销", "创意", "时尚", "美妆", "设计", "艺术", "文化", "传播", "种草", "社交媒体", "品牌升级", "广告", "文创", "传媒", "影视"),
+        "莓紫",
+        "品牌/创意题材 → 莓紫，有个性但不闹",
+    ),
+    (
+        ("环保", "生态", "碳中和", "医疗", "健康", "校园", "教育", "教学", "农业", "绿色", "公益", "志愿者", "林业", "水利", "教案", "培训", "课程", "课件", "学生", "学校", "高校", "心理健康", "护理", "医院", "康复"),
+        "松林",
+        "生态/健康/教育题材 → 松林，低饱和、耐看",
+    ),
+    (
+        ("产品方案", "技术方案", "解决方案", "系统设计", "平台建设", "工程", "运维", "网络安全", "数字化转型", "信息化", "项目计划", "项目排期", "里程碑", "进度计划", "实施方案", "技术路线", "需求评审", "测试方案", "立项方案"),
+        "海盐",
+        "方案/技术汇报 → 海盐，清透专业",
+    ),
+    (
+        ("互联网", "数据", "数字化", "智能", "云", "增长", "运营", "创新", "大屏", "数据分析", "指标", "转化", "用户研究", "软件产品", "平台运营"),
+        "极光",
+        "数据/互联网题材 → 极光，冷色渐变、现代",
+    ),
+    (
+        ("年度总结", "年终总结", "述职", "经营分析", "财务", "季度", "月报", "周报", "周会", "月会", "例会", "汇报", "复盘", "总结报告", "工作计划", "项目进展", "工作报告", "年度计划", "个人总结", "运营报告", "销售报告", "业绩", "预算", "工作汇报", "经营复盘", "阶段汇报"),
+        "暖砂",
+        "总结/经营汇报 → 暖砂，藏蓝米金、汇报感强",
+    ),
+    (
+        ("评审", "立项", "评审会", "技术审计", "论文评阅", "内部评审", "方案评审", "极简"),
+        "极简",
+        "评审/立项 → 极简黑白，让内容说话",
+    ),
+    (
+        ("高端", "沉浸", "影像", "摄影", "电影", "发布会主视觉", "旗舰", "主视觉", "时尚大片", "沉浸式"),
+        "暗夜",
+        "影像/高端定位 → 暗夜，电影感暗底",
+    ),
+    (
+        ("通用", "企业介绍", "公司简介", "制度", "手册", "操作指南"),
+        "商务蓝",
+        "通用商务/制度介绍 → 商务蓝，稳妥专业",
+    ),
+    (
+        ("古风", "国风", "中国风", "水墨", "诗词", "唐诗", "宋词", "汉字", "书法", "国画", "非遗", "传统节日", "清明", "端午", "中秋", "春节", "元宵", "重阳", "茶文化", "香道", "汉服", "新中式", "宋韵", "古建筑", "园林", "历史", "朝代", "明朝", "宋朝", "唐朝", "汉朝", "文化传承", "民俗", "二十四节气"),
+        "国风",
+        "传统文化/古风题材 → 国风，宣纸米白 + 朱砂 + 松绿",
+    ),
+    (
+        ("像素", "8bit", "8-bit", "老爷机", "红白机", "街机", "独立游戏", "游戏关卡", "游戏设计", "游戏开发", "复古游戏", "像素画", "我的世界", "Minecraft", "俄罗斯方块", "马里奥"),
+        "像素",
+        "像素/游戏题材 → 像素，深底撞色 + 8-bit 复古感",
+    ),
+    (
+        ("霓虹", "赛博朋克", "赛博", "蒸汽波", "电音", "电子音乐", "夜店", "潮酷", "未来都市", "全息", "虚拟偶像", "合成器浪潮", "synthwave", "cyberpunk", "neon"),
+        "霓虹",
+        "霓虹/赛博题材 → 霓虹，近黑底 + 品红青蓝高对比",
+    ),
+)
+
+
+def _score_theme_rules(raw: str) -> tuple[str, str, int] | None:
+    """对题材规则评分：命中多个/更长关键词的规则胜出，避免第一条规则一刀切。"""
+    lowered = raw.lower()
+    best: tuple[int, str, str] | None = None
+    for keywords, theme, reason in _THEME_CONTENT_RULES:
+        score = 0
+        hits: list[str] = []
+        for keyword in keywords:
+            kw = keyword.lower()
+            if kw and kw in lowered:
+                score += max(2, min(len(kw), 6))
+                hits.append(keyword)
+        if score <= 0:
+            continue
+        if best is None or score > best[0]:
+            best = (score, theme, f"{reason}（依据：{'、'.join(hits[:3])}）")
+    if best is None:
+        return None
+    return best[1], best[2], best[0]
+
+
+def _match_theme(raw: str) -> tuple[str, str] | None:
+    lowered = raw.lower()
+    for keyword, theme in _THEME_EXPLICIT_KEYWORDS:
+        if keyword.lower() in lowered:
+            return theme, f"提示词点名「{keyword}」→ {theme}"
+    scored = _score_theme_rules(raw)
+    if scored:
+        return scored[0], scored[1]
+    return None
+
+
+def infer_theme(text: str | None) -> str:
+    """按用户提示词/标题正文推断一套主题色；没有任何线索时回商务蓝（仅兼容旧调用，
+    新流程请用 infer_theme_choice，未确定时应先向用户确认）。"""
+    raw = str(text or "")
+    if not raw.strip():
+        return "商务蓝"
+    matched = _match_theme(raw)
+    return matched[0] if matched else "商务蓝"
+
+
+def explain_theme(text: str | None) -> tuple[str, str]:
+    """返回 (主题名, 推断理由)，用于工具结果里告诉模型「为什么是这套配色」。"""
+    raw = str(text or "")
+    if not raw.strip():
+        return "商务蓝", "未指定风格 → 默认商务蓝"
+    matched = _match_theme(raw)
+    if matched:
+        return matched
+    return "商务蓝", "未命中特定题材 → 默认商务蓝（需先向用户确认配色）"
+
+
+def infer_theme_choice(text: str | None) -> dict[str, object]:
+    """面向新流程的主题推断结果：包含 confidence 与是否需要先询问用户。
+
+    - 用户点名颜色/风格 → confident=True；
+    - 标题/正文命中题材规则且得分足够 → confident=True；
+    - 抽象标题或线索太少 → confident=False，theme 只是一个“建议方向”，不得静默采用。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return {
+            "theme": "",
+            "reason": "未提供标题、正文或配色线索，无法判断配色方向",
+            "confident": False,
+            "suggested": "国风",
+        }
+    matched = _match_theme(raw)
+    if matched:
+        # 区分“点名配色”和“题材弱命中”：题材命中至少 2 分；_score_theme_rules 已保证 >=2
+        return {
+            "theme": matched[0],
+            "reason": matched[1],
+            "confident": True,
+            "suggested": matched[0],
+        }
+    return {
+        "theme": "",
+        "reason": "标题/正文偏抽象，未命中明确题材或配色线索，不能直接套用默认商务蓝",
+        "confident": False,
+        "suggested": "极简",
+    }
+
+
+# --------------------------------------------------------------------------- #
+# 六、版式家族（2026-12-18）
+# --------------------------------------------------------------------------- #
+#: 版式家族 ≠ 主题配色。主题只换颜色；家族换的是整套页面结构：底纹怎么铺、
+#: 页眉页脚怎么排、标题放哪、卡片是圆角浮卡还是直角网格、封面怎么构图。
+#: 同一家族可以搭任意主题色，但「县域电商」与「新能源」这类不同题材的稿子
+#: 不应只差一个色相——所以默认按主题落到不同的家族上（见 THEME_FAMILY）。
+DESIGN_FAMILIES: dict[str, dict[str, str]] = {
+    "editorial": {
+        "label": "杂志光斑",
+        "desc": "渐变底 + 光斑圆环 + 左侧色条 + 圆角浮卡，带一点编辑杂志的柔和气",
+    },
+    "swiss": {
+        "label": "瑞士网格",
+        "desc": "白纸直角 + 细分栏网格线 + 细线页眉 + 大号序号，克制、评审感强",
+    },
+    "banner": {
+        "label": "通栏海报",
+        "desc": "深色通栏标题带 + 实色块卡片 + 底部反白信息带，发布会/动员/科技感强",
+    },
+    "ink": {
+        "label": "宣纸国风",
+        "desc": "宣纸底 + 双线边框 + 朱砂印 + 淡墨远山 + 楷体，传统/文化题材专用",
+    },
+}
+
+FAMILY_NAMES: tuple[str, ...] = tuple(DESIGN_FAMILIES)
+
+#: 中文/口语写法 → 家族 id。
+_FAMILY_ALIASES: dict[str, str] = {
+    "杂志": "editorial",
+    "杂志感": "editorial",
+    "光斑": "editorial",
+    "柔和": "editorial",
+    "网格": "swiss",
+    "瑞士": "swiss",
+    "瑞士网格": "swiss",
+    "极简网格": "swiss",
+    "期刊": "swiss",
+    "评审": "swiss",
+    "海报": "banner",
+    "通栏": "banner",
+    "通栏海报": "banner",
+    "发布": "banner",
+    "发布会": "banner",
+    "科技": "banner",
+    "动员": "banner",
+    "国风": "ink",
+    "宣纸": "ink",
+    "水墨": "ink",
+    "中式": "ink",
+    "古风": "ink",
+}
+
+#: 主题 → 默认家族。刻意让常见的两类稿子拉开差距：
+#: 极简/学术/商务蓝（评审、复盘、答辩）走瑞士网格；深色/党政红/赤金/霓虹/像素（发布、动员）走通栏海报；
+#: 国风走宣纸国风；松林/海盐/暖砂/极光/暮霞/莓紫等偏温润的汇报题材保留杂志光斑。
+THEME_FAMILY: dict[str, str] = {
+    "极简": "swiss",
+    "学术": "swiss",
+    "商务蓝": "swiss",
+    "深色": "banner",
+    "暗夜": "banner",
+    "党政红": "banner",
+    "赤金": "banner",
+    "霓虹": "banner",
+    "像素": "banner",
+    "国风": "ink",
+    "松林": "editorial",
+    "海盐": "editorial",
+    "暖砂": "editorial",
+    "极光": "editorial",
+    "暮霞": "editorial",
+    "莓紫": "editorial",
+}
+
+
+def resolve_family(name: str | None = None, theme: str | None = None) -> str:
+    """家族名（可中文）→ 家族 id。
+
+    1. 明确点名（`swiss` / `网格` / `国风` …）优先；
+    2. 没点名就按主题查 `THEME_FAMILY`；
+    3. 主题也认不出时落回 `editorial`（与历史版本一致）。
+    """
+    raw = str(name or "").strip()
+    if raw:
+        low = raw.lower()
+        if low in DESIGN_FAMILIES:
+            return low
+        if raw in _FAMILY_ALIASES:
+            return _FAMILY_ALIASES[raw]
+        if low in _FAMILY_ALIASES:
+            return _FAMILY_ALIASES[low]
+    theme_key = str(theme or "").strip()
+    theme_key = _THEME_ALIASES.get(theme_key, theme_key)
+    return THEME_FAMILY.get(theme_key, "editorial")
+
+
+def explain_family(family: str | None, theme: str | None = None) -> str:
+    """一句人能看懂的话：这份稿子为什么用了这个版式家族。"""
+    raw = str(family or "").strip()
+    key = resolve_family(family, theme)
+    label = DESIGN_FAMILIES.get(key, {}).get("label", key)
+    theme_key = str(theme or "").strip()
+    theme_key = _THEME_ALIASES.get(theme_key, theme_key)
+    if raw and (raw.lower() in DESIGN_FAMILIES or raw in _FAMILY_ALIASES or raw.lower() in _FAMILY_ALIASES):
+        return f"指定版式家族「{label}」"
+    if theme_key in THEME_FAMILY:
+        return f"主题「{theme_key}」配默认版式家族「{label}」"
+    return f"默认版式家族「{label}」"

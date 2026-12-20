@@ -54,7 +54,11 @@ export function MessageBubble({
         ) : null}
         {/* 浅底深字：用户的话是「提问」，不该比回答更重。实心品牌蓝留给发送键与
             当前选择，整段对话里只保留一个视觉焦点。 */}
-        <div className="max-w-[74%] rounded-lg rounded-br-sm border border-user-bubble-line bg-user-bubble px-3.5 py-2 text-regular text-ink">
+        <div
+          className="max-w-[74%] rounded-lg rounded-br-sm border border-user-bubble-line bg-user-bubble px-3.5 py-2 text-regular text-ink"
+          data-no-i18n
+          translate="no"
+        >
           <div className="whitespace-pre-wrap break-words">{message.content}</div>
         </div>
         <div className="pr-1 text-caption text-faint">你 · {formatClock(message.created_at)}</div>
@@ -89,7 +93,11 @@ export function MessageBubble({
         ) : null}
         {/* 不再套白卡：主区本身就是白底，再叠一层 border + shadow 只会变成
             「卡中卡」。回答直接落在面板上，靠字号、行高和段间距建立层级。 */}
-        <div className={`${showHeader ? 'mt-1.5' : ''} max-w-[44rem] text-ink-soft`}>
+        <div
+          className={`${showHeader ? 'mt-1.5' : ''} max-w-[44rem] text-ink-soft`}
+          data-no-i18n
+          translate="no"
+        >
           <Markdown text={message.content} variant="reading" streaming={message.streaming} />
           {message.streaming ? <span className="caret" aria-hidden /> : null}
         </div>

@@ -246,6 +246,7 @@ class ModelProvider(Protocol):
         temperature: float = 0.3,
         max_tokens: int | None = None,
         allow_empty: bool = False,
+        reasoning_effort: str | None = None,
     ) -> ProviderResult: ...
 
     async def probe(self) -> tuple[bool, str]: ...
@@ -358,6 +359,10 @@ class OpenAICompatibleProvider:
                 provider=self.name,
             ) from exc
 
+    def _reasoning_payload(self, effort: str | None) -> dict[str, Any]:
+        """供应商专属的思考强度字段；默认不支持，返回空字典。"""
+        return {}
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -367,6 +372,7 @@ class OpenAICompatibleProvider:
         temperature: float = 0.3,
         max_tokens: int | None = None,
         allow_empty: bool = False,
+        reasoning_effort: str | None = None,
     ) -> ProviderResult:
         """发一次对话请求。
 
@@ -398,6 +404,9 @@ class OpenAICompatibleProvider:
         if tools:
             payload["tools"] = tools
             payload["tool_choice"] = tool_choice or "auto"
+        # 推理强度按供应商能力下发：DeepSeek 用顶层 reasoning_effort；
+        # 不支持该字段的供应商保持原样，避免把未知参数发给网关导致 400。
+        payload.update(self._reasoning_payload(reasoning_effort))
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",

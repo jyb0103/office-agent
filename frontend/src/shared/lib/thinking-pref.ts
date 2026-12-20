@@ -28,9 +28,10 @@ function isView(value: unknown): value is ThinkingView {
 function read(): ThinkingView {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return isView(raw) ? raw : 'full';
+    // 默认「只看主要步骤」：过程明细默认收起，想展开再点（2026-12-18 用户要求）。
+    return isView(raw) ? raw : 'brief';
   } catch {
-    return 'full';
+    return 'brief';
   }
 }
 
@@ -42,7 +43,7 @@ export function getThinkingView(): ThinkingView {
 }
 
 export function setThinkingView(next: ThinkingView) {
-  current = isView(next) ? next : 'full';
+  current = isView(next) ? next : 'brief';
   try {
     window.localStorage.setItem(STORAGE_KEY, current);
   } catch {
@@ -57,10 +58,10 @@ export function subscribeThinkingView(listener: () => void): () => void {
 }
 
 export function resetThinkingView() {
-  setThinkingView('full');
+  setThinkingView('brief');
 }
 
 /** 组件内订阅：设置页一改，已有对话立刻跟着变，不用刷新。 */
 export function useThinkingView(): ThinkingView {
-  return useSyncExternalStore(subscribeThinkingView, getThinkingView, () => 'full' as ThinkingView);
+  return useSyncExternalStore(subscribeThinkingView, getThinkingView, () => 'brief' as ThinkingView);
 }

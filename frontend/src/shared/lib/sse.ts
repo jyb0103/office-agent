@@ -6,7 +6,7 @@
  * 支持 AbortController 停止、未知事件忽略、终态事件关流、网络异常上报；
  * 断线后可通过 `resumeRunEvents`（带 Last-Event-ID）续传运行事件。
  */
-import { API_V1_BASE } from '../config/runtime';
+import { API_V1_BASE, apiAuthHeaders } from '../config/runtime';
 import { isTerminalEventName } from '../types/events';
 import type { RunMode } from '../types/events';
 
@@ -34,6 +34,8 @@ export interface RunStreamInput {
   projectId?: string;
   /** 只带项目里的这些文件（相对路径）；不传则按最近修改取若干文档。 */
   projectFiles?: string[];
+  /** 推理强度：随请求发给后端（DeepSeek 真实 reasoning_effort 档位）。 */
+  reasoningEffort?: 'low' | 'high' | 'max';
   /** 本轮审批策略：always_ask / risky / all_allow；缺省由后端按设置决定。 */
   approvalMode?: string;
   /**
@@ -41,6 +43,8 @@ export interface RunStreamInput {
    * 只传用户真正选过的键；空对象等于全交给后端按文档类型判断。
    */
   docStyle?: Record<string, unknown>;
+  /** 界面语言：en 时后端会要求 Agent 面向用户的回复统一使用英文。 */
+  locale?: 'zh' | 'en';
   signal?: AbortSignal;
 }
 
@@ -269,6 +273,7 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
+          ...apiAuthHeaders(),
         },
         body: JSON.stringify({
           message: input.message,
@@ -278,7 +283,9 @@ export async function streamRun(input: RunStreamInput, handlers: RunStreamHandle
             ? { doc_style: input.docStyle }
             : {}),
           ...(input.projectId ? { project_id: input.projectId } : {}),
+          ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
           ...(input.approvalMode ? { approval_mode: input.approvalMode } : {}),
+          ...(input.locale ? { locale: input.locale } : {}),
           ...(input.projectFiles && input.projectFiles.length > 0
             ? { project_files: input.projectFiles }
             : {}),
@@ -309,7 +316,10 @@ export async function resumeRunEvents(
   handlers: RunStreamHandlers,
 ): Promise<void> {
   try {
-    const headers: Record<string, string> = { Accept: 'text/event-stream' };
+    const headers: Record<string, string> = {
+      Accept: 'text/event-stream',
+      ...apiAuthHeaders(),
+    };
     if (input.lastEventId) headers['Last-Event-ID'] = input.lastEventId;
 
     const response = await openStream(

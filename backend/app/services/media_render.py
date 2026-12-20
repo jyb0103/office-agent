@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..core.subprocess_utils import run_with_tree_kill
+
 #: backend/media_runtime —— Node 侧运行时（package.json / render.mjs / template）。
 RUNTIME_DIR = Path(__file__).resolve().parents[2] / "media_runtime"
 
@@ -150,7 +152,47 @@ def _strip_register_root(content: str) -> str:
     return _REGISTER_ROOT_CALL.sub("", content)
 
 
-def _write_project(files: list[dict[str, Any]], workdir: Path) -> None:
+_MAX_ASSET_BYTES = 500 * 1024 * 1024
+
+
+def _copy_public_assets(assets: list[dict[str, Any]] | None, workdir: Path) -> None:
+    """把会话素材复制进项目 public/，供 TSX 用 staticFile 读取。
+
+    `assets` 每项 `{path, source}`：`path` 是相对 public/ 的落点（例如
+    `assets/asset_1.jpg`），`source` 是本机已解析好的上传/产物绝对路径。
+    只接受调用方（工具层）传来的真实路径，模板代码不能借此读项目外文件。
+    """
+    public_root = (workdir / "public").resolve()
+    public_root.mkdir(parents=True, exist_ok=True)
+    for item in assets or []:
+        if not isinstance(item, dict):
+            raise RenderError("素材项格式不对：每项需要 path 与 source")
+        rel_raw = str(item.get("path") or "").strip()
+        source_raw = str(item.get("source") or "").strip()
+        if not rel_raw or not source_raw:
+            raise RenderError("素材项缺少 path 或 source")
+        rel = _safe_rel_path(rel_raw)
+        target = (public_root / rel).resolve()
+        try:
+            target.relative_to(public_root)
+        except ValueError as exc:
+            raise RenderError(f"素材路径越界：{rel_raw}") from exc
+        source = Path(source_raw)
+        if not source.is_file():
+            raise RenderError(f"素材文件不存在：{source.name}")
+        size = source.stat().st_size
+        if size > _MAX_ASSET_BYTES:
+            raise RenderError(f"素材 {source.name} 超过 500MB，无法放进渲染工程")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
+def _write_project(
+    files: list[dict[str, Any]],
+    workdir: Path,
+    *,
+    assets: list[dict[str, Any]] | None = None,
+) -> None:
     """把 agent 给的文件写成一个可渲染的 Remotion 项目。"""
     workdir.mkdir(parents=True, exist_ok=True)
     total = 0
@@ -212,6 +254,7 @@ def _write_project(files: list[dict[str, Any]], workdir: Path) -> None:
     public_src = template / "public"
     if public_src.is_dir():
         shutil.copytree(public_src, workdir / "public", dirs_exist_ok=True)
+    _copy_public_assets(assets, workdir)
 
 
 def _run_node(payload: dict[str, Any], timeout_sec: int) -> dict[str, Any]:
@@ -222,7 +265,7 @@ def _run_node(payload: dict[str, Any], timeout_sec: int) -> dict[str, Any]:
 
     node = node_executable()
     try:
-        completed = subprocess.run(  # noqa: S603 - 固定命令、固定 cwd
+        completed = run_with_tree_kill(  # noqa: S603 - 固定命令、固定 cwd
             [node, RENDER_SCRIPT],
             input=json.dumps(payload, ensure_ascii=False),
             cwd=str(RUNTIME_DIR),
@@ -278,6 +321,7 @@ def render_composition(
     height: int | None = None,
     fps: int | None = None,
     timeout_sec: int = 300,
+    assets: list[dict[str, Any]] | None = None,
 ) -> RenderResult:
     """把一组源码渲染成视频文件。产物落在 `output_path`。
 
@@ -286,7 +330,7 @@ def render_composition(
     timeout_sec = max(30, min(int(timeout_sec or 300), _MAX_TIMEOUT_SEC))
     workdir = RUNTIME_DIR / "tmp" / uuid.uuid4().hex[:12]
     try:
-        _write_project(files, workdir)
+        _write_project(files, workdir, assets=assets)
         payload: dict[str, Any] = {
             "project_dir": str(workdir),
             "output": str(output_path),
@@ -321,7 +365,10 @@ def render_composition(
 
 
 def list_compositions(
-    files: list[dict[str, Any]], *, timeout_sec: int = 180
+    files: list[dict[str, Any]],
+    *,
+    timeout_sec: int = 180,
+    assets: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """只打包不渲染，列出这个项目里有哪些合成。
 
@@ -334,7 +381,7 @@ def list_compositions(
     timeout_sec = max(30, min(int(timeout_sec or 180), _MAX_TIMEOUT_SEC))
     workdir = RUNTIME_DIR / "tmp" / uuid.uuid4().hex[:12]
     try:
-        _write_project(files, workdir)
+        _write_project(files, workdir, assets=assets)
         payload = {
             "project_dir": str(workdir),
             "output": str(workdir / "__probe__.png"),

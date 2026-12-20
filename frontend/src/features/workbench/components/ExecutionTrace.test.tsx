@@ -1,9 +1,9 @@
 /**
  * 运行中与完成态的默认姿态。
  *
- * 两条约定，别再改回去：
- * - 运行中：计划、思路、明细、深度思考入口默认就摊开。用户此刻要看的就是
- *   「在计划什么、想到哪一步、查到了什么」，藏成一行等于让他自己去找。
+ * 两条约定，别再改回去（R80 用户明确要求）：
+ * - 运行中：默认折叠成一行（「执行中 + 计时」），不把过程铺满主对话、不挤占输入框；
+ *   用户想看点开即可看到计划、思路、明细、深度思考入口。
  * - 跑完：收成「已完成 + 计时」，点开才看细节——历史会话不该被过程挤满。
  */
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -53,8 +53,14 @@ const micros = [micro('m1', '先看官网首页有没有当天条目。'), micro
 const items = [reasoning('r1', '先把入口定下来，再看日期能不能追到具体一天。'), ...micros];
 
 describe('ExecutionTrace 默认姿态', () => {
-  it('运行中不用点：思路直接在主对话里', () => {
+  it('运行中默认折叠成一行，点开才看思路', () => {
     render(<ExecutionTrace items={items} micros={micros} phase="running" />);
+
+    // 默认折叠：思路区不直接铺开，按钮标题是「展开执行过程」
+    expect(screen.queryByRole('region', { name: '思路' })).toBeNull();
+    const toggle = screen.getByTitle('展开执行过程');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
 
     const thought = screen.getByRole('region', { name: '思路' });
     expect(thought).toHaveTextContent('先看官网首页有没有当天条目。');

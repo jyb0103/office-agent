@@ -14,6 +14,13 @@ from typing import Any
 from ..core.config import Settings
 from ..core.logging import get_logger
 from ..core.skill_meta import parse_frontmatter, split_triggers
+from ..core.fingerprint import (
+    compute_fingerprint,
+    dist_built_at,
+    dist_newer_than_sources,
+    live_fingerprint,
+    src_last_modified_at,
+)
 from ..core.utils import detect_git_sha
 from ..domain.ports import FileStorage
 from ..subagents.registry import REGISTRY as SUBAGENT_REGISTRY
@@ -91,6 +98,11 @@ class AgentRuntime:
     degraded: bool = False
     degraded_reason: str = ""
     git_sha: str = ""
+    #: 进程启动那一刻的源码内容指纹（前端 / 后端各一个）。
+    #: 比 git sha 可靠：元数据被重写（amend / filter-branch）时 sha 变了内容没变，
+    #: 以前会因此常驻一条「前端和后端都不是这份代码」的假黄条。
+    src_fp_frontend: str = ""
+    src_fp_backend: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     # ---------- 引擎选择 ----------
@@ -144,6 +156,18 @@ class AgentRuntime:
             # 别让界面把这种不一致误报成「前端没重新构建」。
             "git_sha": self.git_sha or detect_git_sha(),
             "git_sha_live": detect_git_sha(),
+            # 内容指纹才是界面判断「谁旧了」的依据：sha 只用于展示。
+            # 启动快照 vs 现读快照：前端构建时会把当时的前端指纹带进产物，
+            # 界面拿它跟 src_fp_frontend_live 比；后端则是启动快照跟现读比。
+            "src_fp_frontend": self.src_fp_frontend or live_fingerprint("frontend"),
+            "src_fp_backend": self.src_fp_backend or live_fingerprint("backend"),
+            "src_fp_frontend_live": live_fingerprint("frontend"),
+            "src_fp_backend_live": live_fingerprint("backend"),
+            "dist_newer_than_src": dist_newer_than_sources(),
+            # 两个时间戳只用于把话说清楚：用户「我明明 build 过了」时，
+            # 界面要能摆出「构建 19:09 / 源码最后改动 19:12」，而不是只喊重新 build。
+            "dist_built_at": dist_built_at(),
+            "src_last_modified_at": src_last_modified_at(),
             "mode": "mock"
             if (self.degraded or not self.settings.real_model_configured)
             else "real",
@@ -289,6 +313,8 @@ def build_runtime(settings: Settings, storage: FileStorage) -> AgentRuntime:
         storage=storage,
         approval_tools=approval_tools,
         git_sha=settings.git_sha or detect_git_sha(),
+        src_fp_frontend=compute_fingerprint("frontend"),
+        src_fp_backend=compute_fingerprint("backend"),
     )
     logger.info(
         "运行时装配完成：工具=%s；子智能体=%s；审批工具=%s；模式=%s",

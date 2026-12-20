@@ -27,7 +27,7 @@ async def get_account(request: Request, container: ContainerDep) -> dict[str, An
 
 
 @router.patch("/account/profile", response_model=AccountProfileOut, summary="修改显示名")
-async def rename_account(
+def rename_account(
     body: AccountRenameIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     profile = container.account.rename(body.display_name)

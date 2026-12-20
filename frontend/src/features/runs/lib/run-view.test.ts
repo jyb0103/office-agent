@@ -115,11 +115,11 @@ describe('useNotice', () => {
     expect(result.current[0]).toBe('已复制');
   });
 
-  it('6 秒后自动消失', () => {
+  it('2 秒后自动消失', () => {
     const { result } = renderHook(() => useNotice());
     act(() => result.current[1]('已复制'));
     act(() => {
-      vi.advanceTimersByTime(5900);
+      vi.advanceTimersByTime(1900);
     });
     expect(result.current[0]).toBe('已复制');
     act(() => {
@@ -132,26 +132,26 @@ describe('useNotice', () => {
     const { result } = renderHook(() => useNotice());
     act(() => result.current[1]('提示A'));
     act(() => {
-      vi.advanceTimersByTime(5000);
+      vi.advanceTimersByTime(1500);
     });
     act(() => result.current[1]('提示B'));
     act(() => {
-      vi.advanceTimersByTime(2000);
+      vi.advanceTimersByTime(1900);
     });
     expect(result.current[0]).toBe('提示B');
   });
 
   // React 对相同值会跳过重渲染，因此重复设置同一文案不会延长展示时间。
-  // 这是已知行为（6s 后必消失），若将来需要「重复提示也续时」，应改用带计数器的对象。
+  // 这是已知行为（2s 后必消失），若将来需要「重复提示也续时」，应改用带计数器的对象。
   it('重复设置同一文案不延长展示时间（React 对相同值跳过更新）', () => {
     const { result } = renderHook(() => useNotice());
     act(() => result.current[1]('提示'));
     act(() => {
-      vi.advanceTimersByTime(5000);
+      vi.advanceTimersByTime(1500);
     });
     act(() => result.current[1]('提示'));
     act(() => {
-      vi.advanceTimersByTime(1100);
+      vi.advanceTimersByTime(600);
     });
     expect(result.current[0]).toBeNull();
   });

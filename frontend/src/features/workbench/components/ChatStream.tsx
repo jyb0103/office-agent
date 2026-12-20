@@ -150,7 +150,7 @@ export function ChatStream({
   items,
   status,
   artifacts = [],
-  currentRunId,
+  runError = null,
   emptyState,
   onAddArtifact,
   threadTitle,
@@ -159,7 +159,9 @@ export function ChatStream({
   status: WorkbenchStatus;
   /** 本轮/本会话生成的文件：直接摆在对话末尾，能预览能下载 */
   artifacts?: ArtifactItem[];
-  /** 当前正在跑的 run id：用来把「本轮的产物」和「上一轮的旧产物」分开处理 */
+  /** 这一轮中断的原因：过程区要把它写出来，不能只留一个「已中断」。 */
+  runError?: { message: string } | null;
+  /** 当前正在跑的 run id（保留给调用方，产物栏现在按「是否在跑」整块隐藏） */
   currentRunId?: string | null;
   emptyState: ReactNode;
   /** 把交付区里的某份产物放回对话框（作为下一轮素材） */
@@ -200,19 +202,17 @@ export function ChatStream({
       : undefined;
 
   /**
-   * 本轮产物等这一轮跑完再现身。
+   * 执行过程中整块不出现产物栏，跑完再一次性露出。
    *
-   * 以前只压到「开口说第一句」就放出来，于是用户看到的是半成品：脚本还在重跑、
-   * 同名文件随时会被覆盖，点预览不是「产物不存在」就是旧内容。这不是加载慢，是
-   * 「结果还没定稿就先摆上桌」。现在整轮（含等待审批）都压住，收尾时一次性露出。
-   *
-   * 只压本轮：上一轮的旧产物早就亮在屏幕上了，跟着一起压会闪一下再回来。
+   * 以前只压「本轮 run_id」的产物，屏幕上仍挂着上一轮的旧文件（实测：执行中 10 秒时
+   * 还摆着 12.39MB 的旧 mp4），用户看到的是「已经交付了」，实际还在跑。
+   * 2026-12-18 用户明确要求：执行过程中产物这一栏不要出现，任务结束后再出现。
    */
   const deliveryArtifacts = useMemo(() => {
     const running = status === 'streaming' || status === 'waiting_approval';
-    if (!running || !currentRunId) return artifacts;
-    return artifacts.filter((artifact) => artifact.run_id !== currentRunId);
-  }, [artifacts, currentRunId, status]);
+    if (running) return [];
+    return artifacts;
+  }, [artifacts, status]);
 
   const onScroll = () => {
     const element = scrollRef.current;
@@ -233,7 +233,9 @@ export function ChatStream({
       <div
         ref={scrollRef}
         onScroll={onScroll}
-        className="scroll-hidden h-full overflow-y-auto overscroll-contain px-gutter pt-[clamp(0.75rem,2.4vh,1.5rem)] pb-[clamp(0.5rem,1.6vh,1rem)]"
+        // 底部留白比顶部大一档：思考过程 / 过程卡离下方输入框要有呼吸感
+        // （2026-12-18 用户反馈思考过程离对话框太近，整体往上提一点）。
+        className="scroll-hidden h-full overflow-y-auto overscroll-contain px-gutter pt-[clamp(0.75rem,2.4vh,1.5rem)] pb-[clamp(1.25rem,3.8vh,2.5rem)]"
         data-testid="chat-stream"
       >
         {/* 一轮一个块：正文在上、思考过程在下，条目间距同步收紧，一屏能看到更多上下文 */}
@@ -241,6 +243,19 @@ export function ChatStream({
           {items.length === 0 ? emptyState : null}
           {turns.map((turn) => {
             const live = turn.key === activeTurnKey;
+            // 这一轮到底跑完没有：用户说过话、却没有 assistant 回复，就是没跑完
+            // （被中断 / 被取消 / 历史里只留下用户那句话）。以前这种轮次照样显示
+            // 「已完成」并收成一坨，用户看到的就是「思维链不执行了、过程全没了」。
+            // 必须先有用户消息：纯过程条目（没有用户那句话）不是一轮，别误判。
+            const hasUser = turn.items.some(
+              (item) => item.kind === 'message' && item.message.role === 'user',
+            );
+            const hasReply = turn.items.some(
+              (item) => item.kind === 'message' && item.message.role === 'assistant',
+            );
+            const isLastTurn = turn.key === turns[turns.length - 1]?.key;
+            const failedTurn =
+              !live && hasUser && (!hasReply || (status === 'error' && isLastTurn));
             const traces = filterTraces(turn.items.filter(isTraceItem), thinkingView);
             // 运行中：这一路单独摆在主对话里。跑完就从主对话退场；推理原文
             // 本来就在「深度思考」里，不必再把这几句进度复制成一份归档。
@@ -302,7 +317,9 @@ export function ChatStream({
               ? status === 'waiting_approval'
                 ? 'waiting'
                 : 'running'
-              : 'done';
+              : failedTurn
+                ? 'failed'
+                : 'done';
             const chatItems = turn.items
               .filter((item) => !isTraceItem(item))
               .filter(
@@ -354,7 +371,7 @@ export function ChatStream({
                 {/* 运行中先挂上这一行：用户一发出去就开始数秒。等第一个工具或
                     第一条思路到达才挂载的话，计时会从半路「蹦」出一个大数字，
                     看起来像系统在后台偷偷跑了很久。 */}
-                {traces.length > 0 || micros.length > 0 || live ? (
+                {traces.length > 0 || micros.length > 0 || live || failedTurn ? (
                   <ExecutionTrace
                     items={traces}
                     timeItems={turn.items}
@@ -363,6 +380,12 @@ export function ChatStream({
                     microActions={microActions}
                     phase={phase}
                     taskTitle={threadTitle}
+                    errorText={
+                      failedTurn
+                        ? (status === 'error' && isLastTurn ? runError?.message : '') ||
+                          '这一轮没有跑完'
+                        : undefined
+                    }
                   />
                 ) : null}
                 {replies.map(bubble)}

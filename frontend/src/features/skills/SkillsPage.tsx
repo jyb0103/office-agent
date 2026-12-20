@@ -25,6 +25,7 @@
  * - 启用/停用、移除收成行内小图标（移除是软删，技能库里还能再加回来）。
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { TONE_STYLES, toneForCategory } from '../../shared/ui/category-tone';
 import type { AccentTone } from '../../shared/ui/category-tone';
 import {
@@ -754,6 +755,19 @@ export function SkillsPage() {
   /** 详情弹窗只记身份：内容每次从最新列表里取，装完/停用完弹窗里跟着变 */
   const [detailSkillName, setDetailSkillName] = useState<string | null>(null);
   const [detailPluginId, setDetailPluginId] = useState<string | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  // 从工作台右栏「技能」分组点进来时带着 openSkill：切到技能 tab 并直接打开详情。
+  useEffect(() => {
+    const routeState = location.state as { openSkill?: unknown } | null;
+    const name = typeof routeState?.openSkill === 'string' ? routeState.openSkill.trim() : '';
+    if (!name) return;
+    setTab('skills');
+    setDetailSkillName(name);
+    // 清掉 history state，刷新或返回本页时不会再次自动弹详情。
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location.pathname, location.search, location.state, navigate]);
 
   const loadPacks = useCallback(async () => {
     try {

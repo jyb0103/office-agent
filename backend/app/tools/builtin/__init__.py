@@ -1,7 +1,8 @@
-"""内置工具：file / doc / thesis / media / video / voice / analyze / code / todo / xlsx / knowledge / skill / mcp / web / fileinfo / inspect_extra（导入即注册）。"""
+"""内置工具：file / doc / thesis / media / video / voice / analyze / code / todo / xlsx / knowledge / skill / mcp / web / fileinfo / inspect_extra / asset（导入即注册）。"""
 
 from . import (
     analyze,
+    asset,
     code,
     doc,
     file,
@@ -21,6 +22,7 @@ from . import (
 
 __all__ = [
     "analyze",
+    "asset",
     "code",
     "doc",
     "file",

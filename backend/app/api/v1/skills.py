@@ -27,7 +27,7 @@ router = APIRouter(tags=["skills"])
 
 
 @router.get("/skills", response_model=SkillListOut, summary="已加载技能与启用状态")
-async def list_skills(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_skills(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {
         "trace_id": request.state.trace_id,
         "skills": container.skills.list_skills(),
@@ -40,7 +40,7 @@ async def list_skills(request: Request, container: ContainerDep) -> dict[str, An
     response_model=SkillCatalogOut,
     summary="技能库：可一键添加的内置技能（未添加的不进提示词）",
 )
-async def list_skill_catalog(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_skill_catalog(request: Request, container: ContainerDep) -> dict[str, Any]:
     items = container.skills.list_catalog()
     categories = list(dict.fromkeys(item["category"] for item in items if item["category"]))
     return {"trace_id": request.state.trace_id, "skills": items, "categories": categories}
@@ -53,7 +53,7 @@ async def list_skill_catalog(request: Request, container: ContainerDep) -> dict[
     summary="从技能库添加技能（复制到 app/skills 并默认启用）",
     responses={404: {"description": "技能库里没有这个技能"}, 409: {"description": "已经添加过"}},
 )
-async def install_skill_from_catalog(
+def install_skill_from_catalog(
     skill_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     result = container.skills.install_from_catalog(skill_id)
@@ -66,7 +66,7 @@ async def install_skill_from_catalog(
     summary="技能库条目详情（元信息 + 正文）",
     responses={404: {"description": "技能库里没有这个技能"}},
 )
-async def skill_catalog_detail(
+def skill_catalog_detail(
     slug: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     return {"trace_id": request.state.trace_id, **container.skills.catalog_detail(slug)}
@@ -78,7 +78,7 @@ async def skill_catalog_detail(
     summary="已安装技能详情（元信息 + 正文）",
     responses={404: {"description": "技能不存在"}},
 )
-async def skill_detail(
+def skill_detail(
     skill_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     return {"trace_id": request.state.trace_id, **container.skills.skill_detail(skill_id)}
@@ -88,7 +88,7 @@ async def skill_detail(
     "/skills/audit",
     summary="逐个技能过准入闸门：结构 / 调用条件 / 能力边界 / 验收标准 / 质量分",
 )
-async def audit_skills(request: Request, container: ContainerDep) -> dict[str, Any]:
+def audit_skills(request: Request, container: ContainerDep) -> dict[str, Any]:
     reports = container.skills.audit_all()
     return {
         "trace_id": request.state.trace_id,
@@ -107,7 +107,7 @@ async def audit_skills(request: Request, container: ContainerDep) -> dict[str, A
     response_model=SkillPatchOut,
     summary="启用/停用技能（立即影响运行时提示词与模板 enabled 状态）",
 )
-async def patch_skill(
+def patch_skill(
     skill_id: str, body: SkillPatchIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     result = container.skills.set_enabled(skill_id, body.enabled)
@@ -150,7 +150,26 @@ async def draft_skill(
 async def import_skill(
     request: Request, container: ContainerDep, file: UploadFile = File(...)
 ) -> dict[str, Any]:
-    data = await file.read()
+    from ...services.skill_service import MAX_SKILL_BYTES
+
+    declared = getattr(file, "size", None)
+    if isinstance(declared, int) and declared > MAX_SKILL_BYTES:
+        raise AppError(
+            ErrorCode.BAD_REQUEST, f"技能文件超过 {MAX_SKILL_BYTES // 1024}KB 上限"
+        )
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(64 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > MAX_SKILL_BYTES:
+            raise AppError(
+                ErrorCode.BAD_REQUEST, f"技能文件超过 {MAX_SKILL_BYTES // 1024}KB 上限"
+            )
+        chunks.append(chunk)
+    data = b"".join(chunks)
     # 读盘 + 解析 + 写盘都是同步的，放线程池跑：直接在这里调会把事件循环占住，
     # 同一时刻的 SSE 心跳与别的请求都得排队等这个 SKILL.md 落盘。
     result = await asyncio.to_thread(
@@ -235,7 +254,7 @@ def import_skill_from_github(
     "/prompt-packs",
     summary="内置提示词包（按需求自动匹配注入本轮 system prompt）",
 )
-async def list_prompt_packs(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_prompt_packs(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {
         "trace_id": request.state.trace_id,
         "packs": container.prompt_packs.list_packs(),

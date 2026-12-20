@@ -21,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, LineChart, Reference
+from openpyxl.chart.label import DataLabelList
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -164,6 +166,15 @@ def _parse_cell(raw: Any, header: str) -> tuple[Any, str, str | None]:
     is_pct_header = fmt in ("0.0%", "0%") or any(key in header_s for key in _PCT_HEADER_KEYS)
     is_id_header = (fmt == "@") or any(key in header_s for key in _ID_HEADER_KEYS)
 
+    # 模型在 Markdown 表格里直接写公式（如 =SUM(...)）：保留为真公式，并按表头语义套格式，
+    # 否则公式会以 General 显示，执行率之类的比例被显示成 0.95。
+    if text.startswith("=") and len(text) > 1:
+        if is_pct_header:
+            return text, "percent", "0.0%"
+        if _is_money_header(header_s, fmt):
+            return text, "money", _money_format(header_s)
+        return text, "number", fmt
+
     if is_id_header or looks_like_id(text):
         return text, "text", "@"
 
@@ -189,7 +200,11 @@ def _parse_cell(raw: Any, header: str) -> tuple[Any, str, str | None]:
             return round(number, 6), "percent", "0.0%"
         return text, "text", None
 
-    if _is_money_header(header_s, fmt):
+    explicit_money = text.startswith(("¥", "￥", "$", "＄")) or bool(
+        re.search(r"(?:元|万元|亿元|万|亿)$", text.replace(",", "").replace("，", "").replace(" ", ""))
+        and re.match(r"^[¥￥$＄]?[+\-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?", text.replace(",", "").replace("，", "").replace(" ", ""))
+    )
+    if _is_money_header(header_s, fmt) or explicit_money:
         cleaned = text.replace(",", "").replace("，", "").replace(" ", "")
         explicit_scale: float | None = None
         if cleaned.endswith("亿元"):
@@ -544,6 +559,78 @@ def _is_metric_table(header: list[str], raw_rows: list[list[str]]) -> bool:
     return bool(keys & {"指标", "指标名称", "度量", "统计项", "KPI"}) and len(raw_rows) >= 2
 
 
+def _maybe_add_sheet_chart(
+    ws: Worksheet,
+    sheet_name: str,
+    title: str,
+    header_row: int,
+    first_data_row: int,
+    last_data_row: int,
+    raw_header: list[str],
+    col_kinds: list[str],
+    total_cols: int,
+) -> None:
+    """给占比/分布类表自动配条形图，给趋势/走势/月度汇总自动配折线图。
+
+    只在原始数据列上建图（派生公式列不参与），锚点放在表格右侧空白区，
+    不占表格单元格，也不影响冻结窗格、筛选与打印标题行。
+    """
+    n_rows = last_data_row - first_data_row + 1
+    if n_rows < 2 or total_cols < 2:
+        return
+    name = str(sheet_name or "")
+    if "明细" in name or "记录" in name:
+        return
+    label = str(title or name)
+    want_bar = any(key in name for key in ("占比", "分布", "构成", "排名"))
+    want_line = (not want_bar) and (
+        any(key in name for key in ("趋势", "走势")) or name == "月度汇总"
+    )
+    if not (want_bar or want_line):
+        return
+    numeric_cols = [
+        col for col in range(1, len(raw_header))
+        if col_kinds[col] in ("number", "money", "percent") and raw_header[col]
+    ]
+    if not numeric_cols:
+        return
+    if want_bar:
+        percent_cols = [col for col in numeric_cols if col_kinds[col] == "percent"]
+        series_cols = [percent_cols[0]] if percent_cols else [numeric_cols[0]]
+        chart = BarChart()
+        chart.type = "bar"
+        chart.grouping = "clustered"
+        chart.style = 10
+        chart.gapWidth = 45
+        chart.y_axis.numFmt = "0%" if percent_cols else "General"
+        chart.y_axis.majorGridlines = None
+        chart.dataLabels = DataLabelList()
+        chart.dataLabels.showVal = True
+        chart.dataLabels.showSerName = False
+        chart.dataLabels.showCatName = False
+        chart.dataLabels.showLegendKey = False
+        if percent_cols:
+            chart.dataLabels.numFmt = "0.0%"
+    else:
+        series_cols = numeric_cols[:2]
+        chart = LineChart()
+        chart.style = 12
+        chart.smooth = False
+        chart.marker = True
+    chart.title = label
+    chart.height = 9.2
+    chart.width = 17.5
+    chart.x_axis.delete = False
+    chart.y_axis.delete = False
+    chart.legend = None if len(series_cols) == 1 else chart.legend
+    cats = Reference(ws, min_col=1, min_row=first_data_row, max_row=last_data_row)
+    for col in series_cols:
+        data = Reference(ws, min_col=col + 1, min_row=header_row, max_row=last_data_row)
+        chart.add_data(data, titles_from_data=True)
+    chart.set_categories(cats)
+    ws.add_chart(chart, f"{get_column_letter(total_cols + 2)}{header_row}")
+
+
 def _write_data_sheet(
     ws: Worksheet,
     sheet_name: str,
@@ -579,12 +666,22 @@ def _write_data_sheet(
         parsed_rows.append(row_values)
         parsed_kinds.append(row_kinds)
 
+    money_context = any(key in f"{title} {sheet_name}" for key in ("预算", "支出", "费用", "成本", "账单", "开销", "记账", "收支"))
+    money_exclude = ("日期", "月份", "年份", "率", "占比", "比例", "编号", "序号", "数量", "人数", "天数", "次数", "件数", "评分", "分数", "名次")
+    if money_context:
+        for col in range(cols):
+            header_name = raw_header[col] if col < len(raw_header) else ""
+            if col_kinds[col] == "number" and not any(key in str(header_name) for key in money_exclude):
+                col_kinds[col] = "money"
+                col_formats[col] = _MONEY_FORMAT
+
     display_header = [_display_header(name) for name in raw_header]
     metric_table = _is_metric_table(raw_header, raw_rows)
     derived = _derive_columns(raw_header, col_kinds, col_formats, allow_summary=not metric_table)
     all_header = display_header + [item["header"] for item in derived]
     total_cols = len(all_header)
     widths = _data_widths(display_header, raw_rows, derived)
+    model_formula_cells: list[tuple[Any, str, str]] = []
     _setup(ws, widths, landscape=True)
     # 工作表标签保持默认颜色，不按主题上色
 
@@ -635,6 +732,8 @@ def _write_data_sheet(
             kind = parsed_kinds[i][col]
             fmt = col_formats.get(col)
             cell = ws.cell(row=current_row, column=col + 1, value=value)
+            if isinstance(value, str) and value.startswith("="):
+                model_formula_cells.append((ws, cell.coordinate, value))
             cell.font = _font(10.5, color=_TEXT)
             cell.border = _BORDER_ALL
             align = col_align.get(col, "left")
@@ -648,6 +747,15 @@ def _write_data_sheet(
             )
             if kind in ("number", "money", "percent") and value is not None:
                 cell.number_format = fmt or ("0.0%" if kind == "percent" else "General")
+                # 「执行率 / 占比」这类指标行某列是通用「数值」或「金额」表头时，也按百分比展示
+                row_label = str(values[0]) if values else ""
+                if (
+                    col > 0
+                    and kind in ("number", "money")
+                    and any(key in row_label for key in ("率", "占比", "比例"))
+                    and not any(key in str(raw_header[col]) for key in ("天", "日", "人", "次"))
+                ):
+                    cell.number_format = "0.0%"
             elif kind == "date" and value is not None:
                 cell.number_format = fmt or "yyyy-mm-dd"
             elif kind == "text" and fmt == "@":
@@ -773,6 +881,10 @@ def _write_data_sheet(
     if n_rows:
         ws.auto_filter.ref = f"A{header_row}:{get_column_letter(total_cols)}{last_data_row}"
     ws.print_title_rows = f"{header_row}:{header_row}"
+    _maybe_add_sheet_chart(
+        ws, sheet_name, title, header_row, first_data_row, last_data_row,
+        raw_header, col_kinds, total_cols,
+    )
 
     sum_col = None
     if sum_cols:
@@ -798,6 +910,7 @@ def _write_data_sheet(
         "rows": n_rows,
         "sum_col": sum_col,
         "headers": display_header,
+        "formula_cells": model_formula_cells,
     }
 
 
@@ -974,6 +1087,60 @@ def _non_table_items(section: dict[str, Any]) -> list[tuple[str, Any]]:
     return [(kind, value) for kind, value in section["items"] if kind != "table"]
 
 
+_A1_TOKEN = re.compile(r"^(\$?)([A-Z]{1,3})(\$?)(\d+)$")
+_CROSS_SHEET_REF = re.compile(
+    r"('([^']+)'|([^\s'!(),+\-*/:]+))!(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?"
+)
+_OWN_CELL_REF = re.compile(r"(?<![A-Za-z0-9_@])(\$?[A-Z]{1,3}\$?\d+)(?!\()")
+
+
+def _shift_a1_token(token: str, offset: int) -> str:
+    match = _A1_TOKEN.match(token)
+    if not match or offset == 0:
+        return token
+    col_abs, col, row_abs, row_text = match.groups()
+    new_row = max(1, int(row_text) + offset)
+    return f"{col_abs}{col}{row_abs}{new_row}"
+
+
+def _shift_formula(formula: str, own_sheet: str, offsets: dict[str, int]) -> str:
+    """把模型按「表头第 1 行、数据从第 2 行」写下的公式，平移到真实行号。
+
+    引擎写标题/说明会占若干行，模型给的 `=B2-B3`、`=SUM('月度预算'!B2:M5)`
+    若不平移，轻则错行引用，重则只统计到第一行数据。
+    """
+    if not isinstance(formula, str) or not formula.startswith("="):
+        return formula
+    placeholders: list[str] = []
+
+    def cross_repl(match: re.Match[str]) -> str:
+        sheet = match.group(2) or match.group(3)
+        offset = offsets.get(sheet, 0)
+        first = _shift_a1_token(match.group(4), offset)
+        second = f":{_shift_a1_token(match.group(5), offset)}" if match.group(5) else ""
+        quoted = match.group(1)
+        placeholders.append(f"{quoted}!{first}{second}")
+        return f"@@XF{len(placeholders) - 1}@@"
+
+    out = _CROSS_SHEET_REF.sub(cross_repl, formula)
+    own_offset = offsets.get(own_sheet, 0)
+    if own_offset:
+        out = _OWN_CELL_REF.sub(lambda m: _shift_a1_token(m.group(1), own_offset), out)
+    for index, token in enumerate(placeholders):
+        out = out.replace(f"@@XF{index}@@", token)
+    return out
+
+
+def _apply_model_formula_offsets(
+    formula_cells: list[tuple[Any, str, str]], offsets: dict[str, int]
+) -> None:
+    for ws, coord, formula in formula_cells:
+        try:
+            ws[coord].value = _shift_formula(formula, ws.title, offsets)
+        except Exception:
+            continue
+
+
 def render_workbook(
     path: str | Path,
     title: str,
@@ -1003,7 +1170,10 @@ def render_workbook(
         table = next(value for kind, value in section["items"] if kind == "table")
         name = _unique_sheet_name(section["heading"] or title or "数据", used)
         ws = wb.create_sheet(name)
-        _write_data_sheet(ws, name, section["heading"] or title, subtitle, meta, table, [])
+        sheet_meta = _write_data_sheet(ws, name, section["heading"] or title, subtitle, meta, table, [])
+        _apply_model_formula_offsets(
+            sheet_meta.get("formula_cells") or [], {name: sheet_meta["first_row"] - 2}
+        )
         wb.calculation.fullCalcOnLoad = True
         wb.save(path)
         return path
@@ -1042,8 +1212,19 @@ def render_workbook(
         sheet_meta["desc"] = item["desc"]
         nav_meta.append(sheet_meta)
 
-    overview = wb.create_sheet("概览", 0)
-    used.add("概览")
+    # 模型写的公式按 markdown 行号（表头 1、数据 2 起）平移到自己表和跨表真实行号
+    offsets = {meta_item["sheet"]: meta_item["first_row"] - 2 for meta_item in nav_meta}
+    formula_cells: list[tuple[Any, str, str]] = []
+    for meta_item in nav_meta:
+        formula_cells.extend(meta_item.get("formula_cells") or [])
+    _apply_model_formula_offsets(formula_cells, offsets)
+
+    # 模型自己已经给出「概览」表时，自动导航页改用「目录」，避免出现「概览」+「概览1」
+    overview_name = "概览"
+    if overview_name in used:
+        overview_name = "目录"
+    overview_name = _unique_sheet_name(overview_name, used)
+    overview = wb.create_sheet(overview_name, 0)
     _write_overview_sheet(overview, title, subtitle, meta, narrative, nav_meta)
     wb.active = 0
     wb.calculation.fullCalcOnLoad = True

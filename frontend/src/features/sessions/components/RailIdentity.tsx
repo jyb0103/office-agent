@@ -67,6 +67,7 @@ function Avatar({ size = 32, initial }: { size?: number; initial: string }) {
           'linear-gradient(135deg, var(--color-brand-solid), var(--color-brand-grad-end))',
       }}
       aria-hidden
+      data-no-i18n
     >
       <span
         className="font-semibold leading-none"
@@ -126,6 +127,7 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
   const navigate = useNavigate();
   const theme = useTheme();
   const toast = useToast();
+  const avatarInitial = profile.initial;
 
   // 资料拉一次就够：改了名自己更新状态，不靠轮询
   useEffect(() => {
@@ -250,7 +252,7 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
       className="p-2"
     >
       <div className="flex items-center gap-2 px-1 pb-2">
-        <Avatar size={36} initial={profile.initial} />
+        <Avatar size={36} initial={avatarInitial} />
         <div className="min-w-0 flex-1">
           {editing ? (
             <input
@@ -350,7 +352,7 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
               : 'border-transparent hover:border-line hover:bg-surface-hover'
           }`}
         >
-          <Avatar size={27} initial={profile.initial} />
+          <Avatar size={27} initial={avatarInitial} />
         </button>
         {menu}
       </div>
@@ -375,7 +377,7 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
           open ? 'border-brand-line' : 'border-transparent hover:border-line'
         }`}
       >
-        <Avatar size={33.33} initial={profile.initial} />
+        <Avatar size={33.33} initial={avatarInitial} />
         <span className="min-w-0 flex-1">
           <span className="wb-user-name block truncate text-mini font-semibold leading-tight text-ink">
             {profile.displayName}

@@ -215,6 +215,32 @@ export function SettingsPage() {
     void load();
   }, [load]);
 
+  // 保存 / 断开 Key / 改目录的结果提示统一挂 2 秒自动消失（2026-12-18 用户要求）：
+  // 以前 savedAt 只设不清，绿色横幅会一直挂在设置页顶部。
+  useEffect(() => {
+    if (!savedAt) return;
+    const timer = window.setTimeout(() => setSavedAt(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [savedAt]);
+
+  useEffect(() => {
+    if (!saveError) return;
+    const timer = window.setTimeout(() => setSaveError(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [saveError]);
+
+  useEffect(() => {
+    if (!keyNotice) return;
+    const timer = window.setTimeout(() => setKeyNotice(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [keyNotice]);
+
+  useEffect(() => {
+    if (!storageNotice) return;
+    const timer = window.setTimeout(() => setStorageNotice(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [storageNotice]);
+
   const dirty = useMemo(
     () => (settings && form ? isSettingsDirty(settings, form) : false),
     [form, settings],

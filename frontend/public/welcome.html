@@ -1,7 +1,17 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" translate="no" class="notranslate">
 <head>
 <meta charset="UTF-8">
+<script>
+  // 纯中文展示页：固定文档语言并禁用浏览器内置翻译。
+  (function () {
+    var root = document.documentElement;
+    root.lang = 'zh-CN';
+    root.setAttribute('translate', 'no');
+    root.classList.add('notranslate');
+  })();
+</script>
+<meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F6F7F9">
 <title>Office Agent · 说一句话，拿走一份成品文件</title>
@@ -856,10 +866,6 @@ html.lang-en .nav-links{gap:18px;font-size:13px;white-space:nowrap}
       <a href="#reel">运行实录</a>
     </div>
     <div class="nav-cta">
-      <div class="lang-switch" id="langSwitch" role="group" aria-label="切换语言 / Language" data-no-i18n>
-        <button type="button" data-lang="zh" class="is-active" aria-pressed="true" title="中文">中</button>
-        <button type="button" data-lang="en" aria-pressed="false" title="English">EN</button>
-      </div>
       <a class="btn btn-ghost" href="/api/v1/download/desktop">下载桌面版 <span class="nav-dl-meta">v0.3.0 · 178 MB</span></a>
       <a class="btn btn-accent" href="/login">登录</a>
     </div>
@@ -2903,6 +2909,6 @@ html.lang-en .nav-links{gap:18px;font-size:13px;white-space:nowrap}
   })();
 })();
 </script>
-<script src="/welcome-i18n.js"></script>
+
 </body>
 </html>

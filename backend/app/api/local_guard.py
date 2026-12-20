@@ -85,16 +85,56 @@ def forbidden(trace_id: str, message: str) -> JSONResponse:
     return JSONResponse(error_body(trace_id, ErrorCode.FORBIDDEN, message), status_code=403)
 
 
+#: 即使显式关闭 LOCAL_GUARD 且未配置 API_TOKEN 也必须保持关闭的本机高权限接口：
+#: 代码执行、任意目录浏览/落盘、桌面安装包写入/打开。这些接口一旦暴露给局域网或
+#: 被 DNS rebinding 页面访问，等价于远程代码执行或任意文件写入。
+_SENSITIVE_PREFIXES: tuple[str, ...] = ("/code/run", "/storage", "/desktop")
+
+
+def is_sensitive_path(path: str) -> bool:
+    """判断路径是否属于代码执行 / 文件系统 / 桌面包三类高权限接口。"""
+    raw = (path or "").lower()
+    if len(raw) > 1:
+        raw = raw.rstrip("/")
+    rest = raw
+    for prefix in ("/api/v1", "/api"):
+        if raw == prefix or raw.startswith(prefix + "/"):
+            rest = raw[len(prefix) :]
+            break
+    for sensitive in _SENSITIVE_PREFIXES:
+        if rest == sensitive or rest.startswith(sensitive + "/"):
+            return True
+    return False
+
+
 class LocalGuardMiddleware:
-    """校验 Host 与跨站来源；`settings.local_guard` 为 False 时整体透传。"""
+    """校验 Host 与跨站来源；`settings.local_guard` 为 False 时整体透传。
+
+    例外：关闭 `LOCAL_GUARD` 且没有配置 `API_TOKEN` 时，`/code/run`、`/storage/*`、
+    `/desktop/*` 返回 403，避免误关闭后把本机高权限接口裸奔到局域网。配置了
+    `API_TOKEN` 时交由内层 `ApiTokenMiddleware` 做 401 鉴权。
+    """
 
     def __init__(self, app: ASGIApp, settings: Settings) -> None:
         self.app = app
         self.enabled = settings.local_guard
+        self.has_api_token = bool(settings.api_token)
         self.allowed = allowed_hostnames(settings)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if not self.enabled or scope["type"] not in ("http", "websocket"):
+        if scope["type"] not in ("http", "websocket"):
+            await self.app(scope, receive, send)
+            return
+        if not self.enabled:
+            path = str(scope.get("path", ""))
+            if not self.has_api_token and is_sensitive_path(path):
+                await self._reject(
+                    scope,
+                    receive,
+                    send,
+                    "高权限接口默认关闭：请开启 LOCAL_GUARD 或配置 API_TOKEN 后使用",
+                )
+                return
             await self.app(scope, receive, send)
             return
 
@@ -138,4 +178,5 @@ __all__ = [
     "allowed_hostnames",
     "forbidden",
     "hostname_of",
+    "is_sensitive_path",
 ]

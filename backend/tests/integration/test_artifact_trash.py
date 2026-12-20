@@ -144,3 +144,24 @@ def test_open_uses_system_default_app(client: httpx.Client, monkeypatch):
     body = response.json()
     assert body["opened"] is True
     assert opened_paths and opened_paths[0].endswith(".txt")
+
+
+def test_open_apps_lists_choices_and_rejects_mismatched_app(client: httpx.Client):
+    """打开方式接口：始终含默认程序与「选择其他程序」，且白名单程序要匹配文件类型。"""
+    thread_id = _make_thread(client, "打开程序列表")
+    artifact_id = _upload(client, thread_id, "打开方式.txt")
+
+    apps_response = client.get(f"/api/v1/artifacts/{artifact_id}/open-apps")
+    assert apps_response.status_code == 200, apps_response.text
+    apps = apps_response.json()["apps"]
+    assert apps[0]["id"] == "system"
+    assert apps[-1]["id"] == "choose"
+
+    # office_word 只适用于文档，对 txt 应直接拒绝且不启动任何进程
+    mismatch = client.post(
+        f"/api/v1/artifacts/{artifact_id}/open", params={"app_id": "office_word"}
+    )
+    assert mismatch.status_code == 200, mismatch.text
+    body = mismatch.json()
+    assert body["opened"] is False
+    assert "不支持" in (body["error"] or "")

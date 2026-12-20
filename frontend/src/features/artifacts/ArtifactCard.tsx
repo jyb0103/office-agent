@@ -26,6 +26,7 @@ export function ArtifactCard({
   artifact,
   onAddToChat,
   dense = false,
+  onPreview,
 }: {
   artifact: ArtifactItem;
   /** 把这份旧产物放回对话框当下一轮的素材 */
@@ -36,8 +37,14 @@ export function ArtifactCard({
    * 需要确认格式时把鼠标放上去，操作条和提示里有。
    */
   dense?: boolean;
+  /** 自定义预览入口：右栏用它把预览切到内嵌面板，其它页面不传时仍弹窗预览 */
+  onPreview?: (artifact: ArtifactItem) => void;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
+  const openPreview = () => {
+    if (onPreview) onPreview(artifact);
+    else setPreviewOpen(true);
+  };
   const toast = useToast();
   const tokens = artifact.tokens ?? 0;
   const typeLabel = ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type;
@@ -94,7 +101,7 @@ export function ArtifactCard({
       >
         <button
           type="button"
-          onClick={() => setPreviewOpen(true)}
+          onClick={openPreview}
           className={`block w-full truncate text-left font-medium text-ink transition-colors hover:text-brand-strong ${
             dense ? 'text-note' : 'text-caption'
           }`}
@@ -107,7 +114,7 @@ export function ArtifactCard({
       {dense ? (
         <ArtifactActions
           artifact={artifact}
-          onPreview={() => setPreviewOpen(true)}
+          onPreview={openPreview}
           onAddToChat={onAddToChat ? () => onAddToChat(artifact) : undefined}
           onDownload={save}
           className="absolute top-1/2 right-2 -translate-y-1/2 translate-x-1 rounded-control bg-surface px-0.5 opacity-0 transition-all duration-150 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:translate-x-0 group-has-[:focus-visible]:opacity-100 max-sm:pointer-events-auto max-sm:translate-x-0 max-sm:opacity-100 pointer-events-none"
@@ -133,7 +140,7 @@ export function ArtifactCard({
 
           <ArtifactActions
             artifact={artifact}
-            onPreview={() => setPreviewOpen(true)}
+            onPreview={openPreview}
             onAddToChat={onAddToChat ? () => onAddToChat(artifact) : undefined}
             onDownload={save}
             className="absolute top-1/2 right-0 -translate-y-1/2 translate-x-1 opacity-0 transition-all duration-150 group-hover:pointer-events-auto group-hover:translate-x-0 group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:translate-x-0 group-has-[:focus-visible]:opacity-100 max-sm:pointer-events-auto max-sm:translate-x-0 max-sm:opacity-100 pointer-events-none"

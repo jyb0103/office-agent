@@ -26,7 +26,7 @@ router = APIRouter(tags=["models"])
     response_model=ModelListOut,
     summary="模型供应商列表（不含明文 Key，只返回引用与探测状态）",
 )
-async def list_models(request: Request, container: ContainerDep) -> dict[str, Any]:
+def list_models(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {
         "trace_id": request.state.trace_id,
         "models": container.models.list_models(),
@@ -39,7 +39,7 @@ async def list_models(request: Request, container: ContainerDep) -> dict[str, An
     status_code=status.HTTP_201_CREATED,
     summary="新增/更新模型登记（api_key_ref 只允许 env:NAME）",
 )
-async def upsert_model(
+def upsert_model(
     body: ModelCreateIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     model = container.models.upsert_model(body.model_dump())
@@ -51,7 +51,7 @@ async def upsert_model(
     response_model=ModelKeyOut,
     summary="保存供应商 Key（明文只落本地 .env，响应仅回显掩码）",
 )
-async def save_model_key(
+def save_model_key(
     model_id: str, body: ModelKeyIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     result = container.models.save_key(model_id, body.api_key, body.env_name)
@@ -63,7 +63,7 @@ async def save_model_key(
     response_model=ModelKeyDisconnectOut,
     summary="断开供应商 Key（进程 env、Settings、本地 .env 三处同清，分享/部署前用）",
 )
-async def disconnect_model_key(
+def disconnect_model_key(
     model_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     result = container.models.disconnect_key(model_id)

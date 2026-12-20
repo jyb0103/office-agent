@@ -29,5 +29,5 @@ def site_icon(host: str = Query(..., min_length=3, max_length=253)) -> Response:
     return Response(
         content=body,
         media_type=content_type,
-        headers={"Cache-Control": "public, max-age=86400"},
+        headers={"Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff"},
     )

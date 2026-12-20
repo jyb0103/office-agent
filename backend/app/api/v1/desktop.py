@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -184,8 +185,8 @@ def resolve_target_dir(raw: str | None) -> tuple[Path | None, str | None]:
 
 
 def state_file(settings: Any) -> Path:
-    """记录文件与数据库、上传目录同级，跟着用户数据一起走。"""
-    return Path(settings.upload_dir).parent / STATE_NAME
+    """记录固定在数据根的 data/ 下：不跟随 upload_dir 覆盖，也不受当前工作目录影响。"""
+    return settings.storage_overrides_path.parent / STATE_NAME
 
 
 def read_state(settings: Any) -> dict[str, Any] | None:
@@ -363,25 +364,26 @@ async def download_desktop_package(
             ok=False,
             error="这个服务端没有可直接交付的安装包",
         )
-    target_dir, dir_error = resolve_target_dir(body.target_dir)
+    target_dir, dir_error = await asyncio.to_thread(resolve_target_dir, body.target_dir)
     if target_dir is None:
         # 目录不可用 = 没存成：不留旧记录，免得界面还指着上一份
-        clear_state(settings)
+        await asyncio.to_thread(clear_state, settings)
         return DesktopDownloadOut(
             trace_id=request.state.trace_id,
             ok=False,
             error=dir_error,
         )
     dest = target_dir / package.name
-    copy_error = deliver(package, dest)
+    # 安装包几十 MB，复制放线程池，别阻塞事件循环里的 SSE 心跳
+    copy_error = await asyncio.to_thread(deliver, package, dest)
     if copy_error:
-        clear_state(settings)
+        await asyncio.to_thread(clear_state, settings)
         return DesktopDownloadOut(
             trace_id=request.state.trace_id,
             ok=False,
             error=copy_error,
         )
-    record = write_state(settings, dest, dest.stat().st_size)
+    record = await asyncio.to_thread(write_state, settings, dest, dest.stat().st_size)
     return DesktopDownloadOut(
         trace_id=request.state.trace_id,
         ok=True,

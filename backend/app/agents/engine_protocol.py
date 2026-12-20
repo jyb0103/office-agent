@@ -52,6 +52,11 @@ class RunContext:
     拦下并让模型解释，**不弹卡问人**。审批闸门仍然留在端口上——外部接入或未来的
     「真停下来问一句」按 `ApprovalGate.create/wait` 发起时，界面那侧的确认卡片接得住。
     """
+    reasoning_effort: str = "low"
+    """模型思考强度：low / high / max（DeepSeek reasoning_effort 真实档位）。
+
+    默认 low 与界面默认档一致；支持该参数的供应商会真正随请求下发，其他供应商忽略。
+    """
     history: list[dict[str, Any]] = field(default_factory=list)
     """历史对话（已按预算裁切/压缩，成对编排好），直接拼在 system 与本轮用户消息之间。"""
     context_summary: str = ""
@@ -86,6 +91,8 @@ class RunContext:
     模型却很容易当成一次新任务，从零再产一份（同名就成了 `X(2)`）。把已交付的文件
     摆在它眼前，它才会先打开去改。只放文件名与时间，不放内容——正文走 file.read。
     """
+    response_language: str = "zh"
+    """界面语言：zh | en。英文界面下要求模型面向用户的回复统一使用英文。"""
 
     @property
     def tool_names(self) -> list[str]:
@@ -93,6 +100,15 @@ class RunContext:
 
 
 APPROVAL_MODES = ("always_ask", "risky", "all_allow")
+REASONING_EFFORTS = ("low", "high", "max")
+
+
+def normalize_reasoning_effort(value: str | None) -> str:
+    """归一化思考强度：缺省/非法回落 low（与界面默认一致）；旧档位 medium 视为 high。"""
+    effort = (value or "").strip().lower()
+    if effort == "medium":
+        return "high"
+    return effort if effort in REASONING_EFFORTS else "low"
 
 
 def normalize_approval_mode(value: str | None) -> str:

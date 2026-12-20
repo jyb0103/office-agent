@@ -754,7 +754,22 @@ def add_table_simple(
 
     if repeat and len(table.rows) > 1:
         repeat_header(table.rows[0])
+    # 整行禁止跨页拆分：否则一行会被 Word 拦腰截断，下一页只剩半行空白单元格。
+    for row in table.rows:
+        cant_split(row)
     return table
+
+
+def cant_split(row) -> None:
+    """禁止表格行跨页断开（`w:cantSplit`），放在 `w:tblHeader` 之前。"""
+    trPr = row._tr.get_or_add_trPr()
+    node = OxmlElement("w:cantSplit")
+    node.set(qn("w:val"), "true")
+    header = trPr.find(qn("w:tblHeader"))
+    if header is not None:
+        trPr.insert(list(trPr).index(header), node)
+    else:
+        trPr.append(node)
 
 
 def repeat_header(row) -> None:

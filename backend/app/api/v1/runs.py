@@ -73,7 +73,7 @@ def _sse_response(chunks: AsyncIterator[RunChunk], trace_id: str) -> StreamingRe
     summary="发起任务（SSE）",
     responses=_SSE_RESPONSE,
 )
-async def stream_run(
+def stream_run(
     thread_id: str, body: RunRequestIn, request: Request, container: ContainerDep
 ) -> StreamingResponse:
     container.threads.get(thread_id)
@@ -83,6 +83,14 @@ async def stream_run(
     if body.output_format is not None and body.output_format.strip().lower() not in OUTPUT_FORMATS:
         supported = " / ".join(sorted(OUTPUT_FORMATS))
         raise AppError(ErrorCode.BAD_REQUEST, f"output_format 仅支持：{supported}")
+
+    if body.reasoning_effort is not None and body.reasoning_effort.strip().lower() not in {
+        "low",
+        "medium",
+        "high",
+        "max",
+    }:
+        raise AppError(ErrorCode.BAD_REQUEST, "reasoning_effort 仅支持：low / high / max")
 
     if body.run_id:
         run = container.runs.get_run(body.run_id)
@@ -113,13 +121,15 @@ async def stream_run(
             approval_mode=body.approval_mode,
             attachment_ids=body.attachment_ids,
             doc_style=body.doc_style,
+            locale=body.locale,
+            reasoning_effort=body.reasoning_effort,
         ),
         request.state.trace_id,
     )
 
 
 @router.get("/runs", response_model=RunListOut, summary="运行列表（可按会话/状态过滤）")
-async def list_runs(
+def list_runs(
     request: Request,
     container: ContainerDep,
     thread_id: str | None = Query(default=None),
@@ -137,7 +147,7 @@ async def list_runs(
 
 
 @router.get("/threads/{thread_id}/runs", response_model=RunListOut, summary="会话运行列表")
-async def list_thread_runs(
+def list_thread_runs(
     thread_id: str,
     request: Request,
     container: ContainerDep,
@@ -149,7 +159,7 @@ async def list_thread_runs(
 
 
 @router.get("/runs/{run_id}", response_model=RunEnvelope, summary="运行详情")
-async def get_run(run_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
+def get_run(run_id: str, request: Request, container: ContainerDep) -> dict[str, Any]:
     run = container.runs.get_run(run_id)
     return {"trace_id": request.state.trace_id, **container.runs.usage_public(run)}
 
@@ -171,7 +181,7 @@ async def cancel_run(run_id: str, request: Request, container: ContainerDep) -> 
     summary="重试运行（同会话同任务消息新建 run，SSE 返回）",
     responses=_SSE_RESPONSE,
 )
-async def retry_run(run_id: str, request: Request, container: ContainerDep) -> StreamingResponse:
+def retry_run(run_id: str, request: Request, container: ContainerDep) -> StreamingResponse:
     target = container.runs.retry_message(run_id)
     container.runs.ensure_model_ready()
     return _sse_response(
@@ -186,7 +196,7 @@ async def retry_run(run_id: str, request: Request, container: ContainerDep) -> S
 
 
 @router.get("/runs/{run_id}/events", response_model=RunEventsOut, summary="运行事件回放（JSON）")
-async def list_run_events(
+def list_run_events(
     run_id: str,
     request: Request,
     container: ContainerDep,

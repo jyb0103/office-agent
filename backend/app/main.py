@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -276,7 +277,13 @@ APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
     async def observability(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        trace_id = request.headers.get("X-Trace-ID") or new_id("tr")
+        # 客户端传来的 X-Trace-ID 只接受短的安全字符；否则可能注入日志或换行响应头。
+        raw_trace = (request.headers.get("X-Trace-ID") or "").strip()
+        trace_id = (
+            raw_trace
+            if re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", raw_trace)
+            else new_id("tr")
+        )
         request.state.trace_id = trace_id
         tokens = bind_log_context(trace_id=trace_id)
         started = time.perf_counter()

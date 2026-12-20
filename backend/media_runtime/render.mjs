@@ -50,7 +50,26 @@ function log(message) {
 /** 把 Remotion / Node 的报错压成一行人话，前端要直接显示。 */
 function explain(error) {
   const message = error?.message || String(error);
-  if (/browser|chrome|headless/i.test(message)) {
+  // 1) 素材加载失败：Remotion 报 "Error loading image with src: ..."。这类报错里
+  //    常带 "browser may have logged errors" 之类的尾缀，绝不能被当成浏览器坏了
+  //    ——2026-12-18 实测：素材别名 404 被误报成「渲染浏览器不可用」，模型信了，
+  //    以为自己修不了，连着重试 6 次、干等 5 分钟超时。
+  if (/Error loading (image|audio|video|media|file)/i.test(message)) {
+    const found = message.match(/Error loading \w+ with src:\s*([^\s]+)/i);
+    const src = found ? found[1] : '';
+    return (
+      `素材加载失败${src ? `（${src}）` : ''}：渲染工程里找不到这个文件。` +
+      `请检查分镜里写的素材名是否已在 assets 里建立映射，` +
+      `或重新用 media.fetch_asset / 上传文件拿到正确文件名后再试。` +
+      `原始报错：${message.split('\n').slice(0, 2).join(' ').slice(0, 300)}`
+    );
+  }
+  // 2) 真正的浏览器不可用只认启动 / 连接类字样，不认泛泛的 "browser"。
+  if (
+    /Failed to launch|Could not find (a )?(Chrome|Chromium)|browser executable|ensureBrowser|Target closed|browser has disconnected|Browser was not launched|spawn .*ENOENT/i.test(
+      message,
+    )
+  ) {
     return `渲染浏览器不可用：${message}。可在 backend/media_runtime 下跑 node scripts/ensure-browser.mjs 补装。`;
   }
   if (/ENOSPC|EACCES|EPERM/i.test(message)) {

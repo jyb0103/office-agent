@@ -1280,10 +1280,18 @@ class DocxRenderer:
             _shade(cell, preset.head_fill)
             # 表头跨页重复：一张 20 行的表翻页后没有表头，读者就不知道每列是什么
             trpr = head._tr.get_or_add_trPr()
+            cant_split = OxmlElement("w:cantSplit")
+            cant_split.set(qn("w:val"), "true")
+            trpr.append(cant_split)
             trpr.append(OxmlElement("w:tblHeader"))
 
         for row in rows:
-            cells = table.add_row().cells
+            new_row = table.add_row()
+            trpr = new_row._tr.get_or_add_trPr()
+            cant_split = OxmlElement("w:cantSplit")
+            cant_split.set(qn("w:val"), "true")
+            trpr.append(cant_split)
+            cells = new_row.cells
             for cell, text in zip(cells, row, strict=False):
                 cell.text = ""
                 paragraph = cell.paragraphs[0]

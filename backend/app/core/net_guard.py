@@ -8,8 +8,10 @@
 2. 主机名解析后的所有 IP 不得落在内网/本机/链路本地/保留地址段；
 3. 若配置了域名白名单（MODEL_BASE_URL_ALLOWLIST），则只允许白名单域名。
 
-说明：DNS 解析与连接之间存在 TOCTOU 窗口；这里的定位是拦住配置误填与
-显而易见的滥用，真正的多租户隔离应由网络策略（出网白名单）承担。
+说明：`validate_outbound_url` 负责请求前的静态校验；真正消除 DNS 解析与连接之间
+TOCTOU 窗口的是 `app.infra.http` 安装的连接期网络后端（`Guarded*Backend`）：它在
+`connect_tcp` 时重新解析、校验全部 IP 为公网，并直接连接校验过的 IP（TLS SNI 仍用
+原域名）。使用显式代理时由代理解析目标域名，仅保留请求前校验。
 """
 
 from __future__ import annotations
@@ -81,6 +83,38 @@ def resolve_host(host: str) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
+def resolve_public_ips(host: str, port: int | None = None) -> list[str]:
+    """解析主机名并返回可连接的公网 IP 列表；任何一步不安全都抛 UnsafeUrlError。
+
+    供「连接阶段钉住 DNS 结果」使用：先解析、校验，再直接连接校验过的 IP，
+    不再让底层连接器二次解析域名，从而消除 HTTPS/HTTP 请求的 DNS rebinding 窗口。
+    """
+    raw = (host or "").strip().strip("[]").lower()
+    if not raw:
+        raise UnsafeUrlError("地址缺少主机名")
+    if _is_ip_literal(raw):
+        if _is_blocked_ip(raw):
+            raise UnsafeUrlError("不允许指向内网/本机地址", reason="local_address")
+        return [raw]
+    if raw in _LOCAL_HOSTNAMES:
+        raise UnsafeUrlError("不允许指向本机地址", reason="local_address")
+
+    try:
+        infos = socket.getaddrinfo(raw, port, type=socket.SOCK_STREAM)
+    except (socket.gaierror, UnicodeError, OSError):
+        infos = []
+    addresses: list[str] = []
+    for info in infos:
+        ip = str(info[4][0])
+        if ip not in addresses:
+            addresses.append(ip)
+    if not addresses:
+        raise UnsafeUrlError(f"域名无法解析：{raw}", reason="dns_failed")
+    if any(_is_blocked_ip(ip) for ip in addresses):
+        raise UnsafeUrlError(f"域名 {raw} 解析到内网地址，已拒绝", reason="local_address")
+    return addresses
+
+
 def validate_outbound_url(
     url: str,
     *,
@@ -108,7 +142,8 @@ def validate_outbound_url(
                 f"域名 {host} 不在允许列表内（MODEL_BASE_URL_ALLOWLIST）",
                 reason="host_not_allowed",
             )
-        return raw.rstrip("/")
+        # 白名单只收窄可访问域名，不能替代内网/本机地址检查：
+        # 否则白名单域名解析到 127.0.0.1 / 169.254.169.254 时会绕过 SSRF 防护。
 
     # 主机名已经是字面 IP：直接判定，省一次 DNS
     if _is_ip_literal(host):
@@ -121,10 +156,9 @@ def validate_outbound_url(
     if not resolve:
         return raw.rstrip("/")
 
-    addresses = resolve_host(host)
-    if not addresses:
-        raise UnsafeUrlError(f"域名无法解析：{host}", reason="dns_failed")
-    blocked = [item for item in addresses if _is_blocked_ip(item)]
-    if blocked:
-        raise UnsafeUrlError(f"域名 {host} 解析到内网地址，已拒绝", reason="local_address")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise UnsafeUrlError("地址端口不合法") from exc
+    resolve_public_ips(host, port)
     return raw.rstrip("/")

@@ -61,11 +61,19 @@ def test_ssrf_rejects_non_http_schemes() -> None:
 
 def test_ssrf_allowlist_only_permits_listed_hosts() -> None:
     allow = {"api.deepseek.com"}
-    assert validate_outbound_url("https://api.deepseek.com/v1", allowlist=allow)
+    # resolve=False：静态域名单检查不依赖真实 DNS（beta 子域只用于验证后缀匹配规则）
+    assert validate_outbound_url("https://api.deepseek.com/v1", allowlist=allow, resolve=False)
     # 子域允许
-    assert validate_outbound_url("https://beta.api.deepseek.com/v1", allowlist=allow)
+    assert validate_outbound_url(
+        "https://beta.api.deepseek.com/v1", allowlist=allow, resolve=False
+    )
     with pytest.raises(UnsafeUrlError, match="不在允许列表"):
-        validate_outbound_url("https://evil.example.com/v1", allowlist=allow)
+        validate_outbound_url("https://evil.example.com/v1", allowlist=allow, resolve=False)
+    # 白名单不能绕过内网/本机检查：即使白名单里写了本机域名或 IP，也必须拒绝
+    with pytest.raises(UnsafeUrlError, match="内网|本机"):
+        validate_outbound_url("http://127.0.0.1:8000/v1", allowlist={"127.0.0.1"}, resolve=False)
+    with pytest.raises(UnsafeUrlError, match="本机"):
+        validate_outbound_url("http://localhost/v1", allowlist={"localhost"}, resolve=False)
 
 
 def test_ssrf_unresolvable_host_is_rejected() -> None:

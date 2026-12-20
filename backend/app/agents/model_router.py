@@ -61,6 +61,32 @@ RECEIPT_LIMIT = 40
 # 槽位里带 router 身份：同一进程里可能有多个路由实例（测试、灰度），
 # 不能把「上一个实例留下的计」当成自己的。
 _CURRENT_METER: ContextVar[_MeterSlot | None] = ContextVar("oa_model_usage", default=None)
+# 同一次推理的供应商尝试记录也按任务上下文隔离：路由是共享的，两个会话并发时
+# 不能互相清空 / 混写 `_attempts`，否则错误详情与降级日志会串号。
+_CURRENT_ATTEMPTS: ContextVar[tuple[int, list[dict[str, Any]]] | None] = ContextVar(
+    "oa_model_attempts", default=None
+)
+# 本次运行请求的模型推理强度（low / high / max）；由 RunService → 引擎 → 主循环
+# 和标题生成共用。None 表示未指定，供应商按自身默认，不往请求体塞字段。
+_CURRENT_REASONING_EFFORT: ContextVar[str | None] = ContextVar(
+    "oa_reasoning_effort", default=None
+)
+
+
+def normalize_reasoning_effort(value: str | None) -> str | None:
+    """把外部档位收成供应商可接受的值；空值/非法值返回 None（交给供应商默认）。"""
+    effort = (value or "").strip().lower()
+    if effort == "medium":
+        return "high"
+    return effort if effort in {"low", "high", "max"} else None
+
+
+def current_reasoning_effort() -> str | None:
+    return _CURRENT_REASONING_EFFORT.get()
+
+
+def bind_reasoning_effort(value: str | None) -> None:
+    _CURRENT_REASONING_EFFORT.set(normalize_reasoning_effort(value))
 
 
 @dataclass(frozen=True)
@@ -334,6 +360,12 @@ class ModelRouter:
     def last_attempts(self) -> list[dict[str, Any]]:
         return list(self._attempts)
 
+    def _attempts_now(self) -> list[dict[str, Any]]:
+        slot = _CURRENT_ATTEMPTS.get()
+        if slot is not None and slot[0] == self._instance_key:
+            return slot[1]
+        return self._attempts
+
     def model_for(self, provider: str) -> str:
         if provider == "mock" or not provider:
             return "mock-scripted"
@@ -343,7 +375,7 @@ class ModelRouter:
         return DEFAULT_MODELS.get(provider, self.settings.model_name)
 
     # ---------- run 生命周期 ----------
-    def begin_run(self, preferred: str | None = None) -> UsageAccumulator:
+    def begin_run(self, preferred: str | None = None, *, reasoning_effort: str | None = None) -> UsageAccumulator:
         """开始一次运行：为本任务上下文换一只新的用量计，返回它（调用方一般直接用快照）。
 
         只影响当前任务（asyncio Task 会复制上下文），不同会话并发跑互不串账。
@@ -352,6 +384,8 @@ class ModelRouter:
         _CURRENT_METER.set(_MeterSlot(owner=self._instance_key, meter=meter))
         self._usage = meter  # 保留进程级引用，兼容「没有上下文」的脚本/测试调用
         self._attempts = []
+        _CURRENT_ATTEMPTS.set((self._instance_key, self._attempts))
+        _CURRENT_REASONING_EFFORT.set(normalize_reasoning_effort(reasoning_effort))
         self._degraded = False
         if preferred:
             self._preferred = preferred
@@ -427,16 +461,18 @@ class ModelRouter:
         purpose: str = "engine",
     ) -> ChatResult:
         """按 fallback 链调用，返回首次成功的结果；全部失败抛 ModelUnavailableError。"""
-        self._attempts = []
+        attempts: list[dict[str, Any]] = []
+        self._attempts = attempts
+        _CURRENT_ATTEMPTS.set((self._instance_key, attempts))
         for name in self.chain(start=self._preferred):
             instance = self._provider(name)
             if instance is None or not instance.configured:
-                self._attempts.append(
+                attempts.append(
                     {"provider": name, "result": "skipped", "message": "未配置（缺少 Key）"}
                 )
                 continue
             if self._circuit_open(name):
-                self._attempts.append(
+                attempts.append(
                     {"provider": name, "result": "skipped", "message": "熔断冷却中"}
                 )
                 continue
@@ -452,15 +488,15 @@ class ModelRouter:
             if result is not None:
                 self._preferred = instance.name
                 self._degraded = False
-                self._attempts.append({"provider": instance.name, "result": "ok"})
+                attempts.append({"provider": instance.name, "result": "ok"})
                 return result
         self._degraded = True
         logger.warning(
             "全部模型供应商不可用，降级 mock：%s",
-            self._attempts,
+            attempts,
             extra={"event": "model_degraded"},
         )
-        raise ModelUnavailableError("全部模型供应商不可用", attempts=self._attempts)
+        raise ModelUnavailableError("全部模型供应商不可用", attempts=attempts)
 
     async def probe(self, provider: str | None = None, *, force: bool = False) -> tuple[bool, str]:
         """探测单个供应商（带 60s 缓存）；失败只返回原因，不抛异常。"""
@@ -600,6 +636,7 @@ class ModelRouter:
                 tool_choice=tool_choice,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                reasoning_effort=current_reasoning_effort(),
             )
         finally:
             call_journal.reset(token)
@@ -684,7 +721,7 @@ class ModelRouter:
                     purpose=purpose,
                 )
             except ProviderError as exc:
-                self._attempts.append(
+                self._attempts_now().append(
                     {
                         "provider": provider.name,
                         "result": "failed",

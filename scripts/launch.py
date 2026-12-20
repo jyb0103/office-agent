@@ -12,7 +12,7 @@
 4. 确认前端已经构建（没构建就构建一次），起服务，等它真能访问了再自动开浏览器
 
 参数：
-    --port 8000     换端口（被占用时会自动往后找；实际用的会打印出来）
+    --port 8080     换端口（被占用时会自动往后找；实际用的会打印出来）
     --no-browser    只启动，不开浏览器
     --rebuild       强制重新构建前端
     --check         只做环境检查，不启动（给排错和自动化用）
@@ -26,7 +26,6 @@ import argparse
 import os
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import threading
@@ -61,7 +60,7 @@ REQUIRED_MODULES = (
 )
 
 PYPI_MIRROR = "https://mirrors.aliyun.com/pypi/simple"
-DEFAULT_PORT = 8000
+DEFAULT_PORT = 8080
 HEALTH_PATH = "/api/v1/health"
 
 _step_no = 0
@@ -331,14 +330,10 @@ def port_free(port: int) -> bool:
     return True
 
 
-# 本机自签名证书：探活时跳过证书校验，但连接本身仍是 TLS。
-_TLS_CONTEXT = ssl._create_unverified_context()  # noqa: SLF001 - 仅用于本机自签证书探活
-
-
 def health_ok(port: int, timeout: float = 1.5) -> bool:
-    url = f"https://127.0.0.1:{port}{HEALTH_PATH}"
+    url = f"http://127.0.0.1:{port}{HEALTH_PATH}"
     try:
-        with urllib.request.urlopen(url, timeout=timeout, context=_TLS_CONTEXT) as response:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
             return response.status == 200
     except (urllib.error.URLError, OSError, TimeoutError):
         return False
@@ -359,9 +354,9 @@ def serves_frontend(port: int, timeout: float = 2.0) -> bool:
     JSON。只凭 /health 通就复用它，浏览器打开只有那行 JSON —— 用户看到的是
     「页面没渲染出来」，却完全猜不到原因（服务明明是通的）。
     """
-    url = f"https://127.0.0.1:{port}/"
+    url = f"http://127.0.0.1:{port}/"
     try:
-        with urllib.request.urlopen(url, timeout=timeout, context=_TLS_CONTEXT) as response:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
             if response.status != 200:
                 return False
             return "text/html" in (response.headers.get("Content-Type") or "").lower()
@@ -387,7 +382,7 @@ def announce_when_ready(port: int, open_browser: bool, total_wait: float = 120.0
             if health_ok(port):
                 banner(port, open_browser)
                 if open_browser:
-                    webbrowser.open(f"https://127.0.0.1:{port}")
+                    webbrowser.open(f"http://127.0.0.1:{port}")
                 return
             time.sleep(0.4)
         say()
@@ -403,10 +398,10 @@ def serve(port: int) -> None:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
 
-    # 账号密码只在 HTTPS 上传输；自签名证书首次运行时生成一次。
-    from serve_https import CERT, KEY, ensure_cert
-
-    ensure_cert()
+    # 本机普通 HTTP 访问：关闭全站 HTTPS 跳转和 Secure Cookie，
+    # 避免自签名证书导致浏览器地址栏显示「不安全」。
+    os.environ.setdefault("HTTPS_ONLY", "false")
+    os.environ.setdefault("AUTH_COOKIE_SECURE", "false")
 
     import uvicorn
 
@@ -416,14 +411,12 @@ def serve(port: int) -> None:
         port=port,
         log_level="warning",
         access_log=False,
-        ssl_certfile=str(CERT),
-        ssl_keyfile=str(KEY),
     )
     uvicorn.Server(config).run()
 
 
 def banner(port: int, opened: bool) -> None:
-    url = f"https://127.0.0.1:{port}"
+    url = f"http://127.0.0.1:{port}"
     set_console_title(f"Office Agent —— 浏览器打开 {url}")
     say()
     say("  ────────────────────────────────────────────────")
@@ -487,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     # 已经在跑：直接开浏览器，不重复起第二个进程（第二个必然抢不到端口）
     running = already_running_on(args.port)
     if running is not None:
-        url = f"https://127.0.0.1:{running}"
+        url = f"http://127.0.0.1:{running}"
         say()
         say("  Office Agent 已经在运行，不用再开一个。")
         say()
@@ -521,9 +514,9 @@ def main(argv: list[str] | None = None) -> int:
         # 不说这一句，用户只会看到端口莫名换成了 8001。
         say(f"  ! {args.port} 上有个只跑接口的后端（没有界面），另外起一个带界面的。")
     port = pick_port(args.port)
-    say(f"      端口：{port}（默认 8000，被占用会自动往后换，这里显示的就是实际用的）")
-    detail(f"地址：https://127.0.0.1:{port}（自签名证书，首次会提示不受信任）")
-    set_console_title(f"Office Agent —— 启动中 https://127.0.0.1:{port}")
+    say(f"      端口：{port}（默认 8080，被占用会自动往后换，这里显示的就是实际用的）")
+    detail(f"地址：http://127.0.0.1:{port}（本机 HTTP 访问）")
+    set_console_title(f"Office Agent —— 启动中 http://127.0.0.1:{port}")
     say()
     if args.no_browser:
         say("  启动中，就绪后按上面的地址用浏览器打开（这个窗口别关）...")
@@ -560,3 +553,4 @@ if __name__ == "__main__":
         traceback.print_exc()
         wait_for_key()
         sys.exit(2)
+

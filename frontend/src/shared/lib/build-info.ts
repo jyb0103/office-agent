@@ -8,25 +8,33 @@
  *
  * 所以这里做两件事：
  * 1. 首屏在控制台打一行构建号（`<git sha>-<构建时间>`），肉眼可对；
- * 2. 拉一次 `/api/v1/health`，把三个编号摆在一起判断是谁旧了：
- *    - 前端构建号（本文件里的 `BUILD_SHA`，构建时注入）
- *    - 后端进程载入的版本（`git_sha`，进程启动那一刻的快照）
- *    - 仓库当前 HEAD（`git_sha_live`，每次现读）
+ * 2. 拉一次 `/api/v1/health`，用**源码内容指纹**判断是谁旧了：
+ *    - 前端构建带进来的指纹（本文件里的 `BUILD_FP`，构建时注入）
+ *    - 后端进程启动时载入的后端指纹（`src_fp_backend`）
+ *    - 两边各自现读的指纹（`src_fp_frontend_live` / `src_fp_backend_live`）
  *
- * 第三个字段是第五十七轮补的：之前的判断只看「前端 sha ≠ 后端 sha」，于是当后端是
- * 一个跨了提交还在跑的老进程（开发时太常见了）时，提示会反过来怪前端「没重新构建」，
- * 让人去 `npm run build` 也没用——该做的是重启。有了 live，才能分清是谁落后。
+ * 为什么比指纹不比 sha：sha 会被 amend / filter-branch 这类纯元数据重写带着变，
+ * 内容一个字节没变也会被判成「旧」——2026-12-18 用户重新 `npm run build` 过却照样
+ * 弹「前端和后端都不是这份代码」，根因就在这。
  */
 import { API_V1_BASE } from '../config/runtime';
 
 declare const __BUILD_ID__: string;
+declare const __BUILD_FP__: string;
 
 /** 形如 `60a4d6a-202610292215`；开发态或拿不到 git 时退回 `dev`。 */
 export const BUILD_ID: string =
   typeof __BUILD_ID__ === 'string' && __BUILD_ID__.length > 0 ? __BUILD_ID__ : 'dev';
 
-/** 构建时所在的 git 提交（短 sha）。 */
+/** 构建时所在的 git 提交（短 sha）。只用于展示，判断新旧一律看内容指纹。 */
 export const BUILD_SHA: string = BUILD_ID.split('-')[0] || 'dev';
+
+/**
+ * 构建时的前端源码内容指纹（16 位）；与后端 `src_fp_frontend_live` 逐字节可比。
+ * 开发态没有构建产物，这里是空串，界面不做判断。
+ */
+export const BUILD_FP: string =
+  typeof __BUILD_FP__ === 'string' && __BUILD_FP__.length > 0 ? __BUILD_FP__ : '';
 
 export const STALE_BUILD_EVENT = 'office-agent:stale-build';
 
@@ -34,47 +42,72 @@ export const STALE_BUILD_EVENT = 'office-agent:stale-build';
 export type BuildMismatchKind = 'frontend' | 'backend' | 'both';
 
 export interface BuildMismatch {
-  /** 界面产物构建时的提交。 */
+  /** 展示用：前端构建标识（拿不到 sha 时是指纹前 7 位）。 */
   frontend: string;
-  /** 后端进程启动时载入的提交。 */
+  /** 展示用：后端进程启动时的标识。 */
   backend: string;
-  /** 仓库当前 HEAD；老后端不报这个字段时为空串。 */
+  /** 展示用：仓库当前标识。 */
   live: string;
   kind: BuildMismatchKind;
+  /** `frontend/dist/index.html` 的修改时间（epoch 秒）。拿不到就不显示。 */
+  builtAt?: number | null;
+  /** 前端源码里最新一个文件的修改时间（epoch 秒）。拿不到就不显示。 */
+  srcAt?: number | null;
 }
 
 const short = (value: string | null | undefined): string => (value ?? '').trim().slice(0, 7);
 
+/** 展示用编号：有真 sha 用 sha，没有（dev / nogit / 空）退回指纹前 7 位，别让提示条空着。 */
+const display = (sha: string | null | undefined, fingerprint: string): string => {
+  const value = short(sha);
+  return value && value !== 'dev' && value !== 'nogit' ? value : fingerprint.slice(0, 7);
+};
+
 /**
- * 判断「跑起来的这一套」跟仓库对不对得上，对不上就说清是谁旧了。
+ * 判断「跑起来的这一套」跟仓库源码对不对得上，对不上就说清是谁旧了。
  *
- * 只在三个号都能确定时才判定：开发态（`dev`）、拿不到 git 的老后端、后端 mock
- * 一律返回 null——宁可少提示，也不要天天误报。
+ * 2026-12-18 起改为比**内容指纹**而不是 git sha：sha 会因为 amend / filter-branch 这类
+ * 纯元数据重写而变化，内容一个字节没变，用户重新 `npm run build` 过也照样弹黄条。
+ * 指纹由后端现读源码算出来（`src_fp_*`），前端构建时把当时的前端指纹带进产物。
+ *
+ * 拿不到指纹（开发态、老后端、打包版）一律返回 null——误报比漏报更烦人。
  */
 export function classifyBuildMismatch(input: {
   backend?: string | null;
   live?: string | null;
   frontend?: string;
+  buildFp?: string;
+  fpFrontendLive?: string | null;
+  fpBackendBoot?: string | null;
+  fpBackendLive?: string | null;
+  distNewerThanSrc?: boolean | null;
+  builtAt?: number | null;
+  srcAt?: number | null;
 }): BuildMismatch | null {
-  const frontend = short(input.frontend ?? BUILD_SHA);
-  // 开发态（vite dev）没有构建产物，SHA 对不上属于正常
-  if (!frontend || frontend === 'dev' || frontend === 'nogit') return null;
+  const buildFp = (input.buildFp ?? BUILD_FP).trim();
+  const fpFrontendLive = (input.fpFrontendLive ?? '').trim();
+  const fpBackendBoot = (input.fpBackendBoot ?? '').trim();
+  const fpBackendLive = (input.fpBackendLive ?? '').trim();
+  if (!buildFp || !fpFrontendLive || !fpBackendBoot || !fpBackendLive) return null;
 
-  const backend = short(input.backend);
-  if (!backend || backend === 'mock') return null;
+  // 指纹对不上、但 dist 反而比所有源码都新：多半是两边算法漂了或刚构建过，不提示。
+  const frontendStale = buildFp !== fpFrontendLive && input.distNewerThanSrc !== true;
+  const backendStale = fpBackendBoot !== fpBackendLive;
+  if (!frontendStale && !backendStale) return null;
 
-  const live = short(input.live);
-  // 老后端（还不报 git_sha_live）：只能沿用「两边 sha 不一致 = 界面旧」的保守判断
-  if (!live || live === 'mock') {
-    return backend === frontend ? null : { frontend, backend, live: '', kind: 'frontend' };
-  }
-
-  const frontendStale = frontend !== live;
-  const backendStale = backend !== live;
-  if (frontendStale && backendStale) return { frontend, backend, live, kind: 'both' };
-  if (frontendStale) return { frontend, backend, live, kind: 'frontend' };
-  if (backendStale) return { frontend, backend, live, kind: 'backend' };
-  return null;
+  const frontend = display(input.frontend ?? BUILD_SHA, buildFp);
+  const backend = display(input.backend, fpBackendBoot);
+  const live = display(input.live, fpFrontendLive);
+  const kind: BuildMismatchKind =
+    frontendStale && backendStale ? 'both' : frontendStale ? 'frontend' : 'backend';
+  return {
+    frontend,
+    backend,
+    live,
+    kind,
+    builtAt: input.builtAt ?? null,
+    srcAt: input.srcAt ?? null,
+  };
 }
 
 /** 首屏在控制台留一行构建号：排查「这是哪一版」时不用猜。 */
@@ -124,12 +157,24 @@ export async function probeBuildFreshness(timeoutMs = 4000): Promise<boolean> {
     const payload = (await response.json()) as {
       git_sha?: string;
       git_sha_live?: string;
+      src_fp_frontend_live?: string;
+      src_fp_backend?: string;
+      src_fp_backend_live?: string;
+      dist_newer_than_src?: boolean;
+      dist_built_at?: number | null;
+      src_last_modified_at?: number | null;
       mock?: boolean;
     };
     if (payload.mock) return false;
     const mismatch = classifyBuildMismatch({
       backend: payload.git_sha,
       live: payload.git_sha_live,
+      fpFrontendLive: payload.src_fp_frontend_live,
+      fpBackendBoot: payload.src_fp_backend,
+      fpBackendLive: payload.src_fp_backend_live,
+      distNewerThanSrc: payload.dist_newer_than_src,
+      builtAt: payload.dist_built_at ?? null,
+      srcAt: payload.src_last_modified_at ?? null,
     });
     if (!mismatch) return false;
     emitStaleBuild(mismatch);

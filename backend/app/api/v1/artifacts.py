@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Query, Request, status
@@ -25,7 +26,7 @@ router = APIRouter(tags=["artifacts"])
 
 
 @router.get("/artifacts", response_model=ArtifactListOut, summary="产物列表（分页/筛选）")
-async def list_artifacts(
+def list_artifacts(
     request: Request,
     container: ContainerDep,
     thread_id: str | None = Query(default=None),
@@ -53,7 +54,7 @@ async def list_artifacts(
     response_model=ArtifactTrashListOut,
     summary="回收站列表（已软删的产物，可恢复 / 彻底删除）",
 )
-async def list_trash(
+def list_trash(
     request: Request,
     container: ContainerDep,
     page: int = Query(default=1, ge=1),
@@ -76,7 +77,7 @@ async def list_trash(
 async def restore_artifact(
     artifact_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
-    result = container.artifacts.restore(artifact_id)
+    result = await asyncio.to_thread(container.artifacts.restore, artifact_id)
     return {"trace_id": request.state.trace_id, **result}
 
 
@@ -88,19 +89,37 @@ async def restore_artifact(
 async def purge_artifact(
     artifact_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
-    result = container.artifacts.purge(artifact_id)
+    result = await asyncio.to_thread(container.artifacts.purge, artifact_id)
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.get(
+    "/artifacts/{artifact_id}/open-apps",
+    response_model=None,
+    summary="当前产物可用于打开的本机程序",
+)
+async def artifact_open_apps(
+    artifact_id: str, request: Request, container: ContainerDep
+) -> dict[str, Any]:
+    result = await asyncio.to_thread(container.artifacts.open_apps, artifact_id)
     return {"trace_id": request.state.trace_id, **result}
 
 
 @router.post(
     "/artifacts/{artifact_id}/open",
     response_model=None,
-    summary="用系统默认程序打开（装了 WPS 即用 WPS）",
+    summary="用系统程序打开（默认程序 / 已检测程序 / 打开方式选择器）",
 )
 async def open_artifact(
-    artifact_id: str, request: Request, container: ContainerDep
+    artifact_id: str,
+    request: Request,
+    container: ContainerDep,
+    app_id: str | None = Query(
+        default=None,
+        description="目标程序 id：不传或 system 用系统文件关联；choose 打开系统「打开方式」窗口",
+    ),
 ) -> dict[str, Any]:
-    result = container.artifacts.open_file(artifact_id)
+    result = await asyncio.to_thread(container.artifacts.open_file, artifact_id, app_id)
     return {"trace_id": request.state.trace_id, **result}
 
 
@@ -115,16 +134,35 @@ async def batch_delete_artifacts(
     request: Request,
     container: ContainerDep,
 ) -> dict[str, Any]:
-    result = container.artifacts.delete_many(payload.artifact_ids)
+    result = await asyncio.to_thread(container.artifacts.delete_many, payload.artifact_ids)
     return {"trace_id": request.state.trace_id, **result}
 
 
 @router.get("/artifacts/{artifact_id}", response_model=ArtifactEnvelope, summary="产物元数据")
-async def get_artifact(
+def get_artifact(
     artifact_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     artifact = container.artifacts.get(artifact_id)
     return {"trace_id": request.state.trace_id, **container.artifacts.metadata(artifact)}
+
+
+def _inline_allowed(filename: str, media_type: str) -> bool:
+    """只有浏览器安全的静态媒体才允许 inline 打开。
+
+    上传文件的 Content-Type 可由客户端伪造，不能只信 media_type；扩展名命中
+    html/svg/xml/js 等可执行内容时一律强制 attachment。其余未知类型也按附件处理。
+    """
+    ext = Path(filename or "").suffix.lower()
+    if ext in {".html", ".htm", ".xhtml", ".svg", ".xml", ".js", ".mjs", ".mhtml"}:
+        return False
+    mime = (media_type or "").split(";")[0].strip().lower()
+    if "html" in mime or "svg" in mime or "xml" in mime or "javascript" in mime:
+        return False
+    return (
+        mime == "application/pdf"
+        or mime.startswith(("image/", "audio/", "video/"))
+        or mime in {"text/plain", "text/csv", "text/markdown"}
+    )
 
 
 @router.get(
@@ -133,7 +171,7 @@ async def get_artifact(
     status_code=status.HTTP_200_OK,
     summary="产物下载（软删后 404）；inline=1 时浏览器内联打开（PDF 预览用）",
 )
-async def download_artifact(
+def download_artifact(
     artifact_id: str,
     container: ContainerDep,
     inline: bool = Query(
@@ -142,24 +180,22 @@ async def download_artifact(
     ),
 ) -> FileResponse:
     path, filename, media_type = container.artifacts.download_target(artifact_id)
+    allow_inline = bool(inline and _inline_allowed(filename, media_type))
     # 预览 iframe 拉的就是这个地址：全局中间件默认给所有响应补 `X-Frame-Options: DENY`，
     # 会把同源 iframe 一起拦掉（浏览器显示「127.0.0.1 拒绝连接」）。inline 是专门给
     # 预览用的，这里显式放开同源嵌套（中间件发现响应已带该头就不再覆盖）。
-    headers = (
-        {
-            "X-Frame-Options": "SAMEORIGIN",
-            "Content-Security-Policy": "frame-ancestors 'self'",
-        }
-        if inline
-        else None
-    )
+    # 只有真正放行 inline 的安全类型才放开；其余类型强制 attachment，并保留 nosniff。
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if allow_inline:
+        headers["X-Frame-Options"] = "SAMEORIGIN"
+        headers["Content-Security-Policy"] = "frame-ancestors 'self'"
     return FileResponse(
         path=str(path),
         filename=filename,
         media_type=media_type,
         # 默认 attachment 是「下载」该有的行为；但预览 iframe 拉同一个地址时，
-        # attachment 会让浏览器直接落盘（点预览变成自动下载），所以预览走 inline。
-        content_disposition_type="inline" if inline else "attachment",
+        # attachment 会让浏览器直接落盘（点预览变成自动下载），所以安全类型才 inline。
+        content_disposition_type="inline" if allow_inline else "attachment",
         headers=headers,
     )
 
@@ -195,8 +231,11 @@ async def artifact_thumbnail(artifact_id: str, container: ContainerDep) -> FileR
 )
 async def preview_artifact(artifact_id: str, container: ContainerDep) -> HTMLResponse:
     return HTMLResponse(
-        content=container.artifacts.preview(artifact_id),
+        content=await asyncio.to_thread(container.artifacts.preview, artifact_id),
         media_type="text/html; charset=utf-8",
+        # 预览与主站同源：即使生成/解析出的 HTML 片段里混入脚本，也用 CSP sandbox
+        # 禁掉脚本执行与表单/弹窗能力，避免存储型 XSS 读取本机接口数据。
+        headers={"Content-Security-Policy": "sandbox"},
     )
 
 
@@ -209,7 +248,7 @@ async def preview_artifact(artifact_id: str, container: ContainerDep) -> HTMLRes
 async def delete_artifact(
     artifact_id: str, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
-    result = container.artifacts.delete(artifact_id)
+    result = await asyncio.to_thread(container.artifacts.delete, artifact_id)
     return {"trace_id": request.state.trace_id, **result}
 
 
@@ -220,9 +259,11 @@ async def delete_artifact(
     summary="基于原 run 的任务消息重新生成（SSE 返回新 run）",
     responses={200: {"content": {"text/event-stream": {}}}},
 )
-async def regenerate_artifact(
+def regenerate_artifact(
     artifact_id: str, request: Request, container: ContainerDep
 ) -> StreamingResponse:
+    # 必须在开流前查门禁：否则报错发生在响应头已发出之后，前端只看到断流
+    container.runs.ensure_model_ready()
     artifact = container.artifacts.get(artifact_id)
     target = container.runs.regenerate_source(artifact)
     chunks = container.runs.start(

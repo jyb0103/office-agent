@@ -35,6 +35,25 @@ export const API_V1_BASE = '/api/v1';
 /** 非流式请求默认超时。 */
 export const REQUEST_TIMEOUT_MS = 15_000;
 
+/**
+ * 本机后端启用了 API_TOKEN 时，浏览器端请求要带的令牌。
+ * 优先构建期 VITE_API_TOKEN，其次本机 localStorage 的 oa:api_token（便于临时启用）。
+ */
+export function getApiToken(): string {
+  try {
+    const fromStorage =
+      typeof window !== 'undefined' ? window.localStorage.getItem('oa:api_token') : null;
+    return String(import.meta.env.VITE_API_TOKEN || fromStorage || '').trim();
+  } catch {
+    return String(import.meta.env.VITE_API_TOKEN || '').trim();
+  }
+}
+
+export function apiAuthHeaders(): Record<string, string> {
+  const token = getApiToken();
+  return token ? { 'X-API-Token': token } : {};
+}
+
 /** 文件上传超时（解析大文件更慢）。 */
 export const UPLOAD_TIMEOUT_MS = 120_000;
 

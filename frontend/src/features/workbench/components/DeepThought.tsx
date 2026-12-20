@@ -38,7 +38,9 @@ export function DeepThought({ text, active = false }: DeepThoughtProps) {
         <p
           key={`${index}-${paragraph.slice(0, 12)}`}
           className={active ? 'deep-thought-line break-words' : 'break-words'}
-          style={active ? { animationDelay: `${Math.min(index, 9) * 110}ms` } : undefined}
+          // 段与段之间拉开一点：110ms 时几段几乎同时落地，看着还是「啪」的一下；
+          // 180ms 才看得出是一段一段往下想的（2026-12-18 用户反馈）。
+          style={active ? { animationDelay: `${Math.min(index, 11) * 180}ms` } : undefined}
         >
           {paragraph}
         </p>

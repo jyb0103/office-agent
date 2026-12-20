@@ -100,8 +100,17 @@ class LocalFileStorage:
 
     def delete_file(self, path: str) -> None:
         """彻底删除单个文件（回收站「永久删除」用，只接受 trash 内的路径）。"""
+        try:
+            root = self.trash_root.resolve()
+            target = Path(path).resolve()
+            # 真正执行文档里承诺的边界：只删回收站根目录下的直属文件，
+            # 防止历史记录被篡改时借永久删除接口删到任意路径。
+            if target.parent != root:
+                return
+        except OSError:
+            return
         with contextlib.suppress(OSError):
-            Path(path).unlink(missing_ok=True)
+            target.unlink(missing_ok=True)
 
     def delete(self, path: str) -> None:
         with contextlib.suppress(OSError):

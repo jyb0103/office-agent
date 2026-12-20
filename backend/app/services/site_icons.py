@@ -19,11 +19,12 @@ import socket
 import threading
 import time
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import httpx
 
 from ..core.config import get_settings
+from ..infra.http import build_sync_client
 
 #: 首页里找图标的 link 标签；rel 可能是 "icon"、"shortcut icon"、"apple-touch-icon"。
 _ICON_LINK_RE = re.compile(
@@ -64,13 +65,21 @@ def _lock_for(host: str) -> threading.Lock:
             _host_locks[host] = lock
         return lock
 
-#: 真正该挡的是本机和链路本地（云元数据 169.254.169.254 就在这一段）。
-#: 私有网段刻意放行：校园网、企业内网常把自有站点解析到 192.168/10 段，
-#: 用户自己本来就能访问，后端代抓不该比用户权限更小。
-_DENY_NETS = [
-    ipaddress.ip_network(net)
-    for net in ("127.0.0.0/8", "169.254.0.0/16", "0.0.0.0/8", "::1/128", "fe80::/10")
-]
+#: host 来自检索结果，属于不可信输入；后端代抓不能成为探测本机 / 内网 /
+#: 云元数据的跳板。只接受公网单播地址（is_global）：私有网段、回环、链路本地、
+#: 组播、保留段一律拒绝。私有网段图标按抓取失败缓存，不影响页面展示。
+_ALLOWED_IMAGE_TYPES = {
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+    "image/x-icon",
+    "image/vnd.microsoft.icon",
+    "image/avif",
+}
+_MAX_REDIRECTS = 3
 
 
 def _blocked(addr_text: str) -> bool:
@@ -78,11 +87,15 @@ def _blocked(addr_text: str) -> bool:
         addr = ipaddress.ip_address(addr_text)
     except ValueError:
         return True
-    return any(addr in net for net in _DENY_NETS)
+    mapped = getattr(addr, "ipv4_mapped", None)
+    if mapped is not None:
+        addr = mapped
+    return not addr.is_global
 
 
 def _cache_root() -> Path:
-    root = Path(get_settings().artifact_dir).resolve().parent / "site_icons"
+    # 跟随设置页的 artifacts 目录覆盖，避免缓存写到已被替换的旧盘符/旧路径。
+    root = get_settings().artifacts_path.resolve().parent / "site_icons"
     root.mkdir(parents=True, exist_ok=True)
     return root
 
@@ -130,42 +143,116 @@ def _safe_host(raw: str) -> str:
     return host
 
 
+def _safe_url(url: str) -> str:
+    """校验跳转/图标地址：只允许 http/https、标准端口与公网主机。"""
+    try:
+        parsed = urlparse((url or "").strip())
+        if parsed.scheme not in ("http", "https"):
+            return ""
+        if parsed.port not in (None, 80, 443):
+            return ""
+        host = _safe_host(parsed.hostname or "")
+    except ValueError:
+        return ""
+    if not host:
+        return ""
+    return parsed.geturl()
+
+
+def _sniff_image(body: bytes) -> str:
+    """按文件头识别栅格图，返回可安全回给浏览器的 MIME；识别不了返回空串。
+
+    不能只信服务端 Content-Type：攻击者可以把 HTML/JS 标成 image/png，
+    由同源接口返回后造成 sniff 型 XSS。
+    """
+    head = body[:16]
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if head.startswith(b"RIFF") and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head.startswith(b"BM"):
+        return "image/bmp"
+    if head[:4] in (b"\x00\x00\x01\x00", b"\x00\x00\x02\x00"):
+        return "image/x-icon"
+    if len(head) >= 12 and head[4:8] == b"ftyp" and head[8:12] in (b"avif", b"avis"):
+        return "image/avif"
+    return ""
+
+
 def _looks_like_image(content_type: str, body: bytes) -> bool:
-    if content_type.startswith("image/"):
-        return True
-    # 有些站把 ico 标成 application/octet-stream，用文件头兜一下。
-    return body[:4] in (b"\x00\x00\x01\x00", b"\x89PNG", b"GIF8") or body[:5] == b"<?xml"
+    if content_type and content_type not in _ALLOWED_IMAGE_TYPES:
+        return False
+    return bool(_sniff_image(body))
+
+
+def _read_limited(
+    client: httpx.Client, url: str, *, max_bytes: int, truncate: bool = False
+) -> tuple[str, str, bytes] | None:
+    """手动跟随重定向并限制响应体：每一跳都重新校验目标地址，流式读取不整包进内存。"""
+    current = _safe_url(url)
+    if not current:
+        return None
+    for _ in range(_MAX_REDIRECTS + 1):
+        try:
+            with client.stream("GET", current, follow_redirects=False) as resp:
+                if resp.is_redirect:
+                    location = resp.headers.get("location") or ""
+                    current = _safe_url(urljoin(current, location))
+                    if not current:
+                        return None
+                    continue
+                chunks: list[bytes] = []
+                total = 0
+                for chunk in resp.iter_bytes():
+                    if not chunk:
+                        continue
+                    if total + len(chunk) > max_bytes:
+                        if not truncate:
+                            return None
+                        chunks.append(chunk[: max_bytes - total])
+                        total = max_bytes
+                        break
+                    chunks.append(chunk)
+                    total += len(chunk)
+                content_type = (
+                    (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
+                )
+                return str(resp.status_code), content_type, b"".join(chunks)
+        except httpx.HTTPError:
+            return None
+    return None
 
 
 def _download(client: httpx.Client, url: str) -> tuple[bytes, str] | None:
-    try:
-        resp = client.get(url)
-    except httpx.HTTPError:
+    fetched = _read_limited(client, url, max_bytes=_MAX_BYTES)
+    if fetched is None:
         return None
-    if resp.status_code != 200:
+    status, content_type, body = fetched
+    if status != "200" or not body:
         return None
-    body = resp.content
-    if not body or len(body) > _MAX_BYTES:
-        return None
-    content_type = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-    if "html" in content_type:
+    if content_type not in _ALLOWED_IMAGE_TYPES and content_type:
         return None
     if not _looks_like_image(content_type, body):
         return None
-    return body, content_type or "image/x-icon"
+    return body, _sniff_image(body) or "image/x-icon"
 
 
 def _grab(host: str) -> tuple[bytes, str] | None:
     base = f"https://{host}/"
-    with httpx.Client(
+    with build_sync_client(
         timeout=httpx.Timeout(6.0, connect=4.0),
-        follow_redirects=True,
         headers={"User-Agent": _UA, "Accept-Language": "zh-CN,zh;q=0.9"},
+        follow_redirects=False,
     ) as client:
-        try:
-            page = client.get(base)
-            if page.status_code == 200:
-                html = page.text[:_MAX_HTML]
+        fetched = _read_limited(client, base, max_bytes=_MAX_HTML, truncate=True)
+        if fetched is not None and fetched[0] == "200":
+            content_type, raw = fetched[1], fetched[2]
+            if "html" in content_type or not content_type:
+                html = raw.decode("utf-8", errors="ignore")
                 for tag in _ICON_LINK_RE.findall(html):
                     match = _HREF_RE.search(tag)
                     if not match:
@@ -173,8 +260,6 @@ def _grab(host: str) -> tuple[bytes, str] | None:
                     found = _download(client, urljoin(base, match.group(1)))
                     if found:
                         return found
-        except httpx.HTTPError:
-            pass
         for path in ("favicon.ico", "favicon.png"):
             found = _download(client, base + path)
             if found:

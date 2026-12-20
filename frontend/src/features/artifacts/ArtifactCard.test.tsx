@@ -6,7 +6,13 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { artifactsApi } from './api';
 import { ArtifactCard } from './ArtifactCard';
+import { ArtifactInlinePreview } from './components/ArtifactInlinePreview';
 import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
+import {
+  PREVIEW_WIDTH_STORAGE_KEY,
+  readPreviewWidth,
+  writePreviewWidth,
+} from './preview-width';
 import type { ArtifactItem } from '../../shared/types/view';
 
 const mammothMock = vi.hoisted(() => ({ convertToHtml: vi.fn() }));
@@ -408,8 +414,18 @@ describe('ArtifactPreviewModal', () => {
     expect(screen.getByText('打通链路')).toBeInTheDocument();
   });
 
-  it('「用系统程序打开」调接口并在页脚给出结果', async () => {
+  it('「用系统程序打开」展开程序列表，选默认程序后调接口并给出结果', async () => {
     fetchOk(new ArrayBuffer(8));
+    const appsSpy = vi.spyOn(artifactsApi, 'openApps').mockResolvedValue({
+      data: {
+        artifact_id: 'a1',
+        apps: [
+          { id: 'system', name: '系统默认程序', hint: '按系统文件关联打开' },
+          { id: 'choose', name: '选择其他程序…', hint: '打开系统「打开方式」窗口' },
+        ],
+      },
+      traceId: null,
+    });
     const openSpy = vi.spyOn(artifactsApi, 'openArtifact').mockResolvedValue({
       data: { artifact_id: 'a1', path: 'C:/x.docx', opened: true, error: null },
       traceId: null,
@@ -419,10 +435,48 @@ describe('ArtifactPreviewModal', () => {
     // 页脚那颗和空态里的按钮同名，取第一个命中即可（页脚在前）
     const openButtons = await screen.findAllByRole('button', { name: /用系统程序打开/ });
     fireEvent.click(openButtons[0] as HTMLElement);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /系统默认程序/ }));
 
     await waitFor(() => expect(screen.getByText(/已交给系统默认程序打开/)).toBeInTheDocument());
     expect(openSpy).toHaveBeenCalledWith('a1');
     openSpy.mockRestore();
+    appsSpy.mockRestore();
+  });
+
+  it('「用系统程序打开」可选本机已检测到的程序并传对应 app_id', async () => {
+    fetchOk(new ArrayBuffer(8));
+    const appsSpy = vi.spyOn(artifactsApi, 'openApps').mockResolvedValue({
+      data: {
+        artifact_id: 'a1',
+        apps: [
+          { id: 'system', name: '系统默认程序', hint: '按系统文件关联打开' },
+          { id: 'wps_writer', name: 'WPS 文字', hint: '办公套件' },
+          { id: 'choose', name: '选择其他程序…', hint: '打开系统「打开方式」窗口' },
+        ],
+      },
+      traceId: null,
+    });
+    const openSpy = vi.spyOn(artifactsApi, 'openArtifact').mockResolvedValue({
+      data: {
+        artifact_id: 'a1',
+        path: 'C:/x.docx',
+        opened: true,
+        error: null,
+        app_id: 'wps_writer',
+        app_name: 'WPS 文字',
+      },
+      traceId: null,
+    });
+
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    const openButtons = await screen.findAllByRole('button', { name: /用系统程序打开/ });
+    fireEvent.click(openButtons[0] as HTMLElement);
+    fireEvent.click(await screen.findByRole('menuitem', { name: /WPS 文字/ }));
+
+    await waitFor(() => expect(screen.getByText(/已交给WPS 文字打开/)).toBeInTheDocument());
+    expect(openSpy).toHaveBeenCalledWith('a1', 'wps_writer');
+    openSpy.mockRestore();
+    appsSpy.mockRestore();
   });
 
   it('下载失败 → 错误态 + 「改为下载」', async () => {
@@ -639,5 +693,63 @@ describe('ArtifactPreviewModal 窗口尺寸', () => {
     const article = container.querySelector('[data-testid="preview-doc"]');
     expect(article?.className).toContain('doc-paper--table');
     expect(article?.className).toContain('doc-paper--full');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 右栏内嵌预览 + 宽度持久化                                            */
+/* ------------------------------------------------------------------ */
+
+describe('ArtifactInlinePreview', () => {
+  it('展示三档宽度与清新下载按钮，切换宽度/下载/关闭都走回调', async () => {
+    const onWidthChange = vi.fn();
+    const onClose = vi.fn();
+    stubDownload();
+    render(
+      <ArtifactInlinePreview
+        artifact={artifact()}
+        width={560}
+        onWidthChange={onWidthChange}
+        onClose={onClose}
+      />,
+    );
+
+    expect(await screen.findByTestId('preview-doc')).toBeTruthy();
+    expect(screen.getByText('正文')).toBeInTheDocument();
+    // 三档按钮只展示文字，不带 480/560/620 这类用户看不懂的逻辑 px 数字
+    expect(
+      screen.getByRole('button', { name: '右栏预览宽度：标准' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      Array.from(screen.getByTestId('preview-width-options').querySelectorAll('button')).map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['紧凑', '标准', '宽屏']);
+
+    fireEvent.click(screen.getByRole('button', { name: '右栏预览宽度：宽屏' }));
+    expect(onWidthChange).toHaveBeenCalledWith(620);
+
+    const download = screen.getByRole('button', { name: '下载' });
+    const svg = download.querySelector('svg');
+    expect(download.className).toContain('oa-download-fresh');
+    expect(svg?.getAttribute('stroke-width')).toBe('2.1');
+    fireEvent.click(download);
+    await waitFor(() => expect(anchorClick).toHaveBeenCalled());
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭预览' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    // 内嵌预览不是弹窗：页面上不该出现 dialog
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('宽度偏好写入 localStorage，非法值回退默认 560', () => {
+    localStorage.setItem(PREVIEW_WIDTH_STORAGE_KEY, '620');
+    expect(readPreviewWidth()).toBe(620);
+    writePreviewWidth(480);
+    expect(localStorage.getItem(PREVIEW_WIDTH_STORAGE_KEY)).toBe('480');
+    expect(readPreviewWidth()).toBe(480);
+    localStorage.setItem(PREVIEW_WIDTH_STORAGE_KEY, '999');
+    expect(readPreviewWidth()).toBe(560);
+    localStorage.removeItem(PREVIEW_WIDTH_STORAGE_KEY);
   });
 });

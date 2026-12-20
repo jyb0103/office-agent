@@ -16,7 +16,8 @@ import type { ReactNode } from 'react';
  *   - 危险提示用 role="alert"（打断式播报），其余用 role="status"（ polite ）。
  */
 
-const DEFAULT_DURATION = 3200;
+// 保存 / 删除等短反馈统一挂 2 秒（2026-12-18 用户要求：超过两秒提示都要消失）。
+const DEFAULT_DURATION = 2000;
 /** 同屏最多几条：超过就挤掉最早的一条，避免刷屏盖住整页 */
 const MAX_VISIBLE = 3;
 
