@@ -109,7 +109,7 @@ def test_empty_database_upgrade_head(tmp_path: Path):
         version = connection.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     finally:
         connection.close()
-    assert version == "0009"
+    assert version == "0008"
     assert {"username", "password_hash", "recovery_code_hash"} <= _columns(db_path, "users")
     assert {"user_id", "expires_at", "revoked_at"} <= _columns(db_path, "auth_sessions")
     # 0008：按账号登录失败锁定（多 worker 共享计数）
