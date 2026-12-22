@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -73,6 +74,27 @@ _STILL_MAX_TIMEOUT_SEC = _env_int("OA_VIDEO_STILL_TIMEOUT_SEC", 240, 30, 900)
 MAX_RENDER_TIMEOUT_SEC = _MAX_TIMEOUT_SEC
 STILL_MAX_TIMEOUT_SEC = _STILL_MAX_TIMEOUT_SEC
 
+#: R126：渲染进程随机崩溃（FFmpeg exit / EPIPE / EOF / “渲染进程没有回话”）时，
+#: 后端自动重跑同一份项目，不让 Agent 看到这次失败、更不让它因此换方案。
+#: 整片默认最多再试 2 次（共 3 次），静帧再试 1 次（共 2 次）；超时/源码错误不自动重试。
+_RENDER_AUTO_RETRIES = _env_int("OA_VIDEO_RENDER_AUTO_RETRIES", 2, 0, 5)
+_STILL_AUTO_RETRIES = _env_int("OA_VIDEO_STILL_AUTO_RETRIES", 1, 0, 3)
+try:
+    _RETRY_DELAY_SEC = max(
+        0.0,
+        min(10.0, float(os.environ.get("OA_VIDEO_RENDER_RETRY_DELAY_SEC", "1.5") or 1.5)),
+    )
+except ValueError:
+    _RETRY_DELAY_SEC = 1.5
+
+#: 可安全自动重试的瞬时错误特征。只有匹配这些才重跑；预检/源码/素材缺失不重试。
+_TRANSIENT_ERROR_RE = re.compile(
+    r"FFmpeg quit|while piping frame|\bEPIPE\b|\bEOF\b|Target closed"
+    r"|browser has disconnected|Browser was closed|渲染进程没有回话"
+    r"|SIGKILL|SIGSEGV|uncaughtException|unhandledRejection",
+    re.IGNORECASE,
+)
+
 #: agent 从 Remotion 文档抄代码时，常常在 `Root.tsx` 里也写一遍
 #: `registerRoot(RemotionRoot)`。入口 `index.ts` 由模板提供、已经注册过，
 #: 于是整个项目直接抛 `registerRoot() was called more than once.`，
@@ -86,6 +108,10 @@ _REGISTER_ROOT_CALL = re.compile(
 
 class RenderError(RuntimeError):
     """渲染没成功。消息直接给用户看，不要再包一层。"""
+
+    def __init__(self, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
 
 
 @dataclass
@@ -102,6 +128,8 @@ class RenderResult:
     available: list[Any] = field(default_factory=list)
     """项目里的合成清单。新版本 render.mjs 给 `{id,width,height,fps,duration_in_frames}`，
     老版本只给 id 字符串；`list_compositions` 两种都认。"""
+    attempts: int = 1
+    """实际尝试次数（含后端自动重试）。>1 表示渲染进程曾瞬时崩溃，自动重跑后成功。"""
 
     @property
     def duration_sec(self) -> float:
@@ -307,10 +335,11 @@ def _run_node(payload: dict[str, Any], timeout_sec: int) -> dict[str, Any]:
     stdout = (completed.stdout or "").strip()
     if not stdout:
         tail = (completed.stderr or "").strip().splitlines()[-6:]
-        raise RenderError(
-            "渲染进程没有回话。"
-            + ("\n" + "\n".join(tail) if tail else "")
+        message = "渲染进程没有回话。" + ("\n" + "\n".join(tail) if tail else "")
+        transient = bool(_TRANSIENT_ERROR_RE.search(message)) or bool(
+            _TRANSIENT_ERROR_RE.search(completed.stderr or "")
         )
+        raise RenderError(message, transient=transient)
 
     # stdout 只有协议内容；万一混进了别的东西，取最后一行 JSON。
     payload_text = stdout
@@ -325,7 +354,9 @@ def _run_node(payload: dict[str, Any], timeout_sec: int) -> dict[str, Any]:
         raise RenderError(f"渲染结果读不懂：{payload_text[:200]}") from exc
 
     if not result.get("ok"):
-        raise RenderError(str(result.get("error") or "渲染失败，原因不明"))
+        message = str(result.get("error") or "渲染失败，原因不明")
+        transient = bool(result.get("transient")) or bool(_TRANSIENT_ERROR_RE.search(message))
+        raise RenderError(message, transient=transient)
     return result
 
 
@@ -349,40 +380,60 @@ def render_composition(
     失败一律抛 `RenderError`，消息是给用户看的，别再包一层。
     """
     timeout_sec = max(30, min(int(timeout_sec or 300), _MAX_TIMEOUT_SEC))
-    workdir = RUNTIME_DIR / "tmp" / uuid.uuid4().hex[:12]
-    try:
-        _write_project(files, workdir, assets=assets)
-        payload: dict[str, Any] = {
-            "project_dir": str(workdir),
-            "output": str(output_path),
-            "codec": codec,
-            "props": props or {},
-            "still": still,
-            "frame": max(0, int(frame or 0)),
-            "timeout_sec": timeout_sec,
-        }
-        if composition_id:
-            payload["composition_id"] = composition_id
-        if width:
-            payload["width"] = int(width)
-        if height:
-            payload["height"] = int(height)
-        if fps:
-            payload["fps"] = int(fps)
+    max_attempts = 1 + max(0, _STILL_AUTO_RETRIES if still else _RENDER_AUTO_RETRIES)
+    last_error: RenderError | None = None
+    for attempt in range(1, max_attempts + 1):
+        workdir = RUNTIME_DIR / "tmp" / uuid.uuid4().hex[:12]
+        try:
+            _write_project(files, workdir, assets=assets)
+            payload: dict[str, Any] = {
+                "project_dir": str(workdir),
+                "output": str(output_path),
+                "codec": codec,
+                "props": props or {},
+                "still": still,
+                "frame": max(0, int(frame or 0)),
+                "timeout_sec": timeout_sec,
+            }
+            if composition_id:
+                payload["composition_id"] = composition_id
+            if width:
+                payload["width"] = int(width)
+            if height:
+                payload["height"] = int(height)
+            if fps:
+                payload["fps"] = int(fps)
 
-        result = _run_node(payload, timeout_sec)
-        return RenderResult(
-            output_path=output_path,
-            composition_id=str(result.get("composition_id") or composition_id or ""),
-            width=int(result.get("width") or width or 0),
-            height=int(result.get("height") or height or 0),
-            fps=int(result.get("fps") or fps or 0),
-            duration_in_frames=int(result.get("duration_in_frames") or 0),
-            elapsed_ms=int(result.get("elapsed_ms") or 0),
-            available=list(result.get("available") or []),
-        )
-    finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+            try:
+                result = _run_node(payload, timeout_sec)
+            except RenderError as exc:
+                last_error = exc
+                if not exc.transient and _TRANSIENT_ERROR_RE.search(str(exc)):
+                    exc.transient = True
+                if exc.transient and attempt < max_attempts:
+                    # 清掉半成品，换一个全新的临时目录重跑同一份源码。
+                    try:
+                        output_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                    if _RETRY_DELAY_SEC > 0:
+                        time.sleep(_RETRY_DELAY_SEC * attempt)
+                    continue
+                raise
+            return RenderResult(
+                output_path=output_path,
+                composition_id=str(result.get("composition_id") or composition_id or ""),
+                width=int(result.get("width") or width or 0),
+                height=int(result.get("height") or height or 0),
+                fps=int(result.get("fps") or fps or 0),
+                duration_in_frames=int(result.get("duration_in_frames") or 0),
+                elapsed_ms=int(result.get("elapsed_ms") or 0),
+                available=list(result.get("available") or []),
+                attempts=attempt,
+            )
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+    raise last_error or RenderError("渲染失败，原因不明")
 
 
 def list_compositions(

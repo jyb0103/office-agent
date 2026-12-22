@@ -86,6 +86,10 @@ MAX_RENDER_FAILURES = _env_int("OA_VIDEO_TEMPLATE_MAX_FAILURES", 2, 1, 5)
 _STILL_MAX_TIMEOUT_SEC = _env_int("OA_VIDEO_STILL_TIMEOUT_SEC", 240, 30, 900)
 #: timeout_sec 参数上限，与 media_render 服务端的 clamp 对齐。
 _MAX_RENDER_TIMEOUT_SEC = _env_int("OA_VIDEO_MAX_TIMEOUT_SEC", 1800, 60, 7200)
+#: 未显式传 timeout_sec 时的默认值。R126：默认并发降为 2 且关闭并行编码后，
+#: 68 秒 1080p 整片约 3–6 分钟；旧默认 300 秒会误杀，静帧旧默认 90 秒也偏紧。
+_DEFAULT_STILL_TIMEOUT_SEC = _env_int("OA_VIDEO_STILL_DEFAULT_TIMEOUT_SEC", 180, 30, 900)
+_DEFAULT_RENDER_TIMEOUT_SEC = _env_int("OA_VIDEO_DEFAULT_TIMEOUT_SEC", 900, 60, 1800)
 #: 原创 Remotion 路线本轮累计失败上限、同一错误签名连续失败上限。
 MAX_CUSTOM_RENDER_FAILURES = _env_int("OA_VIDEO_CUSTOM_MAX_FAILURES", 6, 2, 30)
 MAX_SAME_ERROR_STREAK = _env_int("OA_VIDEO_SAME_ERROR_STREAK", 2, 1, 6)
@@ -592,7 +596,7 @@ def render_video(
     output_name: str = "",
     still: bool = False,
     frame: int = 0,
-    timeout_sec: int = 300,
+    timeout_sec: Any = None,
     assets: Any = None,
     project: str = "",
     files_mode: str = "merge",
@@ -618,7 +622,7 @@ def render_video(
         frame_n = _strict_int_arg(frame, default=0, minimum=0, maximum=1_000_000, field="frame")
         timeout_n = _strict_int_arg(
             timeout_sec,
-            default=90 if still else 300,
+            default=_DEFAULT_STILL_TIMEOUT_SEC if still else _DEFAULT_RENDER_TIMEOUT_SEC,
             minimum=10,
             maximum=_MAX_RENDER_TIMEOUT_SEC,
             field="timeout_sec",
@@ -937,8 +941,11 @@ def render_video(
             summary += f"；注意：自动配乐失败（{str(audio_info['error'])[:60]}）"
     if project_info.get("project"):
         summary += f"；视频项目「{project_info['project']}」已保存（共 {len(project_info.get('project_files') or [])} 个文件，后续只传 project 即可复用/增量改）"
+    attempts = int(getattr(result, "attempts", 1) or 1)
     if preflight_warnings:
         summary += f"；预检提醒：{preflight_warnings[0][:80]}"
+    if attempts > 1:
+        summary += f"；渲染进程曾瞬时异常，已自动重试 {attempts - 1} 次后成功"
     return {
         "ok": True,
         "artifact_id": artifact.id,
@@ -956,6 +963,7 @@ def render_video(
         # 字符 ≈ 一次完整思考的量）。渲染本身已经跑过 `getCompositions()`，这里
         # 零成本复用，模型渲完就知道全貌，不必回头再问。
         "available": result.available,
+        **({"auto_retries": attempts - 1} if attempts > 1 else {}),
         **({"asset_map": asset_map} if asset_map else {}),
         **project_info,
         **({"warnings": preflight_warnings} if preflight_warnings else {}),
