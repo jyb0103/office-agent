@@ -39,7 +39,6 @@ _STATUS_WORDS: dict[str, str] = {
     "doing": "in_progress",
     "已完成": "completed",
     "完成": "completed",
-    "已完成": "completed",
     "completed": "completed",
     "done": "completed",
     "已取消": "cancelled",

@@ -141,6 +141,24 @@ class SqlArtifactRepository:
         with session_scope(self._sf) as session:
             return int(session.scalar(stmt) or 0)
 
+    def count_by_threads(self, thread_ids: list[str]) -> dict[str, int]:
+        """批量统计各会话的活跃产物数（排除上传素材与已删除记录）。"""
+        ids = [str(item) for item in thread_ids if item]
+        if not ids:
+            return {}
+        stmt = (
+            select(ArtifactModel.thread_id, func.count())
+            .where(ArtifactModel.thread_id.in_(ids))
+            .where(ArtifactModel.deleted_at.is_(None))
+            .where(ArtifactModel.type != "upload")
+            .group_by(ArtifactModel.thread_id)
+        )
+        with session_scope(self._sf) as session:
+            counts = {thread_id: 0 for thread_id in ids}
+            for thread_id, total in session.execute(stmt):
+                counts[str(thread_id)] = int(total or 0)
+            return counts
+
     def update_extra(self, artifact_id: str, extra: dict[str, Any]) -> None:
         """只改 extra：识别结果、转写时长这类「后到的元数据」都走这里。
 

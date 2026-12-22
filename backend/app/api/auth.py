@@ -2,7 +2,8 @@
 
 设计：
 - 未配置 API_TOKEN 时中间件透传，本地开发/CI 行为完全不变；
-- 配了 API_TOKEN 后，除健康检查与根路由外全部请求必须带
+- 配了 API_TOKEN 后，除根路由、健康检查以及登录/初始化/重置/退出/桌面下载/
+  更新检查这些会话建立前就必须可达的公开入口外，全部请求必须带
   `X-API-Token: <token>`，否则返回统一错误体（401 UNAUTHORIZED）；
 - 用纯 ASGI 而非 BaseHTTPMiddleware，避免缓冲 SSE 事件流；
 - 比较用 hmac.compare_digest，防时序侧信道。
@@ -23,16 +24,21 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ..core.config import Settings
 from ..core.errors import ErrorCode, error_body
 from ..core.utils import new_id
+from .transport_security import is_public_auth_path
 
 TOKEN_HEADER = "X-API-Token"  # noqa: S105 - 这是请求头名，不是密钥
 
-# 免鉴权路径：容器 healthcheck 与根路由探活需要无凭据访问
-PUBLIC_PATHS: frozenset[str] = frozenset({"/", "/api/v1/health", "/api/health"})
+# 免鉴权路径：健康检查、根路由探活，以及登录/初始化/重置/退出/桌面下载/更新检查
+# 这些在会话建立之前就必须可达的入口（复用会话中间件同一份公开路径清单）。
+PUBLIC_PATHS: frozenset[str] = frozenset(
+    {"/", "/api/v1/health", "/api/health", "/api/v1/auth/login", "/api/v1/auth/setup"}
+)
 
 
 def is_public_path(path: str) -> bool:
-    """健康检查与根路由免鉴权。"""
-    return path.rstrip("/") in PUBLIC_PATHS or path in PUBLIC_PATHS
+    """根路由、健康检查与会话公开入口免 API Token（含旧 /api 兼容别名）。"""
+    clean = path.rstrip("/") or "/"
+    return clean in PUBLIC_PATHS or is_public_auth_path(path)
 
 
 def is_api_path(path: str) -> bool:

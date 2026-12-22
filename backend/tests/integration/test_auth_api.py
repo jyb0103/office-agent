@@ -280,3 +280,30 @@ def test_reset_rejects_forwarded_remote_client_even_without_trust_flag(tmp_path:
         )
         assert response.status_code == 403
         assert NEW_PASSWORD not in response.text
+
+
+def test_legacy_api_auth_alias_is_public_and_no_store(tmp_path: Path) -> None:
+    """旧 /api 兼容别名的登录入口不能被会话中间件误拦，且同样带 no-store。"""
+    with TestClient(make_app(tmp_path), base_url="https://testserver") as client:
+        response = client.get("/api/auth/me")
+        assert response.status_code == 200, response.text
+        assert response.headers.get("cache-control") == "no-store"
+
+
+def test_https_redirect_uses_configured_port_and_keeps_ipv6_brackets() -> None:
+    """HTTPS 重定向只认配置里的 HTTPS 端口，不能把 HTTP Host 的端口原样带过去。"""
+    from app.api.transport_security import _https_url
+
+    settings = Settings(https_port=8443, https_only=True, allow_insecure_auth=False)
+    scope = {
+        "type": "http",
+        "scheme": "http",
+        "path": "/x",
+        "query_string": b"a=1",
+        "headers": [(b"host", b"[::1]:8080")],
+    }
+    assert _https_url(scope, settings) == "https://[::1]:8443/x?a=1"
+
+    default_port = Settings(https_port=443, https_only=True, allow_insecure_auth=False)
+    scope["headers"] = [(b"host", b"testserver:8080")]
+    assert _https_url(scope, default_port) == "https://testserver/x?a=1"

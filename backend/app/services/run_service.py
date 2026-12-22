@@ -1041,12 +1041,13 @@ class RunService:
         就会当成一次新任务从零再产一份，产物里于是多出一串 `X(2)`、`X(3)`。
         """
         try:
-            total = self.artifacts.count(thread_id=thread_id, exclude_type="upload")
+            # 仓储约定：列表按最近创建倒序。直接取 offset=0 的前 limit 条就是最近产物；
+            # 以前先 count 再 offset=total-limit 会在倒序列表上取到最旧的那一批。
             rows = self.artifacts.list(
                 thread_id=thread_id,
                 exclude_type="upload",
                 limit=limit,
-                offset=max(0, total - limit),
+                offset=0,
             )
         except Exception:
             return []

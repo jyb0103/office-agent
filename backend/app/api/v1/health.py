@@ -65,7 +65,7 @@ def _engine_reason(container: ContainerDep, requested: str, effective: str) -> s
 
 
 @router.get("/health", response_model=HealthOut, summary="健康检查")
-async def health(request: Request, container: ContainerDep) -> dict[str, Any]:
+def health(request: Request, container: ContainerDep) -> dict[str, Any]:
     base = container.runtime.health()
     engine_state = _engine_state(container)
     base["mode"] = engine_state["engine_effective"]

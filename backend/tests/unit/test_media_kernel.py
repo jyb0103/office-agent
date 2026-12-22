@@ -150,6 +150,27 @@ def test_pptx_new_layout_pages_from_markdown() -> None:
     assert len(gallery.get("images") or gallery.get("figures") or []) == 3
 
 
+def test_pptx_matrix_without_subheads_splits_short_labels() -> None:
+    """{matrix} 小节没有 ### 子块时，bullet 的「短标题：说明」要拆成格子标题与要点。"""
+    from backend.app.tools.builtin.doc import _pptx_pages_from_markdown
+
+    body = "\n".join(
+        [
+            "## 核心竞争力 {matrix}",
+            "- 产品力：交付稳定可靠",
+            "- 服务力：响应迅速",
+            "- 生态力：伙伴资源丰富",
+            "- 成本力：规模效应明显",
+        ]
+    )
+    pages = _pptx_pages_from_markdown("年度汇报", "2026", body)
+    matrix = next(page for page in pages if page["layout"] == "matrix")
+    cells = matrix.get("cells") or []
+    assert len(cells) == 4
+    assert cells[0]["title"] == "产品力"
+    assert cells[0]["items"] == ["交付稳定可靠"]
+
+
 # ---------------- 图片编辑 provider ----------------
 
 

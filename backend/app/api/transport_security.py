@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from http.cookies import SimpleCookie
 from typing import Any
-from urllib.parse import urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, RedirectResponse
@@ -39,10 +39,29 @@ PUBLIC_AUTH_PATHS: frozenset[str] = frozenset(
         "/api/v1/download/desktop",
         "/api/v1/download/desktop/save",
         "/api/v1/download/desktop/info",
+        # 更新检查只读版本信息，展示页/登录页就要拉，不能先要登录态。
+        "/api/v1/update/check",
         "/api/health",
         "/api/v1/health",
     }
 )
+
+
+def canonical_api_path(path: str) -> str:
+    """把 /api/v1 与旧 /api 兼容别名归一成同一路径（去掉末尾斜杠）。"""
+    raw = str(path or "")
+    if raw.startswith("/api/v1/"):
+        canonical = raw
+    elif raw.startswith("/api/"):
+        canonical = "/api/v1" + raw[4:]
+    else:
+        canonical = raw
+    return canonical.rstrip("/") or "/"
+
+
+def is_public_auth_path(path: str) -> bool:
+    """登录/初始化/重置/退出/桌面下载/健康检查等公开路径（含旧 /api 别名）。"""
+    return canonical_api_path(path) in PUBLIC_AUTH_PATHS
 
 
 def _request_scheme(scope: Scope, settings: Settings) -> str:
@@ -55,14 +74,20 @@ def _request_scheme(scope: Scope, settings: Settings) -> str:
 
 
 def _https_url(scope: Scope, settings: Settings) -> str:
-    host = Headers(scope=scope).get("host") or "127.0.0.1"
-    hostname = host.rsplit(":", 1)[0] if ":" in host else host
+    raw_host = Headers(scope=scope).get("host") or "127.0.0.1"
+    try:
+        hostname = urlsplit(f"//{raw_host}").hostname or "127.0.0.1"
+    except ValueError:
+        hostname = raw_host
+    # IPv6 字面量在 URL 里必须保留方括号：[::1]:443 而不是 ::1:443。
+    if ":" in hostname and not hostname.startswith("["):
+        hostname = f"[{hostname}]"
+    # 只认配置里的 HTTPS 端口；HTTP 请求 Host 里带的 8080/8000 不能带进 HTTPS 地址，
+    # 否则会重定向到 https://host:8080（不是 HTTPS 监听端口）甚至陷入循环。
     if settings.https_port and settings.https_port != 443:
         netloc = f"{hostname}:{settings.https_port}"
-    elif ":" in host:
-        netloc = host
     else:
-        netloc = host
+        netloc = hostname
     path = str(scope.get("path") or "/")
     raw_query = scope.get("query_string") or b""
     query = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else str(raw_query)
@@ -119,7 +144,7 @@ class SessionAuthMiddleware:
             return
         path = str(scope.get("path") or "")
         method = str(scope.get("method") or "GET")
-        if method == "OPTIONS" or not path.startswith("/api/") or path.rstrip("/") in PUBLIC_AUTH_PATHS:
+        if method == "OPTIONS" or not path.startswith("/api/") or is_public_auth_path(path):
             await self.app(scope, receive, send)
             return
 
@@ -171,4 +196,10 @@ class SessionAuthMiddleware:
         await self.app(scope, receive, send)
 
 
-__all__ = ["PUBLIC_AUTH_PATHS", "HttpsOnlyMiddleware", "SessionAuthMiddleware"]
+__all__ = [
+    "PUBLIC_AUTH_PATHS",
+    "HttpsOnlyMiddleware",
+    "SessionAuthMiddleware",
+    "canonical_api_path",
+    "is_public_auth_path",
+]

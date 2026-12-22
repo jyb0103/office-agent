@@ -1001,8 +1001,19 @@ class ArtifactService:
             candidate = extra.get(key)
             if candidate:
                 candidates.append(str(candidate))
-        for candidate in candidates:
+        for index, candidate in enumerate(candidates):
+            try:
+                existed = Path(candidate).exists()
+            except OSError:
+                existed = False
             moved = self.storage.trash(candidate)
+            # 主文件是删除的核心：它还在原位置却移不走（常见于视频/PPT 正被播放器占用），
+            # 绝不能把记录标成已删除——否则界面显示删了，文件却留在原处且恢复不回来。
+            if index == 0 and existed and not moved:
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    f"文件正在被其他程序占用，无法移入回收站：{artifact.filename}；请关闭后重试",
+                )
             if moved:
                 trashed.append(moved)
                 moves.append({"from": str(candidate), "to": moved})
@@ -1043,10 +1054,36 @@ class ArtifactService:
             raise AppError(ErrorCode.NOT_FOUND, f"产物不存在：{artifact_id}")
         extra = dict(artifact.extra or {})
         moves = extra.get("trash") or []
-        restored: list[str] = []
+        if not isinstance(moves, list):
+            moves = []
+        # 先整体预检，避免恢复了一半才发现冲突：要么全部挪回，要么保持回收站原样。
         for move in moves:
-            if self.storage.restore_file(move.get("to", ""), move.get("from", "")):
-                restored.append(move.get("from", ""))
+            source = str(move.get("to") or "") if isinstance(move, dict) else ""
+            target = str(move.get("from") or "") if isinstance(move, dict) else ""
+            if not source or not target:
+                raise AppError(ErrorCode.CONFLICT, "回收站记录不完整，无法恢复")
+            if not Path(source).exists():
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    f"回收站里的文件已缺失，无法恢复：{Path(target).name}",
+                )
+            if Path(target).exists():
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    f"原位置已有同名文件，无法恢复：{Path(target).name}；请先移走同名文件再试",
+                )
+        restored: list[str] = []
+        done: list[dict[str, Any]] = []
+        for move in moves:
+            if not self.storage.restore_file(str(move.get("to") or ""), str(move.get("from") or "")):
+                # 极端情况下移动中途失败：把已挪回的退回回收站，保持记录可再次恢复。
+                for previous in reversed(done):
+                    self.storage.restore_file(
+                        str(previous.get("from") or ""), str(previous.get("to") or "")
+                    )
+                raise AppError(ErrorCode.INTERNAL, "恢复文件失败，文件仍保留在回收站，请稍后重试")
+            restored.append(str(move.get("from") or ""))
+            done.append(move)
         extra.pop("trash", None)
         self.artifacts.restore(artifact_id, extra)
         return {"artifact_id": artifact_id, "restored": True, "files": restored}

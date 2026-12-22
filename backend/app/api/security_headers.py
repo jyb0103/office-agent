@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from .transport_security import canonical_api_path
+
 _HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"x-content-type-options", b"nosniff"),
     (b"x-frame-options", b"DENY"),
@@ -33,9 +35,10 @@ class SecurityHeadersMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        path = str(scope.get("path") or "")
+        path = canonical_api_path(str(scope.get("path") or ""))
         # 登录态与账号响应绝不进浏览器/代理缓存（含 Set-Cookie 与错误响应）。
-        auth_sensitive = path.startswith("/api/v1/auth") or path.startswith("/api/v1/account")
+        # 旧 /api 兼容别名归一后同样生效，避免从老地址登录时漏掉 no-store。
+        auth_sensitive = path.startswith(("/api/v1/auth", "/api/v1/account"))
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":

@@ -1575,7 +1575,6 @@ _PPT_LAYOUT_ALIASES = {
     "twocol": "two_col",
     "columns": "two_col",
     "comparison": "two_col",
-    "two_col": "two_col",
     "比较": "two_col",
     "对比": "two_col",
     "两栏": "two_col",
@@ -1708,7 +1707,7 @@ _LATEX_SYMBOLS = {
     r"\lambda": "λ", r"\mu": "μ", r"\sigma": "σ", r"\phi": "φ", r"\varphi": "φ", r"\pi": "π",
     r"\tau": "τ", r"\varepsilon": "ε", r"\epsilon": "ε", r"\xi": "ξ", r"\zeta": "ζ", r"\eta": "η",
     r"\rho": "ρ", r"\nu": "ν", r"\kappa": "κ", r"\chi": "χ", r"\psi": "ψ",
-    r"\prime": "′", r"\times": "×", r"\pm": "±", r"\mp": "∓",
+    r"\prime": "′", r"\pm": "±", r"\mp": "∓",
     r"\left": "", r"\right": "", r"\big": "", r"\Big": "", r"\bigg": "", r"\Bigg": "",
     r"\quad": "  ", r"\qquad": "   ", r"\,": " ", r"\;": " ", r"\:": " ", r"\!": "", r"\ ": " ",
     r"\begin{cases}": "", r"\end{cases}": "", r"\begin{aligned}": "", r"\end{aligned}": "",
@@ -2659,7 +2658,7 @@ def _pptx_pages_from_markdown(
             else:
                 raw_cells = list(bullets) or list(paras)
                 for cell_text in raw_cells[:4]:
-                    c_label, c_desc = _split_label(cell_text)
+                    c_label, c_desc = _split_short_label(cell_text)
                     if c_label:
                         cells.append({"title": c_label, "items": [c_desc] if c_desc else []})
                     else:

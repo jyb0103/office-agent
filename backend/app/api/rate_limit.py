@@ -29,6 +29,7 @@ from typing import Any
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..core.utils import new_id
+from .transport_security import canonical_api_path
 
 __all__ = ["RateLimitMiddleware"]
 
@@ -71,7 +72,11 @@ class RateLimitMiddleware:
     def _client_key(self, scope: Scope, path: str) -> str:
         client = scope.get("client")
         host = client[0] if isinstance(client, tuple) and client else "unknown"
-        return f"{host}|{path.split('/api/v1/', 1)[-1].split('/', 1)[0]}"
+        # 旧 /api 别名先归一，否则 split('/api/v1/') 落空、所有旧接口挤进同一个空分桶互相限流。
+        canonical = canonical_api_path(path)
+        rest = canonical[len("/api/v1/") :] if canonical.startswith("/api/v1/") else canonical
+        bucket = rest.strip("/").split("/", 1)[0] or "root"
+        return f"{host}|{bucket}"
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":

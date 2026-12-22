@@ -343,7 +343,7 @@ def _base_payload(settings: Any) -> dict[str, Any]:
     summary="桌面端安装包：可交付状态 + 上次保存的位置",
     responses={200: {"description": "available=false 表示服务端没有安装包，前端退回下载链接"}},
 )
-async def get_desktop_package(request: Request, container: ContainerDep) -> DesktopPackageOut:
+def get_desktop_package(request: Request, container: ContainerDep) -> DesktopPackageOut:
     payload = _base_payload(container.settings_service.settings)
     return DesktopPackageOut(trace_id=request.state.trace_id, **payload)
 
@@ -396,7 +396,7 @@ async def download_desktop_package(
     "/desktop/package/reveal",
     summary="在文件管理器中定位已保存的安装包",
 )
-async def reveal_desktop_package(request: Request, container: ContainerDep) -> DesktopActionOut:
+def reveal_desktop_package(request: Request, container: ContainerDep) -> DesktopActionOut:
     record = read_state(container.settings_service.settings)
     if record is None:
         return DesktopActionOut(
@@ -417,7 +417,7 @@ async def reveal_desktop_package(request: Request, container: ContainerDep) -> D
     "/desktop/package/open",
     summary="打开已保存的安装包（重新安装 / 再次启动桌面端）",
 )
-async def open_desktop_package(request: Request, container: ContainerDep) -> DesktopActionOut:
+def open_desktop_package(request: Request, container: ContainerDep) -> DesktopActionOut:
     record = read_state(container.settings_service.settings)
     if record is None:
         return DesktopActionOut(

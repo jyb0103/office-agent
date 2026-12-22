@@ -18,7 +18,7 @@ router = APIRouter(tags=["account"])
 
 
 @router.get("/account/me", response_model=AccountProfileOut, summary="当前用户资料")
-async def get_account(request: Request, container: ContainerDep) -> dict[str, Any]:
+def get_account(request: Request, container: ContainerDep) -> dict[str, Any]:
     profile = container.account.profile()
     if container.settings.auth_required:
         profile["auth_mode"] = "account"

@@ -28,7 +28,9 @@ class _Repo:
         self.calls.append(kwargs)
         offset = int(kwargs.get("offset", 0))
         limit = int(kwargs.get("limit", 200))
-        return self.rows[offset : offset + limit]
+        # 与真实仓储一致：普通产物列表按最近创建倒序返回。
+        ordered = list(reversed(self.rows))
+        return ordered[offset : offset + limit]
 
 
 def _artifact(index: int) -> SimpleNamespace:
@@ -46,14 +48,15 @@ def test_delivered_files_returns_the_latest_ones() -> None:
     delivered = RunService._delivered_files(service, "th_1", limit=5)  # type: ignore[arg-type]
 
     assert [item["filename"] for item in delivered] == [
-        "第15份.txt",
-        "第16份.txt",
-        "第17份.txt",
-        "第18份.txt",
         "第19份.txt",
+        "第18份.txt",
+        "第17份.txt",
+        "第16份.txt",
+        "第15份.txt",
     ]
-    # 只查产物、不掺上传素材
+    # 只查产物、不掺上传素材；倒序仓储下必须从 offset=0 取最近几条
     assert repo.calls[-1]["exclude_type"] == "upload"
+    assert repo.calls[-1]["offset"] == 0
 
 
 def test_delivered_files_is_empty_when_storage_fails() -> None:

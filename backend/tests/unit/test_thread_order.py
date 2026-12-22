@@ -12,9 +12,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from app.domain.entities import Artifact, Thread
+from app.domain.entities import Artifact, Message, Thread
 from app.infra.db.models import Base
 from app.infra.db.repositories.artifact_repo import SqlArtifactRepository
+from app.infra.db.repositories.message_repo import SqlMessageRepository
 from app.infra.db.repositories.thread_repo import SqlThreadRepository
 from app.infra.db.session import create_database_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -107,3 +108,60 @@ def test_artifact_count_excludes_uploads(repos) -> None:
     # 软删一份产物后计数跟着降（会话行不该继续显示旧数字）
     artifacts.soft_delete("art_0", "2026-10-30T12:00:00+08:00")
     assert artifacts.count_by_thread("th") == 1
+
+
+def test_batch_counts_use_group_by_and_match_single_counts(tmp_path: Path) -> None:
+    """列表页的批量计数必须与单会话计数同口径（排除素材/已删/run_summary）。"""
+    engine = create_database_engine(f"sqlite:///{tmp_path / 'batch.db'}")
+    Base.metadata.create_all(engine)
+    factory: sessionmaker[Session] = sessionmaker(bind=engine, expire_on_commit=False, future=True)
+    try:
+        threads = SqlThreadRepository(factory)
+        artifacts = SqlArtifactRepository(factory)
+        messages = SqlMessageRepository(factory)
+        for thread_id in ("a", "b"):
+            threads.add(_thread(thread_id, stamp="2026-10-30T10:00:00+08:00"))
+        for artifact_id, thread_id, kind in (
+            ("art_a", "a", "docx"),
+            ("up_a", "a", "upload"),
+            ("art_b", "b", "pptx"),
+        ):
+            artifacts.add(
+                Artifact(
+                    id=artifact_id,
+                    thread_id=thread_id,
+                    type=kind,
+                    filename=f"{artifact_id}.bin",
+                    path=f"data/artifacts/{artifact_id}.bin",
+                    size=1,
+                    sha256="0" * 64,
+                    created_at="2026-10-30T10:00:00+08:00",
+                )
+            )
+        artifacts.soft_delete("art_b", "2026-10-30T12:00:00+08:00")
+        for message_id, thread_id, role in (
+            ("m1", "a", "user"),
+            ("m2", "a", "assistant"),
+            ("m3", "a", "run_summary"),
+            ("m4", "b", "user"),
+        ):
+            messages.add(
+                Message(
+                    id=message_id,
+                    thread_id=thread_id,
+                    role=role,
+                    content="x",
+                    created_at="2026-10-30T10:00:00+08:00",
+                )
+            )
+
+        artifact_counts = artifacts.count_by_threads(["a", "b", "missing"])
+        message_counts = messages.count_by_threads(["a", "b", "missing"])
+        assert artifact_counts.get("a") == artifacts.count_by_thread("a") == 1
+        assert artifact_counts.get("b") == artifacts.count_by_thread("b") == 0
+        assert artifact_counts.get("missing", 0) == 0
+        assert message_counts.get("a") == messages.count_by_thread("a") == 2
+        assert message_counts.get("b") == messages.count_by_thread("b") == 1
+        assert message_counts.get("missing", 0) == 0
+    finally:
+        engine.dispose()

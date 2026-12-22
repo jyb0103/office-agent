@@ -94,7 +94,7 @@ def _package() -> Path | None:
     summary="桌面端安装包：能不能下、多大、什么版本",
     response_model=DownloadInfoOut,
 )
-async def download_info(request: Request, container: ContainerDep) -> Any:
+def download_info(request: Request, container: ContainerDep) -> Any:
     package = _package()
     version = str(getattr(container.settings_service.settings, "version", "") or "")
     if package is None:
@@ -135,7 +135,7 @@ async def download_info(request: Request, container: ContainerDep) -> Any:
         404: {"description": "服务端没有可交付的安装包"},
     },
 )
-async def download_desktop(request: Request) -> FileResponse:
+def download_desktop(request: Request) -> FileResponse:
     package = _package()
     if package is None:
         # 用 AppError 而不是 HTTPException：统一 404 handler 会把 /api 下的

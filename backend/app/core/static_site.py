@@ -60,22 +60,27 @@ def _cache_control(target: Path) -> str:
     return "no-cache"
 
 
-async def _has_valid_session(app: FastAPI, request: Request) -> bool:
-    """按服务端会话表判断当前请求是否已登录；任何异常都按未登录处理。"""
+async def _session_state(app: FastAPI, request: Request) -> str:
+    """判断当前请求的会话状态：valid / invalid / unknown。
+
+    unknown 只表示「会话表此刻读不到」（SQLite 锁、磁盘抖动等基础设施故障）。
+    这种时候绝不能当作未登录把已登录用户送回展示页，而是保守地送回工作台首页，
+    让前端 AuthGate 显示「暂时无法确认登录状态」并保留会话。
+    """
     container = getattr(getattr(app, "state", None), "container", None)
     if container is None:
-        return False
+        return "invalid"
     settings = container.settings
     if not settings.auth_required:
-        return False
+        return "invalid"
     token = request.cookies.get(settings.auth_cookie_name, "")
     if not token:
-        return False
+        return "invalid"
     try:
         user = await asyncio.to_thread(container.auth.authenticate, token)
-    except Exception:  # noqa: BLE001 - 数据库故障时不影响展示页打开
-        return False
-    return user is not None
+    except Exception:  # noqa: BLE001 - 数据库故障≠会话失效
+        return "unknown"
+    return "valid" if user is not None else "invalid"
 
 
 def mount_spa(app: FastAPI, dist: Path) -> None:
@@ -99,10 +104,12 @@ def mount_spa(app: FastAPI, dist: Path) -> None:
             raise HTTPException(status_code=404, detail="Not Found")
         # R93：已登录用户访问 /welcome（或 welcome.html）不再停在展示页重新点登录，
         # 服务端直接 302 回工作台；未登录 / 会话失效仍照常展示欢迎页。
-        if relative in ("welcome", "welcome.html") and await _has_valid_session(app, request):
-            return RedirectResponse(
-                url="/", status_code=302, headers={"Cache-Control": "no-store"}
-            )
+        if relative in ("welcome", "welcome.html"):
+            state = await _session_state(app, request)
+            if state in ("valid", "unknown"):
+                return RedirectResponse(
+                    url="/", status_code=302, headers={"Cache-Control": "no-store"}
+                )
         if relative in _NAMED_PAGES:
             page = (root / _NAMED_PAGES[relative]).resolve()
             if root in page.parents and page.is_file():

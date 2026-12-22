@@ -1357,7 +1357,7 @@ def _describe(compositions: list[dict[str, Any]]) -> str:
     risk="low",
 )
 def list_project_compositions(ctx: ToolContext, files: Any = None, project: str = "") -> dict[str, Any]:
-    from ...services.media_render import RenderError, list_compositions
+    from ...services.media_render import RenderError, list_compositions, runtime_ready
     from ...services.video_project import list_project_names, load_project, normalize_project_name
 
     try:
