@@ -19,7 +19,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..core.config import Settings
 from ..core.errors import ErrorCode, error_body
+from ..core.logging import get_logger
 from ..core.utils import new_id
+
+logger = get_logger("app.auth")
 
 PUBLIC_AUTH_PATHS: frozenset[str] = frozenset(
     {
@@ -133,11 +136,26 @@ class SessionAuthMiddleware:
         container = getattr(container, "container", None) if container is not None else None
 
         user = None
+        auth_unavailable = False
         if container is not None and session_id:
             try:
                 user = await asyncio.to_thread(container.auth.authenticate, session_id)
-            except Exception:  # pragma: no cover - 数据库异常按未登录处理，不泄露细节
-                user = None
+            except Exception:  # noqa: BLE001
+                # 会话表瞬时读失败（SQLite 锁、磁盘抖动等）不是「登录失效」：
+                # 返回 503 而不是 401，避免前端把一次基础设施抖动当成退出登录并跳到展示页。
+                auth_unavailable = True
+                logger.exception(
+                    "session auth lookup failed",
+                    extra={"event": "auth_lookup_failed", "method": method, "path": path},
+                )
+        if auth_unavailable:
+            trace_id = str(state.get("trace_id") or "") or new_id("tr")
+            response = JSONResponse(
+                error_body(trace_id, ErrorCode.INTERNAL, "服务暂时不可用，请稍后重试"),
+                status_code=503,
+            )
+            await response(scope, receive, send)
+            return
         if user is None:
             trace_id = str(state.get("trace_id") or "") or new_id("tr")
             response = JSONResponse(

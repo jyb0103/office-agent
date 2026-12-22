@@ -282,15 +282,21 @@ class AuthService:
             # 防会话固定：旧 cookie 指向的服务端会话先撤销，再发一个全新的随机 id。
             if old_session_id:
                 self.sessions.revoke(old_session_id)
+            # 先清掉已过期/已撤销的历史行：它们不该继续占用会话上限名额。
+            self.sessions.delete_expired(now_dt.isoformat())
             session = self._build_session(user.id, now_dt)
             self.sessions.add(session)
-            # 单账号活跃会话封顶：超出后淘汰最久未使用的旧会话。
+            # 单账号活跃会话封顶：超出后淘汰最久未使用的旧会话（空闲过期的直接不算活跃）。
             prune = getattr(self.sessions, "prune_for_user", None)
             if callable(prune):
                 keep = max(1, int(self.settings.auth_max_sessions_per_user))
-                prune(user.id, keep)
-            # 登录时顺手清掉过期/已撤销的历史会话行，避免表无限增长。
-            self.sessions.delete_expired(now_dt.isoformat())
+                idle_before = (
+                    now_dt
+                    - timedelta(seconds=max(60, int(self.settings.session_idle_timeout_seconds)))
+                ).isoformat()
+                prune(user.id, keep, idle_before_iso=idle_before)
+                # 被 prune 标记为空闲过期/已撤销的行一并清理，避免表无限增长。
+                self.sessions.delete_expired(now_dt.isoformat())
         self.users.touch_login(user.id, now_dt.isoformat())
         return session, user
 
@@ -328,11 +334,23 @@ class AuthService:
         except ValueError:
             last_seen = now_dt
         if (now_dt - last_seen).total_seconds() >= touch_interval:
-            self.sessions.touch(session.id, now_dt.isoformat())
+            # touch 只是滑动续期记录，属于尽力而为的写操作：
+            # SQLite 瞬时锁/磁盘抖动绝不能把已确认有效的会话判成未登录。
+            try:
+                self.sessions.touch(session.id, now_dt.isoformat())
+            except Exception:  # noqa: BLE001 - 续期写失败不影响本次鉴权结果
+                pass
         return self.users.get(session.user_id)
 
     def rotate_session(self, session_id: str) -> AuthSession | None:
-        """活跃会话超过轮换周期后换发新令牌；未到周期/会话无效返回 None。"""
+        """校验会话并在超过轮换周期后换发新令牌。
+
+        返回值语义（模块唯一调用方是 `/auth/me`）：
+        - 会话无效/已过期：返回 None，调用方应清 Cookie 并按未登录处理；
+        - 会话有效但未到轮换周期：返回当前会话；
+        - 已到轮换周期：返回新会话，并把旧令牌的过期时间缩短到一个很短的宽限期，
+          而不是立即撤销。这样并发请求/多标签页在换票瞬间仍拿着旧 Cookie 也不会被误踢下线。
+        """
         if not session_id:
             return None
         with self._session_lock:
@@ -349,11 +367,18 @@ class AuthService:
             except ValueError:
                 return None
             if age < rotate_after:
-                return None
+                return session
             user = self.users.get(session.user_id)
             if user is None:
                 return None
-            self.sessions.revoke(session.id)
+            grace = max(0, int(getattr(self.settings, "session_rotate_grace_seconds", 120)))
+            grace_until = (now_dt + timedelta(seconds=grace)).isoformat()
+            shorten = getattr(self.sessions, "shorten_expiry", None)
+            if callable(shorten):
+                shorten(session.id, grace_until)
+            else:
+                # 兼容只实现旧接口的测试替身/自定义仓储。
+                self.sessions.revoke(session.id)
             replacement = self._build_session(user.id, now_dt)
             self.sessions.add(replacement)
             self.sessions.delete_expired(now_dt.isoformat())

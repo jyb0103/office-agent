@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.infra.db.repositories.session_repo import session_token_key
 from app.main import create_app
 
 STRONG_PASSWORD = "Office-Agent-9"
@@ -127,3 +130,63 @@ def test_security_headers_hardened(tmp_path: Path) -> None:
         assert response.headers.get("cross-origin-resource-policy") == "same-origin"
         assert response.headers.get("x-permitted-cross-domain-policies") == "none"
         assert response.headers.get("cache-control") == "no-store"
+
+
+def test_session_lookup_failure_is_503_not_401(tmp_path: Path) -> None:
+    """会话表瞬时读失败不能被当成未登录返回 401，否则前端会立刻跳展示页。"""
+    app = make_app(tmp_path)
+    with TestClient(app, base_url="https://testserver") as client:
+        assert _setup(client).status_code == 200
+        auth = app.state.container.auth
+        original = auth.authenticate
+
+        def boom(_session_id: str):
+            raise RuntimeError("database is locked")
+
+        auth.authenticate = boom  # type: ignore[method-assign]
+        try:
+            response = client.get("/api/v1/threads")
+        finally:
+            auth.authenticate = original  # type: ignore[method-assign]
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "INTERNAL"
+        assert client.get("/api/v1/threads").status_code == 200
+
+
+def test_auth_me_rotation_issues_new_cookie_and_old_cookie_has_grace(tmp_path: Path) -> None:
+    app = make_app(tmp_path, session_rotate_seconds=60, session_rotate_grace_seconds=120)
+    with TestClient(app, base_url="https://testserver") as client:
+        assert _setup(client).status_code == 200
+        old_token = client.cookies.get("oa_session")
+        assert old_token
+
+        db = tmp_path / "auth.db"
+        conn = sqlite3.connect(db)
+        try:
+            conn.execute(
+                "UPDATE auth_sessions SET created_at = ? WHERE id = ?",
+                (
+                    (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
+                    session_token_key(old_token),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        first = client.get("/api/v1/auth/me")
+        assert first.status_code == 200
+        assert first.json()["authenticated"] is True
+        new_token = client.cookies.get("oa_session")
+        assert new_token and new_token != old_token
+        assert client.get("/api/v1/threads").status_code == 200
+
+        # 另一个并发标签页仍拿着旧 Cookie：宽限期内应继续被识别为已登录，并且不会把旧 Cookie 写回。
+        client.cookies.clear()
+        client.cookies.set("oa_session", old_token, domain="testserver.local")
+        second = client.get("/api/v1/auth/me")
+        assert second.status_code == 200
+        assert second.json()["authenticated"] is True
+        rotated_again = client.cookies.get("oa_session")
+        assert rotated_again and rotated_again != old_token
+        assert client.get("/api/v1/threads").status_code == 200

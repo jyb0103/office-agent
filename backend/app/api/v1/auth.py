@@ -140,21 +140,26 @@ async def auth_status(
     session_id = request.cookies.get(settings.auth_cookie_name, "")
     user = await asyncio.to_thread(container.auth.authenticate, session_id)
     if user is not None and session_id:
-        # 滑动续期：每次打开页面校验登录态都重设 Cookie 有效期；
-        # 活跃超过轮换周期的会话顺便换发新令牌，旧令牌立即作废。
-        rotated = await asyncio.to_thread(container.auth.rotate_session, session_id)
-        _set_session_cookie(response, container, rotated.id if rotated else session_id)
+        # 滑动续期 + 到期轮换：rotate_session 返回当前仍有效的会话（未到周期就是原会话，
+        # 到周期就是带宽限期的新会话）；若并发下会话已被撤销/过期则返回 None。
+        current = await asyncio.to_thread(container.auth.rotate_session, session_id)
+        if current is not None:
+            _set_session_cookie(response, container, current.id)
+        else:
+            user = None
+            _clear_session_cookie(response, container)
     elif session_id and settings.auth_required:
         # 过期/已撤销的陈旧 Cookie 清掉，避免浏览器每次请求都带着它兜一圈。
         _clear_session_cookie(response, container)
     authenticated = user is not None or not settings.auth_required
+    has_users = await asyncio.to_thread(container.auth.has_users)
     return {
         "trace_id": request.state.trace_id,
         "authenticated": authenticated,
         "auth_required": settings.auth_required,
         "username": user.username if user else "",
         "display_name": user.display_name if user else "",
-        "bootstrap_available": not container.auth.has_users(),
+        "bootstrap_available": not has_users,
         "next": "" if authenticated else "/login",
     }
 

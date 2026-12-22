@@ -259,10 +259,13 @@ class Settings(BaseSettings):
     session_idle_timeout_seconds: int = 7 * 24 * 3600
     # 每个请求都写库 touch 太浪费：距上次活跃超过该间隔才更新 last_seen_at。
     session_touch_interval_seconds: int = 60
-    # 活跃会话超过该时长后，在 /auth/me 校验时轮换一张新的随机会话 id（旧令牌立即作废）。
+    # 活跃会话超过该时长后，在 /auth/me 校验时轮换一张新的随机会话 id；
+    # 旧令牌不立即作废，而是保留一个很短的宽限期，避免并发请求/多标签页在换票瞬间拿着旧 Cookie 被误判掉线。
     session_rotate_seconds: int = 24 * 3600
+    session_rotate_grace_seconds: int = 120
     # R94：单账号同时保留的活跃会话上限，超出淘汰最久未用的；防止旧令牌长期堆积。
-    auth_max_sessions_per_user: int = 10
+    # 本地单用户会同时开多个标签页/窗口，且旧会话要等登录或轮换才清理；上限太低会把正在用的主页面踢掉。
+    auth_max_sessions_per_user: int = 32
     auth_cookie_name: str = "oa_session"
     auth_cookie_secure: bool = True
     auth_cookie_samesite: str = "strict"

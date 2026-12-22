@@ -109,8 +109,10 @@ class SqlAuthSessionRepository:
             for row in rows:
                 row.revoked_at = row.last_seen_at
 
-    def prune_for_user(self, user_id: str, keep: int) -> int:
-        """保留最近活跃的 keep 个会话，其余活跃会话立即撤销。"""
+    def prune_for_user(
+        self, user_id: str, keep: int, *, idle_before_iso: str | None = None
+    ) -> int:
+        """保留最近活跃的 keep 个会话；空闲过期或超额的活跃会话一律撤销。"""
         if not user_id or keep < 1:
             return 0
         with session_scope(self._sf) as session:
@@ -125,7 +127,14 @@ class SqlAuthSessionRepository:
                 )
             )
             removed = 0
-            for row in rows[keep:]:
+            live: list[AuthSessionModel] = []
+            for row in rows:
+                if idle_before_iso and row.last_seen_at <= idle_before_iso:
+                    row.revoked_at = row.last_seen_at
+                    removed += 1
+                else:
+                    live.append(row)
+            for row in live[keep:]:
                 if row.revoked_at is None:
                     row.revoked_at = row.last_seen_at
                     removed += 1
@@ -138,6 +147,15 @@ class SqlAuthSessionRepository:
             row = self._lookup(session, session_id)
             if row is not None:
                 row.last_seen_at = last_seen_at
+
+    def shorten_expiry(self, session_id: str, expires_at: str) -> None:
+        """把旧会话的绝对过期时间提前（轮换宽限期用）；不撤销旧会话。"""
+        if not session_id:
+            return
+        with session_scope(self._sf) as session:
+            row = self._lookup(session, session_id)
+            if row is not None and row.revoked_at is None:
+                row.expires_at = expires_at
 
     def delete_expired(self, now_iso: str) -> int:
         with session_scope(self._sf) as session:
