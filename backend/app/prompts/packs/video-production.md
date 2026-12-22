@@ -21,17 +21,17 @@
 - 单素材多镜头：先做不同景别/裁切，不原样重复同一张；不足改图表/减镜头/问用户。实拍先问用户有无；说「你找」就 `web_search` 找权威直链→`media_fetch_asset`；机构可加 logo/校名角标蒙版不遮主体。
 
 ### 4. `media.create_video` 参数速查
-- `template` 任意片型；`spec.style/edit_style/theme` 任意组合；`aspect` 为 `16:9 / 9:16 / 1:1`；`duration` 按内容定。
+- `template` 任意片型；`spec.style/edit_style/theme` 任意组合；aspect 为 16:9/9:16/1:1；`duration` 按内容定。
 - 镜头：`cover/chapter/statement/point/plot/stat/chart/image/video/compare/timeline/quote/montage/split/outro`；`plot` 解析函数曲线；不默认 `outro`。
-- `template/style/aspect` 未明确触发 `needs_confirmation`（原创片直接开工，不调它拿确认）；同名 mp4 复用，重做传 `overwrite=true`；先 `still=true` 看静帧。
+- `template/style/aspect` 未明确触发 `needs_confirmation`（原创片别调它）；同名 mp4 复用，重做传 `overwrite=true`。
 
 ### 5. `media.render_video` 速查
 - `files=[{"path":"Root.tsx","content":"..."}]` 多文件一起传；必须 `export const RemotionRoot`，不写 `index.ts`；无 `@remotion/transitions`，转场用 `SceneTrack` 或重叠 `<Sequence>`+`interpolate`。
 - `Root.tsx` 注册 `<Composition id component durationInFrames fps={24|30} width={1920} height={1080}/>`；`SceneTrack` 写法见 `remotion-guide`。
-- 首次建项同时出静帧：`media.render_video(project="片名", kit=True, still=True, frame=首场中段帧, files=[...])`，不要首次直接渲整片；改单场只传 `project + 改动文件`，最后只传 `project` 渲整片。预检拦缺 Root/禁用包/丢 import/缺素材；多场景长片不用 motion-kit、只套淡入壳、首尾不重叠、节拍挤开头直接报错，按 `errors` 改完再渲。
+- 首次建项同时出静帧：`media.render_video(project="片名", kit=True, still=True, frame=首场中段帧, files=[...])`，不要首次直接渲整片；改单场只传 `project + 改动文件`，最后只传 `project` 渲整片。预检拦缺 Root/禁用包/丢 import/缺素材；多场景长片不用 motion-kit、只套淡入壳、首尾不重叠、节拍挤开头直接报错，按 `errors` 修源码再渲，别降级成简化/模板/轮播；超时调大 `timeout_sec` 重试，不删层次。
 
 ### 6. 交付自检
 - 构图/配色是否从内容推导而非套模板？静帧查过溢出、遮挡、空洞、断词？文字有无抖动弹跳？
 - 是否用 motion-kit 场景组件并按旁白逐层揭示（不是前 2 秒全亮后定格）？转场是否重叠交叉淡化无黑场？
 - 人声是否自然（晓晓/云希、-2～0、全部 `edge-tts`），配乐压在人声下？成片确认含音轨、绝不无声？
-- 事实/届次/当前报名状态核实不过期？交付说明给时长/画幅/核心视觉/声音方案/素材来源。
+- 事实/届次/当前报名状态核实不过期？交付说明给时长/画幅/视觉/声音/来源。

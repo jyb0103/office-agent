@@ -14,6 +14,7 @@ import ast
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -66,13 +67,91 @@ def _expects_footage(template: str, spec: dict[str, Any]) -> bool:
         return False
     return aspect == "9:16" or pace <= 1.0
 
-#: 同一轮里渲染连续失败到这个次数，工具直接熔断，不再让模型一次次重试。
+def _env_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, value))
+
+
+#: 同一轮里模板渲染连续失败到这个次数，工具直接熔断，不再让模型一次次重试。
 #: 2026-12-18 实测：素材路径解析有 bug 时，模型连调 6 次 create_video，其中一次
 #: still 渲染干等 300 秒才超时，整轮卡了 8 分钟。渲染失败多半不是改几个字就能好，
 #: 连续两次失败后就该停手，把错误如实告诉用户。
-MAX_RENDER_FAILURES = 2
-#: still（单帧 PNG）渲染的超时上限（秒）。单帧正常十几秒，超过这个数就是卡死了。
-_STILL_MAX_TIMEOUT_SEC = 120
+MAX_RENDER_FAILURES = _env_int("OA_VIDEO_TEMPLATE_MAX_FAILURES", 2, 1, 5)
+#: still（单帧 PNG）渲染的超时上限（秒）。R125：120 秒在复杂片上误杀，
+#: 曾经把模型推向“把动画做简单些”；放宽到 240 秒并允许环境变量覆盖。
+_STILL_MAX_TIMEOUT_SEC = _env_int("OA_VIDEO_STILL_TIMEOUT_SEC", 240, 30, 900)
+#: timeout_sec 参数上限，与 media_render 服务端的 clamp 对齐。
+_MAX_RENDER_TIMEOUT_SEC = _env_int("OA_VIDEO_MAX_TIMEOUT_SEC", 1800, 60, 7200)
+#: 原创 Remotion 路线本轮累计失败上限、同一错误签名连续失败上限。
+MAX_CUSTOM_RENDER_FAILURES = _env_int("OA_VIDEO_CUSTOM_MAX_FAILURES", 6, 2, 30)
+MAX_SAME_ERROR_STREAK = _env_int("OA_VIDEO_SAME_ERROR_STREAK", 2, 1, 6)
+
+_CUSTOM_ROUTE_REPAIR_HINT = (
+    "只按 error/errors 修改对应源码或参数，保留现有 motion-kit 构图、场景层次和时长；"
+    "不要改用 media.create_video 模板、图片轮播、静态文档或删减动画来交差；"
+    "修不了就如实说明卡在哪一步。"
+)
+
+
+def _render_error_signature(code: str, error: str) -> str:
+    text = re.sub(r"\s+", " ", str(error or "")).strip().lower()
+    text = re.sub(r"\d+", "#", text)
+    return f"{code}:{text[:160]}"
+
+
+def _files_fingerprint(files: list[dict[str, Any]]) -> str:
+    digest = hashlib.sha256()
+    for item in sorted(files, key=lambda x: str(x.get("path") or "")):
+        digest.update(str(item.get("path") or "").encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(str(item.get("content") or "").encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()[:16]
+
+
+def _note_custom_route_started(ctx: ToolContext) -> None:
+    setattr(ctx, "video_custom_route_active", True)
+    setattr(ctx, "video_custom_completed", False)
+
+
+def _note_custom_failure(
+    ctx: ToolContext, code: str, error: str, source_fingerprint: str
+) -> dict[str, Any]:
+    """记录原创路线失败，返回给模型的结构化状态。
+
+    `stop_retrying` 只表示“这份源码/这个错误别再原样重试”，不是让模型放弃
+    原创路线：改源码后签名变化仍可继续渲染同一项目。
+    """
+    total = int(getattr(ctx, "video_custom_render_failures", 0) or 0) + 1
+    setattr(ctx, "video_custom_render_failures", total)
+    setattr(ctx, "video_custom_route_active", True)
+    sig = _render_error_signature(code, error)
+    previous = str(getattr(ctx, "video_custom_error_signature", "") or "")
+    streak = int(getattr(ctx, "video_custom_error_streak", 0) or 0)
+    streak = streak + 1 if sig and sig == previous else 1
+    setattr(ctx, "video_custom_error_signature", sig)
+    setattr(ctx, "video_custom_error_streak", streak)
+    setattr(ctx, "video_custom_failed_fingerprint", source_fingerprint)
+    return {
+        "consecutive_failures": total,
+        "same_error_streak": streak,
+        "stop_retrying": streak >= MAX_SAME_ERROR_STREAK or total >= MAX_CUSTOM_RENDER_FAILURES,
+        "retry_same_route": True,
+        "repair_hint": _CUSTOM_ROUTE_REPAIR_HINT,
+    }
+
+
+def _note_custom_success(ctx: ToolContext, *, final: bool) -> None:
+    setattr(ctx, "video_custom_error_signature", "")
+    setattr(ctx, "video_custom_error_streak", 0)
+    setattr(ctx, "video_custom_failed_fingerprint", "")
+    if final:
+        setattr(ctx, "video_custom_completed", True)
+        setattr(ctx, "video_custom_route_active", False)
 
 
 def _render_failure_count(ctx: ToolContext) -> int:
@@ -99,9 +178,11 @@ def _circuit_open_result(ctx: ToolContext) -> dict[str, Any] | None:
         "ok": False,
         "code": "render_circuit_open",
         "error": (
-            f"本轮视频渲染已经连续失败 {count} 次，已停止继续尝试。"
-            "不要再调用任何视频渲染工具：把失败原因（上面工具返回的 error）原样告诉用户，"
-            "说明卡在哪一步、需要用户怎么配合（换素材 / 改需求），然后结束本轮。"
+            f"本轮模板渲染已经连续失败 {count} 次，已停止继续在模板引擎上换参数重试。"
+            "不要再调用 media.create_video（也不要换更弱的静态/图片轮播方案凑合）；"
+            "如果用户要的是原创宣传片/动态图形，可改走质量更高的 media.render_video "
+            "从零写 TSX（这是升级路线，不算降级）；否则把失败原因（上面工具返回的 error）"
+            "原样告诉用户，说明卡在哪一步、需要用户怎么配合，然后结束本轮。"
         ),
         "_summary": f"视频渲染连续失败 {count} 次，已熔断，停止重试",
     }
@@ -539,7 +620,7 @@ def render_video(
             timeout_sec,
             default=90 if still else 300,
             minimum=10,
-            maximum=1800,
+            maximum=_MAX_RENDER_TIMEOUT_SEC,
             field="timeout_sec",
         )
         if still:
@@ -660,6 +741,27 @@ def render_video(
                 if not kit_explicit:
                     project_info["kit_auto"] = True
 
+        source_fp = _files_fingerprint(parsed_files)
+        same_streak = int(getattr(ctx, "video_custom_error_streak", 0) or 0)
+        last_fp = str(getattr(ctx, "video_custom_failed_fingerprint", "") or "")
+        if last_fp and last_fp == source_fp and same_streak >= MAX_SAME_ERROR_STREAK:
+            return {
+                "ok": False,
+                "code": "render_repeat_blocked",
+                "error": (
+                    f"同一份源码已经连续 {same_streak} 次因同一错误失败，原样重渲不会变好。"
+                    "请按上次的 error/errors 改源码或参数后再调 media.render_video；"
+                    "不要改用 media.create_video 模板、图片轮播、静态文档或删减画面层次来交差。"
+                ),
+                "same_error_streak": same_streak,
+                "stop_retrying": True,
+                "retry_same_route": True,
+                "repair_hint": _CUSTOM_ROUTE_REPAIR_HINT,
+                "route": "custom",
+                **project_info,
+            }
+        _note_custom_route_started(ctx)
+
         if isinstance(props, str):
             try:
                 props = json.loads(props) if props.strip() else {}
@@ -694,12 +796,17 @@ def render_video(
         preflight_warnings = list(preflight.get("warnings") or [])
         if preflight.get("errors"):
             errors = list(preflight["errors"])
+            failure_state = _note_custom_failure(
+                ctx, "preflight_failed", "；".join(errors), source_fp
+            )
             return {
                 "ok": False,
                 "code": "preflight_failed",
                 "error": "渲染前检查未通过：" + "；".join(errors[:5]),
                 "errors": errors,
                 "warnings": preflight_warnings,
+                "route": "custom",
+                **failure_state,
                 "_summary": f"源码预检未通过（{len(errors)} 项）：{errors[0][:100]}",
                 **project_info,
             }
@@ -728,20 +835,27 @@ def render_video(
             )
         except RenderError as exc:
             _cleanup_failed_output(target)
+            failure_state = _note_custom_failure(ctx, "render_failed", str(exc), source_fp)
             return {
                 "ok": False,
                 "code": "render_failed",
                 "error": str(exc),
+                "route": "custom",
+                **failure_state,
                 "_summary": f"渲染没成功：{str(exc)[:120]}",
                 **project_info,
                 **({"warnings": preflight_warnings} if preflight_warnings else {}),
             }
         except Exception as exc:  # noqa: BLE001 - 渲染链路异常统一收敛成工具错误
             _cleanup_failed_output(target)
+            message = f"{type(exc).__name__}: {exc}"
+            failure_state = _note_custom_failure(ctx, "render_failed", message, source_fp)
             return {
                 "ok": False,
                 "code": "render_failed",
-                "error": f"{type(exc).__name__}: {exc}",
+                "error": message,
+                "route": "custom",
+                **failure_state,
                 "_summary": f"渲染没成功：{str(exc)[:120]}",
                 **project_info,
                 **({"warnings": preflight_warnings} if preflight_warnings else {}),
@@ -797,7 +911,16 @@ def render_video(
         )
     except Exception as exc:  # noqa: BLE001
         _cleanup_failed_output(target)
-        return {"ok": False, "code": "render_failed", "error": f"登记产物失败：{exc}", "_summary": "视频产物登记失败"}
+        failure_state = _note_custom_failure(ctx, "render_failed", f"登记产物失败：{exc}", source_fp)
+        return {
+            "ok": False,
+            "code": "render_failed",
+            "error": f"登记产物失败：{exc}",
+            "route": "custom",
+            **failure_state,
+            "_summary": "视频产物登记失败",
+        }
+    _note_custom_success(ctx, final=not still)
 
     if still:
         summary = f"已渲染出静帧 {result.output_path.name}"
@@ -919,6 +1042,22 @@ def create_video(
             "error": reason,
             "_summary": "视频渲染运行时还没装好",
         }
+    if bool(getattr(ctx, "video_custom_route_active", False)) and not bool(
+        getattr(ctx, "video_custom_completed", False)
+    ):
+        return {
+            "ok": False,
+            "code": "route_downgrade_blocked",
+            "error": (
+                "本轮已经在用 media.render_video 做原创动态图形片（Remotion），还未拿到成片。"
+                "不要改用模板成片、图片轮播或静态文档来降级交差；"
+                "请回到 media.render_video 按 error/errors 修改源码或参数后继续渲染；"
+                "如果环境/素材确实不可用，就如实告诉用户卡在哪一步。"
+            ),
+            "retry_same_route": True,
+            "repair_hint": _CUSTOM_ROUTE_REPAIR_HINT,
+            "_summary": "已进入原创 Remotion 路线，阻止降级到模板成片",
+        }
     circuit = _circuit_open_result(ctx)
     if circuit is not None:
         return circuit
@@ -928,10 +1067,10 @@ def create_video(
             timeout_sec,
             default=90 if still else 300,
             minimum=10,
-            maximum=1800,
+            maximum=_MAX_RENDER_TIMEOUT_SEC,
             field="timeout_sec",
         )
-        # 单帧 PNG 正常十几秒就出图；给 300 秒只会让卡死的渲染把整轮拖死。
+        # 复杂片首次打包+编译可能超过 120 秒；上限放宽但仍有硬顶防止卡死。
         if still:
             timeout_n = min(timeout_n, _STILL_MAX_TIMEOUT_SEC)
     except ValueError as exc:

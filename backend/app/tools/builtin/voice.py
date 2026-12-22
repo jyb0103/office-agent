@@ -24,6 +24,7 @@ Remotion 渲染时会去 `http://127.0.0.1:8000/media/xxx.wav` 取，和之前�
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -146,6 +147,26 @@ def _read_voice_meta(target: Path) -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
+
+
+def _delivered_voice_engine(path: Path) -> str:
+    """查旁白文件实际使用的引擎；public 副本没有 sidecar 时回查 media 原文件。"""
+    meta = _read_voice_meta(path)
+    if not meta:
+        original = _media_dir() / path.name
+        if original != path and original.is_file():
+            meta = _read_voice_meta(original)
+    return str(meta.get("engine") or "").strip().lower()
+
+
+def _allow_mechanical_voice() -> bool:
+    """显式环境变量放行时才允许把离线 SAPI 机械音混进成片（默认拒绝）。"""
+    return os.environ.get("OA_ALLOW_SAPI_DELIVERY", "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
 
 
 def _synthesize_edge(
@@ -349,6 +370,7 @@ def dub_video(
 
     media_dir = _public_dir()
     entries: list[tuple[Path, int]] = []
+    mechanical: list[str] = []
     for item in parsed:
         if not isinstance(item, dict):
             continue
@@ -364,8 +386,26 @@ def dub_video(
                 "error": f"找不到旁白文件 {name}。先用 media.synthesize_voice 合成，再把返回的 file 填进来。",
                 "_summary": f"缺少旁白 {name}",
             }
+        if _delivered_voice_engine(candidate) == "sapi":
+            mechanical.append(Path(name).name)
         delay_ms = max(0, int(round(float(item.get("at") or 0) * 1000)))
         entries.append((candidate, delay_ms))
+
+    if mechanical and not _allow_mechanical_voice():
+        return {
+            "ok": False,
+            "code": "mechanical_voice_rejected",
+            "retryable": True,
+            "clips": mechanical,
+            "error": (
+                f"有 {len(mechanical)} 条旁白仍是离线机械音色（sapi：{'、'.join(mechanical[:4])}），"
+                "不要用它混音交付——成片人机感会非常重。"
+                "请用完全相同的文案 / voice / rate 重新调用 media.synthesize_voice 拿到 "
+                "edge-tts 神经音色，再把新的 file 填进 clips 重新混音；"
+                "若连续重试仍拿不到神经音色，就如实告诉用户当前环境拿不到自然语音，不要降级交成品。"
+            ),
+            "_summary": "拒绝把离线机械音色（sapi）混进成片，请重新合成神经音色",
+        }
 
     if not entries:
         return {"ok": False, "error": "没有一条能用的旁白。", "_summary": "没有可混的旁白"}
@@ -716,6 +756,7 @@ def synthesize_voice(
         out["retryable"] = True
         out["warning"] = (
             "神经音色连续 4 次失败，已退回离线机械音色（机械感明显）；"
+            "不要用它调用 media.dub_video 混音（会被拒绝），"
             f"请立即用完全相同的文案、voice、rate 再调一次 media.synthesize_voice 拿自然音色。原因：{reason[:160]}"
         )
         out["_summary"] = (

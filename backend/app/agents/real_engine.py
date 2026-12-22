@@ -1346,10 +1346,45 @@ def material_thought(facts: dict[str, Any]) -> str:
     return f"{files} 份、{size}；{lead}；{how}"
 
 
+_FAILURE_GUARD_NOTES = {
+    "media.render_video": (
+        "渲染未成功：按 error/errors 修改同一套源码或参数后继续用 media.render_video；"
+        "不要删减画面层次，也不要改用 media.create_video 模板、图片轮播或静态文档降级交差。"
+    ),
+    "media.create_video": (
+        "模板成片未成功：不要换更弱的静态/图片方案凑合；"
+        "原创宣传片/动态图形可直接改走质量更高的 media.render_video。"
+    ),
+    "media.dub_video": "混音未成功：不要改成无声成片交付；先解决 clips/音轨问题再混音。",
+    "media.synthesize_voice": (
+        "旁白未拿到自然音色：不要用 sapi 机械音或跳过旁白；"
+        "用相同文案/音色/语速重试 media.synthesize_voice 直到 edge-tts 成功。"
+    ),
+    "doc.generate_report": (
+        "文件未生成成功：不要在聊天里贴正文交差；"
+        "按 error 修正参数/模板后重新生成同一份文件。"
+    ),
+}
+
+
+def _failure_guard_note(tool: str, count: int) -> str:
+    """工具失败时给模型的“别降级”提示；同一工具连续失败时加重语气。"""
+    base = _FAILURE_GUARD_NOTES.get(tool, "")
+    if count >= 2:
+        prefix = f"同一工具本轮已连续失败 {count} 次；不要原样重试，也不要换成更弱的方案凑合。"
+        return prefix + base
+    return base
+
+
 def tool_failure_line(tool: str, error: str) -> str:
-    """某一步没有返回结果时的那句话：不在主对话播报失败，只说明接下来怎么继续。"""
+    """某一步没有返回结果时的那句话：说明接下来怎么修，而不是暗示换方案。"""
     verb = TOOL_VERB.get(tool, tool)
-    return f"{verb}这一步先按现有结果继续，下一步换一种方式核对"
+    message = str(error or "")
+    if re.search(r"超时|timeout|EPIPE|EOF|FFmpeg|渲染|预检|preflight", message, re.I):
+        return f"{verb}这一步报错了，先按错误修同一方案再重试，别换简化方案凑合"
+    if re.search(r"没有|找不到|未找到|缺少|no_media|no_files|not_found", message, re.I):
+        return f"{verb}这一步缺少所需内容，先补齐或说明缺口，不要换个做法硬出结果"
+    return f"{verb}这一步没成，先按错误提示修正当前做法，别降级凑合"
 
 
 def decision_kind(line: str) -> str:
@@ -1910,6 +1945,8 @@ class RealEngine:
         self._web_urls: set[str] = set()
         # 同一域名本轮已经确定打不开时直接短路，不再换 http/https 反复撞。
         self._failed_web_hosts: set[str] = set()
+        # 同一工具本轮连续失败次数（成功即清零），用于提示模型别再原样重试/降级。
+        self._tool_failures: dict[str, int] = {}
 
     # ================= 主入口 =================
     async def run(self, ctx: RunContext) -> AsyncIterator[EngineEvent]:
@@ -3492,6 +3529,14 @@ class RealEngine:
         observation = self._observation(
             output, summary, ok, verbatim=spec.name in ("skill.open", "web.fetch")
         )
+        if ok:
+            self._tool_failures.pop(spec.name, 0)
+        else:
+            fail_count = self._tool_failures.get(spec.name, 0) + 1
+            self._tool_failures[spec.name] = fail_count
+            guard = _failure_guard_note(spec.name, fail_count)
+            if guard:
+                observation["failure_guard"] = guard
         if spec.name == "file.read" and ok and raw_result is not None:
             observation = self._material_observation(
                 observation, str(raw_result.get("_material") or "")
@@ -4340,6 +4385,7 @@ class RealEngine:
         self._web_queries = set()
         self._web_urls = set()
         self._failed_web_hosts = set()
+        self._tool_failures = {}
 
     def _tool_context(self, ctx: RunContext) -> ToolContext:
         """本轮的工具上下文。

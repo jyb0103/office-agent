@@ -17,6 +17,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -50,8 +51,27 @@ _CONTENT_TYPES = {
 _MAX_FILE_BYTES = 512 * 1024
 _MAX_TOTAL_BYTES = 4 * 1024 * 1024
 
-#: 渲染超时上限（秒）。10 分钟足够渲 3 分钟的 1080p。
-_MAX_TIMEOUT_SEC = 600
+
+def _env_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return max(minimum, min(maximum, value))
+
+
+#: 渲染超时上限（秒）。与工具参数允许的 1800 对齐，可用环境变量调整。
+#: 实测 8 场景 1080p 宣传片整片渲染约 3–5 分钟，600 秒会在复杂片上误杀并
+#: 逼模型简化画面。默认放到 30 分钟，仍保留硬上限防止卡死。
+_MAX_TIMEOUT_SEC = _env_int("OA_VIDEO_MAX_TIMEOUT_SEC", 1800, 60, 7200)
+
+#: 单帧静帧超时上限（秒）。首次打包 + 编译 + 复杂场景光栅在 Windows 上
+#: 实测可超过 120 秒；120 秒误杀会诱发“删场景/降级”而不是修正渲染。
+_STILL_MAX_TIMEOUT_SEC = _env_int("OA_VIDEO_STILL_TIMEOUT_SEC", 240, 30, 900)
+
+MAX_RENDER_TIMEOUT_SEC = _MAX_TIMEOUT_SEC
+STILL_MAX_TIMEOUT_SEC = _STILL_MAX_TIMEOUT_SEC
 
 #: agent 从 Remotion 文档抄代码时，常常在 `Root.tsx` 里也写一遍
 #: `registerRoot(RemotionRoot)`。入口 `index.ts` 由模板提供、已经注册过，
@@ -277,8 +297,9 @@ def _run_node(payload: dict[str, Any], timeout_sec: int) -> dict[str, Any]:
         )
     except subprocess.TimeoutExpired as exc:
         raise RenderError(
-            f"渲染超过 {timeout_sec} 秒还没结束，已中止。可以缩短时长、调低分辨率，"
-            "或者把动画做简单些。"
+            f"渲染超过 {timeout_sec} 秒还没结束，已中止。先保持同一套画面和场景重试"
+            "（首次打包/编译可能较慢），单帧可调大 timeout_sec 或换到场景中段帧；"
+            "不要删减画面层次、改走简化模板或图片轮播。"
         ) from exc
     except OSError as exc:
         raise RenderError(f"起不来渲染进程：{exc}") from exc
