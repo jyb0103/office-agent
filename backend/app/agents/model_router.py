@@ -61,11 +61,18 @@ RECEIPT_LIMIT = 40
 # 槽位里带 router 身份：同一进程里可能有多个路由实例（测试、灰度），
 # 不能把「上一个实例留下的计」当成自己的。
 _CURRENT_METER: ContextVar[_MeterSlot | None] = ContextVar("oa_model_usage", default=None)
-# 同一次推理的供应商尝试记录也按任务上下文隔离：路由是共享的，两个会话并发时
-# 不能互相清空 / 混写 `_attempts`，否则错误详情与降级日志会串号。
-_CURRENT_ATTEMPTS: ContextVar[tuple[int, list[dict[str, Any]]] | None] = ContextVar(
-    "oa_model_attempts", default=None
-)
+# 同一次运行的路由状态（首选供应商 / 是否降级 / 供应商尝试记录）。
+# 这些必须和用量计一样按任务上下文隔离：路由是共享的，两个会话并发时
+# A 降级切到备用供应商、或一次推理的尝试记录，都不能串到 B 身上。
+@dataclass
+class _RunState:
+    owner: int
+    preferred: str | None = None
+    degraded: bool = False
+    attempts: list[dict[str, Any]] = field(default_factory=list)
+
+
+_CURRENT_STATE: ContextVar[_RunState | None] = ContextVar("oa_model_route_state", default=None)
 # 本次运行请求的模型推理强度（low / high / max）；由 RunService → 引擎 → 主循环
 # 和标题生成共用。None 表示未指定，供应商按自身默认，不往请求体塞字段。
 _CURRENT_REASONING_EFFORT: ContextVar[str | None] = ContextVar(
@@ -282,6 +289,32 @@ class ModelRouter:
         # 实例身份：ContextVar 里的槽位要能认出「这只计属于哪个路由」
         self._instance_key = next(_ROUTER_KEYS)
 
+    # ---------- 运行上下文状态 ----------
+    def _run_state(self) -> _RunState | None:
+        """当前任务上下文里属于本路由的运行状态；没有 begin_run 时返回 None。"""
+        slot = _CURRENT_STATE.get()
+        if slot is not None and slot.owner == self._instance_key:
+            return slot
+        return None
+
+    def _preferred_now(self) -> str | None:
+        state = self._run_state()
+        return state.preferred if state is not None else self._preferred
+
+    def _mark_preferred(self, name: str | None) -> None:
+        state = self._run_state()
+        if state is not None:
+            state.preferred = name
+        else:
+            self._preferred = name
+
+    def _mark_degraded(self, value: bool) -> None:
+        state = self._run_state()
+        if state is not None:
+            state.degraded = value
+        else:
+            self._degraded = value
+
     # ---------- 描述 ----------
     def chain(self, start: str | None = None) -> list[str]:
         """调用顺序：指定起点 -> 主供应商 -> fallback 链（去重、去掉 mock）。"""
@@ -336,7 +369,7 @@ class ModelRouter:
         provider = self.settings.configured_provider
         if provider == "mock":
             return "mock"
-        return self._preferred or provider
+        return self._preferred_now() or provider
 
     @property
     def active_model(self) -> str:
@@ -346,7 +379,7 @@ class ModelRouter:
 
     @property
     def available_provider(self) -> str | None:
-        for name in self.chain(start=self._preferred):
+        for name in self.chain(start=self._preferred_now()):
             provider = self._provider(name)
             if provider is not None and provider.configured and not self._circuit_open(name):
                 return name
@@ -354,17 +387,17 @@ class ModelRouter:
 
     @property
     def degraded(self) -> bool:
-        return self._degraded
+        state = self._run_state()
+        return state.degraded if state is not None else self._degraded
 
     @property
     def last_attempts(self) -> list[dict[str, Any]]:
-        return list(self._attempts)
+        state = self._run_state()
+        return list(state.attempts if state is not None else self._attempts)
 
     def _attempts_now(self) -> list[dict[str, Any]]:
-        slot = _CURRENT_ATTEMPTS.get()
-        if slot is not None and slot[0] == self._instance_key:
-            return slot[1]
-        return self._attempts
+        state = self._run_state()
+        return state.attempts if state is not None else self._attempts
 
     def model_for(self, provider: str) -> str:
         if provider == "mock" or not provider:
@@ -383,12 +416,16 @@ class ModelRouter:
         meter = UsageAccumulator(budget=self.settings.model_token_budget)
         _CURRENT_METER.set(_MeterSlot(owner=self._instance_key, meter=meter))
         self._usage = meter  # 保留进程级引用，兼容「没有上下文」的脚本/测试调用
-        self._attempts = []
-        _CURRENT_ATTEMPTS.set((self._instance_key, self._attempts))
+        # 首选供应商 / 降级标记 / 尝试记录同样按本次运行隔离。
+        # 首选取「调用方指定 > 进程级探测结果」的快照：只复制一次，后续互不影响。
+        state = _RunState(
+            owner=self._instance_key,
+            preferred=preferred or self._preferred,
+        )
+        _CURRENT_STATE.set(state)
+        self._attempts = []  # 无上下文的旧调用方式仍看实例字段
         _CURRENT_REASONING_EFFORT.set(normalize_reasoning_effort(reasoning_effort))
         self._degraded = False
-        if preferred:
-            self._preferred = preferred
         return meter
 
     def current_usage(self) -> UsageAccumulator:
@@ -462,9 +499,12 @@ class ModelRouter:
     ) -> ChatResult:
         """按 fallback 链调用，返回首次成功的结果；全部失败抛 ModelUnavailableError。"""
         attempts: list[dict[str, Any]] = []
-        self._attempts = attempts
-        _CURRENT_ATTEMPTS.set((self._instance_key, attempts))
-        for name in self.chain(start=self._preferred):
+        state = self._run_state()
+        if state is not None:
+            state.attempts = attempts
+        else:
+            self._attempts = attempts
+        for name in self.chain(start=self._preferred_now()):
             instance = self._provider(name)
             if instance is None or not instance.configured:
                 attempts.append(
@@ -486,11 +526,11 @@ class ModelRouter:
                 purpose=purpose,
             )
             if result is not None:
-                self._preferred = instance.name
-                self._degraded = False
+                self._mark_preferred(instance.name)
+                self._mark_degraded(False)
                 attempts.append({"provider": instance.name, "result": "ok"})
                 return result
-        self._degraded = True
+        self._mark_degraded(True)
         logger.warning(
             "全部模型供应商不可用，降级 mock：%s",
             attempts,
@@ -555,7 +595,7 @@ class ModelRouter:
         依据：供应商已配置 + 未被熔断 + 最近的探测没有明确失败。
         """
         now = time.monotonic()
-        for name in self.chain(start=self._preferred):
+        for name in self.chain(start=self._preferred_now()):
             provider = self._provider(name)
             if provider is None or not provider.configured or self._circuit_open(name):
                 continue

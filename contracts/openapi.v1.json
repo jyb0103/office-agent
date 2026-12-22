@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "office-agent-mvp",
-    "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /\nAPPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /\nPAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /\nAPPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
+    "description": "办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。\n\n错误码目录（单一来源 domain/enums.py · ErrorCode，与 core/errors.py 共用）：\nBAD_REQUEST / NOT_FOUND / CONFLICT / APPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR / PAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR / APPROVAL_TIMEOUT / UNAUTHORIZED / FORBIDDEN / RATE_LIMITED / INTERNAL。\n错误体固定为 {\"trace_id\": str, \"error\": {\"code\": str, \"message\": str, \"details\": any}}。\n服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。\n\n旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。",
     "version": "0.3.0"
   },
   "paths": {
@@ -4324,7 +4324,7 @@
         "tags": [
           "extensions"
         ],
-        "summary": "已注册子智能体（1 实现 + 2 占位）",
+        "summary": "已实现的子智能体目录",
         "operationId": "list_subagents_api_v1_subagents_get",
         "responses": {
           "200": {
@@ -8840,7 +8840,7 @@
               }
             ],
             "title": "Thread Id",
-            "description": "当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）"
+            "description": "当前会话 id：只用来带上会话标题与已上传素材（文件名 + 正文开头一段），让改写贴着这份材料（不读消息正文）"
           }
         },
         "type": "object",

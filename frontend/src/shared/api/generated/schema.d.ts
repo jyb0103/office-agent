@@ -1531,7 +1531,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 已注册子智能体（1 实现 + 2 占位） */
+        /** 已实现的子智能体目录 */
         get: operations["list_subagents_api_v1_subagents_get"];
         put?: never;
         post?: never;
@@ -4138,7 +4138,7 @@ export interface components {
             output_format?: string | null;
             /**
              * Thread Id
-             * @description 当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）
+             * @description 当前会话 id：只用来带上会话标题与已上传素材（文件名 + 正文开头一段），让改写贴着这份材料（不读消息正文）
              */
             thread_id?: string | null;
         };

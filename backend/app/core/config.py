@@ -263,15 +263,18 @@ class Settings(BaseSettings):
     session_rotate_seconds: int = 24 * 3600
     # R94：单账号同时保留的活跃会话上限，超出淘汰最久未用的；防止旧令牌长期堆积。
     auth_max_sessions_per_user: int = 10
-    # 登录失败防爆破：同一来源 + 账号在锁定窗口内累计失败达到上限后短时锁定；
-    # 另设来源级上限（单账号阈值 × 4），防止同一来源轮换用户名试探。
-    auth_login_max_failures: int = 5
-    auth_login_lock_seconds: int = 15 * 60
     auth_cookie_name: str = "oa_session"
     auth_cookie_secure: bool = True
     auth_cookie_samesite: str = "strict"
     auth_password_min_length: int = 12
     auth_username_min_length: int = 3
+    # 按账号的登录失败锁定：窗口内连续失败达到阈值后锁定一段时间（状态落库，多 worker 共享）。
+    auth_login_max_failures: int = 5
+    auth_login_failure_window_seconds: int = 900
+    auth_login_lock_seconds: int = 900
+    # 素材识别（OCR / 转写）跑在进程内线程池：启动时把超过该阈值仍停在 processing 的
+    # 遗留任务收口为可重试（多 worker 下避免误伤其他 worker 正在跑的任务）。
+    recognition_stale_seconds: int = 7200
     # ---- 解析防护（压缩炸弹 / 超大文档）----
     max_uncompressed_mb: int = 256
     max_archive_entries: int = 2000

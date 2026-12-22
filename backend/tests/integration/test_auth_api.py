@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import sqlite3
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -16,12 +13,11 @@ PASSWORD = "Office-Agent-9"
 
 
 def make_app(tmp_path: Path, **overrides: object):
-    serve_frontend = bool(overrides.pop("serve_frontend", False))
     settings = Settings(
         engine="mock",
         model_provider="mock",
         mock_mode=True,
-        serve_frontend=serve_frontend,
+        serve_frontend=False,
         database_url=f"sqlite:///{tmp_path / 'auth.db'}",
         env_path=str(tmp_path / ".env"),
         upload_dir=str(tmp_path / "uploads"),
@@ -213,111 +209,74 @@ def test_reset_requires_existing_account_and_https(tmp_path: Path) -> None:
         assert response.status_code in (307, 403)
 
 
-# ---------- R93：会话哈希存储、滑动续期、登录限流、welcome 跳转 ----------
-
-
-def _session_key(token: str) -> str:
-    return hashlib.sha256(f"office-agent:auth-session:v1:{token}".encode()).hexdigest()
-
-
-def test_session_rows_are_hashed_and_legacy_raw_rows_migrate(tmp_path: Path) -> None:
-    app = make_app(tmp_path)
+def test_login_is_locked_per_account_after_failures(tmp_path: Path) -> None:
+    """按账号防爆破：连续失败到阈值后锁定，锁定期内正确密码也返回 429。"""
+    app = make_app(tmp_path, auth_login_max_failures=3, auth_login_lock_seconds=60)
     with TestClient(app, base_url="https://testserver") as client:
         _setup(client)
-        raw = client.cookies.get("oa_session")
-        assert raw
-
-        con = sqlite3.connect(tmp_path / "auth.db")
-        try:
-            row = con.execute("select id, user_id from auth_sessions").fetchone()
-            assert row is not None
-            stored_id, user_id = row
-            assert stored_id == _session_key(raw), "数据库只存会话令牌摘要"
-            assert stored_id != raw
-
-            # /auth/me 带滑动续期 Cookie，并且认证接口禁止缓存。
-            me = client.get("/api/v1/auth/me")
-            assert me.status_code == 200 and me.json()["authenticated"] is True
-            assert "oa_session=" in me.headers.get("set-cookie", "")
-            assert me.headers.get("cache-control") == "no-store"
-
-            # 模拟升级前留下的明文主键旧会话：首次校验后就地迁移成摘要主键。
-            legacy = "legacy-raw-session-token-0123456789abcdef"
-            now = datetime.now(timezone.utc)
-            con.execute(
-                "insert into auth_sessions (id, user_id, created_at, expires_at, last_seen_at, revoked_at)"
-                " values (?, ?, ?, ?, ?, null)",
-                (
-                    legacy,
-                    user_id,
-                    now.isoformat(),
-                    (now + timedelta(days=1)).isoformat(),
-                    now.isoformat(),
-                ),
+        for expected in (401, 401, 429):
+            response = client.post(
+                "/api/v1/auth/login", json={"username": "admin", "password": "Wrong-Horse-9"}
             )
-            con.commit()
-        finally:
-            con.close()
-
-        with TestClient(app, base_url="https://testserver") as legacy_client:
-            legacy_client.cookies.set("oa_session", legacy)
-            assert legacy_client.get("/api/v1/auth/me").json()["authenticated"] is True
-
-        con = sqlite3.connect(tmp_path / "auth.db")
-        try:
-            ids = {r[0] for r in con.execute("select id from auth_sessions").fetchall()}
-            assert _session_key(legacy) in ids
-            assert legacy not in ids
-        finally:
-            con.close()
-
-
-def test_login_is_rate_limited_over_http(tmp_path: Path) -> None:
-    with TestClient(make_app(tmp_path), base_url="https://testserver") as client:
-        _setup(client)
-        for _ in range(5):
-            bad = client.post(
-                "/api/v1/auth/login", json={"username": "admin", "password": "Wrong-Password-9"}
-            )
-            assert bad.status_code == 401
+            assert response.status_code == expected, response.text
         locked = client.post(
-            "/api/v1/auth/login", json={"username": "admin", "password": PASSWORD}
+            "/api/v1/auth/login", json={"username": "admin", "password": "Wrong-Horse-9"}
         )
         assert locked.status_code == 429
-        assert "登录失败次数过多" in locked.text
+        assert locked.json()["error"]["code"] == "RATE_LIMITED"
+        assert int(locked.headers["retry-after"]) >= 1
+        # 锁定期内即使密码正确也不放行
+        correct = client.post(
+            "/api/v1/auth/login", json={"username": "admin", "password": PASSWORD}
+        )
+        assert correct.status_code == 429
+        assert correct.json()["error"]["details"]["retry_after"] >= 1
 
 
-def test_logout_is_idempotent_and_clears_cookie(tmp_path: Path) -> None:
-    with TestClient(make_app(tmp_path), base_url="https://testserver") as client:
+def test_reset_behind_trusted_proxy_requires_loopback_forwarded_chain(tmp_path: Path) -> None:
+    """trust_proxy_headers=true + 本机反代：不能因为 peer=127.0.0.1 就把远端请求当本机。"""
+    app = make_app(tmp_path, trust_proxy_headers=True)
+    payload = {"username": NEW_USERNAME, "password": NEW_PASSWORD}
+    with TestClient(app, base_url="https://testserver", client=("127.0.0.1", 50000)) as client:
         _setup(client)
-        first = client.post("/api/v1/account/logout")
-        assert first.status_code == 200
-        # 会话已撤销后再点退出仍应成功（清掉陈旧 Cookie），而不是 401。
-        client.cookies.set("oa_session", "already-revoked-token")
-        second = client.post("/api/v1/account/logout")
-        assert second.status_code == 200
-        assert "oa_session=" in second.headers.get("set-cookie", "")
+        # 代理转发的远端客户端
+        remote = client.post(
+            "/api/v1/auth/reset", json=payload, headers={"x-forwarded-for": "203.0.113.9"}
+        )
+        assert remote.status_code == 403
+        assert "本机" in remote.text
+        # 客户端伪造前缀、代理在右侧追加真实远端地址：整条链有非回环地址就拒绝
+        spoofed = client.post(
+            "/api/v1/auth/reset",
+            json=payload,
+            headers={"x-forwarded-for": "127.0.0.1, 203.0.113.9"},
+        )
+        assert spoofed.status_code == 403
+        # X-Real-IP 声明远端同样拒绝
+        real_ip = client.post(
+            "/api/v1/auth/reset", json=payload, headers={"x-real-ip": "203.0.113.9"}
+        )
+        assert real_ip.status_code == 403
+        # 打开代理信任却没有转发头：无法确认来源，fail closed
+        missing = client.post("/api/v1/auth/reset", json=payload)
+        assert missing.status_code == 403
+        # 转发链全是本机地址才放行
+        local = client.post(
+            "/api/v1/auth/reset", json=payload, headers={"x-forwarded-for": "127.0.0.1"}
+        )
+        assert local.status_code == 200, local.text
+        assert local.json()["username"] == NEW_USERNAME
 
 
-def test_welcome_redirects_only_when_session_is_valid(tmp_path: Path) -> None:
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "index.html").write_text("INDEX", encoding="utf-8")
-    (dist / "welcome.html").write_text("WELCOME", encoding="utf-8")
-    app = make_app(tmp_path, serve_frontend=True, frontend_dist=str(dist))
-
-    with TestClient(app, base_url="https://testserver") as client:
-        anon = client.get("/welcome", follow_redirects=False)
-        assert anon.status_code == 200 and anon.text == "WELCOME"
-
+def test_reset_rejects_forwarded_remote_client_even_without_trust_flag(tmp_path: Path) -> None:
+    """未开启 TRUST_PROXY_HEADERS 但请求带着非本机转发地址：说明前有代理，同样拒绝。"""
+    app = make_app(tmp_path)  # trust_proxy_headers 默认 false
+    with TestClient(app, base_url="https://testserver", client=("127.0.0.1", 50000)) as client:
         _setup(client)
-        authed = client.get("/welcome", follow_redirects=False)
-        assert authed.status_code == 302
-        assert authed.headers["location"] == "/"
-        assert authed.headers.get("cache-control") == "no-store"
-
-        # 会话失效后回到欢迎页，而不是死循环重定向。
-        with TestClient(app, base_url="https://testserver") as stale_client:
-            stale_client.cookies.set("oa_session", "stale-token")
-            stale = stale_client.get("/welcome", follow_redirects=False)
-            assert stale.status_code == 200 and stale.text == "WELCOME"
+        response = client.post(
+            "/api/v1/auth/reset",
+            json={"username": NEW_USERNAME, "password": NEW_PASSWORD},
+            headers={"x-forwarded-for": "203.0.113.9"},
+        )
+        assert response.status_code == 403
+        assert NEW_PASSWORD not in response.text

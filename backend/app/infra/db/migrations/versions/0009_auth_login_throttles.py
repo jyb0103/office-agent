@@ -1,4 +1,4 @@
-"""0008 登录失败限流落库：auth_login_throttles。
+"""0009 登录失败限流落库：auth_login_throttles。
 
 R93 的登录限流只在进程内存里，服务重启即清零、多 worker 不共享；这里把
 「来源 + 账号」与「来源」两级的失败计数固化到库里。key 存 SHA-256 摘要，
@@ -12,8 +12,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0008"
-down_revision: str | None = "0007"
+revision: str = "0009"
+down_revision: str | None = "0008"
 branch_labels = None
 depends_on = None
 

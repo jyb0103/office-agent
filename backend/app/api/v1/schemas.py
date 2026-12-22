@@ -1115,7 +1115,8 @@ class PromptEnhanceIn(BaseModel):
     thread_id: str | None = Field(
         default=None,
         max_length=64,
-        description="当前会话 id：只用来带上会话标题与已上传素材名，让改写更贴题（不读消息正文）",
+        description="当前会话 id：只用来带上会话标题与已上传素材（文件名 + 正文开头一段），"
+        "让改写贴着这份材料（不读消息正文）",
     )
 
 

@@ -13,6 +13,7 @@ from .entities import (
     Run,
     RunEventEntity,
     AuthSession,
+    LoginThrottle,
     SettingItem,
     Thread,
     UserAccount,
@@ -251,3 +252,22 @@ class AuthSessionRepository(Protocol):
     def touch(self, session_id: str, last_seen_at: str) -> None: ...
 
     def delete_expired(self, now_iso: str) -> int: ...
+
+
+@runtime_checkable
+class LoginThrottleRepository(Protocol):
+    """登录失败计数 / 锁定状态存储（跨 worker 共享）。"""
+
+    def get(self, username: str) -> LoginThrottle | None: ...
+
+    def record_failure(
+        self,
+        username: str,
+        *,
+        now: float,
+        window_seconds: int,
+        max_failures: int,
+        lock_seconds: int,
+    ) -> LoginThrottle: ...
+
+    def clear(self, username: str) -> None: ...

@@ -30,9 +30,11 @@ router = APIRouter(tags=["prompts"])
 
 
 def _conversation_context(container: ContainerDep, thread_id: str | None) -> dict[str, Any]:
-    """取会话标题与已上传素材名，交给改写器当背景。
+    """取会话标题与已上传素材（文件名 + 正文开头一段），交给改写器当背景。
 
-    只读这两样，不碰消息正文：用户点一下「增强」，不该顺带把整轮对话发给模型。
+    只读这些，不碰消息正文：用户点一下「增强」，不该顺带把整轮对话发给模型。
+    素材摘要只截每份的开头几百字，够模型判断「这份材料讲什么、有哪些小标题」，
+    又不会把整个文档塞进这次改写请求。
     任何一步取不到都当没有上下文——增强本身比上下文重要，不能因为读库失败就报错。
     """
     if not thread_id:
@@ -46,6 +48,7 @@ def _conversation_context(container: ContainerDep, thread_id: str | None) -> dic
         files = container.artifacts.list_files(thread_id)
         names = [str(item.get("filename") or "").strip() for item in files]
         context["files"] = [name for name in names if name]
+        context["materials"] = container.artifacts.material_digest(thread_id)
     except Exception as exc:  # noqa: BLE001 - 会话被删/库读取失败都退回「无上下文」
         logger.info("增强提示词取会话上下文失败，按无上下文继续：%s", exc)
         return {}

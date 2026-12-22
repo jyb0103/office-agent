@@ -111,6 +111,9 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.13"
 files = ["app"]
+# 与 ruff 的 extend-exclude 保持一致：技能目录里是随技能分发的第三方/开源脚本，
+# 且 skills 与 skills_catalog 下存在同名脚本（extract-pptx.py），不排除会直接报重复模块。
+exclude = ["^app/skills/", "^app/skills_catalog/"]
 ignore_missing_imports = true
 warn_unused_ignores = false
 explicit_package_bases = true

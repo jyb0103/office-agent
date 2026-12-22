@@ -48,9 +48,13 @@ class EngineKind(StrEnum):
 
 
 class EventName(StrEnum):
+    """SSE 事件名（单一事实来源：与 core/events.py 的 EVENT_NAMES 必须完全一致）。"""
+
     RUN_STARTED = "run.started"
     MESSAGE_DELTA = "message.delta"
     MESSAGE_COMPLETED = "message.completed"
+    THINKING_DELTA = "thinking.delta"
+    THINKING_COMPLETED = "thinking.completed"
     PLAN_UPDATED = "plan.updated"
     TOOL_STARTED = "tool.started"
     TOOL_FINISHED = "tool.finished"
@@ -60,17 +64,24 @@ class EventName(StrEnum):
     RUN_FAILED = "run.failed"
     RUN_CANCELLED = "run.cancelled"
     HEARTBEAT = "heartbeat"
+    CONTEXT_COMPACTED = "context.compacted"
 
 
 class ErrorCode(StrEnum):
+    """统一错误码（单一事实来源；core/errors.py 直接复用本枚举，不再另维护一份）。"""
+
     BAD_REQUEST = "BAD_REQUEST"
     NOT_FOUND = "NOT_FOUND"
     CONFLICT = "CONFLICT"
     APPROVAL_ALREADY_DECIDED = "APPROVAL_ALREADY_DECIDED"
     UNSUPPORTED_FILE_TYPE = "UNSUPPORTED_FILE_TYPE"
     FILE_PARSE_ERROR = "FILE_PARSE_ERROR"
+    PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
     MODEL_TIMEOUT = "MODEL_TIMEOUT"
     MODEL_RATE_LIMIT = "MODEL_RATE_LIMIT"
     TOOL_ERROR = "TOOL_ERROR"
     APPROVAL_TIMEOUT = "APPROVAL_TIMEOUT"
+    UNAUTHORIZED = "UNAUTHORIZED"
+    FORBIDDEN = "FORBIDDEN"
+    RATE_LIMITED = "RATE_LIMITED"
     INTERNAL = "INTERNAL"

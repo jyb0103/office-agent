@@ -30,15 +30,17 @@ backend/
 │   ├── domain/               # entities/enums/ports（Protocol，不依赖框架）
 │   ├── services/             # thread/run/approval/artifact/settings/usage 编排
 │   ├── agents/               # runtime + engine_protocol + mock/real engine + model_router
-│   ├── tools/                # spec.py 扩展点 + builtin/{file,doc,todo,xlsx}
-│   ├── connectors/           # 连接器抽象 + mock 邮件 + IMAP 只读骨架 + registry
-│   ├── subagents/            # 1 实现（doc_agent）+ 2 占位（sheet/research）
+│   ├── providers/            # 模型供应商适配（DeepSeek / 千问 / GLM 等，OpenAI 兼容协议）
+│   ├── tools/                # registry + builtin（file/doc/xlsx/video/voice/web/mcp 等内置工具）
+│   ├── subagents/            # 1 实现（doc_agent）；sheet/research 为未实现占位，不对外暴露
 │   ├── infra/                # db（SQLAlchemy/Alembic/仓储）、storage、parsing、http
-│   ├── prompts/system.md     # 版本化系统提示词
+│   ├── mcp/                  # MCP（stdio）客户端与工具桥接
+│   ├── prompts/system.md     # 版本化系统提示词（packs/ 下为场景提示词包）
 │   ├── skills/               # 已安装技能：SKILL.md（frontmatter 声明触发词/开关/分类/图标）
 │   ├── skills_catalog/       # 技能库：可一键添加的内置技能，未添加不进提示词
+│   ├── templates/            # 内置模板
 │   └── evals/smoke_cases.json
-└── tests/                    # unit / integration / contract / e2e
+└── tests/                    # unit / integration / contract / api / e2e（data、evidence 为测试夹具与证据）
 ```
 
 
@@ -55,21 +57,33 @@ backend/
 | 模板与技能 | `GET/POST/DELETE /templates`、`POST /templates/{id}/render`、`GET /skills`、`PATCH /skills/{id}`、`GET /skills/catalog`、`POST /skills/catalog/{id}/install` |
 | 用量与审计 | `GET /usage/summary?range=7d\|30d&thread_id=`、`GET /threads/{id}/audit`、`GET /audit/export?format=json\|csv` |
 
-错误码目录见 `app/core/errors.py`（`ERROR_CODE_CATALOG`），错误体统一为
+错误码与事件名唯一来源是 `app/domain/enums.py`（`ErrorCode` / `EventName`），
+`app/core/errors.py` 直接复用同一枚举并维护 `ERROR_CODE_CATALOG`，错误体统一为
 `{"trace_id": "...", "error": {"code": "...", "message": "...", "details": ...}}`。
 旧 `/api/*` 全部保留为兼容别名（响应头 `Deprecation: true`）。
 
 ## 数据库
 
-- 8 张表：`threads/messages/runs/run_events/approvals/artifacts/settings/model_configs`
+- 12 张表：`threads/messages/runs/run_events/approvals/artifacts/settings/model_configs/model_calls/users/auth_sessions/login_throttle`
 - 启动时自动执行 `alembic upgrade head`（可用 `AUTO_MIGRATE=false` 关闭）
-- 迁移链：`0001` 对齐 v0.1 四表 → `0002` 新增四表与列；对空库与现有 `data/app.db` 均幂等
+- 迁移链：`0001` 对齐 v0.1 四表 → `0002` 新增 v2.1 表与列 → … → `0008` 登录失败锁定表；
+  对空库与现有 `data/app.db` 均幂等
 - 手动迁移：
 
 ```bash
 cd backend
 ../.venv/Scripts/python.exe -m alembic upgrade head
 ```
+
+## 多 worker 部署说明
+
+进程内状态只做「同 worker 低延迟路径」，跨 worker 的事实来源统一落库：
+
+- **限流**：默认计数落在 `data/rate_limit.sqlite3`（与 `sqlite_path` 同目录），多 worker 共享；仅 `sqlite_path=:memory:` 时退回进程内桶。
+- **登录失败锁定**：`login_throttle` 表记录每个账号的连续失败次数与 `locked_until_ts`，多个 worker 共享同一份计数和锁定时长。
+- **审批等待**：同 worker 由 `asyncio.Event` 即时唤醒；决议/取消/超时发生在别的 worker 时，`ApprovalService.wait()` 每 0.25s 回查 `approvals` 表拿到结论（`/auth/reset` 的本机判断在 `TRUST_PROXY_HEADERS=true` 时只认全链回环的转发头）。
+- **SSE 断线续传**：`resume()` 同时读本进程 `_broker` 广播与 `run_events` 表轮询，跨 worker 重连可补齐。
+- **媒体识别线程池**：每个 worker 进程内 1 个线程串行做 OCR / 转写；识别状态写库，进程退出遗留的 `processing` 超过 `RECOGNITION_STALE_SECONDS`（默认 7200）后，启动时会被收口为 `failed` + 可重试。
 
 ## 事件与重放
 

@@ -26,7 +26,7 @@ from .api.transport_security import HttpsOnlyMiddleware, SessionAuthMiddleware
 from .api.v1.router import api_router
 from .core import call_journal
 from .core.config import Settings, get_settings
-from .core.errors import register_exception_handlers
+from .core.errors import ErrorCode, register_exception_handlers
 from .core.logging import (
     bind_log_context,
     get_logger,
@@ -40,7 +40,7 @@ from .infra.db.repositories import (
     SqlApprovalRepository,
     SqlArtifactRepository,
     SqlAuthSessionRepository,
-    SqlAuthThrottleRepository,
+    SqlLoginThrottleRepository,
     SqlMessageRepository,
     SqlModelConfigRepository,
     SqlRunEventRepository,
@@ -118,7 +118,8 @@ def build_container(settings: Settings, database: Database) -> AppContainer:
         SqlUserRepository(session_factory),
         SqlAuthSessionRepository(session_factory),
         settings,
-        SqlAuthThrottleRepository(session_factory),
+        # 登录失败锁定状态落库：多个 worker 读同一份计数，不会各自放行 5 次
+        SqlLoginThrottleRepository(session_factory),
     )
 
     storage = LocalFileStorage(settings)
@@ -216,6 +217,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 recovered,
                 extra={"event": "runs_recovered", "count": recovered},
             )
+        # 识别任务跑在进程内线程池里：上次退出/其他 worker 挂掉时遗留的「识别中」
+        # 超时后收口为可重试，避免素材状态永远卡在 processing。
+        recovered_media = container.artifacts.recover_stale_recognitions()
+        if recovered_media:
+            logger.warning(
+                "启动恢复：%d 个中断的素材识别已标记为可重试",
+                recovered_media,
+                extra={"event": "recognitions_recovered", "count": recovered_media},
+            )
         plugins = load_plugins(container.runtime.tools)
         container.runtime.extra["plugins"] = plugins
         logger.info(
@@ -236,13 +246,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="office-agent-mvp",
         version=settings.version,
-        description="""办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。
+        description=f"""办公助理 MVP（V2.1 分层版）：SSE 事件 + 审批 + DOCX 产物 + 审计。
 
-错误码目录（core/errors.py）：BAD_REQUEST / NOT_FOUND / CONFLICT /
-APPROVAL_ALREADY_DECIDED / UNSUPPORTED_FILE_TYPE / FILE_PARSE_ERROR /
-PAYLOAD_TOO_LARGE / MODEL_TIMEOUT / MODEL_RATE_LIMIT / TOOL_ERROR /
-APPROVAL_TIMEOUT / UNAUTHORIZED / INTERNAL。
-错误体固定为 {"trace_id": str, "error": {"code": str, "message": str, "details": any}}。
+错误码目录（单一来源 domain/enums.py · ErrorCode，与 core/errors.py 共用）：
+{" / ".join(code.value for code in ErrorCode)}。
+错误体固定为 {{"trace_id": str, "error": {{"code": str, "message": str, "details": any}}}}。
 服务端配置 API_TOKEN 后，业务接口需带请求头 X-API-Token（未配置时无需携带）。
 
 旧 /api/* 为 v1 兼容别名（响应头 Deprecation: true）。""",

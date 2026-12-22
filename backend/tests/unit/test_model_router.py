@@ -425,3 +425,116 @@ def test_reset_providers_picks_up_new_endpoint() -> None:
     second = router._provider("workbuddy")
     assert second is not None and second is not first
     assert second.base_url == "https://second.example/v1"
+
+
+# ---------- 并发运行的状态隔离（首选供应商 / 降级标记 / 尝试记录）----------
+
+
+def test_concurrent_runs_isolate_preferred_and_attempts() -> None:
+    """A 降级切到备用供应商后，不能把 B 的链首改成 qwen，也不能混写 B 的尝试记录。"""
+
+    class SlowProvider(FakeProvider):
+        async def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> ProviderResult:
+            await asyncio.sleep(0.01)
+            return await super().chat(messages, **kwargs)
+
+    deepseek = SlowProvider(
+        "deepseek",
+        "deepseek-chat",
+        script=[
+            ProviderError(ErrorCategory.SERVER, "500", provider="deepseek", status_code=500),
+            ProviderResult(
+                text="B 走主供应商",
+                tool_calls=(),
+                finish_reason="stop",
+                model="deepseek-chat",
+                prompt_tokens=10,
+                completion_tokens=5,
+            ),
+        ],
+    )
+    qwen = SlowProvider("qwen", "qwen-plus")
+    router = build_router(deepseek, qwen)
+
+    async def run_a() -> tuple[str, str, bool, list[str]]:
+        router.begin_run()
+        result = await router.chat_with_tools(MESSAGES)
+        return (
+            result.provider,
+            router.active_provider,
+            router.degraded,
+            [item["provider"] for item in router.last_attempts],
+        )
+
+    async def run_b() -> tuple[str, str, bool, list[str]]:
+        router.begin_run()
+        await asyncio.sleep(0.005)  # 让 A 先撞上 deepseek 的 500
+        result = await router.chat_with_tools(MESSAGES)
+        return (
+            result.provider,
+            router.active_provider,
+            router.degraded,
+            [item["provider"] for item in router.last_attempts],
+        )
+
+    async def main() -> tuple[tuple[str, str, bool, list[str]], tuple[str, str, bool, list[str]]]:
+        return await asyncio.gather(run_a(), run_b())
+
+    a, b = asyncio.run(main())
+    assert a == ("qwen", "qwen", False, ["deepseek", "qwen"])
+    assert b == ("deepseek", "deepseek", False, ["deepseek"])
+    # 有上下文的运行跑完后，不污染进程级兜底状态
+    assert router.degraded is False
+    assert router.last_attempts == []
+
+
+def test_degraded_flag_is_isolated_per_run() -> None:
+    """A 全部供应商失败标记降级时，B 仍然不应该被标成降级。"""
+    gate = asyncio.Event()
+
+    class GatedProvider(FakeProvider):
+        async def chat(self, messages: list[dict[str, Any]], **kwargs: Any) -> ProviderResult:
+            await gate.wait()
+            return await super().chat(messages, **kwargs)
+
+    deepseek = FakeProvider(
+        "deepseek",
+        "deepseek-chat",
+        script=[ProviderError(ErrorCategory.SERVER, "500", provider="deepseek", status_code=500)],
+    )
+    qwen = GatedProvider(
+        "qwen",
+        "qwen-plus",
+        script=[ProviderError(ErrorCategory.SERVER, "500", provider="qwen", status_code=500)],
+    )
+    router = build_router(deepseek, qwen)
+
+    async def run_a() -> tuple[str, bool, list[str]]:
+        router.begin_run()
+        try:
+            await router.chat_with_tools(MESSAGES)
+            return ("ok", router.degraded, [])
+        except ModelUnavailableError:
+            return ("failed", router.degraded, [item["provider"] for item in router.last_attempts])
+
+    async def run_b() -> tuple[str, bool, str, list[str]]:
+        router.begin_run()
+        result = await router.chat_with_tools(MESSAGES)
+        return (
+            result.provider,
+            router.degraded,
+            router.active_provider,
+            [item["provider"] for item in router.last_attempts],
+        )
+
+    async def main() -> tuple[tuple[str, bool, list[str]], tuple[str, bool, str, list[str]]]:
+        task_a = asyncio.create_task(run_a())
+        await asyncio.sleep(0.01)  # A 已在 deepseek 失败后排队等 qwen
+        b = await run_b()  # B 此时应仍能走 deepseek 并成功
+        gate.set()
+        a = await task_a
+        return a, b
+
+    a, b = asyncio.run(main())
+    assert a == ("failed", True, ["deepseek", "qwen"])
+    assert b == ("deepseek", False, "deepseek", ["deepseek"])

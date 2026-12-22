@@ -130,3 +130,40 @@ def test_decide_rejects_unknown_values_and_repeats() -> None:
     service.decide("th", approval.id, "approved")
     with pytest.raises(AppError):
         service.decide("th", approval.id, "rejected")
+
+
+def test_wait_resumes_when_decision_is_made_on_another_worker() -> None:
+    """跨 worker：A 等审批，用户在 B 上点批准（B 没有 A 的内存事件）——A 必须能醒来。"""
+    repo = _Repo()
+    worker_a = ApprovalService(repo, SimpleNamespace(), poll_interval=0.02)  # type: ignore[arg-type]
+    worker_b = ApprovalService(repo, SimpleNamespace(), poll_interval=0.02)  # type: ignore[arg-type]
+
+    async def scenario() -> tuple[Decision | None, bool]:
+        approval = await worker_a.create("th", "r", "file.delete", {"tool": "file.delete"})
+        waiter = asyncio.create_task(worker_a.wait(approval.id, 2))
+        await asyncio.sleep(0.05)  # A 已经在等本地事件
+        _, resumed_on_b = worker_b.decide("th", approval.id, "approved")
+        return await asyncio.wait_for(waiter, timeout=2), resumed_on_b
+
+    decision, resumed_on_b = asyncio.run(scenario())
+    assert decision is Decision.APPROVED
+    assert resumed_on_b is False  # B 上没有本进程事件，但落库后 A 能轮询到
+
+
+def test_wait_stops_when_another_worker_cancels_the_approval() -> None:
+    """跨 worker：别的 worker 把审批标成已取消，等待方按无决议返回而不是等到超时。"""
+    import time
+
+    repo = _Repo()
+    worker_a = ApprovalService(repo, SimpleNamespace(), poll_interval=0.02)  # type: ignore[arg-type]
+
+    async def scenario() -> Decision | None:
+        approval = await worker_a.create("th", "r", "file.delete", {"tool": "file.delete"})
+        waiter = asyncio.create_task(worker_a.wait(approval.id, 30))
+        await asyncio.sleep(0.05)
+        repo.update_extra(approval.id, {"cancelled": True})  # 模拟另一个 worker 的 run_service 收尾
+        return await asyncio.wait_for(waiter, timeout=2)
+
+    started = time.monotonic()
+    assert asyncio.run(scenario()) is None
+    assert time.monotonic() - started < 2

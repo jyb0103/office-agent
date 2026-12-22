@@ -21,15 +21,18 @@ def test_enhance_returns_usable_text(api_client):
     assert body["trace_id"]
     # 矩阵环境是 mock：没有可用模型时必须退回本地规则，而不是报错
     assert body["source"] == "rules"
-    assert body["text"].startswith("任务：把这份会议记录整理成周报")
-    assert "输出格式：Word 文档（docx）" in body["text"]
+    assert body["text"].startswith("把这份会议记录整理成周报。")
+    assert "Word 文档" in body["text"]
+    # 不再输出「任务：/输出格式：」这种固定版式
+    assert "任务：" not in body["text"]
+    assert "输出格式：" not in body["text"]
     assert body["note"]
 
 
-def test_enhance_without_format_leaves_format_line_out(api_client):
+def test_enhance_without_format_skips_structure_sentence(api_client):
     response = api_client.post(ENHANCE, json={"text": "整理成周报"})
     assert response.status_code == 200
-    assert "输出格式：" not in response.json()["text"]
+    assert "成品是" not in response.json()["text"]
 
 
 @pytest.mark.parametrize("blank", ["", "   ", "\n\t "])

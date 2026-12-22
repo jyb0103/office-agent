@@ -48,7 +48,7 @@ def test_login_throttle_survives_process_restart(tmp_path: Path) -> None:
     with TestClient(app1, base_url="https://testserver") as client:
         assert _setup(client).status_code == 200
         client.post("/api/v1/account/logout")
-        for _ in range(5):
+        for _ in range(4):
             bad = client.post(
                 "/api/v1/auth/login",
                 json={"username": "admin", "password": "Wrong-Password-9"},

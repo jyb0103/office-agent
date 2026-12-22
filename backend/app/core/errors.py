@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -13,9 +12,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from ..domain.enums import ErrorCode
 from .logging import get_logger
 
 logger = get_logger("app.errors")
+
+__all__ = [
+    "ERROR_CODE_CATALOG",
+    "AppError",
+    "ErrorCode",
+    "error_body",
+    "register_exception_handlers",
+]
 
 
 # 错误码目录（OpenAPI 描述与前端错误提示共用；新增错误码请同步 main.py 的 API 描述）
@@ -31,28 +39,11 @@ ERROR_CODE_CATALOG: dict[str, str] = {
     "MODEL_RATE_LIMIT": "模型限流",
     "TOOL_ERROR": "工具执行失败（运行不中断）",
     "APPROVAL_TIMEOUT": "审批超时导致运行终止",
-    "UNAUTHORIZED": "缺少或错误的 API Token（X-API-Token）或登录已失效",
-    "AUTH_RATE_LIMITED": "登录失败次数过多，短时间内暂不允许继续尝试",
+    "UNAUTHORIZED": "未登录、会话失效，或缺少/错误的 API Token（X-API-Token）",
+    "FORBIDDEN": "当前来源或身份无权执行该操作（如重置账号仅限本机、凭据只允许 HTTPS）",
+    "RATE_LIMITED": "请求过于频繁，或登录失败次数过多已被临时锁定，请稍后再试",
     "INTERNAL": "未预期内部错误",
 }
-
-
-class ErrorCode(StrEnum):
-    BAD_REQUEST = "BAD_REQUEST"
-    NOT_FOUND = "NOT_FOUND"
-    CONFLICT = "CONFLICT"
-    APPROVAL_ALREADY_DECIDED = "APPROVAL_ALREADY_DECIDED"
-    UNSUPPORTED_FILE_TYPE = "UNSUPPORTED_FILE_TYPE"
-    FILE_PARSE_ERROR = "FILE_PARSE_ERROR"
-    PAYLOAD_TOO_LARGE = "PAYLOAD_TOO_LARGE"
-    MODEL_TIMEOUT = "MODEL_TIMEOUT"
-    MODEL_RATE_LIMIT = "MODEL_RATE_LIMIT"
-    TOOL_ERROR = "TOOL_ERROR"
-    APPROVAL_TIMEOUT = "APPROVAL_TIMEOUT"
-    UNAUTHORIZED = "UNAUTHORIZED"
-    AUTH_RATE_LIMITED = "AUTH_RATE_LIMITED"
-    FORBIDDEN = "FORBIDDEN"
-    INTERNAL = "INTERNAL"
 
 
 _STATUS_BY_CODE: dict[ErrorCode, int] = {
@@ -67,8 +58,8 @@ _STATUS_BY_CODE: dict[ErrorCode, int] = {
     ErrorCode.MODEL_RATE_LIMIT: 429,
     ErrorCode.APPROVAL_TIMEOUT: 504,
     ErrorCode.UNAUTHORIZED: 401,
-    ErrorCode.AUTH_RATE_LIMITED: 429,
     ErrorCode.FORBIDDEN: 403,
+    ErrorCode.RATE_LIMITED: 429,
     ErrorCode.TOOL_ERROR: 500,
     ErrorCode.INTERNAL: 500,
 }
@@ -148,9 +139,13 @@ def _jsonable(value: Any, key: str = "") -> Any:
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:
+        headers: dict[str, str] | None = None
+        if isinstance(exc.details, dict) and exc.details.get("retry_after"):
+            headers = {"Retry-After": str(exc.details["retry_after"])}
         return JSONResponse(
             error_body(_trace(request), exc.code, exc.message, exc.details),
             status_code=exc.status_code,
+            headers=headers,
         )
 
     @app.exception_handler(StarletteHTTPException)

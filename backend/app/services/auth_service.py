@@ -8,13 +8,7 @@
 - 登录成功**生成新的随机会话 id**，并撤销请求带来的旧会话（防会话固定）；
 - 忘记密码可在本机直接重置账号与密码：不引入邮箱/手机验证码/恢复码，
   API 层会确认请求来自本机，重置后撤销该账号全部会话且不自动登录；
-- 会话同时有绝对超时与空闲超时，过期在服务端判活；退出时服务端撤销会话；
-- 登录失败按「来源 + 账号」与「来源」两级限流，短时锁定，抵御在线爆破；
-  R94 起限流计数落库持久化（重启/多进程仍生效），未注入仓储时退回内存级实现；
-- 活跃会话定期轮换令牌（/auth/me 检查时），旧令牌立即作废；
-- 单一账号最多保留固定数量的活跃会话（默认 10），超出淘汰最久未用的；
-- 密码策略拒绝常见弱口令、连续/重复字符以及包含账号名的密码；
-- 会话 id 落库前做 SHA-256 摘要（由仓储层负责），数据库被拷走也不能直接冒充登录。
+- 会话同时有绝对超时与空闲超时，过期在服务端判活；退出时服务端撤销会话。
 
 本模块不写日志：任何日志语句都不允许带上密码、哈希或会话 id。
 """
@@ -33,8 +27,8 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from ..core.config import Settings
 from ..core.errors import AppError, ErrorCode
 from ..core.utils import new_id, now_iso
-from ..domain.entities import AuthSession, UserAccount
-from ..domain.ports import AuthSessionRepository, UserRepository
+from ..domain.entities import AuthSession, LoginThrottle, UserAccount
+from ..domain.ports import AuthSessionRepository, LoginThrottleRepository, UserRepository
 
 _USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$")
 _HASHER = PasswordHasher(
@@ -52,105 +46,63 @@ def _parse(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+class _MemoryLoginThrottle:
+    """进程内兜底实现（单测 / 无库脚本用）；生产装配走 SqlLoginThrottleRepository。"""
+
+    def __init__(self) -> None:
+        self._rows: dict[str, LoginThrottle] = {}
+        self._lock = threading.Lock()
+
+    def get(self, username: str) -> LoginThrottle | None:
+        with self._lock:
+            row = self._rows.get(username)
+            return LoginThrottle(**vars(row)) if row is not None else None
+
+    def record_failure(
+        self,
+        username: str,
+        *,
+        now: float,
+        window_seconds: int,
+        max_failures: int,
+        lock_seconds: int,
+    ) -> LoginThrottle:
+        with self._lock:
+            row = self._rows.get(username)
+            if row is None:
+                row = LoginThrottle(username=username, first_failed_ts=now)
+                self._rows[username] = row
+            lock_expired = row.locked_until_ts is not None and now >= row.locked_until_ts
+            window_expired = now - row.first_failed_ts > max(1, window_seconds)
+            if lock_expired or window_expired:
+                row.failed_count = 0
+                row.first_failed_ts = now
+                row.locked_until_ts = None
+            row.failed_count += 1
+            row.last_failed_ts = now
+            if row.failed_count >= max(1, max_failures):
+                row.locked_until_ts = now + max(1, lock_seconds)
+            return LoginThrottle(**vars(row))
+
+    def clear(self, username: str) -> None:
+        with self._lock:
+            self._rows.pop(username, None)
+
+
 class AuthService:
     def __init__(
         self,
         users: UserRepository,
         sessions: AuthSessionRepository,
         settings: Settings,
-        throttles: object | None = None,
+        throttle: LoginThrottleRepository | None = None,
     ) -> None:
         self.users = users
         self.sessions = sessions
         self.settings = settings
-        # 可选：落库的登录限流仓储（SqlAuthThrottleRepository）。单测只传三个参数时退回内存级。
-        self.throttles = throttles
-        self._throttle_lock = threading.Lock()
-        # 会话换发/登录时旧会话撤销与新会话写入串行，避免并发 /auth/me 各换发一张令牌。
+        # 按账号的失败次数锁定：注入落库实现则多 worker 共享；不传时退回进程内实现（测试）。
+        self.throttle: LoginThrottleRepository = throttle or _MemoryLoginThrottle()
         self._session_lock = threading.Lock()
-        # key -> (失败次数, 窗口起点单调时钟, 锁定截止单调时钟)
-        self._login_failures: dict[str, tuple[int, float, float]] = {}
-
-    # ---------- 登录失败限流（内存级） ----------
-    @staticmethod
-    def _throttle_key(client_key: str, username: str) -> str:
-        return f"{(client_key or 'local').strip().lower()}::{username}"
-
-    def _assert_not_locked(self, key: str) -> None:
-        lock_window = max(30, int(self.settings.auth_login_lock_seconds))
-        now = time.monotonic()
-        if self.throttles is not None:
-            try:
-                minutes = int(
-                    self.throttles.locked_minutes(  # type: ignore[attr-defined]
-                        key, datetime.now(timezone.utc).isoformat(), lock_window
-                    )
-                )
-            except Exception:  # pragma: no cover - 限流表异常不阻断正常登录
-                minutes = 0
-            if minutes > 0:
-                raise AppError(
-                    ErrorCode.AUTH_RATE_LIMITED,
-                    f"登录失败次数过多，请约 {minutes} 分钟后再试",
-                )
-            return
-        with self._throttle_lock:
-            entry = self._login_failures.get(key)
-            if entry is None:
-                return
-            _count, window_start, locked_until = entry
-            if locked_until > now:
-                minutes = max(1, int((locked_until - now + 59) // 60))
-                raise AppError(
-                    ErrorCode.AUTH_RATE_LIMITED,
-                    f"登录失败次数过多，请约 {minutes} 分钟后再试",
-                )
-            if locked_until or now - window_start > lock_window:
-                self._login_failures.pop(key, None)
-
-    def _record_login_failure(self, key: str, max_failures_override: int | None = None) -> None:
-        max_failures = max(1, int(max_failures_override or self.settings.auth_login_max_failures))
-        lock_window = max(30, int(self.settings.auth_login_lock_seconds))
-        now = time.monotonic()
-        if self.throttles is not None:
-            try:
-                self.throttles.record_failure(  # type: ignore[attr-defined]
-                    key,
-                    datetime.now(timezone.utc).isoformat(),
-                    lock_window,
-                    max_failures,
-                    lock_window,
-                )
-            except Exception:  # pragma: no cover - 落库失败退回内存级兜底
-                pass
-            else:
-                return
-        with self._throttle_lock:
-            if len(self._login_failures) > 1024:
-                stale = [
-                    existing_key
-                    for existing_key, (_c, started, locked) in self._login_failures.items()
-                    if locked <= now and now - started > lock_window
-                ]
-                for existing_key in stale:
-                    self._login_failures.pop(existing_key, None)
-            entry = self._login_failures.get(key)
-            if entry is None or now - entry[1] > lock_window or (entry[2] and entry[2] <= now):
-                count, window_start = 0, now
-            else:
-                count, window_start = entry[0], entry[1]
-            count += 1
-            locked_until = now + lock_window if count >= max_failures else 0.0
-            self._login_failures[key] = (count, window_start, locked_until)
-
-    def _clear_login_failure(self, key: str) -> None:
-        if self.throttles is not None:
-            try:
-                self.throttles.clear(key)  # type: ignore[attr-defined]
-            except Exception:  # pragma: no cover
-                pass
-        with self._throttle_lock:
-            self._login_failures.pop(key, None)
 
     # ---------- 输入校验（后端权威） ----------
     def normalize_username(self, username: object) -> str:
@@ -248,6 +200,7 @@ class AuthService:
             raise AppError(ErrorCode.NOT_FOUND, "账号不存在")
         self.users.update_password(user.id, self.hash_password(secret))
         self.sessions.revoke_all_for_user(user.id)
+        self.throttle.clear(name)
 
     def reset_account(
         self, username: object, password: object, display_name: object = ""
@@ -268,52 +221,61 @@ class AuthService:
             existing.id, name, self.hash_password(secret), display
         )
         self.sessions.revoke_all_for_user(existing.id)
+        # 改账号/改密码后，旧账号名上的失败计数与锁定不应把新凭据一起锁在门外
+        self.throttle.clear(existing.username)
+        self.throttle.clear(name)
         updated = self.users.get(existing.id)
         if updated is None:  # pragma: no cover - 仓储刚写过同一行
             raise AppError(ErrorCode.INTERNAL, "账号重置后未能读回")
         return updated
 
     # ---------- 登录 ----------
-    def _build_session(self, user_id: str, now_dt: datetime) -> AuthSession:
-        ttl = max(60, int(self.settings.session_ttl_seconds))
-        return AuthSession(
-            id=secrets.token_urlsafe(32),
-            user_id=user_id,
-            created_at=now_dt.isoformat(),
-            expires_at=(now_dt + timedelta(seconds=ttl)).isoformat(),
-            last_seen_at=now_dt.isoformat(),
+    def _lock_retry_after(self, name: str, now: float) -> int:
+        """账号锁定时返回还需等待的秒数；未锁定返回 0。"""
+        state = self.throttle.get(name)
+        if state is None or state.locked_until_ts is None:
+            return 0
+        remaining = state.locked_until_ts - now
+        return max(1, int(remaining + 0.999)) if remaining > 0 else 0
+
+    def _record_failure(self, name: str, now: float) -> int:
+        """记一次失败；若本次触发锁定返回需等待的秒数（未锁定返回 0）。"""
+        state = self.throttle.record_failure(
+            name,
+            now=now,
+            window_seconds=int(getattr(self.settings, "auth_login_failure_window_seconds", 900)),
+            max_failures=int(getattr(self.settings, "auth_login_max_failures", 5)),
+            lock_seconds=int(getattr(self.settings, "auth_login_lock_seconds", 900)),
         )
+        if state.locked_until_ts is not None and state.locked_until_ts > now:
+            return max(1, int(state.locked_until_ts - now + 0.999))
+        return 0
 
-    def _is_expired(self, session: AuthSession, now_dt: datetime) -> bool:
-        absolute = _parse(session.expires_at)
-        idle_limit = max(60, int(self.settings.session_idle_timeout_seconds))
-        idle = _parse(session.last_seen_at) + timedelta(seconds=idle_limit)
-        return now_dt >= min(absolute, idle)
-
-    def login(
-        self,
-        username: object,
-        password: object,
-        old_session_id: str = "",
-        client_key: str = "",
-    ) -> tuple[AuthSession, UserAccount]:
+    def login(self, username: object, password: object, old_session_id: str = "") -> tuple[AuthSession, UserAccount]:
         name = self.normalize_username(username)
         secret = self._login_secret(password)
-        throttle_key = self._throttle_key(client_key, name)
-        source_key = self._throttle_key(client_key, "__source__")
-        self._assert_not_locked(source_key)
-        self._assert_not_locked(throttle_key)
+        now_ts = time.time()
+        # 按账号防爆破：锁定期内直接拒绝，连密码校验都不做（不给离线/在线暴力试错的机会）。
+        retry_after = self._lock_retry_after(name, now_ts)
+        if retry_after:
+            raise AppError(
+                ErrorCode.RATE_LIMITED,
+                f"登录失败次数过多，请 {retry_after} 秒后再试",
+                details={"retry_after": retry_after},
+            )
         user = self.users.get_by_username(name)
         matched = self.verify_password(user.password_hash, secret) if user else self.verify_password(_DUMMY_HASH, secret)
         if user is None or not matched:
-            self._record_login_failure(throttle_key)
-            # 来源级限流：同一来源换着用户名试探也会累计，上限是单账号阈值的 4 倍。
-            self._record_login_failure(
-                source_key,
-                max_failures_override=max(1, int(self.settings.auth_login_max_failures)) * 4,
-            )
+            locked_for = self._record_failure(name, now_ts)
+            if locked_for:
+                raise AppError(
+                    ErrorCode.RATE_LIMITED,
+                    f"账号或密码不正确；连续失败次数过多，请 {locked_for} 秒后再试",
+                    details={"retry_after": locked_for},
+                )
             raise AppError(ErrorCode.UNAUTHORIZED, "账号或密码不正确")
-        self._clear_login_failure(throttle_key)
+        # 登录成功即清空该账号的失败计数，避免历史失败影响下一次登录
+        self.throttle.clear(name)
 
         now_dt = datetime.now(timezone.utc)
         with self._session_lock:
@@ -331,6 +293,22 @@ class AuthService:
             self.sessions.delete_expired(now_dt.isoformat())
         self.users.touch_login(user.id, now_dt.isoformat())
         return session, user
+
+    def _build_session(self, user_id: str, now_dt: datetime) -> AuthSession:
+        ttl = max(60, int(self.settings.session_ttl_seconds))
+        return AuthSession(
+            id=secrets.token_urlsafe(32),
+            user_id=user_id,
+            created_at=now_dt.isoformat(),
+            expires_at=(now_dt + timedelta(seconds=ttl)).isoformat(),
+            last_seen_at=now_dt.isoformat(),
+        )
+
+    def _is_expired(self, session: AuthSession, now_dt: datetime) -> bool:
+        absolute = _parse(session.expires_at)
+        idle_limit = max(60, int(self.settings.session_idle_timeout_seconds))
+        idle = _parse(session.last_seen_at) + timedelta(seconds=idle_limit)
+        return now_dt >= min(absolute, idle)
 
     # ---------- 会话校验 ----------
     def authenticate(self, session_id: str) -> UserAccount | None:
@@ -354,11 +332,7 @@ class AuthService:
         return self.users.get(session.user_id)
 
     def rotate_session(self, session_id: str) -> AuthSession | None:
-        """活跃会话超过轮换周期后换发新令牌；未到周期/会话无效返回 None。
-
-        调用方（/auth/me）负责把返回的新 id 写回 Cookie。旧令牌在服务端立即撤销，
-        即便此前泄露，轮换后也无法继续使用。
-        """
+        """活跃会话超过轮换周期后换发新令牌；未到周期/会话无效返回 None。"""
         if not session_id:
             return None
         with self._session_lock:

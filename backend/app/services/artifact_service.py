@@ -13,6 +13,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -253,6 +254,11 @@ class ArtifactService:
                 "kind": kind,
                 "label": media_label(kind),
                 "status": "processing" if pending_recognition else "ready",
+                **(
+                    {"processing_started_at": time.time()}
+                    if pending_recognition
+                    else {}
+                ),
             }
         artifact = Artifact(
             id=new_id("art"),
@@ -480,6 +486,8 @@ class ArtifactService:
         extra = dict(artifact.extra or {})
         media = dict(extra.get("media") or {})
         media["status"] = status
+        if status != "processing":
+            media.pop("processing_started_at", None)
         if error:
             media["error"] = error
             media["retryable"] = retryable
@@ -496,6 +504,54 @@ class ArtifactService:
             extra["text_path"] = text_path
         self.artifacts.update_extra(artifact_id, extra)
 
+    def recover_stale_recognitions(self, *, stale_after_seconds: float | None = None) -> int:
+        """启动时收口长时间停在「识别中」的素材（进程崩溃/重启留下的孤儿任务）。
+
+        多 worker 下识别线程池是进程内的：某个 worker 退出后，它手里的识别任务
+        不会自动转移，状态会永远停在 processing。这里只处理超过阈值（默认
+        RECOGNITION_STALE_SECONDS）的条目，避免误伤其他 worker 正在跑的识别；
+        收口为 failed + retryable，让用户可以在素材卡片上点重试。
+        """
+        threshold = float(
+            stale_after_seconds
+            if stale_after_seconds is not None
+            else getattr(self.settings, "recognition_stale_seconds", 7200)
+        )
+        now = time.time()
+        recovered = 0
+        page = 200
+        offset = 0
+        while True:
+            rows = self.artifacts.list(limit=page, offset=offset)
+            if not rows:
+                break
+            for artifact in rows:
+                extra = dict(artifact.extra or {})
+                media = dict(extra.get("media") or {})
+                if media.get("status") != "processing":
+                    continue
+                started = media.get("processing_started_at")
+                started_ts = float(started) if isinstance(started, (int, float)) else 0.0
+                if started_ts <= 0 and artifact.created_at:
+                    try:
+                        started_ts = datetime.fromisoformat(artifact.created_at).timestamp()
+                    except ValueError:
+                        started_ts = 0.0
+                if started_ts > 0 and now - started_ts < threshold:
+                    continue  # 还在阈值内：可能是别的 worker 正在识别
+                media["status"] = "failed"
+                media["error"] = "识别中断（服务重启或处理进程退出），可点击重试"
+                media["retryable"] = True
+                media.pop("processing_started_at", None)
+                extra["media"] = media
+                extra["parsed"] = False
+                self.artifacts.update_extra(artifact.id, extra)
+                recovered += 1
+            offset += len(rows)
+            if len(rows) < page:
+                break
+        return recovered
+
     def retry_recognition(self, artifact_id: str) -> dict[str, Any]:
         """重试识别：模型没下载下来、或识别被中断时，用户不必删了重传。"""
         artifact = self.get(artifact_id)
@@ -507,6 +563,9 @@ class ArtifactService:
         if media.get("status") == "processing":
             raise AppError(ErrorCode.BAD_REQUEST, "正在识别中，稍等一下")
         media["status"] = "processing"
+        # 起始时间用于启动恢复判断「是否已经卡死」：多 worker 时别的 worker
+        # 可能正常在跑识别，不能仅凭 processing 状态就把它判成孤儿。
+        media["processing_started_at"] = time.time()
         media.pop("error", None)
         # 已经重新排队了，「可重试」这个标记要收掉，否则界面在识别中又摆一个重试
         media.pop("retryable", None)
@@ -555,6 +614,50 @@ class ArtifactService:
         if artifact is None:
             raise AppError(ErrorCode.NOT_FOUND, f"产物不存在：{artifact_id}")
         return artifact
+
+    def material_digest(
+        self, thread_id: str, *, max_files: int = 3, per_file_chars: int = 600
+    ) -> list[dict[str, Any]]:
+        """给「增强提示词」用的素材摘要：文件名、类型、字数，加正文开头一段。
+
+        只取最近上传的几份、每份截一小段就够：改写是一次几秒钟的动作，模型只需要知道
+        「这份材料讲什么、有哪些小标题」，才写得出贴着素材的指令；整份正文既慢又没必要。
+        任何一步读不到都降级成「只有文件名」，不能让增强整体失败。
+        """
+        try:
+            if self.threads.get(thread_id) is None:
+                return []
+            uploads = self.artifacts.list(thread_id=thread_id, type=ArtifactType.UPLOAD.value)
+        except Exception:  # noqa: BLE001 - 会话被删/库读失败都当作没有素材
+            return []
+        digest: list[dict[str, Any]] = []
+        for artifact in uploads[:max_files]:
+            extra = dict(artifact.extra or {})
+            excerpt = str(extra.get("text_preview") or "").strip()
+            text_path = str(extra.get("text_path") or "")
+            if text_path and len(excerpt) < per_file_chars:
+                head = self._read_head(text_path, per_file_chars * 4)
+                if len(head) > len(excerpt):
+                    excerpt = head
+            digest.append(
+                {
+                    "filename": artifact.filename,
+                    "ext": str(extra.get("ext") or ""),
+                    "chars": int(extra.get("chars", 0) or 0),
+                    "excerpt": excerpt[:per_file_chars],
+                }
+            )
+        return digest
+
+    @staticmethod
+    def _read_head(path: str, limit: int) -> str:
+        """只读文件开头一段：解析文本可能有几十万字，整份读进来纯属浪费。"""
+        try:
+            with open(path, "rb") as handle:
+                raw = handle.read(max(1, limit) * 3)
+        except OSError:
+            return ""
+        return raw.decode("utf-8", errors="replace")
 
     def metadata(self, artifact: Artifact) -> dict[str, Any]:
         extra = dict(artifact.extra or {})
