@@ -34,7 +34,7 @@ from pptx.oxml.ns import qn
 from pptx.util import Inches, Pt
 
 from .ppt_brand import extract_subject, hash_palette
-from .ppt_masks import add_masked_picture, genome_space, style_dna, style_names
+from .ppt_masks import add_mask_overlay, add_masked_picture, genome_space, style_dna, style_names
 from .web_images import get_web_image, palette_from_image
 
 __all__ = ["build_editorial_deck", "resolve_web_images"]
@@ -348,6 +348,26 @@ def _clear_cell_border(cell) -> None:
         tcPr.insert(idx, ln)
 
 
+def _rule(slide, x: float, y: float, w: float, h: float, color, *, alpha: float = 1.0, name: str = "rule"):
+    """画过渡页专用的细分隔线 / 进度条。
+
+    普通页面仍由 `_rect` 统一拒绝无意义装饰细条（R107 铁律）；这里仅服务于
+    章节页的擦除横线与进度指示，属于有语义的结构元素，集中走一个入口便于审计。
+    """
+    shp = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    shp.name = name
+    shp.fill.solid()
+    shp.fill.fore_color.rgb = _rgb(color)
+    shp.line.fill.background()
+    shp.shadow.inherit = False
+    if alpha < 0.999:
+        srgb = shp._element.spPr.find(qn("a:solidFill")).find(qn("a:srgbClr"))
+        if srgb is not None:
+            node = etree.SubElement(srgb, qn("a:alpha"))
+            node.set("val", str(max(0, min(100000, int(round(alpha * 100000))))))
+    return shp
+
+
 def _text(
     slide,
     x: float,
@@ -365,6 +385,8 @@ def _text(
     spacing: float = 1.12,
     italic: bool = False,
     space_after: float = 0,
+    alpha: float = 1.0,
+    spc: float = 0.0,
 ):
     # 统一抬升小字号：幻灯片是投影/全屏观看，小于 14pt 的正文在屏幕上非常吃力
     size = float(size)
@@ -406,6 +428,16 @@ def _text(
             rPr = run._r.get_or_add_rPr()
             if baseline:
                 rPr.set("baseline", str(baseline))
+            if spc:
+                # OOXML 字符间距单位是 1/100 pt；眉标/英文小标签靠字距拉开层次。
+                rPr.set("spc", str(int(round(spc * 100))))
+            if alpha < 0.999:
+                srgb = rPr.find(".//" + qn("a:srgbClr"))
+                if srgb is not None:
+                    for old_alpha in srgb.findall(qn("a:alpha")):
+                        srgb.remove(old_alpha)
+                    node = etree.SubElement(srgb, qn("a:alpha"))
+                    node.set("val", str(max(0, min(100000, int(round(alpha * 100000))))))
             # 中文用 ea 字体：Cambria Math / Times New Roman 不含汉字时自动回退到微软雅黑
             ea = rPr.find("{http://schemas.openxmlformats.org/drawingml/2006/main}ea")
             if ea is None:
@@ -900,11 +932,6 @@ def resolve_web_images(
     """
     teaching = _is_teaching_intent(title, subtitle, template_query, theme)
     simple_intent = _purpose_mode(title, subtitle, template_query, theme) == "simple"
-    if teaching:
-        for page in pages:
-            page["_image_slots"] = 0
-            page["_web_images"] = []
-        return []
     topic = _core_topic(title, template_query)
     plan: list[tuple[int, int, str, bool, int]] = []
     for i, page in enumerate(pages):
@@ -912,8 +939,14 @@ def resolve_web_images(
         explicit = [str(f.get("query") or "").strip() for f in (page.get("web_figures") or []) if isinstance(f, dict) and str(f.get("query") or "").strip()]
         page_title = _clean(page.get("title"))
         short_title = re.split(r"[：:，,。；;]", page_title)[0].strip()[:12]
-        # 简洁信息型：首尾/目录/公式/图表/表格页不需要网图；宣传型保留配图。
-        if simple_intent and layout in ("cover", "toc", "closing", "section", "formula", "chart", "table"):
+        # 教学课堂讲解只在过渡页用一张氛围实拍，正文仍由公式/图表/表格承担；其他页不配网图。
+        if teaching and layout != "section":
+            page["_image_slots"] = 0
+            page["_web_images"] = []
+            continue
+        # 简洁信息型：首尾/目录/公式/图表/表格页不需要网图；过渡页统一要一张全幅底图，
+        # 与参考稿一致地用整幅蒙版画面撑起章节节奏，取不到图时绘制层还有渐变底板兜底。
+        if simple_intent and layout in ("cover", "toc", "closing", "formula", "chart", "table"):
             page["_image_slots"] = 0
             page["_web_images"] = []
             continue
@@ -1015,6 +1048,12 @@ def resolve_web_images(
                 elif explicit:
                     q = explicit[0]
                     cand_index = idx
+                elif layout == "section":
+                    # 过渡页用完整标题（去掉“课件/模板”等泛词）搭配篇章名检索，比模板查询词更容易命中实拍。
+                    base = _core_topic(title, "") or topic
+                    q = f"{base} {short_title}".strip() if short_title else base
+                    # 每张过渡页用页序做候选偏移，避免不同篇章反复命中同一张实拍。
+                    cand_index = i + idx
                 elif layout == "statement":
                     q = f"{topic} {short_title}".strip() if short_title else topic
                     cand_index = 0
@@ -1050,6 +1089,27 @@ def resolve_web_images(
                     topic, index=base_index + attempt, exclude=exclude, prefer_landscape=land,
                     avoid_infographic=avoid_info, photo_only=True,
                 )
+            if not got:
+                # 模板查询词（如“教学课件”）经常搜不到可用实拍，最后用本次完整标题兜底；
+                # 标题本身来自用户输入，仍是动态素材，不写死任何题材图。
+                title_query = _clean(title)[:18]
+                if title_query and title_query not in (query, topic):
+                    got = get_web_image(
+                        title_query, index=base_index + attempt, exclude=exclude, prefer_landscape=land,
+                        avoid_infographic=avoid_info, photo_only=True,
+                    )
+            if not got:
+                # 长标题带「课程 / 课件 / 方案 / 报告」等交付形态后缀时搜索引擎常搜不到，
+                # 去掉后缀保留主题词再试一次（如「数理思维进阶课程」→「数理思维进阶」）。
+                short_title = re.sub(
+                    r"(?:课程|课件|课堂|讲座|分享|方案|计划|报告|手册|指南|白皮书|发布会|路演|宣传片|宣传册|演示文稿|PPT)+$",
+                    "", _clean(title), flags=re.I,
+                ).strip(" 　·—-")
+                if short_title and short_title not in (query, topic, _clean(title)[:18]):
+                    got = get_web_image(
+                        short_title, index=base_index + attempt, exclude=exclude, prefer_landscape=land,
+                        avoid_infographic=avoid_info, photo_only=True,
+                    )
             if not got:
                 return
             with lock:
@@ -2080,43 +2140,106 @@ class _Deck:
 
     # ---- section -------------------------------------------------------
     def draw_section(self, page, idx):
-        """章节过渡：R107 统一不印页码；简洁信息型走浅色肌理底，宣传型走全幅实拍+蒙版。"""
-        title = _clean(page.get("title"))
+        """整幅视觉过渡页：全幅图 + 渐变蒙版 + 低透明编号水印 + PART 眉标 + 标题/细线/英文/导语/进度。
+
+        编号与总章节数由 `doc._pptx_pages_from_markdown` 按实际结构写入 `part_no/part_total`；
+        英文眉标与导语来自模型本次输入，空着就不画对应行，不套固定文案。
+        """
+        title = _clean(page.get("title")) or "正文"
         sub = _clean(page.get("subtitle"))
-        if self.template_mode == "simple":
-            slide = self.new_slide(self.bg)
-            _text(slide, M, 1.78, 3.4, 1.2, f"{idx:02d}", size=66, color=_mix(self.primary, self.bg, 0.46), bold=True)
-            _text(slide, M, 3.08, 10.8, 1.05, title, size=38 if len(title) <= 20 else 32, color=self.ink, bold=True, spacing=1.08)
-            if sub:
-                _text(slide, M, 4.32, 8.8, 0.86, sub, size=15, color=self.muted, spacing=1.18)
-            return
-        geom = _film_geom(self._film_cover_variant)
-        c1, c2 = self.mask_pair_cover
-        side = geom["side"]
-        align = geom["align"]
-        gx, gw = float(geom["x"]), float(geom["w"])
+        en = _clean(page.get("en") or page.get("eyebrow_en") or "").upper()
+        try:
+            part_no = max(1, int(page.get("part_no") or (idx if idx >= 1 else 1)))
+        except (TypeError, ValueError):
+            part_no = 1
+        try:
+            part_total = max(0, int(page.get("part_total") or 0))
+        except (TypeError, ValueError):
+            part_total = 0
+
         slide = self.new_slide(self.dark)
         imgs = self.imgs(page)
+        c1, _c2 = self.mask_pair_cover
         if imgs:
             bg = _darken_image(
-                imgs[0], self.tmp / f"section_{idx}.jpg", side=side, strength=218,
-                color=c1, color2=c2, span=geom["span"], crop_top=0.085, veil=0.34,
-                vignette=0.0, quality=93,
+                imgs[0], self.tmp / f"section_{idx}.jpg", side="left", strength=238,
+                color=self.dark, color2=c1, span=0.96, crop_top=0.085, veil=0.34,
+                vignette=0.0, quality=94,
             )
             _add_pic_cover(slide, bg, 0, 0, W, H)
+            add_mask_overlay(
+                slide, W * 0.52, 0, W * 0.48, H,
+                gradient=(0, [(0.0, self.dark, 0.0), (1.0, self.dark, 0.50)]),
+                name="section_scrim_right",
+            )
         else:
             plate = _gradient_plate(self.tmp / f"section_plate_{idx}.jpg", dark=self.dark, primary=self.primary, accent=self.accent, variant=idx)
             _add_pic_cover(slide, plate, 0, 0, W, H)
-        if side == "bottom":
-            num_y, title_y, sub_y = 2.96, 3.88, 4.84
-        elif side == "diag":
-            num_y, title_y, sub_y = 1.88, 2.86, 3.86
+            add_mask_overlay(
+                slide, 0, 0, W, H,
+                gradient=(0, [(0.0, self.dark, 0.76), (0.56, self.dark, 0.30), (1.0, self.dark, 0.04)]),
+                name="section_scrim_left",
+            )
+        add_mask_overlay(
+            slide, 0, H * 0.48, W, H * 0.52,
+            gradient=(90, [(0.0, self.dark, 0.0), (1.0, self.dark, 0.74)]),
+            name="section_scrim_bottom",
+        )
+        add_mask_overlay(
+            slide, 0, H * 0.80, W, H * 0.20,
+            gradient=(90, [(0.0, self.dark, 0.0), (0.42, self.dark, 0.95), (1.0, self.dark, 0.98)]),
+            name="section_scrim_footer",
+        )
+
+        accent_on_dark = _mix(self.accent, (255, 255, 255), 0.38)
+        # 右侧低透明超大编号水印：和左侧标题形成纵深，但不抢正文可读性。
+        _text(
+            slide, W - 4.95, 0.98, 4.35, 4.05, f"{part_no:02d}",
+            size=220, color=accent_on_dark, bold=True, align=PP_ALIGN.RIGHT,
+            anchor=MSO_ANCHOR.TOP, spacing=0.9, alpha=0.16,
+        )
+
+        eyebrow = _clean(page.get("eyebrow") or "")
+        if not eyebrow:
+            eyebrow = f"PART {part_no:02d}" + (f" / {part_total:02d}" if part_total else "")
+        _text(slide, M, 2.02, 4.6, 0.3, eyebrow, size=11.5, color=accent_on_dark, bold=True, spc=2.2)
+
+        title_size = 42 if len(title) <= 12 else (36 if len(title) <= 18 else 31)
+        title_h = 0.86 if len(title) <= 14 else 1.28
+        title_w = min(8.45 if len(title) <= 14 else 7.62, W - M - 4.15)
+        _text(
+            slide, M - 0.02, 2.34, title_w, title_h, title,
+            size=title_size, color=(255, 255, 255), bold=True, spacing=1.06,
+        )
+
+        line_y = 2.34 + title_h + 0.14
+        _rule(slide, M, line_y, 0.95, 0.045, accent_on_dark, name="section_rule")
+
+        if en:
+            _text(slide, M, line_y + 0.18, min(6.8, title_w), 0.3, en, size=12.5, color=(226, 232, 240), bold=True, spc=2.0)
+            lead_y = line_y + 0.60
         else:
-            num_y, title_y, sub_y = 1.25, 2.48, 3.9
-        _text(slide, gx, num_y, 3.2, 1.0, f"{idx:02d}", size=64, color=_mix(self.accent, (255, 255, 255), 0.34), bold=True, align=align)
-        _text(slide, gx, title_y, gw, 0.84, title, size=36 if len(title) <= 20 else 30, color=(255, 255, 255), bold=True, spacing=1.08, align=align)
+            lead_y = line_y + 0.30
         if sub:
-            _text(slide, gx, sub_y, min(gw, 8.8), 0.76, sub, size=14, color=(226, 235, 243), spacing=1.18, align=align)
+            _text(slide, M, lead_y, min(6.6, title_w), 0.92, sub, size=14.5, color=(226, 232, 240), spacing=1.24, alpha=0.94)
+
+        # 右下角章节进度：章节总数来自本次页面结构，只有真正多篇章时才显示。
+        if part_total >= 2 and part_no <= part_total:
+            bw, bh, gap = 0.50, 0.065, 0.10
+            total_w = part_total * bw + (part_total - 1) * gap
+            x0 = W - M - total_w
+            yb = H - 0.76
+            _text(
+                slide, x0 - 1.22, yb - 0.11, 1.02, 0.26, f"{part_no:02d} / {part_total:02d}",
+                size=12, color=(205, 214, 224), bold=True, align=PP_ALIGN.RIGHT,
+            )
+            for i in range(part_total):
+                active = (i + 1) == part_no
+                _rule(
+                    slide, x0 + i * (bw + gap), yb, bw, bh,
+                    accent_on_dark if active else (255, 255, 255),
+                    alpha=1.0 if active else 0.34, name="section_progress",
+                )
 
     # ---- toc -----------------------------------------------------------
     def draw_toc(self, page):
@@ -3931,6 +4054,14 @@ def build_editorial_deck(
     pages = [dict(p) for p in pages]
     if not pages:
         return None
+    # 直接调用本引擎的页计划可能没有走 `doc._pptx_pages_from_markdown`，这里统一按实际
+    # section 页数量补编号与总数，保证 PART 眉标/进度条永远由真实结构算出。
+    section_pages = [p for p in pages if str(p.get("layout") or "") == "section"]
+    for order, page in enumerate(section_pages, 1):
+        if not page.get("part_no"):
+            page["part_no"] = order
+        if not page.get("part_total"):
+            page["part_total"] = len(section_pages)
     simple_intent = (_purpose_mode(title, subtitle, template_query, theme) == "simple") or _is_teaching_intent(
         title, subtitle, template_query, theme
     )

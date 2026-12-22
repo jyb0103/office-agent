@@ -1554,7 +1554,14 @@ _PPT_LAYOUT_ALIASES = {
     "封面": "cover",
     "section": "section",
     "divider": "section",
+    "part": "section",
+    "chapter": "section",
+    "transition": "section",
     "分节": "section",
+    "章节": "section",
+    "过渡": "section",
+    "过渡页": "section",
+    "转场": "section",
     "toc": "toc",
     "agenda": "toc",
     "目录": "toc",
@@ -1677,19 +1684,30 @@ def _split_layout_hint(title: str) -> tuple[str, str, str]:
     match = re.search(r"[{｛]\s*([^{}｛｝]{1,24}?)\s*[}｝]\s*$", text)
     if not match:
         return text, "", ""
-    for token in re.split(r"[,，;；|\s]+", match.group(1).strip()):
+    inner = match.group(1).strip()
+    head_key, head_sep, head_val = inner.partition("=")
+    if head_sep and head_key.strip().lower() in _PPT_LAYOUT_ALIASES:
+        head_layout = _PPT_LAYOUT_ALIASES[head_key.strip().lower()]
+        if head_layout == "section":
+            # `{section=WHY IT MATTERS}` 允许英文眉标里带空格，不能按空格拆 token。
+            return text[: match.start()].strip() or "正文", head_layout, head_val.strip(" 　")
+    for token in re.split(r"[,，;；|\s]+", inner):
         token = token.strip()
         if not token:
             continue
-        key, _, val = token.partition("=")
+        key, _, raw_val = token.partition("=")
         key = key.strip().lower()
-        val = val.strip().lower()
+        val = raw_val.strip().lower()
         if key in _PPT_LAYOUT_ALIASES:
             layout = _PPT_LAYOUT_ALIASES[key]
             if layout == "chart":
                 option = _CHART_OPTIONS.get(val, "")
             elif layout == "image":
                 option = _IMAGE_OPTIONS.get(val, "")
+            elif layout == "section":
+                # `{section=WHY IT MATTERS}` 把英文眉标作为可选参数，原样保留大小写；
+                # 不写就留空，由后续 `英文：` 段或素材内容决定，不硬造英文。
+                option = raw_val.strip().strip(" 　")
             else:
                 option = ""
             return text[: match.start()].strip() or "正文", layout, option
@@ -2180,6 +2198,68 @@ def _normalize_formula_block_lines(body: str) -> str:
     return "\n".join(out)
 
 
+_PPT_SECTION_LABEL_RE = re.compile(r"(英文眉标|英文|English|EN|导语|副标题|副题)\s*[:：]\s*", re.I)
+
+
+def _ppt_labeled_paragraph(text: str) -> list[tuple[str, str]] | None:
+    """解析过渡页可选的 `英文：…` / `导语：…` 行。
+
+    Markdown 会把相邻软换行并成一段（「英文：WHY导语：…」），这里按标签切段，
+    保证模型无论分不分开写都能落到 section 元数据里；标签文字本身不进入正文。
+    """
+    raw = str(text or "").strip()
+    matches = list(_PPT_SECTION_LABEL_RE.finditer(raw))
+    if not matches or matches[0].start() != 0:
+        return None
+    out: list[tuple[str, str]] = []
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(raw)
+        label = match.group(1).lower()
+        value = raw[match.end() : end].strip()
+        out.append((label, value))
+    return out
+
+
+def _fill_ppt_section_pages(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """给所有过渡页补齐动态编号/进度总数，并从紧随其后的内容页借用导语。
+
+    `part_no`、`part_total` 全部由最终页面结构计算，不在任何地方写死 PART 数量；
+    模型只提供篇章标题与可选导语/英文眉标，缺失的导语优先取正文首句。
+    """
+    indexes = [i for i, page in enumerate(pages) if str(page.get("layout") or "") == "section"]
+    total = len(indexes)
+    for order, idx in enumerate(indexes, 1):
+        page = pages[idx]
+        page["part_no"] = order
+        page["part_total"] = total
+        if str(page.get("subtitle") or "").strip():
+            continue
+        for nxt in pages[idx + 1 :]:
+            if str(nxt.get("layout") or "") == "section":
+                break
+            if str(nxt.get("layout") or "") in ("cover", "toc", "closing"):
+                continue
+            candidate = str(nxt.get("subtitle") or "").strip()
+            if not candidate:
+                for key in ("bullets", "cards", "kpis", "items"):
+                    rows = nxt.get(key) or []
+                    if isinstance(rows, list) and rows:
+                        first = rows[0]
+                        if isinstance(first, dict):
+                            candidate = str(first.get("title") or first.get("text") or "").strip()
+                        else:
+                            candidate = str(first).strip()
+                        if candidate:
+                            break
+            if not candidate:
+                candidate = str(nxt.get("statement") or nxt.get("quote") or "").strip()
+            candidate = re.sub(r"\*\*|__", "", candidate).strip()
+            if candidate and not candidate.startswith("（配图占位"):
+                page["subtitle"] = _clip_phrase(candidate, 56)
+                break
+    return pages
+
+
 def _pptx_pages_from_markdown(
     title: str,
     subtitle: str,
@@ -2210,6 +2290,8 @@ def _pptx_pages_from_markdown(
                 "hint": "",
                 "option": "",
                 "subtitle": "",
+                "en": "",
+                "level": 2,
                 "paras": [],
                 "bullets": [],
                 "tables": [],
@@ -2232,6 +2314,8 @@ def _pptx_pages_from_markdown(
                     "hint": hint,
                     "option": option,
                     "subtitle": "",
+                    "en": "",
+                    "level": block.level,
                     "paras": [],
                     "bullets": [],
                     "tables": [],
@@ -2259,11 +2343,17 @@ def _pptx_pages_from_markdown(
         if block.kind == "paragraph":
             if block.text.strip():
                 raw_para = block.text.strip()
-                # 模型常写「副题：…」「副标题：…」：提到标题下做真副题，不能漏成正文或第一条要点
-                sub_match = re.match(r"^(?:副题|副标题|导语)\s*[:：]\s*(.+)$", raw_para)
-                if sub_match:
-                    if target is None:
-                        section["subtitle"] = _clip_phrase(sub_match.group(1).strip(), 88)
+                # 模型常写「副题：…」「副标题：…」「导语：…」；过渡页还可写「英文：…」。
+                # 连续软换行会被 Markdown 合并成一段，因此按标签统一切分，标签本身不进正文。
+                labeled = _ppt_labeled_paragraph(raw_para)
+                if labeled is not None and target is None:
+                    for label, value in labeled:
+                        if not value:
+                            continue
+                        if label in ("英文眉标", "英文", "english", "en"):
+                            section["en"] = _clip_phrase(value, 36).upper()
+                        else:
+                            section["subtitle"] = _clip_phrase(value, 88)
                     continue
                 # 写作大纲里的配图备注（如「（需要一张坐标图：…）」）只给绘图提示，不进成稿正文
                 if target is None and re.match(
@@ -2371,13 +2461,28 @@ def _pptx_pages_from_markdown(
                 pages[0]["web_figures"] = list(first_figs)
             sections = sections[1:]
     toc_items: list[str] = []
+    part_titles: list[str] = []
+    active_part = ""
     pending_web_figs: list[dict[str, Any]] = []
+
+    # `# 篇章名` 只有在整份稿子确实分了两个以上篇章、且其下还有 `##` 内容页时才当过渡页；
+    # 通篇只用 `#` 当页标题的旧稿仍按原来的普通页面处理，不凭空多出空过渡页。
+    _part_headings = [
+        sec for sec in sections
+        if int(sec.get("level") or 2) == 1
+        and str(sec.get("title") or "").strip()
+        and str(sec.get("title") or "").strip() != title.strip()
+    ]
+    _has_h2 = any(int(sec.get("level") or 2) >= 2 for sec in sections)
+    _part_level = 1 if len(_part_headings) >= 2 and _has_h2 else 0
 
     def emit(page: dict[str, Any]) -> None:
         """写入页面，并把本节里 `img:` 在线配图请求挂到本节第一张内容页。"""
         if pending_web_figs and page.get("layout") not in ("cover", "section", "toc", "closing"):
             page["web_figures"] = list(pending_web_figs)
             pending_web_figs.clear()
+        if active_part and str(page.get("layout") or "") not in ("cover", "section", "toc", "closing"):
+            page.setdefault("_part", active_part)
         pages.append(page)
 
     def add_toc(sec_title: str) -> None:
@@ -2406,6 +2511,7 @@ def _pptx_pages_from_markdown(
         _b0 = list(_s0.get("bullets") or [])
         if (
             not _s0.get("hint")
+            and not (_part_level and int(_s0.get("level") or 2) == _part_level)
             and not _s0.get("tables")
             and not _s0.get("subs")
             and _t0.lower() not in ("目录", "内容目录", "contents", "agenda")
@@ -2420,6 +2526,8 @@ def _pptx_pages_from_markdown(
             continue
         if _h in ("cover", "closing", "toc", "section"):
             continue
+        if _part_level and int(_sec.get("level") or 2) == _part_level:
+            continue
         if not _h and _t.lower() in ("目录", "内容目录", "contents", "agenda"):
             continue
         if not _t or _t in content_titles:
@@ -2429,6 +2537,9 @@ def _pptx_pages_from_markdown(
     for section in sections:
         sec_title = section["title"]
         hint = section["hint"]
+        sec_level = int(section.get("level") or 2)
+        if _part_level and sec_level == _part_level:
+            hint = "section"
         if not hint and sec_title.strip().lower() in ("目录", "内容目录", "contents", "agenda"):
             # 模型只写了 `## 目录` 而没有 `{toc}` 标签时，也按目录页处理，
             # 否则它会被当成普通卡片页，再叠加自动补的一页目录，出现两页“目录”。
@@ -2443,6 +2554,30 @@ def _pptx_pages_from_markdown(
         explicit_sub = str(section.get("subtitle") or "").strip()
         web_figs = [f for f in all_figs if isinstance(f, dict) and f.get("query")]
         figs = [f for f in all_figs if not (isinstance(f, dict) and f.get("query"))]
+        # 过渡页：`# 篇章名`（多篇章稿）或 `## 标题 {section}`。编号、进度、导语、英文眉标
+        # 都来自本次结构/文案；这里先收齐，末尾统一按实际篇章总数编号。
+        if hint == "section":
+            part_title = _clip_phrase(re.sub(r"\*\*|__", "", sec_title).strip() or "正文", 26)
+            if part_title not in part_titles:
+                part_titles.append(part_title)
+            active_part = part_title
+            lead = explicit_sub
+            if not lead and paras:
+                lead = _clip_phrase(paras[0], 56)
+            if not lead and bullets:
+                lead = _clip_phrase(bullets[0], 56)
+            eyebrow = str(section.get("en") or "").strip()
+            if not eyebrow and option:
+                eyebrow = str(option).strip().upper()
+            emit(
+                {
+                    "layout": "section",
+                    "title": part_title,
+                    "subtitle": lead,
+                    "en": eyebrow,
+                }
+            )
+            continue
         if hint == "cover":
             # `## 标题{cover}` 是封面段：副题与配图都并入首页，不能再多出一页标题页。
             cover_page = pages[0]
@@ -2500,15 +2635,6 @@ def _pptx_pages_from_markdown(
                 add_toc(sec_title)
                 continue
 
-        if hint == "section":
-            emit(
-                {
-                    "layout": "section",
-                    "title": sec_title,
-                    "subtitle": _clip_phrase(paras[0] if paras else (bullets[0] if bullets else ""), 44),
-                }
-            )
-            continue
         if hint == "closing":
             emit(
                 {
@@ -2824,14 +2950,17 @@ def _pptx_pages_from_markdown(
     # 模型自己已经写过目录页就不再补：2026-12-18 验收里第 2、3 页都叫「目录」，
     # 一页是模型写的、一页是这里自动插的，条目一长一短，用户一眼就看出是重复。
     has_explicit_toc = any(page.get("layout") == "toc" for page in pages)
-    # R106：内容小节达到 5 节就补目录（最多列 9 条），不再因为章节数超过 8 而整页缺失。
-    if not has_explicit_toc and len(toc_items) >= 5:
-        pages.insert(1, {"layout": "toc", "title": "目录", "items": toc_items[:9]})
-    # R106：模型漏写尾页时由内核补齐固定首尾页模板，保证每份稿子都有全幅图蒙版收尾。
+    toc_entries = part_titles if len(part_titles) >= 2 else toc_items
+    # 有 2 个以上篇章就按篇章生成目录（与过渡页一一对应）；没有分章的稿子仍按内容节
+    # 达到 5 节才补目录，短稿不硬凑目录。
+    if not has_explicit_toc and (len(part_titles) >= 3 or len(toc_items) >= 5):
+        pages.insert(1, {"layout": "toc", "title": "目录", "items": toc_entries[:9]})
+    # R106：模型漏写尾页时由内核补齐首尾页模板，保证每份稿子都有收尾页。
     if len(pages) > 1 and str(pages[-1].get("layout") or "") != "closing":
         pages.append({"layout": "closing", "title": "感谢观看", "subtitle": _clip_phrase(title, 36)})
     if len(pages) == 1:
         emit({"title": "正文", "bullets": []})
+    _fill_ppt_section_pages(pages)
     return pages
 
 
