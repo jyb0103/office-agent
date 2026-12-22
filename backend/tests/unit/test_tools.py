@@ -484,12 +484,14 @@ def test_body_markdown_drives_every_output_format(tmp_path: Path):
     (tmp_path / "xlsx").mkdir(parents=True, exist_ok=True)
     xlsx = generate_report(ctx, body=body, format="xlsx")
     workbook = load_workbook(xlsx["path"])
-    assert "概览" in workbook.sheetnames
-    assert "进度" in workbook.sheetnames
+    # 单张数据表不再额外生成概览页，说明文字并入当前数据表。
+    assert workbook.sheetnames == ["进度"]
     sheet = workbook["进度"]
-    rows = [[cell.value for cell in row] for row in sheet.iter_rows(min_row=1, max_row=14, max_col=2)]
+    rows = [[cell.value for cell in row] for row in sheet.iter_rows(min_row=1, max_row=20, max_col=2)]
     assert ["事项", "结果"] in rows
     assert ["联调", "完成"] in rows
+    flat = " ".join(str(value or "") for row in rows for value in row)
+    assert "这周的活干完了" in flat
 
     from app.services import pptx_utils
 
@@ -529,7 +531,7 @@ def test_pptx_can_be_made_from_prompt_only_with_layout_hints(tmp_path: Path):
 
 
 def test_xlsx_from_prompt_splits_sheets_by_intent(tmp_path: Path):
-    """Excel 按 `##` 的业务名拆工作表：概览导航 + 排期 + 指标，并自动套格式。"""
+    """Excel 按 `##` 拆工作表：多表保留索引导航，但默认只框线+文字，不派生合计/下拉/强化表头。"""
     from openpyxl import load_workbook
 
     ctx = _doc_context(tmp_path, "", [])
@@ -552,17 +554,19 @@ def test_xlsx_from_prompt_splits_sheets_by_intent(tmp_path: Path):
     assert workbook.sheetnames == ["概览", "下周排期", "核心指标"]
 
     schedule = workbook["下周排期"]
-    rows = [[cell.value for cell in row] for row in schedule.iter_rows(min_row=1, max_row=16, max_col=5)]
+    rows = [[cell.value for cell in row] for row in schedule.iter_rows(min_row=1, max_row=20, max_col=5)]
     assert ["事项", "负责人", "状态", "截止日期", "工作量"] in rows
     from datetime import datetime
 
     assert ["支付回调重试", "敬一博", "进行中", datetime(2026, 12, 21), 2] in rows
-    # 能求和的列有合计公式；状态列只保留常规文本（不再上语义底色），但有下拉验证
-    assert any(isinstance(value, str) and value.startswith("=SUM(") for row in rows for value in row)
+    # 默认只排用户给的数据：不擅自加 SUM 合计、不下拉验证、不强化表头、不自动筛选。
+    assert not any(isinstance(value, str) and value.startswith("=") for row in rows for value in row)
+    assert not schedule.data_validations.dataValidation
+    assert schedule.auto_filter.ref is None
+    header = next(cell for row in schedule.iter_rows() for cell in row if cell.value == "事项")
+    assert header.font.bold is False and (header.fill.fill_type or "none") == "none"
     status_cells = [cell for row in schedule.iter_rows(max_col=5) for cell in row if cell.value == "待办"]
     assert status_cells and (status_cells[0].fill.fill_type or "none") == "none"
-    validations = schedule.data_validations.dataValidation
-    assert any(dv.type == "list" and "待办" in (dv.formula1 or "") for dv in validations)
 
     metrics = workbook["核心指标"]
     percent_cells = [
@@ -571,8 +575,8 @@ def test_xlsx_from_prompt_splits_sheets_by_intent(tmp_path: Path):
     assert percent_cells and percent_cells[0].value == 0.34
 
 
-def test_xlsx_clean_monochrome_with_formulas_and_validation(tmp_path: Path):
-    """Excel 固定白底黑字、无任何底纹，并把公式、验证、跨表导航做实。"""
+def test_xlsx_clean_monochrome_without_unrequested_derivations(tmp_path: Path):
+    """Excel 默认白底黑字、无底纹、不加粗、不筛选；不擅自派生业务列、公式、验证或图表。"""
     from openpyxl import load_workbook
 
     ctx = _doc_context(tmp_path, "", [])
@@ -594,29 +598,28 @@ def test_xlsx_clean_monochrome_with_formulas_and_validation(tmp_path: Path):
     assert workbook.calculation.fullCalcOnLoad is True
 
     budget = workbook["预算执行"]
-    assert budget.freeze_panes and budget.auto_filter.ref
+    assert budget.freeze_panes
+    assert budget.auto_filter.ref is None
     header_cell = next(cell for row in budget.iter_rows() for cell in row if cell.value == "项目")
-    assert header_cell.fill.fill_type in (None, "none")
-    assert header_cell.font.bold is True
+    assert (header_cell.fill.fill_type or "none") == "none"
+    assert header_cell.font.bold is False
     assert header_cell.font.color.rgb.endswith("000000")
     values = [cell.value for row in budget.iter_rows() for cell in row]
-    assert any(isinstance(v, str) and v.startswith("=IFERROR(") and "-" in v for v in values)
-    assert any(isinstance(v, str) and v.startswith("=IFERROR(") and "/" in v for v in values)
-    assert any(isinstance(v, str) and v.startswith("=SUM(") for v in values)
-    assert any(isinstance(v, str) and "AVERAGE(" in v for v in values)
-    assert any(isinstance(v, str) and v.startswith("=COUNTA(") for v in values)
-    assert "工期(天)" in values
-    assert len(budget.data_validations.dataValidation) >= 2
+    # 用户给什么就排什么：不派生工期/差异/完成率，不默认加合计或校验。
+    assert not any(isinstance(v, str) and v.startswith("=") for v in values)
+    assert "工期(天)" not in values
+    assert not budget.data_validations.dataValidation
+    assert len(budget._charts) == 0
 
     purchase = workbook["采购明细"]
     p_values = [cell.value for row in purchase.iter_rows() for cell in row]
-    assert "金额" in p_values
-    assert any(isinstance(v, str) and v.startswith("=IFERROR(") and "*" in v for v in p_values)
+    assert "金额" not in p_values
+    assert not any(isinstance(v, str) and "*" in v for v in p_values)
+    assert len(purchase._charts) == 0
 
     overview = workbook["概览"]
     o_values = [cell.value for row in overview.iter_rows() for cell in row]
     assert any(isinstance(v, str) and "COUNTA(" in v for v in o_values)
-    assert any(isinstance(v, str) and "SUM(" in v for v in o_values)
     links = [
         (cell.hyperlink.target or "") + (cell.hyperlink.location or "")
         for row in overview.iter_rows()
@@ -629,8 +632,8 @@ def test_xlsx_clean_monochrome_with_formulas_and_validation(tmp_path: Path):
     assert all(cell.font.color is None or str(cell.font.color.rgb).upper().endswith("000000") for cell in all_cells)
 
 
-def test_xlsx_unifies_money_units_symbols_and_overview_alignment(tmp_path: Path):
-    """金额统一换算为元并用 ¥；概览工作表名与合计值居中；异质指标不硬凑合计。"""
+def test_xlsx_value_parsing_and_minimal_overview(tmp_path: Path):
+    """金额写法按单元格值本身解析（不猜表头），表头原样保留；索引只做跳转与字段概览。"""
     from openpyxl import load_workbook
 
     ctx = _doc_context(tmp_path, "", [])
@@ -661,14 +664,16 @@ def test_xlsx_unifies_money_units_symbols_and_overview_alignment(tmp_path: Path)
     budget = wb["预算执行"]
     b_row = header_row(budget, "项目")
     b_headers = [cell.value for cell in budget[b_row]]
-    assert "预算" in b_headers and "实际支出" in b_headers
-    assert "预算(万元)" not in b_headers
-    b_col = b_headers.index("预算") + 1
+    # 表头原样保留，不再按「万元」擅自改名或放大成元。
+    assert "预算(万元)" in b_headers and "实际支出(万元)" in b_headers
+    b_col = b_headers.index("预算(万元)") + 1
     b_cell = budget.cell(row=b_row + 1, column=b_col)
-    assert b_cell.value == 1200000
-    assert b_cell.number_format == money_fmt
-    assert b_cell.alignment.horizontal == "center"
+    assert b_cell.value == 120
+    assert b_cell.alignment.horizontal == "right"
     for cell in budget[b_row]:
+        assert cell.font.bold is False
+        assert (cell.fill.fill_type or "none") == "none"
+        assert cell.alignment.horizontal == "left"
         bottom = cell.border.bottom
         assert bottom.style == "hair"
         assert str(bottom.color.rgb).endswith("000000")
@@ -684,55 +689,37 @@ def test_xlsx_unifies_money_units_symbols_and_overview_alignment(tmp_path: Path)
     p_row = header_row(purchase, "物品")
     p_headers = [cell.value for cell in purchase[p_row]]
     u_col = p_headers.index("单价") + 1
+    # 带 ¥ / 元的单元格按值签名统一为数值与货币格式，但不擅自派生「金额」列或合计。
     assert purchase.cell(row=p_row + 1, column=u_col).value == 12000
     assert purchase.cell(row=p_row + 2, column=u_col).value == 3500
     assert purchase.cell(row=p_row + 1, column=u_col).number_format == money_fmt
-    assert purchase.cell(row=p_row + 1, column=u_col).alignment.horizontal == "center"
-    assert "金额" in p_headers
-    sum_cell = next(
-        cell for row in purchase.iter_rows(min_row=p_row + 1) for cell in row
-        if isinstance(cell.value, str) and cell.value.startswith("=SUM(")
-    )
-    assert sum_cell.alignment.horizontal == "center"
-    avg_cell = next(
-        cell for row in purchase.iter_rows(min_row=p_row + 1) for cell in row
-        if isinstance(cell.value, str) and cell.value.startswith("=IFERROR(AVERAGE(")
-    )
-    assert avg_cell.alignment.horizontal == "center"
-    count_row = next(
-        row[0].row for row in purchase.iter_rows(min_row=p_row + 1) if row[0].value == "记录数"
-    )
-    assert purchase.cell(row=count_row, column=2).alignment.horizontal == "center"
+    assert purchase.cell(row=p_row + 1, column=u_col).alignment.horizontal == "right"
+    assert "金额" not in p_headers
+    p_values = [cell.value for row in purchase.iter_rows(min_row=p_row + 1) for cell in row]
+    assert not any(isinstance(value, str) and value.startswith("=") for value in p_values)
+    assert not any(value in ("记录数", "平均") for value in p_values)
 
     metrics = wb["核心指标"]
     m_row = header_row(metrics, "指标")
     m_values = [cell.value for row in metrics.iter_rows(min_row=m_row + 1) for cell in row]
-    assert "合计" not in m_values and "平均" not in m_values
-    assert "记录数" in m_values
+    assert "合计" not in m_values and "平均" not in m_values and "记录数" not in m_values
 
     overview = wb["概览"]
     o_row = header_row(overview, "工作表")
     headers = {cell.value: cell.column for cell in overview[o_row]}
-    rows_by_name = {
-        overview.cell(row=r, column=headers["工作表"]).value: r
-        for r in range(o_row + 1, o_row + 1 + 3)
-    }
-    for name, row in rows_by_name.items():
-        name_cell = overview.cell(row=row, column=headers["工作表"])
-        total_cell = overview.cell(row=row, column=headers["合计值"])
-        assert name_cell.alignment.horizontal == "center"
-        assert total_cell.alignment.horizontal == "center"
-        if name in ("预算执行", "采购明细"):
-            assert total_cell.number_format == money_fmt
-            assert isinstance(total_cell.value, str) and total_cell.value.startswith("=IFERROR(SUM(")
-        if name == "预算执行":
-            assert overview.cell(row=row, column=headers["主要数值列"]).value == "预算"
-        if name == "采购明细":
-            assert overview.cell(row=row, column=headers["主要数值列"]).value == "金额"
-        if name == "核心指标":
-            assert total_cell.value == "—"
-    budget_total = overview.cell(row=rows_by_name["预算执行"], column=headers["合计值"]).value
-    assert "SUM('预算执行'!C" in budget_total
+    assert set(headers) == {"序号", "工作表", "内容摘要", "记录数", "字段"}
+    names = [
+        overview.cell(row=r, column=headers["工作表"]).value
+        for r in range(o_row + 1, o_row + 4)
+    ]
+    assert names == ["预算执行", "采购明细", "核心指标"]
+    for r in range(o_row + 1, o_row + 4):
+        name_cell = overview.cell(row=r, column=headers["工作表"])
+        assert name_cell.alignment.horizontal == "left"
+        assert name_cell.hyperlink is not None
+        count_cell = overview.cell(row=r, column=headers["记录数"])
+        assert isinstance(count_cell.value, str) and count_cell.value.startswith("=COUNTA(")
+        assert count_cell.number_format == "0"
 
 
 def test_artifact_filename_follows_agent_title(tmp_path: Path):

@@ -44,8 +44,8 @@ TEXT_HEAVY_TYPES: frozenset[str] = frozenset({"point", "stat", "chart", "timelin
 #: 强运镜（只在情绪需要时用一两次）。
 EXPRESSIVE_CAMERA: frozenset[str] = frozenset({"orbit", "handheld"})
 
-#: 表现型风格：节奏本来更快、视觉更外放，可多留一个炫技点。
-EXPRESSIVE_STYLES: frozenset[str] = frozenset({"comic", "cyberpunk", "pixel", "motion"})
+#: 风格能量只从 style_profile / DNA 连续打分，不维护任何「风格名 → 分数」白名单。
+#: 直接调用本模块且没传 profile 时，按需解析风格 DNA；仍解析不了才用稳定哈希兜底。
 
 #: 每个镜头的最短停留（秒）：画面要看得清、字幕要读得完。
 #: 该快的地方（快剪内部）仍比信息镜头快一截，但不允许压到一闪而过。
@@ -126,34 +126,81 @@ def apply_pacing_guard(spec: dict[str, Any]) -> dict[str, Any]:
     return pacing
 
 
+def style_energy_score(style_id: str, style_profile: dict[str, Any] | None = None) -> float:
+    """把任意风格名/组合词/DNA 压成 0~1 的能量分；未知风格由 DNA 哈希生成，不回落白名单。"""
+    if isinstance(style_profile, dict):
+        for key in ("energy_score", "style_energy_score", "energy"):
+            value = style_profile.get(key)
+            if isinstance(value, (int, float)):
+                return max(0.0, min(1.0, float(value)))
+    blob = str(style_id or "").strip()
+    if not blob:
+        return 0.28
+    try:
+        from .video_templates import resolve_style_dna
+
+        dna = resolve_style_dna(blob)
+        value = dna.get("energy_score") if isinstance(dna, dict) else None
+        if isinstance(value, (int, float)):
+            return max(0.0, min(1.0, float(value)))
+    except Exception:  # noqa: BLE001
+        pass
+    seed = int(__import__("hashlib").md5(blob.lower().encode("utf-8")).hexdigest()[:8], 16)
+    return 0.22 + (seed % 1000) / 1000.0 * 0.46
+
+
+def _is_expressive(style_id: str, style_profile: dict[str, Any] | None = None) -> bool:
+    return style_energy_score(style_id, style_profile) >= 0.5
+
+
 def _is_long_form(duration_sec: float, scene_count: int) -> bool:
     """长篇才配多留一个炫技名额；10 秒上下的短片一个记忆点已经足够。"""
     return scene_count >= 6 and duration_sec >= 12.0
 
 
-def transition_budget(style_id: str, duration_sec: float = 0.0, scene_count: int = 0) -> int:
-    """全片允许保留的炫技转场数量。"""
-    if style_id in EXPRESSIVE_STYLES and _is_long_form(duration_sec, scene_count):
-        return 2
+def transition_budget(style_id: str, duration_sec: float = 0.0, scene_count: int = 0, style_profile: dict[str, Any] | None = None) -> int:
+    """全片允许保留的炫技转场数量：按能量分与片长连续推导，不靠风格白名单。"""
+    if _is_long_form(duration_sec, scene_count):
+        score = style_energy_score(style_id, style_profile)
+        if score >= 0.75 and duration_sec >= 35:
+            return 3
+        if score >= 0.5:
+            return 2
     return 1
 
 
-def camera_budget(style_id: str, duration_sec: float = 0.0, scene_count: int = 0) -> int:
+def camera_budget(style_id: str, duration_sec: float = 0.0, scene_count: int = 0, style_profile: dict[str, Any] | None = None) -> int:
     """全片允许保留的强运镜（orbit/handheld）数量。"""
-    if style_id in EXPRESSIVE_STYLES and _is_long_form(duration_sec, scene_count):
-        return 2
+    if _is_long_form(duration_sec, scene_count):
+        score = style_energy_score(style_id, style_profile)
+        if score >= 0.75 and duration_sec >= 35:
+            return 3
+        if score >= 0.5:
+            return 2
     return 1
 
 
-def _calm_transition(template: str, style_id: str, scene_type: str) -> str:
+def _calm_transition(
+    template: str,
+    style_id: str,
+    scene_type: str,
+    style_profile: dict[str, Any] | None = None,
+    template_profile: dict[str, Any] | None = None,
+) -> str:
     """把多余的炫技转场换成贴合内容的基础转场，而不是再换一种花活。"""
     if scene_type in {"stat", "chart", "timeline", "compare"}:
         return "slide-up"
     if scene_type in {"image", "video"}:
         return "zoom"
     if scene_type == "montage":
-        return "cut" if style_id in EXPRESSIVE_STYLES else "fade"
-    if template == "social" and scene_type in {"cover", "point"}:
+        return "cut" if _is_expressive(style_id, style_profile) else "fade"
+    meta = template_profile if isinstance(template_profile, dict) else {}
+    try:
+        pace = float(meta.get("pace") or 1.0)
+    except (TypeError, ValueError):
+        pace = 1.0
+    fast_layout = pace <= 0.92 or str(meta.get("aspect") or "") == "9:16"
+    if fast_layout and scene_type in {"cover", "point"}:
         return "slide-up"
     return "fade"
 
@@ -172,15 +219,24 @@ def _pick_peak_scene(scenes: list[dict[str, Any]]) -> int | None:
     return candidates[len(candidates) // 2]
 
 
-def apply_director_guard(spec: dict[str, Any], *, template: str, style_id: str) -> dict[str, Any]:
+def apply_director_guard(
+    spec: dict[str, Any],
+    *,
+    template: str,
+    style_id: str,
+    style_profile: dict[str, Any] | None = None,
+    template_profile: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """就地收敛过量的炫技转场与强运镜，返回导演元数据（写入 spec["director"]）。
 
     只改「明显有多余技巧」的项，不会自动增加花活，也不改变文案与镜头顺序。
     """
     scenes: list[dict[str, Any]] = spec.get("scenes") or []
     duration_sec = sum(float(scene.get("duration") or 0) for scene in scenes if isinstance(scene, dict))
-    budget = transition_budget(style_id, duration_sec, len(scenes))
-    cam_budget = camera_budget(style_id, duration_sec, len(scenes))
+    energy_score = style_energy_score(style_id, style_profile)
+    expressive = energy_score >= 0.5
+    budget = transition_budget(style_id, duration_sec, len(scenes), style_profile)
+    cam_budget = camera_budget(style_id, duration_sec, len(scenes), style_profile)
     notes: list[str] = []
     kept_transitions: list[str] = []
 
@@ -188,7 +244,13 @@ def apply_director_guard(spec: dict[str, Any], *, template: str, style_id: str) 
         old = str(scene.get("transition") or "")
         if not old:
             return
-        new = _calm_transition(template, style_id, str(scene.get("type") or "point"))
+        new = _calm_transition(
+            template,
+            style_id,
+            str(scene.get("type") or "point"),
+            style_profile,
+            template_profile,
+        )
         scene["transition"] = new
         notes.append(f"镜头 {index + 1} 的「{old}」转为「{new}」（{reason}）")
 
@@ -247,13 +309,13 @@ def apply_director_guard(spec: dict[str, Any], *, template: str, style_id: str) 
             kept_transitions.append(f"scene{index + 1}:{raw}")
             continue
         if len(chosen) >= budget:
-            reason = f"全片炫技转场预算 {budget} 个已满（短片最多 1 个，长篇表现型最多 2 个）"
+            reason = f"全片炫技转场预算 {budget} 个已满（按风格能量 {energy_score:.2f} 与片长推导，短片最多 1 个）"
         else:
             reason = "与已保留的炫技转场相邻，避免连续强刺激"
         _downgrade_scene(index, scenes[index], reason)
 
     # 3) 快剪内部的小转场：短片一律硬切/轻推；长篇表现型全片最多 1 个。
-    clip_budget = 1 if (style_id in EXPRESSIVE_STYLES and _is_long_form(duration_sec, len(scenes))) else 0
+    clip_budget = 1 if (expressive and _is_long_form(duration_sec, len(scenes))) else 0
     clip_kept = 0
     for s_index, scene in enumerate(scenes):
         if not isinstance(scene, dict) or scene.get("type") != "montage":
@@ -309,7 +371,8 @@ def apply_director_guard(spec: dict[str, Any], *, template: str, style_id: str) 
 
     director = {
         "principle": "technique_serves_story",
-        "style_energy": "expressive" if style_id in EXPRESSIVE_STYLES else "restrained",
+        "style_energy": "expressive" if expressive else "restrained",
+        "style_energy_score": round(energy_score, 3),
         "transition_budget": budget,
         "camera_budget": cam_budget,
         "kept": kept_transitions,

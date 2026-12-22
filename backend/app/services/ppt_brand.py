@@ -52,9 +52,11 @@ _FORMAT_SUFFIX_RE = re.compile(
 _PUNCT_RE = re.compile(r"[\s\u3000·—\-_/\\|，,。.；;：:!?！？\"'“”‘’（）()\[\]【】《》<>]+")
 
 # 仅用于识别「是不是宣传/展示型交付」的功能意图，不涉及任何题材。
+# 只保留明确的营销/招生意图；「介绍、展示、品牌」这类词在普通科普正文里太常见，
+# 曾把「敦煌莫高窟」这类文化题材误送进宣传模板，因此不再作为触发词。
 _PROMO_INTENT_WORDS = (
-    "宣传", "推广", "推介", "展示", "介绍", "宣讲", "路演", "招生", "招聘",
-    "品牌", "形象", "风采", "名片", "开放日", "邀请函", "巡礼", "展演", "发布",
+    "宣传", "推广", "推介", "宣讲", "路演", "招生", "招聘",
+    "品牌形象", "形象片", "风采展示", "开放日", "邀请函", "巡礼", "展演", "发布会",
 )
 
 # 仅用于剔除页面结构词，帮助抽取「维度/卖点」；不包含任何题材名词。
@@ -386,8 +388,12 @@ def build_topic_profile(
 
 def is_promotional_request(title: str, body: str = "", template_query: str = "") -> bool:
     """是否属于宣传/展示型交付（只判断交付功能，不判断题材类别）。"""
-    text = " ".join(str(x or "") for x in (title, template_query, (body or "")[:600]))
-    return any(w in text for w in _PROMO_INTENT_WORDS)
+    head = f"{title} {template_query}"
+    if any(w in head for w in _PROMO_INTENT_WORDS):
+        return True
+    # 正文只在开头明确出现「做/生成…宣传/推广…」这类交付动作时才算，避免正文内容词误判。
+    opening = str(body or "")[:180]
+    return bool(re.search(r"(?:做|制作|生成|写|出|设计|整理)[^。\n]{0,14}(?:宣传|推广|推介|招生|招聘|路演|开放日|邀请函)", opening))
 
 
 # ---------------------------------------------------------------------------

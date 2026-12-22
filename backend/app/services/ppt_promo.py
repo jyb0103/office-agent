@@ -568,24 +568,21 @@ def add_photo(
 
 
 def add_brand_mark(slide: Any, cfg: PromoTheme, *, on_dark: bool = False) -> None:
+    """只有拿到真实机构/学校 logo 时才显示品牌角标；没有真实 logo 一律不画自造圆标。"""
+    if cfg.logo is None:
+        return
     color = (255, 255, 255) if on_dark else cfg.ink
     sub = _mix_rgb((255, 255, 255), cfg.tint, 0.22) if on_dark else cfg.muted
-    if cfg.logo is not None:
-        try:
-            add_masked_picture(
-                slide, str(cfg.logo), 0.6, 0.3, 0.46, 0.46,
-                mask="ellipse", radius=0.5,
-                border=(255, 255, 255) if on_dark else None, border_pt=1.0,
-                name="brand_logo",
-            )
-        except Exception:  # noqa: BLE001
-            pass
-        tx = 1.18
-    else:
-        add_circle(slide, 0.6, 0.33, 0.38, cfg.accent)
-        add_text(slide, (cfg.name or "主")[:1], 0.6, 0.36, 0.38, 0.30, size=11.5, color=(255, 255, 255),
-                 bold=True, align=PP_ALIGN.CENTER, minimum=8, clip_limit=2)
-        tx = 1.1
+    try:
+        add_masked_picture(
+            slide, str(cfg.logo), 0.6, 0.3, 0.46, 0.46,
+            mask="ellipse", radius=0.5,
+            border=(255, 255, 255) if on_dark else None, border_pt=1.0,
+            name="brand_logo",
+        )
+    except Exception:  # noqa: BLE001
+        return
+    tx = 1.18
     add_text(slide, cfg.name, tx, 0.27, 3.6, 0.3, size=13, color=color, bold=True, minimum=11)
     if cfg.english:
         add_text(slide, cfg.english, tx, 0.55, 4.0, 0.2, size=9.0, color=sub, bold=False, minimum=7)
@@ -711,100 +708,70 @@ def _cover_dispatcher(prs: Any, cfg: PromoTheme, page: dict[str, Any], idx: int)
 
 
 def _cover_split(prs: Any, cfg: PromoTheme, page: dict[str, Any], idx: int) -> None:
-    slide = prs.slides.add_slide(prs.slide_layouts[6])
-    set_bg(slide, cfg.dark)
-    photo = cfg.photo_for(str(page.get("title") or "") + str(page.get("subtitle") or ""), idx)
-    add_masked_picture(
-        slide, str(photo.path), 6.75, 0, SLIDE_W - 6.75, SLIDE_H,
-        mask="rect", radius=0, name="cover_photo",
-        scrim=(0, [(0.0, cfg.dark, 0.55), (0.35, cfg.dark, 0.12), (1.0, (0, 0, 0), 0.28)]),
-    )
-    add_rect(slide, 0, 0, 6.78, SLIDE_H, fill=cfg.dark, rounded=False, name="cover_panel")
-    add_circle(slide, 6.15, 4.95 + (cfg.seed % 3) * 0.3, 1.55, cfg.primary)
-    add_circle(slide, 5.75, 6.25 - (cfg.seed % 2) * 0.25, 0.55, cfg.accent)
-    if cfg.logo is not None:
-        add_masked_picture(
-            slide, str(cfg.logo), 0.66, 0.55, 0.66, 0.66,
-            mask="ellipse", radius=0.5, border=(255, 255, 255), border_pt=1.2,
-            name="cover_logo",
-        )
-        tx = 1.48
-    else:
-        add_circle(slide, 0.68, 0.62, 0.52, cfg.accent)
-        add_text(slide, (cfg.name or "主")[:1], 0.68, 0.66, 0.52, 0.40, size=17, color=(255, 255, 255),
-                 bold=True, align=PP_ALIGN.CENTER, minimum=12, clip_limit=2)
-        tx = 1.34
-    add_text(slide, cfg.name, tx, 0.56, 4.6, 0.38, size=16.5, color=(255, 255, 255), bold=True, minimum=13)
-    if cfg.english:
-        soft_white = _mix_rgb((255, 255, 255), cfg.accent, 0.14)
-        add_text(slide, cfg.english, tx, 0.94, 4.8, 0.24, size=9.5, color=soft_white, bold=False, minimum=8)
-
-    title = _clean(page.get("title") or cfg.title)
-    lines, size = _cover_title_plan(title, 5.65, base=42, minimum=26)
-    _draw_title_lines(slide, lines, 0.68, 2.18 if len(lines) == 1 else 2.0, 5.65, 0.95, size, (255, 255, 255), minimum=26)
-
-    add_rect(slide, 0.7, 4.22, 0.92, 0.075, fill=cfg.accent, rounded=False, name="accent_bar")
-    subtitle = _clip(page.get("subtitle") or "", 56)
-    if subtitle:
-        soft_text = _mix_rgb((255, 255, 255), cfg.tint, 0.18)
-        add_text(slide, subtitle, 0.68, 4.48, 5.55, 0.86, size=16.5, color=soft_text, bold=False, minimum=13.5, line_spacing=1.2)
-    cx = 0.68
-    for tag in cfg.tags[:3]:
-        tw = len(tag) * 0.195 + 0.46
-        add_mask_overlay(
-            slide, cx, 6.18, tw, 0.4, mask="roundRect", radius=0.5,
-            fill=_mix_rgb(cfg.primary, cfg.dark, 0.35), alpha=1.0, name="tag_bg",
-        )
-        add_text(slide, tag, cx + 0.16, 6.2, tw - 0.32, 0.34, size=11, color=(255, 255, 255), bold=False, minimum=9.5)
-        cx += tw + 0.16
-    meta = _clip(page.get("meta") or "", 36)
-    if meta:
-        add_text(slide, meta, 0.68, 6.82, 5.5, 0.3, size=11.2, color=_mix_rgb((255, 255, 255), cfg.tint, 0.38), minimum=10)
-    cap_w = min(max(1.8, len(photo.caption) * 0.2 + 0.5), 4.2)
-    add_mask_overlay(slide, SLIDE_W - cap_w - 0.45, 6.63, cap_w, 0.42, mask="roundRect", radius=0.5, fill=cfg.dark, alpha=0.78, name="cover_cap_bg")
-    add_text(slide, photo.caption, SLIDE_W - cap_w - 0.27, 6.67, cap_w - 0.36, 0.34, size=11.5, color=(255, 255, 255), bold=True, minimum=10)
-
-
-def _cover_immersive(prs: Any, cfg: PromoTheme, page: dict[str, Any], idx: int) -> None:
+    """实拍满幅封面（左下压字）：不再用半屏深色大板块/自造圆标/胶囊标签。"""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     set_bg(slide, cfg.dark)
     photo = cfg.photo_for(str(page.get("title") or "") + str(page.get("subtitle") or ""), idx)
     add_masked_picture(
         slide, str(photo.path), 0, 0, SLIDE_W, SLIDE_H,
         mask="rect", radius=0, name="cover_photo",
-        scrim=(0, [(0.0, cfg.dark, 0.78), (0.52, cfg.dark, 0.34), (0.82, (0, 0, 0), 0.12), (1.0, (0, 0, 0), 0.2)]),
+        scrim=(0, [(0.0, cfg.dark, 0.30), (0.45, cfg.dark, 0.38), (1.0, cfg.dark, 0.86)]),
     )
-    # 顶部品牌条 + 悬浮深色文字卡：满幅实拍仍可见，同时保证任意亮图上的可读性
-    add_rect(slide, 0, 0, 4.6, 1.0, fill=cfg.dark, rounded=False, name="cover_brand_bar")
-    add_brand_mark(slide, cfg, on_dark=True)
-    panel = _mix_rgb(cfg.dark, cfg.primary, 0.14)
-    add_rect(slide, 0.52, 1.32, 7.1, 5.5, fill=panel, rounded=True, radius=0.055, name="cover_text_panel")
-    add_rect(slide, 0.78, 1.72, 0.9, 0.075, fill=cfg.accent, rounded=False, name="accent_bar")
+    if cfg.logo is not None:
+        add_masked_picture(
+            slide, str(cfg.logo), 0.68, 0.55, 0.66, 0.66,
+            mask="ellipse", radius=0.5, border=(255, 255, 255), border_pt=1.2,
+            name="cover_logo",
+        )
+        add_text(slide, cfg.name, 1.5, 0.56, 4.6, 0.38, size=16.5, color=(255, 255, 255), bold=True, minimum=13)
+
+    title = _clean(page.get("title") or cfg.title)
+    lines, size = _cover_title_plan(title, 8.4, base=44, minimum=26)
+    ty = 4.72 if len(lines) == 1 else 4.22
+    _draw_title_lines(slide, lines, 0.7, ty, 8.6, 0.98, size, (255, 255, 255), minimum=26)
+    subtitle = _clip(page.get("subtitle") or "", 56)
+    sy = ty + (1.06 if len(lines) == 1 else len(lines) * 0.98 + 0.08)
+    if subtitle:
+        soft_text = _mix_rgb((255, 255, 255), cfg.tint, 0.18)
+        add_text(slide, subtitle, 0.68, sy, 7.6, 0.72, size=16, color=soft_text, bold=False, minimum=13.5, line_spacing=1.2)
+    if cfg.tags:
+        add_text(slide, "  ·  ".join(cfg.tags[:3]), 0.68, 6.32, 8.2, 0.34, size=11.2,
+                 color=(235, 241, 246), bold=False, minimum=9.5)
+    meta = _clip(page.get("meta") or "", 36)
+    if meta:
+        add_text(slide, meta, 0.68, 6.78, 5.5, 0.3, size=11.2, color=_mix_rgb((255, 255, 255), cfg.tint, 0.38), minimum=10)
+    if photo.caption:
+        add_text(slide, photo.caption, SLIDE_W - 4.4, 6.78, 3.82, 0.3, size=10.8, color=(235, 241, 246),
+                 align=PP_ALIGN.RIGHT, minimum=9.5)
+
+
+def _cover_immersive(prs: Any, cfg: PromoTheme, page: dict[str, Any], idx: int) -> None:
+    """全幅实拍封面：靠左侧渐变蒙版托字，不叠大块文字底板、不摆品牌角标/右上胶囊。"""
+    slide = prs.slides.add_slide(prs.slide_layouts[6])
+    set_bg(slide, cfg.dark)
+    photo = cfg.photo_for(str(page.get("title") or "") + str(page.get("subtitle") or ""), idx)
+    add_masked_picture(
+        slide, str(photo.path), 0, 0, SLIDE_W, SLIDE_H,
+        mask="rect", radius=0, name="cover_photo",
+        scrim=(0, [(0.0, cfg.dark, 0.80), (0.46, cfg.dark, 0.44), (0.78, (0, 0, 0), 0.16), (1.0, (0, 0, 0), 0.22)]),
+    )
     kicker = _clip(page.get("meta") or cfg.english or cfg.name, 30)
     if kicker:
-        add_text(slide, kicker, 0.8, 1.86, 6.0, 0.3, size=10.8, color=_mix_rgb(cfg.accent, (255, 255, 255), 0.35), bold=True, minimum=9)
+        add_text(slide, kicker, 0.8, 1.68, 6.0, 0.3, size=10.8, color=_mix_rgb(cfg.accent, (255, 255, 255), 0.35), bold=True, minimum=9)
     title = _clean(page.get("title") or cfg.title)
-    lines, size = _cover_title_plan(title, 6.1, base=46, minimum=28)
-    _draw_title_lines(slide, lines, 0.78, 2.22 if len(lines) == 1 else 2.1, 6.2, 1.06, size, (255, 255, 255), minimum=26)
+    lines, size = _cover_title_plan(title, 7.0, base=46, minimum=28)
+    _draw_title_lines(slide, lines, 0.78, 2.02 if len(lines) == 1 else 1.9, 7.2, 1.06, size, (255, 255, 255), minimum=26)
     subtitle = _clip(page.get("subtitle") or "", 64)
-    sy = (2.22 + 1.0) if len(lines) == 1 else (2.1 + len(lines) * 1.0)
+    sy = (2.04 + 0.98) if len(lines) == 1 else (1.9 + len(lines) * 0.98)
     if subtitle:
-        add_text(slide, subtitle, 0.8, sy + 0.06, 6.0, 0.78, size=16, color=_mix_rgb((255, 255, 255), cfg.tint, 0.2),
-                 bold=False, minimum=13.5, line_spacing=1.2)
-    cx = 0.8
-    for tag in cfg.tags[:3]:
-        tw = len(tag) * 0.195 + 0.46
-        add_rect(slide, cx, 5.88, tw, 0.4, fill=_mix_rgb(cfg.primary, cfg.dark, 0.35), rounded=True,
-                 radius=0.5, name="tag_bg")
-        add_text(slide, tag, cx + 0.16, 5.91, tw - 0.32, 0.32, size=10.8, color=(255, 255, 255), minimum=9.5)
-        cx += tw + 0.16
+        add_text(slide, subtitle, 0.8, sy + 0.1, 6.6, 0.86, size=16, color=_mix_rgb((255, 255, 255), cfg.tint, 0.2),
+                 bold=False, minimum=13.5, line_spacing=1.22)
+    if cfg.tags:
+        add_text(slide, "  ·  ".join(cfg.tags[:3]), 0.8, 5.9, 8.2, 0.34, size=11.2,
+                 color=(235, 241, 246), bold=False, minimum=9.5)
     meta = _clip(page.get("meta") or "", 42)
-    if meta:
-        add_text(slide, meta, 0.8, 6.42, 5.8, 0.28, size=10.8, color=_mix_rgb((255, 255, 255), cfg.tint, 0.42), minimum=9.5)
-    cap_w = min(max(1.8, len(photo.caption) * 0.2 + 0.5), 4.2)
-    add_rect(slide, SLIDE_W - cap_w - 0.5, 0.5, cap_w, 0.42, fill=cfg.dark, rounded=True, radius=0.5, name="cover_cap_bg")
-    add_text(slide, photo.caption, SLIDE_W - cap_w - 0.32, 0.54, cap_w - 0.36, 0.34, size=11.2,
-             color=(255, 255, 255), bold=True, minimum=10)
+    if meta and meta != kicker:
+        add_text(slide, meta, 0.8, 6.34, 6.4, 0.28, size=10.8, color=_mix_rgb((255, 255, 255), cfg.tint, 0.42), minimum=9.5)
 
 
 def _cover_broadsheet(prs: Any, cfg: PromoTheme, page: dict[str, Any], idx: int) -> None:

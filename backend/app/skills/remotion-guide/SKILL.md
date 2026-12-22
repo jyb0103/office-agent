@@ -50,10 +50,75 @@ stars: 78316
 | 数据 / 成果汇报 | 动态数字、图表增长、对比 | 按结论设计 |
 
 **硬规则**：
-- 文字层只做 `opacity` 淡入淡出（或 0–4 帧极慢 `scale(1→1.02)`），禁止逐帧位移、spring 弹跳、随机抖动、整层运镜，否则字幕会抖。
+- 文字层只做一次性 `opacity` 淡入 + 轻微上浮/缩放（位移 ≤24px，0–16 帧内完成，`clamp` 锁死），或极慢 `scale(1→1.02)`；禁止 `spring` 弹跳、逐帧持续位移、随机抖动、旋转、整层运镜，否则字幕会抖。
 - 图形/曲线/粒子/图标可以自由动画；公式与坐标必须按真实函数计算，不贴英文截图。
 - 不默认加片尾和「谢谢观看」；不同片子不要复用同一套圆角卡片或同一套版式。
-- **成片必须有声音（R92）**：知识讲解/科普/宣传优先旁白（`media.synthesize_voice` → 渲染 → `media.dub_video`）；纯视觉动画至少按题材配音乐/节奏音效；`<Audio>` 在复杂合成里会静默丢音轨，不要依赖；若忘了给音轨，`render_video` 渲染后会自动按风格合成原创配乐并封装（像素→8-bit、科技→合成器、儿童→铃音、讲解→轻音乐），返回 `audio` 字段可核对。
+- **成片必须有声音（R92）**：知识讲解/科普/宣传优先旁白（`media.synthesize_voice` → `media.render_video` → `media.dub_video`）；纯视觉动画至少按题材配音乐/节奏音效；`<Audio>` 在复杂合成里会静默丢音轨，不要依赖；若忘了给音轨，`render_video` 渲染后会自动按风格词、题材文本与视觉特征即时合成原创配乐并封装（不套固定曲种表），返回 `audio` 字段可核对。
+- **声音自然（R116/R120）**：讲解/宣传默认选 `female`（晓晓，偏暖）或 `male`（云希，自然口语），`rate` 取 -2～0，`pitch` 默认 0；不用 `male2` 新闻播报腔，也不用 +8% 赶时长。文案写口语短句 + 清晰标点，按场景拆段合成。`media.dub_video` 已内置柔和人声润色与响度归一，默认极轻原创氛围垫底；用户要纯人声传 `music="none"`。若 `media.synthesize_voice` 返回 `engine="sapi"` 或 `retryable=true`（神经音色失败退回离线机械音），**不要直接用它混音**：用完全相同文案/音色/语速立刻重试，直到 `edge-tts` 成功。
+
+### 项目句柄与内置 motion-kit（R119/R120，宣传片/讲解片必读）
+
+- **首次建项同时出静帧**：`media.render_video(project="传智杯宣传片", kit=True, still=True, frame=首场中段帧, files=[Root.tsx, scene_*.tsx...])`。后端会把源码保存到本会话项目区，并把内置 `motion-kit.tsx` 入口 + `motion-kit/*` 模块（theme/motion/icons/backdrop/chrome/layout/primitives/hero/visuals/charts/timeline）放到 `Root.tsx` 同目录；返回 `project`、`project_files`、`kit_injected`。**不要首次就传 files 渲整片**，也不要不传 kit（≥3 个脚本文件的长片会自动注入，显式 `kit=False` 才关闭）。
+- **逐场静帧**：之后只传 `project` + `still=True` + `frame`，不必重发几万字源码；改单个场景只传 `project` + `files=[改动文件]`（默认 `files_mode="merge"` 合并，整包重写才传 `"replace"`）；整片只传 `project` + `output_name`。
+- **怎么 import**：`import { Backdrop, TopChrome, ProgressBar, SceneTrack, sceneTrackDuration, SceneFade, SceneStage, Reveal, Headline, ChapterHeader, GradText, SplitText, ChipGroup, CodeWindow, FloatingTags, ShowcaseColumns, StepFlow, FeatureGrid, StatBoard, RadialDots, LineChart, BarCompare, HeroLockup, EndCTA, makeMotionTheme, withAlpha } from './motion-kit';`
+- **每个场景必须包 `SceneStage`（R121 硬经验）**：内置 `StatBoard / StepFlow / FeatureGrid / ShowcaseColumns / ChapterHeader` 都是流式块，不会自己留页面边距。直接放进 `<AbsoluteFill>` 或 `<div style={{position:'absolute', inset:0}}>` 会全部贴在 (0,0)：标题撞顶栏、左侧被裁、下半屏大片空白。场景标准写法：
+  ```tsx
+  import { SceneStage, ChapterHeader, StatBoard } from './motion-kit';
+  import { THEME } from './Root';
+  export default function SceneData() {
+    return (
+      <SceneStage theme={THEME} gap={48}>   {/* 默认安全区 左右120 顶170 底110，内容垂直居中 */}
+        <ChapterHeader theme={THEME} chapter="02 / 数据" title="八届沉淀，" highlight="一场技术之约" />
+        <StatBoard theme={THEME} items={[{value:'8', label:'已连续举办'}, {value:'1700+', label:'累计参赛院校'}]} />
+      </SceneStage>
+    );
+  }
+  ```
+  写完场景/改完 props 前，先 `skill.open('remotion-components', reason='查 motion-kit 精确 props 与 SceneStage 骨架')` 对字段：`ChapterHeader` 用 `chapter/title/highlight/right`；`StepFlow` 用 `items[].title/subtitle/lines`；`FeatureGrid` 用 `items[].title/lines/tag`；`FloatingTags` 用 `items:[{label,x,y}]` 对象数组；`RadialDots` 环心内容走 `children`。**不要猜 `desc/time/step/tags/stats` 等同义字段，传错会静默忽略。**
+- **时间线与转场（R120 硬规则）**：`Root.tsx` 用 `SceneTrack` 串场，它自动让相邻场景重叠 `fade` 帧（默认 10 帧）做真交叉淡化，总帧数用 `sceneTrackDuration`；不要再写「每场自己淡出到 0 + 下一场从 0 淡入」的 Fade，否则转场会露出全黑空帧。
+  ```tsx
+  import { AbsoluteFill, Composition } from 'remotion';
+  import { ProgressBar, SceneTrack, sceneTrackDuration } from './motion-kit';
+  const SCENES = [
+    { id: 'open', Component: SceneOpen, duration: 180 },
+    { id: 'data', Component: SceneData, duration: 240 },
+  ];
+  const TOTAL = sceneTrackDuration(SCENES, 10);
+  export const RemotionRoot: React.FC = () => (
+    <Composition id="Main" component={() => (
+      <AbsoluteFill style={{ background: THEME.bg }}>
+        <SceneTrack scenes={SCENES} fade={10} background={THEME.bg} />
+        <ProgressBar theme={THEME} marks={[0, SCENES[0].duration / TOTAL]} />
+      </AbsoluteFill>
+    )} durationInFrames={TOTAL} fps={30} width={1920} height={1080} />
+  );
+  ```
+- **不要自写简化 kit**：宣传片/讲解片直接用内置 motion-kit 做主题、背景、顶栏、进度与场景构图；只有题材必须手绘/像素/特殊风格且 motion-kit 不适用时才自写补充组件，不能另写一套只有背景+淡入的 `kit.tsx`。多场景长片若没有 `from './motion-kit'` 或只用了基础壳，预检会直接报错。
+- **基础原语（primitives.tsx / hero.tsx）**：`Reveal / SceneFade / Panel / Eyebrow / Headline / ChapterHeader / GradText / SplitText / Chip / ChipGroup / IconBadge / Metric / DotMatrix / BulletList / Quote / Icon`；`HeroLockup`（水印+旋转轨道+光束+大标题+标语+胶囊/CTA 的开场/片尾主视觉，可配 `Watermark` 巨型描边水印）与 `ChapterHeader`（章节小标+渐变强调标题+右侧说明）。`makeMotionTheme({bg,bg2,ink,muted,accent,accent2,font,surface?,surface2?,line?,palette?,fontNum?,fontMono?})` 按题材定配色，组件全部吃 `theme`。`GradText` 包整句静态/Reveal 文字，不要与 `SplitText` 互相嵌套（逐字 span 会切断 background-clip）。
+- **背景与外壳**：`Backdrop`（统一底色+柔光+粒子+可选 `perspectiveGrid/particles/glow/orbs`）、`OrbitRings` / `Sweep`（装饰环与旋转光束）、`TopChrome`（顶栏）、`ProgressBar`（放 Root 顶层，`marks` 可标章节刻度）、`SceneFade`（包住每个场景内容）。
+- **场景构图（visuals.tsx / charts.tsx，全部 props/数组驱动）**：
+  - `CodeWindow`：分段语法高亮 + 行号 + 闪烁光标，逐行逐字打出；支持 `tiltY/tiltX/perspective` 做出 3D 透视（如 `tiltY={-8}`），`headerRight` 标题栏标签，`footerLeft/footerRight/statusDot` 底部状态栏；
+  - `FloatingTags`：`items=[{label,x,y,accent?,delay?,icon?,period?}]` 绝对定位漂浮标签，放在带 `position:'relative'` 的父容器里，围绕代码窗/主视觉分层悬浮；
+  - `ShowcaseColumns`：2–4 列展示卡，`activeSchedule=[起始帧...]` 按时间轴逐列聚焦（上浮发光、其余退后），也可 `activeIndex` 受控；`numbered` 开启两位序号+分隔线长清单，`watermark` 开右下角巨型描边序号，`item.bulletSchedule=[帧...]` 做逐条按旁白揭示，`allActiveAt={帧}` 做讲完后全部赛道同时全亮；
+  - `StepFlow`：阶梯式步骤卡 + 箭头连接，支持 `direction/stair/cardMinHeight/indexWatermark/topBar`；
+  - `FeatureGrid`：2–6 张卖点卡网格（顶部强调条 + 右下角序号水印 + 底部胶囊 tag）+ `quote/footnote`；
+  - `StatBoard`：多张 `Metric` 数据卡（数字滚动）；
+  - `RadialDots`：同心环点阵按 `rings` 配置逐点显现并缓慢旋转；可把 `children` 放进环心叠加「1700+ 所院校」大数字；
+  - `LineChart`：多序列折线按进度绘制，坐标/数据/标签显式传入；`BarCompare`：水平对比条动态增长；
+  - `HeroLockup`：开场/片尾锁合主视觉（`eyebrow/pill/title/slogan/subtitle/watermark/chips/cta/ctaDetail/note` 全 props）；`EndCTA`：渐变重点字 + CTA 胶囊 + 标签/备注，标题和文案全由 props 传入，不写死「谢谢/完」。
+- **使用原则**：这些是视觉语法原语，不是固定片型模板。按题材组合（开场 HeroLockup；数据 CodeWindow 3D+漂浮标签+RadialDots 环心数字+StatBoard；方案 ShowcaseColumns 逐条揭示；路径 StepFlow；收获 FeatureGrid+Quote；片尾 HeroLockup/EndCTA），文案/数字/配色/时间点都从内容传入，每场仍至少两层信息、换自己的构图，不要六场都摆同样的卡片。单场一般 `ChapterHeader + 1 个主构图` 就够，一屏别同时堆 3 个以上重型组件；整片至少用 3 种场景构图组件，不能只靠 `Reveal` 淡入。
+- **预检**：渲染前会快速拦住缺 Root/RemotionRoot、`@remotion/transitions` 等禁用包、本地 import 丢失、`staticFile` 素材缺失；`spring()`、单文件过大、长片场景文件不足 3 个、纯 `<Img>` 静态轮播只给 warning。**R120 起多场景长片还会硬拦**：没用内置 motion-kit / 只套基础壳、3 个以上数字 `<Sequence>` 首尾不重叠且没用 `SceneTrack`、显式 `delay` 最大值 ≤70 帧（节拍全挤在开头 2 秒多）。按返回的 `errors` 改完再渲。
+- **旧版 `Sections` 三卡片/`TitleCard` 骨架只适合极简标题卡或说明页，宣传片/讲解片不要照抄。**
+
+### 宣传片 / 讲解片按 R115 标准做（多场景动态图形）
+
+做 30 秒以上、多场景的宣传片或讲解片时，不要堆单文件大卡片，按这套工程结构走（R115 参考片 71 秒 / 6 场 / 9 段旁白）：
+
+1. **旁白先行**：把文案拆成 5–9 句口语短句，每句只讲一件事；逐句调 `media.synthesize_voice` 拿到真实 `seconds`，用这些秒数反推每场时长、总帧数与每句起点 `VOICE_AT`；每段旁白结束前留 0.3–1.0 秒画面余量。宣传片可做 45–75 秒，节奏靠分场而不是拉长单场。
+2. **多文件工程**：`Root.tsx` 只做 `SceneTrack` 时间线、`ProgressBar` 和 `<Composition>` 注册；共享视觉全部用内置 `motion-kit`（首次传 `kit=True`，长片自动注入），不另写简化 `kit.tsx`；每个场景单独一个 `scene_*.tsx`。所有文件都放进 `files`。
+3. **统一视觉骨架与节拍**：全片保留同一底色、光晕、粒子、细线与顶栏/进度条等连续元素；每场至少两层信息（主视觉/数值/图形 + 辅助说明），**每句旁白出现时必须有一个对应画面动作**（列亮起、条目逐条出现、数字滚动、曲线生长），不能旁白讲赛项、画面静止。每场 6–9 秒按旁白拆 2–4 个节拍分散到场景时长的 15%–75%：开头主标题 → 1/3 处副标/图形 → 旁白每提一个要点亮一条（`bulletSchedule` / `delay`）→ 末尾全亮定版（`allActiveAt`）；**禁止前 1.5 秒全部亮完再定格 5 秒**。相邻场景用 `SceneTrack` 重叠 10 帧交叉淡化，禁止各场首尾各自淡到 0；顶栏只在内容场景出现，不压开场与收尾主视觉。
+4. **排版与事实细节**：长说明文案用显式两行数组，避免自动换行把词拆成单字；卡片等高对齐，不要把浮动位移叠加在并排卡片上；数字滚动结束值必须等于事实值；正文与背景对比要够；**赛事事实只认大赛官网最新届别公告**：届次/数据/赛项/时间/官网以官网为准，官网与高校旧通知冲突时按官网，旧届赛道（如把 16 个方向写成 3 条旧赛道）不要用；主办/指导/承办按官网口径写（主办=大赛组委会，指导=全国高等院校计算机基础教育研究会等，承办=传智教育院校邦），不把指导单位写成主办；官网没写明的内容不要进画面。CTA 与时间表述按**当前日期**核对（报名期已过不写「报名已开启」）。
+5. **首次建项就出静帧，再渲整片**：第一次传 `files + project + kit=True + still=True + frame=首场中段帧` 建项目并检查首帧；之后每个场景至少渲 1 张 `media.render_video(project=..., still=True, frame=...)`，逐张核对文字溢出、遮挡、断词、空帧、对齐与颜色；发现问题改源码后重渲该帧确认，再渲整片；整片渲完抽 6–12 帧检查转场是否黑场、每场后段是否有画面动作、片尾 CTA 与音轨。
 
 ### 填完长这样（这才是「完整提示词」）
 
@@ -68,8 +133,7 @@ stars: 78316
 
 ### 用户懒得回答时
 
-**别追问第二遍。** 按「知识讲解 + **15 秒** + 轻配乐（或轻旁白）+ **中英双行字幕**」直接开工，
-出片后补一句「要加人声、改长，或只留中文字幕，跟我说」——先给东西，比先问十个问题强。
+**别追问第二遍。** 知识讲解可先按「30 秒、5–6 个动态图形场景 + 轻旁白 + 中英双行字幕」定方向开工（宣传片按 R115 标准走多文件工程，不用 15 秒三卡片凑数）；标题卡/小动画才用 15 秒。出片后补一句「要加人声、改长，或只留中文字幕，跟我说」——先给东西，比先问十个问题强。
 
 15 秒是有意的：这是「先让你看到东西」的尺寸，不是成片尺寸。真要做长，用户看完会说。
 
@@ -138,7 +202,7 @@ media.render_video(still=True, frame=100, composition_id="TitleCard", files=[...
 
 `frame` 不能省。第 0 帧所有元素都还没进场，渲出来是纯背景色。
 
-## 2. 三个版式骨架
+## 2. 三个版式骨架（仅作极简标题卡/说明页示例；宣传片/讲解片请用上面的 motion-kit + 多场景工程）
 
 ### 2.1 三段递进（图标 + 标题 + 说明，依次入场）
 
@@ -319,9 +383,27 @@ export const RemotionRoot: React.FC = () => (
 
 进度条按组内最大值归一化。**数值量级差超过 20 倍的指标不要放同一组**——「100%」和「1 次」并排时，1 次那条只有一个点，看着像没画出来。
 
-### 2.3 多场景串片（自己拼转场，不靠 transitions 包）
+### 2.3 多场景串片（用内置 SceneTrack，不靠 transitions 包）
 
-一个 `<Composition>` 里接好几个场景，场景之间用透明度交叉淡化。**这是本机唯一可靠的转场做法**：
+一个 `<Composition>` 里接好几个场景，场景之间用透明度交叉淡化。**这是本机唯一可靠的转场做法**；多场景直接用 R120 的 `SceneTrack`（相邻场景自动重叠 `fade` 帧，前一场尾部与后一场头部同时叠加透明度，不会出现全黑空帧）：
+
+```tsx
+import { ProgressBar, SceneTrack, sceneTrackDuration } from './motion-kit';
+import { SceneOpen } from './scene_open';
+import { SceneData } from './scene_data';
+
+const SCENES = [
+  { id: 'open', Component: SceneOpen, duration: 180 },
+  { id: 'data', Component: SceneData, duration: 240 },
+];
+const TOTAL = sceneTrackDuration(SCENES, 10); // 180 + 240 - 10 = 410
+
+// Root.tsx 里：
+// <SceneTrack scenes={SCENES} fade={10} background={THEME.bg} />
+// <Composition durationInFrames={TOTAL} ... />
+```
+
+如果必须手写 `<Sequence>`，也要让相邻场景**重叠 ≥10 帧**（后一场的 `from` 提前 10 帧开始、头部淡入；前一场尾部淡出），不要把两场排成首尾紧贴再各自淡到 0——那是转场黑场的根因。下面是最小示意：
 
 ```tsx
 // file: Scenes.tsx
@@ -395,7 +477,7 @@ export const RemotionRoot: React.FC = () => (
 
 | 要什么 | 写法 |
 | --- | --- |
-| 淡入 / 位移 | `spring({ frame: frame - delay, fps, config: { damping: 200 }, durationInFrames: 24 })` |
+| 淡入 / 位移 | `spring({ frame: frame - delay, fps, config: { damping: 200 }, durationInFrames: 24 })`（**只用于图形/图标/粒子**；文字用 `Reveal` 或 `interpolate` + `clamp` 一次性淡入+≤24px 上浮） |
 | 指定区间变色 / 位移 | `interpolate(frame, [10, 40], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })` |
 | 数字滚动 | 用 `interpolate` 算值再 `Math.round` |
 | 依次入场 | `delay = 基准 + index * 间隔`，每个元素用自己的 delay |
@@ -436,13 +518,16 @@ Audio, Html5Audio, OffthreadVideo, delayRender, continueRender, getInputProps
 
 | 想做 | 调 | 关键参数 |
 | --- | --- | --- |
-| 出片 | `media.render_video` | `files`（源码数组）、`composition_id`、`still=False` |
-| 先看一帧 | `media.render_video` | 同上，加 `still=True` **和 `frame`**，产物是 PNG |
-| 查合成 | `media.list_compositions` | **多数时候不用调**，`render_video` 返回值里已带 `available` |
+| 出片 | `media.render_video` | `files`（源码数组）或已存 `project`、`composition_id`、`still=False` |
+| 建项目 / 增量改 | `media.render_video` | 首次 `project="片名"` + `files`（可加 `kit=True`）；后续只传 `project` + 改动 `files`（默认 `files_mode="merge"`，整包覆盖才传 `"replace"`） |
+| 先看一帧 | `media.render_video` | `project` 或 `files`，加 `still=True` **和 `frame`**，产物是 PNG |
+| 查合成 | `media.list_compositions` | 传 `project` 或 `files`；多数时候不用调，`render_video` 返回值里已带 `available` |
 
 `still=True` 时**一定要传 `frame`**：第 0 帧还在入场前（透明度 0、元素没到位），渲出来是一张空画面，会让你误以为代码写错了。想看成品效果就传时长的一半——20 秒 600 帧就传 `frame=300`。出 PNG 只要几秒，比渲整片快十倍，改版式时先用它看。
 
 `files` 每一项：`{"path": "Root.tsx", "content": "..."}`。`path` 用正斜杠，不要绝对路径。
+
+传了 `project="片名"` 时源码会按会话保存在产物区 `.video_projects/<会话>/<片名>.json`（6MB 上限，原子写）。首次以后只传 `project` 就能渲静帧/整片；改一个文件只发这一个文件，不动其余文件。渲染前预检失败也会保留项目，改完再传 `project` 即可。`kit=True` 注入的 `motion-kit.tsx` + `motion-kit/*` 若和你的同名文件冲突，以你提交的为准。经 `assets` 传过的素材映射会随项目一起存档，后续只传 `project` 也能通过 `staticFile('assets/xxx')` 预检并重新送进渲染器；换新素材时再传 `assets` 会覆盖存档。
 
 `render_video` 一次要 30 秒到 2 分钟，**同一份源码不要连发两次**。要改就先改源码再渲，不要渲完不满意再渲一遍。
 

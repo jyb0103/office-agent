@@ -42,12 +42,13 @@ def _spec(style: str, scenes: list[dict], **extra: object) -> dict:
 
 def test_edit_style_resolution_and_inference() -> None:
     assert video_editing.normalize_edit_style("节拍卡点") == "beat_pulse"
-    assert video_editing.normalize_edit_style("旅拍闪白") == "travel_flash"
-    assert video_editing.normalize_edit_style("瞳孔转场") == "creative_portal"
-    assert video_editing.normalize_edit_style("乱写") == ""
-    assert video_editing.infer_edit_style("tutorial", "cinematic") == "tutorial_voice"
-    assert video_editing.infer_edit_style("social", "comic") == "beat_pulse"
-    assert video_editing.infer_edit_style("promo", "cinematic") == "cinematic_verite"
+    assert video_editing.normalize_edit_style("闪白分屏") == "split_flash"
+    assert video_editing.normalize_edit_style("遮罩转场") == "mask_transition"
+    # 未知描述不再返回空串，而是生成稳定的 gen id；自动匹配也只产出自动 id，不查固定片型关键词。
+    unknown_id = video_editing.normalize_edit_style("乱写")
+    assert unknown_id.startswith("gen:")
+    assert video_editing.infer_edit_style("tutorial", "cinematic").startswith("auto:")
+    assert video_editing.infer_edit_style("tutorial", "cinematic") == video_editing.infer_edit_style("tutorial", "cinematic")
 
     norm = normalize_spec(
         "social",
@@ -57,21 +58,32 @@ def test_edit_style_resolution_and_inference() -> None:
             edit_style="旅行闪白",
         ),
     )
-    # 中文别名未收录时按片型推断，不让非法值打断渲染。
-    assert norm["editing"]["id"] == "street_grade"
-    assert norm["editing"]["inferred"] is True
+    # 特征原子按词叠加识别，未收录写法也能落到对应剪辑特征，不让非法值打断渲染。
+    assert norm["editing"]["id"] == "split_flash"
+    assert norm["editing"]["inferred"] is False
 
     explicit = normalize_spec(
         "social",
         _spec(
             "cinematic",
             [{"type": "cover", "title": "封面"}, {"type": "image", "title": "图"}, {"type": "outro", "title": "片尾"}],
-            edit_style="旅拍闪白",
+            edit_style="闪白分屏",
         ),
     )
-    assert explicit["editing"]["id"] == "travel_flash"
+    assert explicit["editing"]["id"] == "split_flash"
     assert explicit["editing"]["inferred"] is False
-    assert "少字" in explicit["editing"]["text"] or "大标题" in explicit["editing"]["text"]
+    assert "关键词" in explicit["editing"]["text"] and "字/屏" in explicit["editing"]["text"]
+    # 任意未收录组合词也不报错，按哈希投射成稳定剪辑基因。
+    custom = normalize_spec(
+        "social",
+        _spec(
+            "极光材质",
+            [{"type": "cover", "title": "封面"}, {"type": "outro", "title": "片尾"}],
+            edit_style="未知剪辑词甲+未知剪辑词乙",
+        ),
+    )
+    assert custom["editing"]["id"].startswith("mix:")
+    assert custom["editing"]["unknown_terms"]
 
 
 def test_bpm_estimator_and_montage_beat_alignment(tmp_path: Path) -> None:

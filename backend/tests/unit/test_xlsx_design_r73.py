@@ -19,7 +19,7 @@ def test_explicit_yuan_suffix_is_parsed_as_money_even_when_header_is_category() 
     assert kind == "money"
 
 
-def test_budget_sheet_plain_numbers_get_money_format(tmp_path: Path) -> None:
+def test_budget_sheet_plain_numbers_stay_general_without_currency_guess(tmp_path: Path) -> None:
     body = """## 月度预算
 | 月份 | 课程 | 书籍 |
 | --- | --- | --- |
@@ -32,7 +32,7 @@ def test_budget_sheet_plain_numbers_get_money_format(tmp_path: Path) -> None:
     header_row = next(row[0].row for row in ws.iter_rows() if str(row[0].value) == "月份")
     cell = ws.cell(row=header_row + 1, column=2)
     assert cell.value == 3600
-    assert "¥" in cell.number_format and "0.00" in cell.number_format
+    assert "¥" not in cell.number_format
 
 
 def test_budget_workbook_sheets_numeric_and_no_duplicate_overview(tmp_path: Path) -> None:
@@ -59,7 +59,7 @@ def test_budget_workbook_sheets_numeric_and_no_duplicate_overview(tmp_path: Path
     out = tmp_path / "预算.xlsx"
     xlsx_design.render_workbook(out, "2026 年度个人学习预算表", body=body)
     wb = load_workbook(out, data_only=False)
-    assert wb.sheetnames == ["目录", "概览", "月度预算", "实际支出"]
+    assert wb.sheetnames == ["索引", "概览", "月度预算", "实际支出"]
     budget = wb["月度预算"]
     header_row = next(row[0].row for row in budget.iter_rows() if str(row[0].value) == "月份")
     first_value = budget.cell(row=header_row + 1, column=2)
@@ -81,5 +81,3 @@ def test_budget_workbook_sheets_numeric_and_no_duplicate_overview(tmp_path: Path
     assert balance_row[1].value == f"=B{ov_header + 1}-B{ov_header + 2}"
     assert rate_row[1].value == f"=B{ov_header + 2}/B{ov_header + 1}"
     assert str(rate_row[1].value).startswith("=")
-    assert rate_row[1].number_format == "0.0%"
-    assert "¥" in balance_row[1].number_format

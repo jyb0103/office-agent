@@ -93,6 +93,24 @@ def test_reopen_same_skill_does_not_resend_content(docs: dict[str, SkillDoc]) ->
     assert ctx.opened_skills == ["skill-1"]
 
 
+def test_reopen_with_larger_max_chars_continues_from_offset(docs: dict[str, SkillDoc]) -> None:
+    """真实 s3 暴露：长技能被 max_chars 截断后，再次 open 传更大值应续传而不是空内容。"""
+    docs["skill-9"] = _doc("skill-9", 20_000)
+    ctx = _ctx()
+    first = skill_tool.skill_open(ctx, "skill-9", max_chars=6_000)
+    assert first["ok"] is True and len(first["content"]) == 6_000
+    assert first["truncated"] is True
+    again = skill_tool.skill_open(ctx, "skill-9", max_chars=14_000)
+    assert again["ok"] is True and again["continued"] is True
+    assert again["offset"] == 6_000
+    assert len(again["content"]) == 8_000
+    assert again["truncated"] is True
+    assert ctx.skill_open_chars == 14_000
+    # 再要同样的 max_chars 不会重发，只提示还差多少、建议调到多少
+    hint = skill_tool.skill_open(ctx, "skill-9", max_chars=14_000)
+    assert hint["content"] == "" and "max_chars" in hint["_summary"]
+
+
 def test_budget_field_counts_down(docs: dict[str, SkillDoc]) -> None:
     ctx = _ctx()
     first = skill_tool.skill_open(ctx, "skill-1")

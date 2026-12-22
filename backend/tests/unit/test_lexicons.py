@@ -82,7 +82,7 @@ def test_doc_type_aliases_cover_how_people_actually_say_it() -> None:
 
 
 def test_slide_and_sheet_aliases_take_the_words_people_use() -> None:
-    """演示稿与表格的别名同理：说「扉页」「流水」也要认，不能只认行话。"""
+    """演示稿与表格的结构别名同理：认通用结构词，不绑定具体业务表名。"""
     from app.services import sheet_lexicon, slide_lexicon
 
     assert slide_lexicon.resolve_layout("扉页") == "cover"
@@ -91,15 +91,14 @@ def test_slide_and_sheet_aliases_take_the_words_people_use() -> None:
     assert slide_lexicon.resolve_layout("封底") == "closing"
     assert slide_lexicon.resolve_theme("蓝白")["bg"] == slide_lexicon.THEMES["商务蓝"]["bg"]
 
-    sheets = {
-        "流水": "台账",
-        "明细表": "明细",
-        "统计表": "汇总",
-        "费用报销": "报销",
-        "进销存": "库存",
-        "考勤表": "考勤",
+    structures = {
+        "筛选": "filter",
+        "首列冻结": "first_col",
+        "二维": "grid",
+        "不冻结": "free",
+        "无表头": "no_header",
     }
-    for word, expected in sheets.items():
+    for word, expected in structures.items():
         assert sheet_lexicon.resolve_sheet_type(word) == sheet_lexicon.SHEET_TYPES[expected], word
 
 
@@ -231,35 +230,48 @@ def test_write_deck_splits_pages_over_six_bullets(tmp_path: Path) -> None:
     assert pages[1]["title"].endswith("（续）")
 
 
-# ---------------------------------------------------------------- Excel 词表
-def test_sheet_formats_follow_the_column_name() -> None:
-    assert sheet.format_for("金额（元）") == sheet.NUMBER_FORMATS["金额"]
-    assert sheet.format_for("完成率") == sheet.NUMBER_FORMATS["百分比"]
-    assert sheet.format_for("下单日期") == sheet.NUMBER_FORMATS["日期"]
-    assert sheet.format_for("工号") == sheet.NUMBER_FORMATS["文本"]
-    assert sheet.format_for("备注") is None  # 认不出就不设，别乱套
+# ---------------------------------------------------------------- Excel 结构常量
+def test_sheet_formats_are_explicit_only() -> None:
+    """不再保留按列名猜格式的词表与函数：格式只认调用方显式传入。"""
+    for removed in ("format_for", "guess_formats", "guess_widths", "width_for", "COLUMN_KEYWORDS", "COLUMN_WIDTHS"):
+        assert not hasattr(sheet, removed), removed
 
 
 def test_sheet_widths_and_types() -> None:
-    assert sheet.width_for("备注") > sheet.width_for("日期")
-    assert sheet.resolve_sheet_type("考勤")["freeze"] == "first_col"
-    assert sheet.resolve_sheet_type("没听过") == sheet.SHEET_TYPES["台账"]
+    assert sheet.resolve_sheet_type("首列冻结")["freeze"] == "first_col"
+    assert sheet.resolve_sheet_type("筛选+二维") == {"freeze": "corner", "filter": True, "header": True}
+    assert sheet.resolve_sheet_type("没听过") == sheet.SHEET_TYPES["plain"]
+    assert sheet.resolve_preset("二维") == sheet.SHEET_PRESETS["grid"]
+    assert sheet.resolve_preset("认不出的版式") == sheet.SHEET_PRESETS["default"]
 
 
-def test_write_table_infers_formats_and_keeps_leading_zeros(tmp_path: Path) -> None:
-    """金额带货币、占比带百分号、00123 不被转成 123——这三处错用户一眼就看见。"""
+def test_write_table_keeps_leading_zeros_and_requires_explicit_formats(tmp_path: Path) -> None:
+    """格式只认显式传入，前导零自动按文本；金额/比例不再凭表头猜。"""
     path = tmp_path / "t.xlsx"
     xlsx_utils.write_table(
         path,
         [["00123", 12000, 0.125]],
         headers=["编号", "金额", "完成率"],
-        sheet_type="台账",
+        sheet_type="plain",
     )
     worksheet = load_workbook(path).active
     assert worksheet["A2"].number_format == "@"
-    assert worksheet["B2"].number_format == sheet.NUMBER_FORMATS["金额"]
-    assert worksheet["C2"].number_format == sheet.NUMBER_FORMATS["百分比"]
-    assert worksheet.column_dimensions["C"].width == sheet.width_for("完成率")
+    assert worksheet["B2"].number_format == "General"
+    assert worksheet["C2"].number_format == "General"
+    assert worksheet.auto_filter.ref is None
+
+    explicit = tmp_path / "explicit.xlsx"
+    xlsx_utils.write_table(
+        explicit,
+        [["00123", 12000, 0.125]],
+        headers=["编号", "金额", "完成率"],
+        number_formats={"B": sheet.NUMBER_FORMATS["货币"], "C": sheet.NUMBER_FORMATS["百分比"]},
+        sheet_type="筛选",
+    )
+    sheet2 = load_workbook(explicit).active
+    assert sheet2["B2"].number_format == sheet.NUMBER_FORMATS["货币"]
+    assert sheet2["C2"].number_format == sheet.NUMBER_FORMATS["百分比"]
+    assert sheet2.auto_filter.ref is not None
 
 
 # ---------------------------------------------------------------- 纯文本词表

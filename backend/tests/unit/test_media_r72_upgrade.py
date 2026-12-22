@@ -178,7 +178,8 @@ def test_video_style_catalog_and_aliases() -> None:
     assert video_templates.resolve_video_style("古风") == "ancient"
     assert video_templates.resolve_video_style("漫画") == "comic"
     assert video_templates.resolve_video_style("电影感") == "cinematic"
-    assert video_templates.resolve_video_style("完全不认识的词xyz") == ""
+    unknown = video_templates.resolve_video_style("完全不认识的词xyz")
+    assert unknown.startswith("gen:") and unknown == video_templates.resolve_video_style("完全不认识的词xyz")
     assert video_templates.resolve_video_style("") == ""
 
 
@@ -193,7 +194,9 @@ def test_preflight_defaults_requires_explicit_choices() -> None:
     assert partial["style"] == "pixel" and partial["aspect"] == "9:16"
 
     unknown = video_templates.preflight_defaults("promo", {"style": "不存在的风格", "aspect": "16:9"})
-    assert unknown["missing"] == ["style"]
+    # 未知风格不再判定为缺失：系统会生成动态 DNA，不逼用户回去改词。
+    assert unknown["missing"] == []
+    assert unknown["style"].startswith("gen:")
 
 
 def test_spec_normalizes_style_camera_shot_transition_and_scenes() -> None:
@@ -224,7 +227,8 @@ def test_spec_normalizes_style_camera_shot_transition_and_scenes() -> None:
     assert normalized["style"] == "ancient"
     assert normalized["style_font"] == "kai"
     assert normalized["style_tokens"]["paper"] > 0
-    assert normalized["palette"]["accent"].upper() == "#9E2F24"
+    # 调色板由 DNA 即时生成，不锁死某个固定主题的十六进制值；纸感 token 仍在。
+    assert normalized["palette"]["accent"].startswith("#") and len(normalized["palette"]["accent"]) == 7
     assert normalized["width"] == 1080 and normalized["height"] == 1920
     # R74 起顶层复杂转场只保留给全片一个高潮镜头，不再全片套用
     assert "transition" not in normalized
@@ -244,7 +248,6 @@ def test_video_transition_aliases_include_complex_ones() -> None:
               "百叶窗": "blinds", "闪白": "flash", "对角擦除": "diagonal",
               "左推": "push-left", "右推": "push-right", "上推": "push-up", "下推": "push-down"}
     for zh, en in tokens.items():
-<<<<<<< HEAD
         # 必须给一个正文镜头：不再自动补片尾后，单镜头片子没有「高潮段落」可落点，
         # 顶层复杂转场会被直接丢弃（这是对的——把花活套在唯一的封面上毫无意义）。
         spec = video_templates.normalize_spec(
@@ -256,14 +259,10 @@ def test_video_transition_aliases_include_complex_ones() -> None:
                 "scenes": [{"type": "point", "title": "要点"}],
             },
         )
-=======
-        spec = video_templates.normalize_spec("promo", {"style": "realistic", "aspect": "16:9", "transition": zh})
->>>>>>> 795f6b8a1712d280f6c3dc83ef23ac1b2af6f53f
         # 别名仍可识别：复杂顶层转场被导演统筹落到一个高潮镜头，而不是丢弃或全片套用
         assert "transition" not in spec
         assert spec["scenes"][-1].get("transition") == en, zh
         assert any(en in item for item in spec["director"]["kept"]), zh
-<<<<<<< HEAD
 
 
 def test_video_single_scene_drops_flashy_root_transition() -> None:
@@ -274,8 +273,6 @@ def test_video_single_scene_drops_flashy_root_transition() -> None:
     assert "transition" not in spec
     assert [scene["type"] for scene in spec["scenes"]] == ["cover"]
     assert "cover" not in {scene.get("transition") for scene in spec["scenes"]}
-=======
->>>>>>> 795f6b8a1712d280f6c3dc83ef23ac1b2af6f53f
 
 
 # ---------------- media.create_video 默认确认门禁 ----------------

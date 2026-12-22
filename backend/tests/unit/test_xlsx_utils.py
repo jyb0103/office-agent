@@ -1,6 +1,6 @@
 """xlsx_utils 单测：写→读→追加→合计→分组汇总，断言落在 openpyxl 的真实对象上。
 
-重点不是「函数跑通」，而是格式真的写进去了（表头加粗/冻结/筛选/数字格式），
+重点不是「函数跑通」，而是格式真的写进去了（默认只框线+文字，表头不加粗、不筛选，显式要求才强化），
 以及清洗类函数不会把整行空白的记录算成一条数据。
 """
 
@@ -25,11 +25,20 @@ def test_write_table_formats_header_and_freezes(tmp_path: Path) -> None:
     workbook = load_workbook(str(out))
     sheet = workbook.active
     assert sheet["A1"].value == "区域"
-    assert sheet["A1"].font.bold is True
+    # 默认只保留框线与文字：表头不加粗、不填浅灰底、不默认加筛选。
+    assert sheet["A1"].font.bold is False
+    assert (sheet["A1"].fill.fill_type or "none") == "none"
+    assert sheet["A1"].alignment.horizontal == "left"
     assert sheet.freeze_panes == "A2"
-    assert sheet.auto_filter.ref == "A1:B3"
+    assert sheet.auto_filter.ref is None
     assert sheet["B2"].number_format == "¥#,##0.00"
-    assert sheet.column_dimensions["A"].width >= 8
+    assert sheet.column_dimensions["A"].width >= 7.5
+
+    # 只有调用方显式传入结构描述时才开启筛选。
+    filtered = tmp_path / "销售_筛选.xlsx"
+    xlsx_utils.write_table(filtered, [["华东", 1], ["华南", 2]], headers=["区域", "数量"], sheet_type="筛选")
+    fsheet = load_workbook(str(filtered)).active
+    assert fsheet.auto_filter.ref == "A1:B3"
 
 
 def test_read_report_and_records_skip_blank_rows(tmp_path: Path) -> None:

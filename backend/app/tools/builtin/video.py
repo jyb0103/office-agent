@@ -39,12 +39,32 @@ def _safe_name(raw: str, fallback: str) -> str:
     return name[:120]
 
 
-#: 这些片型 / 风格没有真实画面就站不住：宣传片、故事片、竖屏短视频靠的是画面本身。
-#: 数据汇报（data）和教程讲解（tutorial）本来就靠文字与图表，纯文字片是合理的。
-#: 注意竖屏短视频（social）的默认风格是 motion，所以不能按「图形风格」开豁免——
-#: 2026-12-18 那支纯文字的河南美食竖屏宣传片正是这个组合。
-_FOOTAGE_TEMPLATES = frozenset({"promo", "story", "social"})
-_FOOTAGE_STYLES = frozenset({"cinematic", "realistic", "documentary"})
+#: 是否需要真实画面素材由连续特征动态判断（风格排版密度低、画幅竖屏或节奏偏快时
+#: 更依赖真实画面），不再维护固定片型/风格白名单；用户显式声明纯文字时放行。
+def _expects_footage(template: str, spec: dict[str, Any]) -> bool:
+    """这支片子是否更依赖真实画面素材（动态特征判断，不按固定名称列表）。"""
+    from ...services.video_templates import _template_meta, resolve_style_dna
+
+    if spec.get("text_only") is True:
+        return False
+    meta = _template_meta(str(spec.get("template") or template or "").strip())
+    style_text = str(spec.get("style_id") or spec.get("style") or meta.get("style") or "")
+    dna = resolve_style_dna(style_text) or {}
+    raw_tokens = spec.get("style_tokens")
+    tokens = raw_tokens if isinstance(raw_tokens, dict) and raw_tokens else (
+        dna.get("tokens") if isinstance(dna.get("tokens"), dict) else {}
+    )
+    try:
+        type_led = float(tokens.get("type_led") or 0.12)
+        pace = float(meta.get("pace") or 1.0)
+        aspect = str(spec.get("aspect") or meta.get("aspect") or "16:9")
+    except (TypeError, ValueError):
+        type_led, pace, aspect = 0.12, 1.0, "16:9"
+    # 排版/文字驱动特征越强，纯文字越成立；竖屏或快节奏更依赖真实画面。
+    typographic = type_led >= 0.55 or (type_led >= 0.28 and pace >= 1.05)
+    if typographic:
+        return False
+    return aspect == "9:16" or pace <= 1.0
 
 #: 同一轮里渲染连续失败到这个次数，工具直接熔断，不再让模型一次次重试。
 #: 2026-12-18 实测：素材路径解析有 bug 时，模型连调 6 次 create_video，其中一次
@@ -85,14 +105,6 @@ def _circuit_open_result(ctx: ToolContext) -> dict[str, Any] | None:
         ),
         "_summary": f"视频渲染连续失败 {count} 次，已熔断，停止重试",
     }
-
-
-def _expects_footage(template: str, spec: dict[str, Any]) -> bool:
-    """这支片子是不是「必须有真实画面素材」的类型。"""
-    name = str(spec.get("template") or template or "").strip().lower()
-    if name in _FOOTAGE_TEMPLATES:
-        return True
-    return str(spec.get("style") or "").strip().lower() in _FOOTAGE_STYLES
 
 
 def _parse_files(raw: Any) -> list[dict[str, Any]]:
@@ -171,6 +183,15 @@ def _strict_int_arg(raw: Any, *, default: int, minimum: int, maximum: int, field
     if not math.isfinite(number):
         raise ValueError(f"{field} 不能是无穷大或 NaN")
     return max(minimum, min(maximum, int(number)))
+
+
+def _truthy_flag(raw: Any) -> bool:
+    """解析 kit 这类开关：兼容 true / \"true\" / \"1\" / \"motion\"。"""
+    if isinstance(raw, bool):
+        return raw
+    if raw is None:
+        return False
+    return str(raw).strip().lower() in {"1", "true", "yes", "on", "motion", "kit"}
 
 
 def _cleanup_failed_output(path: Path) -> None:
@@ -421,15 +442,45 @@ def _prepare_template_assets(
     return files, manifest
 
 
+def _auto_kit_wanted(files: list[dict[str, str]]) -> bool:
+    """多文件长片（≥3 个脚本文件 + Root.tsx，时长≥16s 或已在用 SceneTrack/motion-kit）默认注入内置 motion-kit。"""
+    if not files:
+        return False
+    scripts = [
+        str(item.get("path") or "") for item in files
+        if str(item.get("path") or "").lower().endswith((".tsx", ".ts", ".jsx", ".js"))
+    ]
+    if len(scripts) < 3:
+        return False
+    root = next((item for item in files if Path(str(item.get("path") or "")).name == "Root.tsx"), None)
+    if root is None:
+        return False
+    root_body = str(root.get("content") or "")
+    all_body = "\n".join(str(item.get("content") or "") for item in files)
+    if "SceneTrack" in all_body or "sceneTrackDuration" in all_body or re.search(
+        r"""from\s+['"](?:\./)+motion-kit(?:/[^'"]+)?['"]""", all_body
+    ):
+        return True
+    match = re.search(r"durationInFrames\s*=\s*\{\s*(\d+)\s*\}|durationInFrames\s*=\s*(\d+)\b", root_body)
+    return bool(match and int(match.group(1) or match.group(2)) >= 480)
+
+
 @tool(
     "media.render_video",
-    "用 Remotion 手写 React/TSX 代码逐帧渲染 mp4，是原创动画与视觉风格的主工具。"
-    "**先按题材定风格再选工具**：动画、儿童科普插画、像素风、手绘/水彩、动态图形、UI 产品演示、科学原理（曲线/粒子/光路/电路）、创意片头片尾等需要从零设计画面的，优先用本工具手写 TSX（可做任意风格，不套模板）；"
+    "用 Remotion 手写 React/TSX 代码逐帧渲染 mp4，是原创动画、动态图形宣传片与讲解片的主工具。"
+    "**先按题材定风格再选工具**：品牌宣传片、知识讲解、儿童科普插画、像素风、手绘/水彩、动态图形、UI 产品演示、科学原理（曲线/粒子/光路/电路）、创意片头片尾等需要从零设计画面的，优先用本工具手写多文件 TSX（可做任意风格，不套模板）；"
     "只有写实/纪实/电影感实拍混剪（依赖多张真实照片/视频素材 + 剪辑模板）才用 media.create_video。"
-    "文字层只做 opacity 淡入，不做整层位移/抖动；先 still=True 传中段 frame 核对静帧。裁剪已有视频、调色、加水印请用 media.edit_video。"
+    "**宣传片/讲解片按 R115 标准做**：Root.tsx 只排时间线（推荐直接用 motion-kit 的 SceneTrack 串场，自动重叠 10 帧做真交叉淡化，不写自淡到 0 的 Fade）；默认 kit=True 用内置 motion-kit 作为共享主题/背景/粒子/顶栏/进度条/场景组件，不要另写只有背景+淡入的简化 kit.tsx，每场景独立 scene_*.tsx；先按场景拆 5–9 句口语旁白，用 media.synthesize_voice（默认 female 晓晓或 male 云希，rate -2～0）拿真实 seconds，再定场景边界、总帧数与每句起点；"
+    "**节奏不能停**：每场 6–9 秒要把 2–4 个信息层分散到 15%–75% 时长逐层出现（主标题→图形/副标→旁白每提一个要点亮一条→末尾全亮/定版），旁白后半段必须有对应画面动作，禁止开头 1.5 秒全亮完再定格 5 秒；"
+    "文字只做一次性 opacity 淡入 + ≤24px 轻微上浮/缩放（clamp 锁死），禁止 spring 弹跳、逐帧持续位移/抖动或整层运镜；长文案显式分行避免断词。"
+    "**首次建项就出静帧**：第一次传 project + files 时同时传 still=True + frame=首场中段帧，边建项目边核对第一张画面，不要首次直接渲整片；之后逐场静帧，改完再渲整片；裁剪已有视频、调色、加水印请用 media.edit_video。"
     "files 传源码文件数组，每项含 path（项目内相对路径）与 content，"
     "必须包含 Root.tsx（里面用 <Composition> 注册合成），"
     "其他组件文件按 import 关系一并传入。"
+    "**多文件项目句柄（R117/R120）**：传 project=\"片名\" 会把源码存进本会话的视频项目区；"
+    "首次传 project + files + still=True + frame=首场中段帧，之后逐场静帧只传 project + still=True + frame，"
+    "不必重发几万字源码；改单个场景时只传 project + files:[改动文件]，默认 files_mode=\"merge\" 合并（\"replace\" 整包替换）。"
+    "传 kit=True 会注入内置 motion-kit.tsx + motion-kit/*（背景/顶栏/进度/HeroLockup 开场片尾/ChapterHeader/3D 代码窗/漂浮标签/多列逐条聚焦与全亮/阶梯流程/卖点网格/数据卡/环形点阵叠数/折线图/对比条/片尾CTA/SceneTrack 重叠转场），多文件长片不传 kit 也会自动注入；TSX 里 `import { Backdrop, HeroLockup, ShowcaseColumns, StepFlow, StatBoard, SceneTrack, sceneTrackDuration } from './motion-kit'` 即可；显式 kit=False 才关闭；自己传同名 motion-kit.tsx 或 motion-kit/index.tsx 可覆盖。"
     "assets 可把当前会话的上传图片/视频/音频放进工程：传对象（如 {\"cover.jpg\":\"上传文件名或artifact_id\"}）"
     "或数组 [{name, source}]；文件会复制到 public/assets/ 下，TSX 里用 staticFile(\"assets/cover.jpg\") 引用，"
     "返回的 asset_map 会列出映射。"
@@ -440,10 +491,10 @@ def _prepare_template_assets(
     "width/height/fps 不填则用合成自己的设置。props 会作为 inputProps 传给合成。"
     "想看画面就 still=True 出 PNG，几秒就好，不用渲整片；"
     "**still 时要传 frame**：视频第 0 帧通常还在入场前（透明度 0、元素没到位），"
-    "渲出来是空画面。要看成品就把 frame 设成时长的一半（20 秒 600 帧就传 300）。"
-    "**成片绝不能无声**：如果 TSX 没有写 `<Audio>` 或旁白，渲染后系统会按题材自动合成原创配乐（像素→8-bit 芯片音乐、"
-    "科技→合成器、儿童→铃音、知识讲解→轻音乐）；需要人声讲解时请先用 media.synthesize_voice 生成旁白，"
-    "并在 TSX 里用 `<Audio>` 混入。"
+    "渲出来是空画面。要看成品就把 frame 设成场景时长的中段（如 8 秒场景 30fps 传 120）。"
+    "**成片绝不能无声**：如果 TSX 没有写 `<Audio>` 或旁白，渲染后系统会按风格词、题材文本与视觉特征即时合成原创配乐，"
+    "不会套固定曲种表；需要人声讲解时先用 media.synthesize_voice 分段合成，再在渲染后用 media.dub_video 按每段起点混入"
+    "（默认垫极轻原创氛围，比人声低约 14 LU；要纯人声传 music=\"none\"），比在复杂 TSX 里依赖 `<Audio>` 更稳。"
     "渲染要几十秒到几分钟，属正常。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
@@ -462,6 +513,9 @@ def render_video(
     frame: int = 0,
     timeout_sec: int = 300,
     assets: Any = None,
+    project: str = "",
+    files_mode: str = "merge",
+    kit: Any = None,
 ) -> dict[str, Any]:
     from ...services.media_render import (
         RenderError,
@@ -496,15 +550,115 @@ def render_video(
     except ValueError as exc:
         return {"ok": False, "code": "invalid_params", "error": str(exc), "_summary": f"渲染参数不合法：{exc}"}
 
+    project_info: dict[str, Any] = {}
+    preflight_warnings: list[str] = []
     try:
+        from ...services.video_project import (
+            apply_builtin_kit,
+            list_project_names,
+            load_project,
+            load_project_assets,
+            merge_project_files,
+            normalize_project_name,
+            preflight_files,
+            save_project,
+        )
+
         parsed_files = _parse_files(files)
-        if not parsed_files:
+        project_raw = str(project or "").strip()
+        mode = str(files_mode or "merge").strip().lower() or "merge"
+        if mode not in {"merge", "replace"}:
             return {
                 "ok": False,
-                "code": "no_files",
-                "error": "没给源码。files 至少要含一个 Root.tsx。",
-                "_summary": "没有可渲染的源码",
+                "code": "invalid_params",
+                "error": "files_mode 只能是 merge（按 path 合并更新，默认）或 replace（整包替换）。",
+                "_summary": "files_mode 不合法",
             }
+        kit_explicit = kit is not None and str(kit).strip() != ""
+        kit_on = _truthy_flag(kit) if kit_explicit else False
+        project_name = ""
+        if project_raw:
+            project_name = normalize_project_name(project_raw)
+            if not project_name:
+                return {
+                    "ok": False,
+                    "code": "invalid_params",
+                    "error": "project 名不合法：只能用中英文、数字、下划线、短横线，最长 40 个字符。",
+                    "_summary": "视频项目名不合法",
+                }
+            saved = load_project(ctx, project_name)
+            if not parsed_files:
+                if saved is None:
+                    available = list_project_names(ctx)
+                    hint = f"本会话已有项目：{'、'.join(available)}" if available else "本会话还没有保存过视频项目"
+                    return {
+                        "ok": False,
+                        "code": "project_not_found",
+                        "error": f"找不到视频项目「{project_name}」的源码；{hint}。首次创建项目要同时传 files。",
+                        "_summary": f"找不到视频项目「{project_name}」",
+                    }
+                merged_files = saved
+                project_source = "loaded"
+            else:
+                merged_files = merge_project_files(saved, parsed_files, mode)
+                project_source = "updated" if saved is not None else "created"
+            if not kit_explicit:
+                kit_on = _auto_kit_wanted(merged_files)
+            kit_auto = (not kit_explicit) and kit_on
+            kit_path = ""
+            if kit_on:
+                try:
+                    merged_files, kit_path = apply_builtin_kit(merged_files, True)
+                except (FileNotFoundError, OSError) as exc:
+                    return {
+                        "ok": False,
+                        "code": "kit_failed",
+                        "error": f"内置 motion-kit 注入失败：{exc}",
+                        "_summary": "内置组件库注入失败",
+                    }
+            try:
+                project_name = save_project(ctx, project_name, merged_files)
+            except (ValueError, OSError) as exc:
+                return {
+                    "ok": False,
+                    "code": "project_save_failed",
+                    "error": f"保存视频项目失败：{exc}",
+                    "_summary": "视频项目保存失败",
+                }
+            parsed_files = merged_files
+            project_info = {
+                "project": project_name,
+                "project_source": project_source,
+                "project_files": [str(item.get("path") or "") for item in merged_files],
+            }
+            if kit_path:
+                project_info["kit_injected"] = kit_path
+            if kit_auto:
+                project_info["kit_auto"] = True
+        else:
+            if not parsed_files:
+                return {
+                    "ok": False,
+                    "code": "no_files",
+                    "error": "没给源码。files 至少要含一个 Root.tsx；多阶段迭代可传 project=\"片名\" 保存项目后复用。",
+                    "_summary": "没有可渲染的源码",
+                }
+            if not kit_explicit:
+                kit_on = _auto_kit_wanted(parsed_files)
+            if kit_on:
+                try:
+                    parsed_files, kit_path = apply_builtin_kit(parsed_files, True)
+                except (FileNotFoundError, OSError) as exc:
+                    return {
+                        "ok": False,
+                        "code": "kit_failed",
+                        "error": f"内置 motion-kit 注入失败：{exc}",
+                        "_summary": "内置组件库注入失败",
+                    }
+                if kit_path:
+                    project_info["kit_injected"] = kit_path
+                if not kit_explicit:
+                    project_info["kit_auto"] = True
 
         if isinstance(props, str):
             try:
@@ -516,7 +670,39 @@ def render_video(
         try:
             render_assets, asset_map = _resolve_explicit_assets(ctx, assets)
         except ValueError as exc:
-            return {"ok": False, "code": "asset_not_found", "error": str(exc), "_summary": "素材解析失败"}
+            return {
+                "ok": False,
+                "code": "asset_not_found",
+                "error": str(exc),
+                "_summary": "素材解析失败",
+                **project_info,
+            }
+        if project_info.get("project"):
+            if render_assets:
+                # 项目带素材时把解析后的映射一起存档，后续只传 project 也能重渲静帧/整片
+                try:
+                    save_project(ctx, project_info["project"], parsed_files, assets=render_assets)
+                except (ValueError, OSError):
+                    pass
+            elif not render_assets:
+                saved_assets = load_project_assets(ctx, project_info["project"])
+                if saved_assets:
+                    render_assets = saved_assets
+                    asset_map = {Path(item["path"]).name: Path(item["path"]).name for item in saved_assets}
+
+        preflight = preflight_files(parsed_files, render_assets)
+        preflight_warnings = list(preflight.get("warnings") or [])
+        if preflight.get("errors"):
+            errors = list(preflight["errors"])
+            return {
+                "ok": False,
+                "code": "preflight_failed",
+                "error": "渲染前检查未通过：" + "；".join(errors[:5]),
+                "errors": errors,
+                "warnings": preflight_warnings,
+                "_summary": f"源码预检未通过（{len(errors)} 项）：{errors[0][:100]}",
+                **project_info,
+            }
 
         suffix = ".png" if still else (".webm" if codec == "vp8" else ".mp4")
         default_name = f"渲染成片{suffix}"
@@ -547,6 +733,8 @@ def render_video(
                 "code": "render_failed",
                 "error": str(exc),
                 "_summary": f"渲染没成功：{str(exc)[:120]}",
+                **project_info,
+                **({"warnings": preflight_warnings} if preflight_warnings else {}),
             }
         except Exception as exc:  # noqa: BLE001 - 渲染链路异常统一收敛成工具错误
             _cleanup_failed_output(target)
@@ -555,6 +743,8 @@ def render_video(
                 "code": "render_failed",
                 "error": f"{type(exc).__name__}: {exc}",
                 "_summary": f"渲染没成功：{str(exc)[:120]}",
+                **project_info,
+                **({"warnings": preflight_warnings} if preflight_warnings else {}),
             }
     except RenderError as exc:
         return {
@@ -562,6 +752,7 @@ def render_video(
             "code": "render_failed",
             "error": str(exc),
             "_summary": f"渲染没成功：{str(exc)[:120]}",
+            **project_info,
         }
 
     # R92：成片绝不能无声。渲染器不写音轨 -> 按题材/风格自动合成原创配乐并封装；
@@ -577,8 +768,9 @@ def render_video(
             audio_info = ensure_video_audio(
                 result.output_path,
                 duration_sec=result.duration_sec,
-                style_hint=f"{output_name} {props.get('style', '') if isinstance(props, dict) else ''}",
+                style_hint=(f"{output_name} " + " ".join(str(props.get(k) or "") for k in ("style", "style_id", "visual_style", "mood", "tone", "edit_style", "music") if isinstance(props, dict))),
                 text_hint=hint_blob,
+                style_tokens=(props.get("style_tokens") if isinstance(props, dict) else None),
             )
         except Exception as exc:  # noqa: BLE001 - 配乐失败不推翻已渲染成功的画面
             audio_info = {"has_audio": False, "added": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -620,6 +812,10 @@ def render_video(
             summary += "；已保留成片原声/配乐"
         elif audio_info.get("error"):
             summary += f"；注意：自动配乐失败（{str(audio_info['error'])[:60]}）"
+    if project_info.get("project"):
+        summary += f"；视频项目「{project_info['project']}」已保存（共 {len(project_info.get('project_files') or [])} 个文件，后续只传 project 即可复用/增量改）"
+    if preflight_warnings:
+        summary += f"；预检提醒：{preflight_warnings[0][:80]}"
     return {
         "ok": True,
         "artifact_id": artifact.id,
@@ -638,61 +834,55 @@ def render_video(
         # 零成本复用，模型渲完就知道全貌，不必回头再问。
         "available": result.available,
         **({"asset_map": asset_map} if asset_map else {}),
+        **project_info,
+        **({"warnings": preflight_warnings} if preflight_warnings else {}),
         "_summary": summary,
     }
 
 
 @tool(
     "media.create_video",
-    "用内置图文/实拍剪辑引擎快速合成 mp4，适合写实宣传片、图文故事、数据汇报、竖屏短视频等以真实素材和字幕版式为主的片子；"
-    "**它不是唯一入口**：动画、儿童插画、像素风、手绘、UI 动效、科学原理等原创动画请用 media.render_video 手写 TSX，才能按题材做出真正不同的视觉风格，不要把所有视频都塞进本工具。"
-    "先按内容选 template：promo（商业宣传片/产品发布）、story（图文故事/活动回顾）、"
-    "data（数据汇报/信息解读）、social（9:16 竖屏短视频）、tutorial（教程讲解/培训演示）。"
+    "用内置图文/实拍剪辑引擎合成 mp4，适合已有真实图片/视频素材、字幕版式和图表混剪的片子；"
+    "**不是宣传片/讲解片的默认入口**：原创动态图形、品牌宣传片、知识讲解、像素风、手绘、UI 动效、科学原理等，"
+    "请用 media.render_video（可传 kit=True 注入共享动效组件 + project 项目句柄迭代）手写多文件 TSX，从零设计；"
+    "没有真实素材依赖时不要用本工具，更不要为了凑素材去搜图做图片轮播。"
+    "template 可写任意片型描述，也可用 + 组合多个描述；预设只是可选结构起点，未知片型会即时生成结构并完整渲染。"
     "spec 传 JSON 对象（或 JSON 字符串）："
     "{title, subtitle, brand, style, theme, aspect, transition, scenes:[...]}；"
-    "**style 视觉风格必填方向**（不写会触发追问）：cinematic 电影感 / realistic 写实实拍 / documentary 纪实 / "
-    "pixel 像素复古 / ancient 古风国韵 / comic 漫画波普 / anime 日系动画 / watercolor 水彩手绘 / vintage 复古胶片 / "
-    "cyberpunk 赛博朋克 / minimal 极简现代 / motion 动态图形 / children 儿童绘本动画 / "
-    "**editorial 学术杂志（知识讲解/科普/原理课首选：米白纸张+墨色衬线大字+朱砂强调+解析曲线，文字零位移零抖动，不再是模板卡片）；editorial_dark 深色科技杂志（产品演示/项目宣传/科技发布首选：深色底+暖白衬线大字+橙红强调+编辑式细分隔线，无剪映卡片模板感）**；"
-    "也可写中文如「电影感」「像素」「古风」「漫画」「赛博朋克」「学术杂志」「知识讲解」。tutorial 片型未指定 style 时默认走 editorial。"
-    "**edit_style 剪辑风格**（可选，建议按内容选）：cinematic_verite 人文纪实 / beat_pulse 节拍卡点 / travel_flash 旅拍闪白与画框分屏 / "
-    "street_grade 街头漫游调色 / creative_portal 创意蒙版转场 / tutorial_voice 教程口播；不写时按片型保守推断。"
+    "**style 视觉风格必填方向**（不写会触发追问）：可写任意风格词、多个词的组合（如 A+B）或未知新词，"
+    "引擎会把描述拆成连续特征 token 并即时生成配色、字体与版式，不要求命中预置列表；示例锚点见 style_catalog。"
+    "**edit_style 剪辑风格**（可选）：可写任意剪辑动作/节奏描述或组合（如节拍卡点、快切、舒缓、遮罩转场、人声引导、未知词），"
+    "会与视觉 DNA 和片型节奏融合成连续剪辑基因；不写时自动匹配。"
     "scenes 每项一个镜头，支持 type：cover（封面，title/subtitle/asset）、point（要点，title/bullets）、"
     "stat（大数字，stat/title/label）、chart（数据条/环形图，title/items:[{label,value}]/chart_type）、"
     "image（全屏图片+图注，asset/title/caption）、video（全屏视频，asset/title）、"
     "chapter（章节过渡，number/title/subtitle）、statement（大号结论/金句，title/subtitle/bullets）、"
-    "plot（解析曲线页：plot:{kind:'step_response',series:[{zeta:0.2},{zeta:0.5},{zeta:1.0},{zeta:1.5}],x_max:20,x_label,y_label} 或 series:[{label,points:[[x,y],...]}]，title/subtitle/bullets；二阶系统阶跃响应等函数曲线必须用 plot 现场解析绘制，不要用图片截图）、"
+    "plot（函数曲线页：plot:{kind:'step_response',series:[{zeta:0.2},{zeta:0.5}],x_max:20,x_label,y_label} 或 series:[{label,points:[[x,y],...]}]）、"
     "compare（左右对比，title/left:{title,items}/right:{title,items}）、"
     "timeline（时间线/步骤，title/items:[{time,title,desc}]）、quote（引用，quote/author）、"
-    "montage（快剪蒙太奇：title/clips:[{asset,title,caption,transition}]，最多 6 段，可配图/视频或纯文字卡）、"
-    "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle；**不要默认加**，写了就要写这支片子自己的落版文案，不写「完 / 谢谢观看」）。"
-    "每个镜头可加 camera 运镜（push-in 推近/pull-out 拉远/pan-left 左摇/pan-right 右摇/tilt-up 上摇/tilt-down 下摇/static 固定；pulse 卡点缩放只用于快剪；R89 起所有带文字场景已禁用外层手持/环绕运镜，文字只做淡入不再逐帧抖动）、"
-    "shot 景别（wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro）和 transition 转场（fade/zoom/slide-*/whip-*/wipe-*/iris/cut/"
-    "flip 翻转/spin 旋转/zoom-blur 模糊穿越/glitch 故障/blinds 百叶窗/flash 闪白/diagonal 对角擦除/push-left|right|up|down 整屏推挤）。"
-    "**导演统筹（很重要）**：技巧服务内容而不是炫技；默认以硬切/淡入/轻推/轻滑为主，复杂转场全片只留 1 个记忆点（表现型风格最多 2 个）且不相邻，文字/图表/信息页保持固定镜头，强运镜全片 1–2 次；过量技巧会被导演校验自动收敛并在返回的 director_note 说明。"
-    "**节奏快慢并进**：按内容分配镜头时长而不是平均切或全程快切；封面/图片≥2s、双屏/要点≥2.4s、片尾≥1.6s、快剪每段≥1.2s；总时长不够时减少镜头，别把每镜压到 1 秒多；过短镜头会被节奏校验自动托底并在 pacing_note 说明。"
+    "montage（快剪蒙太奇：title/clips:[{asset,title,caption,transition}]，最多 6 段，可配图/视频或文字卡）、"
+    "split（双屏分镜：title/left:{asset,title,caption}/right:{asset,title,caption}/divider）、outro（片尾，title/subtitle；**不要默认加**，写了就写自己的落版文案，不写「完 / 谢谢观看」）。"
+    "每个镜头可加 camera 运镜（push-in/pull-out/pan-left/pan-right/tilt-up/tilt-down/static；pulse 卡点缩放只用于快剪；文字场景禁用外层手持/环绕抖动）、"
+    "shot 景别（wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro）"
+    "和 transition 转场（fade/zoom/slide-*/whip-*/wipe-*/iris/cut/flip/spin/zoom-blur/glitch/blinds/flash/diagonal/push-*）。"
+    "**导演统筹**：技巧服务内容，默认硬切/淡入/轻推/轻滑为主，复杂转场按风格能量与片长限额且不相邻，信息页保持固定镜头，强运镜限量；过量会被自动收敛并在 director_note 说明。"
+    "**节奏快慢并进**：按内容分配镜头时长，封面/图片≥2s、双屏/要点≥2.4s、片尾≥1.6s、快剪每段≥1.2s；过短镜头自动托底并在 pacing_note 说明。"
     "声音也是叙事的一部分：**成片绝对不能静音**。用户没指定旁白/配乐时，优先用 media.synthesize_voice 生成旁白或直接用模板配乐；"
-"如果分镜没给 audio、TSX 也没写 `<Audio>`，渲染后系统会按风格自动合成原创配乐兜底（像素→8-bit 芯片音乐、科技→合成器、儿童→铃音、讲解→轻音乐），"
-"并在返回的 audio 字段说明；模板配乐自带 0.6s 淡入/1s 淡出。"
-    "**音乐卡点**：音乐驱动的快剪写 spec.beat_sync=true 并在 spec.audio/assets 给音频（可显式给 spec.bpm）；引擎会识别约 BPM 并把快剪每段对齐整数拍且≥1.2s，结果写入 beat_sync/beat_sync_note；识别不稳就保持原时长，不强行乱切。"
-    "theme 可选 16 套：商务蓝/极简/深色/党政红/学术/极光/海盐/松林/暮霞/莓紫/暖砂/暗夜/赤金/国风/像素/霓虹；"
-    "aspect 可选 16:9 / 9:16 / 1:1，不填跟模板默认。"
-    "**默认确认**：template、style、aspect 任一未明确给出时会返回 `needs_confirmation`（不渲染、不扣时长），"
-    "此时必须先把 question/options 简明转问用户，用户确认后再调本工具（用户明确说“按你建议/默认来”时传 allow_defaults=true）；"
-    "若用户前面已经明确说了片型/风格/画幅，直接把这些值补进 template/spec 重试，不要重复问。不得未经用户同意静默默认。"
-    "asset 直接写当前会话上传的图片/视频文件名（或 artifact_id），或通过 assets 参数把别名映射到会话素材："
-    "assets={\"封面图\":\"上传文件名\"}；模板会把素材复制进渲染工程并用静态图/实拍视频呈现。"
-    "**会话里没有素材时不要做纯文字片**：先问用户有没有素材；用户没有或说「你找」时，用 web.search 找可直链的公开图片，"
-    "再用 media.fetch_asset 下载成会话素材，把返回的 name 写进 assets / 分镜 asset。"
-    "**分镜里一个画面素材都没有、而片型是宣传片 / 故事片 / 竖屏短视频（或风格是写实 / 纪实 / 电影感）时，本工具会直接拒绝渲染**"
-    "（返回 no_media），因为那必然是一支纯文字片——这时回去找素材，不要改成纯文字分镜硬凑。"
-    "**同名成片不会重复渲染**：会话里已经有同名 mp4 时直接复用并返回 reused=true；确实要重做一版才传 overwrite=true。"
-    "**不要自动加片尾**：分镜里没写 outro 就不会多出片尾卡，收尾方式由内容决定。"
-    "可传 audio 或 assets 里的音频名作为背景音乐（可选，音量已压低）。"
-    "先传 still=true + frame 指定帧号可秒出 PNG 预览，确认画面后再整片渲染；"
-    "still 单帧超时上限 120 秒（默认 90 秒）。"
-    "**同一轮连续 2 次渲染失败后本工具会熔断**：再调直接返回 render_circuit_open，"
-    "这时不要再试，把失败原因如实告诉用户并问下一步怎么处理。",
+    "如果分镜没给 audio、TSX 也没写 `<Audio>`，渲染后会按风格 token、片型节奏与题材文本融合连续配乐基因并即时合成原创配乐兜底，"
+    "未知词由稳定哈希投射，返回的 audio 字段会说明。"
+    "**音乐卡点**：写 spec.beat_sync=true 并在 spec.audio/assets 给音频（可给 spec.bpm）；引擎识别约 BPM 后把快剪每段对齐整数拍且≥1.2s，识别不稳保持原时长。"
+    "theme 可传任意主题名或颜色描述；aspect 可选 16:9 / 9:16 / 1:1，不填跟片型默认。"
+    "**默认确认**：template、style、aspect 任一未明确给出时返回 `needs_confirmation`（不渲染、不扣时长），"
+    "必须先把 question/options 转问用户，确认后再调本工具（用户明确说“按你建议/默认来”时传 allow_defaults=true）；"
+    "用户已明确说了片型/风格/画幅就直接补进 template/spec 重试，不要重复问，不得未经同意静默默认。"
+    "asset 直接写当前会话上传的图片/视频文件名（或 artifact_id），或通过 assets 参数映射别名到会话素材；"
+    "会话里没有素材时先问用户有没有素材；用户说「你找」时用 web.search 找可直链公开图片，再用 media.fetch_asset 下载成会话素材。"
+    "若分镜一个画面素材都没有且动态特征判断偏画面驱动，本工具会拒绝渲染（no_media）；"
+    "这时回去找素材，或若用户明确要纯文字/图表片就传 spec.text_only=true 或改用排版密度高的风格。"
+    "**同名成片不会重复渲染**：会话里已有同名 mp4 时直接复用并返回 reused=true；要重做传 overwrite=true。"
+    "**不要自动加片尾**：没写 outro 就不会多出片尾卡。可传 audio 或 assets 里的音频名作为背景音乐。"
+    "先传 still=true + frame 可秒出 PNG 预览；still 单帧超时上限 120 秒（默认 90 秒）。"
+    "**同一轮连续 2 次渲染失败后本工具会熔断**：再调直接返回 render_circuit_open，这时不要再试，如实告知失败原因并问下一步。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
 )
@@ -796,23 +986,19 @@ def create_video(
     # Root.tsx 必须用改写后的 spec 重新生成。之前这里的 files 还是改写前渲染的，
     # 分镜里仍写着别名，Remotion 去请求 assets/ht1 → 404（2026-12-18 实测带素材必失败）。
     project["files"] = render_template_files(normalized)
-    # 成片里一个画面素材都没有，却要做「需要真实画面」的片子：直接拒绝。
-    #
-    # 2026-12-18 用户原话：「河南美食宣传片完全压根就没法看，纯文字且各个部分安排的
-    # 不合理」。提示词早就写了「没有素材不要做纯文字片」，但那只是软约束——模型在
-    # 拿不到素材时会退而求其次做纯文字片，然后回复「做好了」。这里补成硬约束：
-    # 宣传片 / 故事片 / 竖屏短视频这类片型没有画面素材就不渲染，让模型回去问用户
-    # 或去联网找素材。数据汇报、教程讲解这类本来就靠文字和图表的片型不受影响。
+    # 成片里一个画面素材都没有，却被连续特征判定为依赖真实画面：直接拒绝并让模型回去问用户。
+    # 规则不按「宣传片 / 竖屏」等固定片型名判断：排版密度、节奏、画幅共同决定是否依赖素材；
+    # 用户明确说要纯文字/图表片时在 spec 里传 text_only=true 放行。
     if not render_assets and _expects_footage(template, normalized):
         return {
             "ok": False,
             "code": "no_media",
             "error": (
-                "这支片子的分镜里没有任何图片 / 视频素材，渲染出来会是纯文字片。"
-                "宣传片、故事片、竖屏短视频这类片子必须有真实画面：先问用户有没有素材；"
-                "用户没有或说「你找」时，用 web.search 找可直链的公开图片，再用 "
-                "media.fetch_asset 下载成会话素材，把返回的 name 写进 assets / 分镜 asset。"
-                "如果用户明确说了「纯文字 / 图表片就行」，把 template 换成 data 或 tutorial 再调本工具。"
+                "这支片子的分镜里没有任何图片 / 视频素材。"
+                "如果用户要做原创宣传片、动态图形或讲解片，不要改做纯文字片，也不要去找图做轮播，"
+                "改用 media.render_video（kit=True + project 项目句柄）从零设计多文件动态图形 TSX；"
+                "如果用户明确要实拍/图文混剪，先问用户有没有素材，用户说「你找」时再用 web.search 找可直链公开图片并用 media.fetch_asset 下载成会话素材；"
+                "如果用户明确说了「纯文字 / 图表片就行」，在 spec 里传 text_only=true。"
             ),
             "_summary": "成片没有画面素材，拒绝渲染成纯文字片",
         }
@@ -833,9 +1019,9 @@ def create_video(
     suffix = ".png" if still else ".mp4"
     template_label = ""
     try:
-        from ...services.video_templates import VIDEO_TEMPLATES
+        from ...services.video_templates import _template_meta
 
-        template_label = VIDEO_TEMPLATES[normalized["template"]]["name"]
+        template_label = str(_template_meta(str(normalized.get("template") or "")).get("name") or normalized["template"])
     except Exception:
         template_label = normalized["template"]
     name = _safe_name(output_name, f"{normalized['title'][:24] or '成片'}{suffix}")
@@ -921,12 +1107,18 @@ def create_video(
             from ...services.video_audio import ensure_video_audio
 
             style_label_pre = str(normalized.get("style_name") or normalized.get("style") or "")
+            style_mix_pre = " ".join(
+                [str(normalized.get("style_id") or ""), str((normalized.get("editing") or {}).get("name") or "")]
+                + [str(item) for item in (normalized.get("style_modifiers") or [])]
+            )
             scene_titles = " ".join(str(s.get("title") or "") for s in normalized.get("scenes", [])[:6])
             audio_info = ensure_video_audio(
                 result.output_path,
                 duration_sec=result.duration_sec,
-                style_hint=f"{normalized.get('style', '')} {style_label_pre} {normalized['template']} {normalized['title']} {output_name}",
+                style_hint=f"{style_mix_pre} {normalized.get('style', '')} {style_label_pre} {normalized['template']} {normalized['title']} {output_name}",
                 text_hint=f"{normalized['title']} {scene_titles}",
+                bpm=normalized.get("bpm"),
+                style_tokens=normalized.get("style_tokens"),
             )
         except Exception as exc:  # noqa: BLE001 - 配乐失败不推翻已渲染成功的画面
             audio_info = {"has_audio": False, "added": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -1159,21 +1351,35 @@ def _describe(compositions: list[dict[str, Any]]) -> str:
     "只打包不渲染，列出一个 Remotion 项目里注册了哪些合成（id、尺寸、帧率、时长）。"
     "**多数情况不用调**：media.render_video 的返回值里已经带 available（全部合成的四元组），"
     "id 写错时错误信息也会列出可用 id。只有在「还没渲染、只想先看看源码里注册了几个合成」"
-    "时才调它——它同样要把整份 files 传一遍，能省则省。"
+    "时才调它——可以只传 project=\"片名\" 读已保存项目，不必重发整份 files。"
     "合成是直接写在 <Composition> 标签里的就从源码读，秒回；"
     "只有读不出来才真的打包，几十分钟起步的那种慢只在那一支上出现。",
     risk="low",
 )
-def list_project_compositions(ctx: ToolContext, files: Any = None) -> dict[str, Any]:
+def list_project_compositions(ctx: ToolContext, files: Any = None, project: str = "") -> dict[str, Any]:
     from ...services.media_render import RenderError, list_compositions
+    from ...services.video_project import list_project_names, load_project, normalize_project_name
 
     try:
         parsed_files = _parse_files(files)
+        project_name = normalize_project_name(project)
+        if project_name:
+            saved = load_project(ctx, project_name)
+            if saved is None:
+                available = list_project_names(ctx)
+                hint = f"本会话已有项目：{'、'.join(available)}" if available else "本会话还没有保存过视频项目"
+                return {
+                    "ok": False,
+                    "code": "project_not_found",
+                    "error": f"找不到视频项目「{project_name}」；{hint}。",
+                    "_summary": f"找不到视频项目「{project_name}」",
+                }
+            parsed_files = saved
         if not parsed_files:
             return {
                 "ok": False,
                 "code": "no_files",
-                "error": "没给源码。files 至少要含一个 Root.tsx。",
+                "error": "没给源码。files 至少要含一个 Root.tsx，或传 project=\"片名\" 读取已保存项目。",
                 "_summary": "没有可检查的源码",
             }
 

@@ -249,9 +249,10 @@ def test_render_video_tool_reports_missing_root(monkeypatch: Any, tmp_path: Path
         files=[{"path": "Card.tsx", "content": "x"}],
     )
     assert result["ok"] is False
-    assert result["code"] == "render_failed"
+    assert result["code"] == "preflight_failed"
     assert "Root.tsx" in result["error"]
     assert "Root.tsx" in result["_summary"]
+    assert any("Root.tsx" in item for item in result["errors"])
 
 
 # ---------- 慢的（要显式开） ----------

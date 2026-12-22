@@ -90,10 +90,12 @@ class Settings(BaseSettings):
     model_max_tokens: int = 0
     # 采样温度与单次运行的 token 预算（此前硬编码在 real_engine/model_router 里）
     model_temperature: float = 0.3
-    # 整轮预算：**只用来防跑飞**，不参与「该想多久」。设成 100 万是因为
-    # deepseek-flash 的上下文就是 1M —— 它永远先于上下文溢出触发，正常任务碰不到；
-    # 真触发了说明这轮在空转，停下来比继续烧钱合理。
-    model_token_budget: int = 1_000_000
+    # 整轮预算：**只用来防跑飞**，不参与「该想多久」。
+    # 注意口径是「整轮所有模型调用的 input+output 累计」：每一步都会重发上下文，
+    # 长任务（如视频工程：读技能→查资料→逐句配音→写 20+ 文件→渲整片→混音）
+    # 十几二十步就能累计到 100 万以上。R120 实测 17 步累计 107.7 万，导致视频
+    # 刚渲完、配音还没混就被截断；因此把默认上限提到 300 万，只有明显空转才会触发。
+    model_token_budget: int = 3_000_000
     # ---- 对话上下文（agents/context_window.py）----
     # 每轮最多回溯多少轮历史、最多占多少字符；超出的折叠成摘要（context.compacted）。
     # 0 表示不限制（不建议：长会话会把预算烧光）。

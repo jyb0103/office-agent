@@ -360,17 +360,24 @@ _SENSITIVE_KEYS = (
 )
 
 
-def sanitize(value: Any) -> Any:
-    """按字段名递归脱敏；邮箱允许展示（契约要求），但日志里用 mask_email。"""
+def sanitize(value: Any, *, max_str_len: int | None = 2000) -> Any:
+    """按字段名递归脱敏；邮箱允许展示（契约要求），但日志里用 mask_email。
+
+    max_str_len 默认 2000 用于事件/日志展示；模型读取的工具正文传 None，
+    只在字段名命中敏感词时脱敏、不截断长文本（技能/网页/源码正文由各自工具
+    按 max_chars 控制预算）。
+    """
     if isinstance(value, dict):
         return {
-            key: "***" if any(s in str(key).lower() for s in _SENSITIVE_KEYS) else sanitize(val)
+            key: "***" if any(s in str(key).lower() for s in _SENSITIVE_KEYS) else sanitize(val, max_str_len=max_str_len)
             for key, val in value.items()
         }
     if isinstance(value, list):
-        return [sanitize(item) for item in value]
+        return [sanitize(item, max_str_len=max_str_len) for item in value]
     if isinstance(value, str):
-        return value if len(value) <= 2000 else value[:2000] + "…(截断)"
+        if max_str_len is None or len(value) <= max_str_len:
+            return value
+        return value[:max_str_len] + "…(截断)"
     return value
 
 

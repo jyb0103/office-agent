@@ -41,7 +41,10 @@ def test_video_templates_catalog_and_aliases() -> None:
     assert normalize_template("宣传片") == "promo"
     assert normalize_template("竖屏") == "social"
     assert normalize_template("教程") == "tutorial"
-    assert normalize_template("不存在") == ""
+    # 未知片型不再判空，而是稳定生成动态 id；预设组合也能混合。
+    unknown = normalize_template("不存在")
+    assert unknown.startswith("gen:") and unknown == normalize_template("不存在")
+    assert normalize_template("宣传+竖屏") == "mix:promo+social"
 
 
 def test_video_spec_normalizes_scenes_and_palette() -> None:
@@ -78,8 +81,8 @@ def test_video_spec_normalizes_scenes_and_palette() -> None:
 
 
 def test_video_spec_limits_and_errors() -> None:
-    with pytest.raises(VideoTemplateError):
-        normalize_spec("unknown", {"title": "x"})
+    dynamic = normalize_spec("unknown", {"title": "x"})
+    assert dynamic["template"].startswith("gen:") and dynamic["scenes"]
     with pytest.raises(VideoTemplateError):
         normalize_spec("promo", "{not json")
     with pytest.raises(VideoTemplateError):

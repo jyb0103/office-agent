@@ -79,6 +79,8 @@ class ToolContext:
     skill_open_chars: int = 0
     """本轮已展开的技能正文总字数。`skill.open` 用它卡单轮预算：
     技能正文会随每一轮对话重发，开得越多，后续每一步都越贵。"""
+    skill_open_progress: dict[str, int] = field(default_factory=dict)
+    """每份技能本轮已返回到第几个字符（长技能截断后再次 open 从断点续传）。"""
     pack_candidates: list[str] = field(default_factory=list)
     """本轮 `knowledge.pack(query=...)` 给出的候选包 id。"""
     opened_packs: list[str] = field(default_factory=list)

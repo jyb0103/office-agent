@@ -139,7 +139,7 @@ THINKING_CHUNK_CHARS = 12
 # 一次性刷完会显得比人还快、反而不可信（第十二轮反馈）。
 THINKING_CHUNK_DELAY_SECONDS = 0.035
 # 整轮预算：只防失控，不参与「思考得够不够」。
-TOKEN_BUDGET_PER_RUN = 1_000_000
+TOKEN_BUDGET_PER_RUN = 3_000_000
 
 # 「思考」在这个产品里的定位：不是每轮开工的仪式，而是**决策那一刻的一句话**。
 # 所以先要判断这句话里到底有没有决策：问句、给方向、说没把握、要用户点头才算。
@@ -313,7 +313,7 @@ TOOL_VERB = {
     "doc.analyze_material": "过一遍素材结构",
     "doc.generate_report": "生成文件",
     "doc.format_thesis": "排版论文",
-    "media.create_video": "模板成片",
+    "media.create_video": "素材成片",
     "media.render_video": "合成视频",
     "sheet.generate": "生成表格",
     "pdf.inspect": "看 PDF",
@@ -391,8 +391,8 @@ _MICRO_FALLBACK = {
     "file.search": "先把手头的素材翻一遍。",
     "skill.open": "先看这类活有没有现成做法。",
     "skill.route": "先看这类活有没有现成做法。",
-    "media.create_video": "先定模板与分镜，再把素材配进去。",
-    "media.render_video": "先把画面素材看一遍。",
+    "media.create_video": "素材足够时再按分镜剪成片。",
+    "media.render_video": "先搭好多场景画面与节奏，再逐场检查静帧。",
     "pdf.inspect": "先看 PDF 里到底写了什么。",
     "image.inspect": "先把图看清楚再决定。",
 }
@@ -3385,8 +3385,13 @@ class RealEngine:
             if not isinstance(handler_result, dict):
                 handler_result = {"value": handler_result, "ok": True}
             raw_result = handler_result
+            # 模型读取的工具结果不能做 2000 字展示截断（sanitize 默认会砍到 2000 字，
+            # 技能正文/网页正文/源码都在这里被腰斩，模型误以为内容不全而反复重开或猜 props）。
+            # 这里只按字段名脱敏、不截断正文；发给前端/日志的事件输出仍走默认 sanitize 截断。
             output = {
-                key: sanitize(value) for key, value in raw_result.items() if not key.startswith("_")
+                key: sanitize(value, max_str_len=None)
+                for key, value in raw_result.items()
+                if not key.startswith("_")
             }
             ok = bool(raw_result.get("ok", True))
             summary = str(raw_result.get("_summary") or f"已执行 {spec.name}")
@@ -3430,7 +3435,7 @@ class RealEngine:
             summary=summary,
             duration_ms=duration_ms,
             input=sanitize(args),
-            output=output,
+            output=sanitize(output),
             artifact_id=artifact_id,
             step=step,
         )
@@ -3481,7 +3486,12 @@ class RealEngine:
 
         self._called_tools.add(spec.name)
         self._record_action(spec.name, ok)
-        observation = self._observation(output, summary, ok)
+        # skill.open / web.fetch 的正文由工具自己按 max_chars 截断；再走通用 4000 字
+        # 序列化截断会把正文拦腰砍成 JSON 字符串预览，模型只看到开头半篇，误以为技能
+        # 被截断而反复重开（R121 s5 实测）。这类工具结果原样交给模型。
+        observation = self._observation(
+            output, summary, ok, verbatim=spec.name in ("skill.open", "web.fetch")
+        )
         if spec.name == "file.read" and ok and raw_result is not None:
             observation = self._material_observation(
                 observation, str(raw_result.get("_material") or "")
@@ -4610,8 +4620,12 @@ class RealEngine:
         return observation
 
     @staticmethod
-    def _observation(output: dict[str, Any], summary: str, ok: bool) -> dict[str, Any]:
+    def _observation(
+        output: dict[str, Any], summary: str, ok: bool, *, verbatim: bool = False
+    ) -> dict[str, Any]:
         observed: dict[str, Any] = {"ok": ok, "summary": summary, **output}
+        if verbatim:
+            return observed
         raw = json.dumps(observed, ensure_ascii=False, default=str)
         if len(raw) <= OBSERVATION_LIMIT_CHARS:
             return observed

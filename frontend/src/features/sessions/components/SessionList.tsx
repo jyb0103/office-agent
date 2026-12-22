@@ -972,12 +972,12 @@ export function SessionList({
           </div>
 
           {selecting ? (
-            <div className="shrink-0 border-t border-line px-2 py-1.5">
+            <div className="shrink-0 border-t border-line px-2 py-1">
               {selected.size > 0 ? (
                 <Button
                   variant="danger"
                   size="sm"
-                  className={`w-full ${confirmBulk ? 'ring-2 ring-danger-line' : ''}`}
+                  className={`!h-7 w-full py-0 text-caption ${confirmBulk ? 'ring-2 ring-danger-line' : ''}`}
                   disabled={bulkBusy}
                   loading={bulkBusy}
                   leading={bulkBusy ? undefined : <IconTrash size={12} />}
@@ -986,15 +986,15 @@ export function SessionList({
                   {confirmBulk ? `确认删除 ${selected.size} 个` : `删除选中（${selected.size}）`}
                 </Button>
               ) : (
-                <div className="flex h-8 items-center justify-center text-caption text-faint">
+                <div className="flex h-7 items-center justify-center text-caption leading-none text-faint">
                   勾选会话后可批量删除
                 </div>
               )}
-              <div className="mt-1 flex items-center justify-between text-caption text-faint">
+              <div className="mt-0.5 flex items-center justify-between text-caption leading-none text-faint">
                 <span>Shift 连选 · Esc 退出</span>
                 <button
                   type="button"
-                  className="rounded-chip px-1 py-0.5 transition-colors hover:bg-surface-hover hover:text-ink"
+                  className="rounded-chip px-1 py-0 leading-none transition-colors hover:bg-surface-hover hover:text-ink"
                   onClick={toggleAllSelection}
                 >
                   {allSelected ? '取消全选' : '全选'}

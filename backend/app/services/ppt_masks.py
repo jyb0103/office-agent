@@ -119,7 +119,11 @@ DESIGN_GENES: dict[str, dict[str, Any]] = {
         "label": "结尾构图",
         "options": ["满幅暗图左文", "左文右图", "上图下文带", "满幅金字幕", "竖幅缎带", "左图右文", "下图上带", "浅色居中卡片", "左图条右文", "对撞色块", "细框居中", "巨号数字海报", "顶文底图带", "三栏收束", "票根落幕"],
     },
-    "mask": {"label": "图片蒙版", "options": list(MASK_PRESETS.keys())},
+    "mask": {
+        "label": "图片蒙版",
+        # 只允许矩形/圆角矩形（含单/双圆角、切角圆角）与椭圆，禁止五角星/三角/多边形。
+        "options": ["rect", "roundRect", "round1Rect", "round2SameRect", "snipRoundRect", "ellipse"],
+    },
     "palette": {"label": "配色来源", "options": ["photo", "hash", "accent", "warm", "cool", "mono", "earth", "vivid"]},
     "surface": {"label": "纸面色", "options": ["paper", "ivory", "mist", "blush", "sage", "sand"]},
     "title_align": {"label": "标题对齐", "options": ["left", "center", "right"]},
@@ -373,14 +377,19 @@ def style_index(dna: dict[str, Any]) -> int:
 
 _FILL_TAGS = ("a:noFill", "a:solidFill", "a:gradFill", "a:blipFill", "a:pattFill", "a:grpFill")
 
+#: 用户硬约束：只允许矩形/圆角矩形（单/双圆角、切角圆角）与椭圆，禁止五角星、三角、多边形等花哨裁剪。
+_SAFE_PICTURE_MASKS = frozenset({"rect", "roundRect", "round1Rect", "round2SameRect", "snipRoundRect", "ellipse"})
+
 
 def normalize_mask(mask: str | None, radius: float = 0.10) -> tuple[str, float]:
-    """返回 (合法预设名, 圆角系数 0..0.5)；未知名称回退 roundRect。"""
+    """返回 (合法预设名, 圆角系数 0..0.5)；只允许矩形/圆角矩形/椭圆，五角星等花哨几何一律回退圆角矩形。"""
     raw = str(mask or "").strip()
     key = _MASK_ALIASES.get(raw.lower(), raw)
     if key not in MASK_PRESETS:
         key = _MASK_ALIASES.get(raw.lower().replace(" ", ""), "roundRect")
     if key not in MASK_PRESETS:
+        key = "roundRect"
+    if key not in _SAFE_PICTURE_MASKS:
         key = "roundRect"
     try:
         r = max(0.0, min(0.5, float(radius)))

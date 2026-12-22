@@ -308,9 +308,9 @@ export function useWorkbench() {
     [notify],
   );
 
-  /** 重新拉一次会话详情：后台任务跑完后把新消息、产物、审批补回界面。 */
+  /** 重新拉一次会话详情：后台任务跑完后把新消息、产物、审批补回界面，不再弹完成提示。 */
   const reloadThread = useCallback(
-    async (threadId: string, note?: string) => {
+    async (threadId: string) => {
       const [detailResult, auditResult] = await Promise.allSettled([
         sessionsApi.getThread(threadId),
         auditApi.getAudit(threadId),
@@ -331,9 +331,8 @@ export function useWorkbench() {
             ? toApprovalItems(auditResult.value.data.approvals ?? [])
             : [],
       });
-      if (note) notify('info', note);
     },
-    [notify],
+    [],
   );
 
   /**
@@ -869,9 +868,7 @@ export function useWorkbench() {
           // 后台任务收尾：撤掉指示条；用户正停在这个会话，就把新消息与产物补拉回来
           removeBackgroundTask(key);
           if (threadIdRef.current === threadId) {
-            void reloadThread(threadId, '后台任务已完成');
-          } else {
-            notify('info', `后台任务已完成：${summarizeTitle(message)}`);
+            void reloadThread(threadId);
           }
         }
       }
