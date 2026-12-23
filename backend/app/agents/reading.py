@@ -1267,6 +1267,22 @@ def deterministic_reading(message: str) -> TurnReading | None:
             basis="整句寒暄",
             source="deterministic",
         )
+    # R86：一句「做个…宣传PPT / 做个…宣传视频」属于已拍板的成品需求，
+    # 系统会自动补全制作 brief；理解层不得再以「给谁看/要什么风格」为由拦下。
+    try:
+        from ..services.prompt_enhancer import detect_requested_format, is_simple_creation
+
+        if is_simple_creation(text) and detect_requested_format(text) in ("pptx", "video"):
+            return TurnReading(
+                stance=STANCE_DIRECT,
+                commitment=COMMIT_AUTHORIZED,
+                goal=text,
+                confidence=0.96,
+                basis="一句话成品需求，系统已自动补全制作 brief",
+                source="deterministic",
+            )
+    except Exception:  # noqa: BLE001 - 识别失败退回正常理解流程
+        pass
     return social_reading(text)
 
 

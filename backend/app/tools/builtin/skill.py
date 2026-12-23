@@ -97,13 +97,14 @@ def skill_route(
 @tool(
     "skill.open",
     "读取某份技能的完整步骤与验收标准；先 route 再 open，不要凭技能名猜内容。"
+    "若返回 truncated=true，再调用一次并把 max_chars 调大（上限 30000），会从断点继续返回剩余正文。"
     "如果这份技能不在本轮候选里、正文也对不上，先别打开；确有理由时用 reason 说明。",
     risk="low",
 )
 def skill_open(
     ctx: ToolContext,
     name: str,
-    max_chars: int = 12000,
+    max_chars: int = 24000,
     reason: str = "",
 ) -> dict[str, Any]:
     doc = get_skill(name)
@@ -123,14 +124,66 @@ def skill_open(
     opened = getattr(ctx, "opened_skills", None)
     opened_list = list(opened or [])
     used_chars = int(getattr(ctx, "skill_open_chars", 0) or 0)
+    progress = getattr(ctx, "skill_open_progress", None)
+    if not isinstance(progress, dict):
+        progress = {}
+        try:
+            setattr(ctx, "skill_open_progress", progress)
+        except Exception:
+            pass
+    prior = int(progress.get(doc.name, 0) or 0)
 
     def _budget(granted: int = 0, consumed: int = 1) -> str:
         left_calls = max(0, _MAX_OPEN_CALLS - len(opened_list) - consumed)
         left_chars = max(0, _MAX_OPEN_CHARS - used_chars - granted)
         return f"本轮还能展开 {left_calls} 份 / {left_chars} 字"
 
-    # 同一份技能本轮打开过：正文已经在上文，重发一遍纯属浪费。
+    # 同一份技能本轮打开过：没读完且这次要得更多时，从断点继续发；已读完才不重发。
     if doc.name in opened_list:
+        total = len(doc.content)
+        if prior < total:
+            remaining = max(0, _MAX_OPEN_CHARS - used_chars)
+            cap = max(500, min(int(max_chars or 24000), 30000))
+            target = min(total, max(prior, cap))
+            grant = min(target - prior, remaining) if remaining > 0 else 0
+            if grant > 0:
+                body = doc.content[prior:prior + grant]
+                new_prior = prior + len(body)
+                progress[doc.name] = new_prior
+                ctx.skill_open_chars = used_chars + len(body)
+                return {
+                    "ok": True,
+                    "name": doc.name,
+                    "title": doc.title,
+                    "already_opened": True,
+                    "continued": True,
+                    "offset": prior,
+                    "content": body,
+                    "truncated": new_prior < total,
+                    "reason": reason.strip(),
+                    "_budget": _budget(len(body), consumed=0),
+                    "_summary": f"继续展开技能 {doc.name}（第 {prior + 1}–{new_prior} 字，共 {total} 字）",
+                }
+            if remaining <= 0:
+                note = f"{doc.name} 正文尚未读完，但本轮技能字数预算已用完；先按已读到的内容动手做"
+            else:
+                suggest = min(total, prior + 8000)
+                note = (
+                    f"{doc.name} 已返回前 {prior}/{total} 字，还有 {total - prior} 字未读；"
+                    f"把 max_chars 调到 {suggest} 再调一次会从断点继续返回"
+                )
+            return {
+                "ok": True,
+                "name": doc.name,
+                "title": doc.title,
+                "already_opened": True,
+                "content": "",
+                "truncated": True,
+                "offset": prior,
+                "reason": reason.strip(),
+                "_budget": _budget(consumed=0),
+                "_summary": note,
+            }
         return {
             "ok": True,
             "name": doc.name,
@@ -138,7 +191,7 @@ def skill_open(
             "already_opened": True,
             "content": "",
             "_budget": _budget(consumed=0),
-            "_summary": f"{doc.name} 本轮已经展开过，按上面读到的内容做",
+            "_summary": f"{doc.name} 本轮已经完整展开过，按上面读到的内容做",
         }
 
     if len(opened_list) >= _MAX_OPEN_CALLS:
@@ -167,11 +220,12 @@ def skill_open(
             "_summary": f"{doc.name} 未展开：技能正文字数预算已用完（{used_chars} 字）",
         }
 
-    limit = max(500, min(int(max_chars or 12000), 20000))
+    limit = max(500, min(int(max_chars or 24000), 30000))
     limit = min(limit, max(remaining, _TAIL_MIN_CHARS))
     body = doc.content[:limit]
     if opened is not None and doc.name not in opened:
         opened.append(doc.name)
+    progress[doc.name] = len(body)
     granted = len(body)
     ctx.skill_open_chars = used_chars + granted
     return {

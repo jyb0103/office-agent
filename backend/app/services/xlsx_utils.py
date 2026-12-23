@@ -212,19 +212,18 @@ def write_table(
     widths: dict[str, float] | None = None,
     sheet_type: str = "",
 ) -> dict[str, Any]:
-    """新建一个工作簿写一张表（表头加粗、冻结首行、可选列格式）。
+    """新建一个工作簿写一张表（默认只有细框线与文字；冻结首行可被结构描述覆盖）。
 
-    `number_formats` / `widths` 不传时**按表头自动推断**：看到「金额」给货币格式，
-    看到「占比」给百分比，看到「备注」给 40 宽。表格里最常见的错不是内容错，
-    是格式错——金额存成文本求和为 0、占比存 12.5 再加 `%` 变成 1250%。
-    推断只在认得出时生效，认不出就不设（宁可常规格式，也别乱套）。
+    `number_formats` / `widths` 只认调用方显式传入；不传时保持常规格式，
+    列宽由 `sheet_render` 按单元格真实内容估算，不再按表头关键词猜业务格式。
 
-    `sheet_type` 选表类型（台账 / 汇总 / 明细 / 对比 / 排班 / 库存…）：决定了要不要
-    冻结首列、要不要筛选。传了就在自动推断之外再套一层，传空只按首行冻结。
+    `sheet_type` 是结构视图描述（如 plain / filter / first_col / grid / free /
+    no_header，或这些开关的中文口语组合）：决定冻结方式、是否筛选、是否保留表头。
+    传空只按默认结构处理（冻结首行、不筛选、保留表头）。
 
-    **样式不在这里拼**：走 `sheet_render.render_table`，跟产品文档、跟
-    `write_grid` 用同一份版式（`sheet_lexicon.SHEET_PRESETS`）。以前这个函数自己
-    设字体边框，另一处又设一套，同一份产品里表格长得不一样。
+    **样式不在这里拼**：走 `sheet_render.render_table`，跟 `write_grid` 用同一份
+    版式（`sheet_lexicon.SHEET_PRESETS`）。默认表头不加粗、不填底色、不强制居中，
+    只有调用方显式要求时才强化。
     """
     result = render_table(
         path,
@@ -287,16 +286,23 @@ def write_csv(
 # --------------------------------------------------------------------------- #
 
 
-def style_header(worksheet: Worksheet, row: int = 1, fill: str = HEADER_FILL) -> None:
-    """把某一行刷成表头（加粗 + 浅灰底 + 居中 + 框线）。
+def style_header(
+    worksheet: Worksheet,
+    row: int = 1,
+    fill: str = HEADER_FILL,
+    *,
+    bold: bool = False,
+    center: bool = False,
+) -> None:
+    """给某一行套表头样式：默认只有细框线 + 正常文字（不加粗、不填底、不强制居中）。
 
-    样式本身来自 `sheet_render.style_sheet`，这里只是「指定哪一行」的便捷写法——
-    老脚本 `style_header(ws)` 还能用，不用为了换个版式改一堆脚本。
+    只有调用方明确传 fill / bold=True / center=True 时才做相应强化；其余沿用
+    `sheet_render.style_sheet` 的统一版式。
     """
     preset = preset_of("default")
-    if fill != HEADER_FILL:
-        # 单独指定底色（少数表要按公司色做表头）：只改这一项，其余仍走版式
-        preset = replace(preset, header_fill=fill)
+    preset = replace(preset, header_bold=bool(bold), header_align="center" if center else preset.header_align)
+    if fill and str(fill).upper() not in ("", "FFFFFF", "FFFFFFFF"):
+        preset = replace(preset, header_fill=str(fill).lstrip("#").upper())
     style_sheet(
         worksheet,
         preset,
@@ -360,7 +366,7 @@ def add_total_row(
     for column in columns:
         worksheet[f"{column}{target}"] = f"=SUM({column}{first_row}:{column}{last_row})"
     for cell in worksheet[target]:
-        cell.font = Font(bold=True)
+        cell.font = Font(bold=False)
     return target
 
 

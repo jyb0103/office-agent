@@ -17,7 +17,7 @@ router = APIRouter(tags=["settings"])
     response_model=SettingsOut,
     summary="读取设置（含来源 db/env/default 与密钥引用）",
 )
-async def get_settings(request: Request, container: ContainerDep) -> dict[str, Any]:
+def get_settings(request: Request, container: ContainerDep) -> dict[str, Any]:
     return {"trace_id": request.state.trace_id, **container.settings_service.effective()}
 
 
@@ -42,7 +42,7 @@ async def get_settings(request: Request, container: ContainerDep) -> dict[str, A
         },
     },
 )
-async def update_settings(
+def update_settings(
     body: SettingsUpdateIn, request: Request, container: ContainerDep
 ) -> dict[str, Any]:
     patch = {key: value for key, value in body.model_dump().items() if value is not None}

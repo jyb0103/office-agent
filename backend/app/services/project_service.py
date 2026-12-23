@@ -51,6 +51,17 @@ def _norm(path: Path) -> str:
     return text.lower() if os.name == "nt" else text
 
 
+def _is_link(path: Path) -> bool:
+    """符号链接或 Windows 目录联接（junction）：扫描时都不能跟进去，避免绕圈。"""
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(callable(is_junction) and is_junction())
+    except OSError:
+        return True
+
+
 class ProjectService:
     def __init__(self, repo: SettingsRepository, project_root: Path | None = None):
         self.repo = repo
@@ -113,7 +124,7 @@ class ProjectService:
                 if name.startswith(".") or name in _BLOCKED_NAMES:
                     continue
                 try:
-                    if entry.is_symlink():
+                    if _is_link(entry):
                         continue
                     if entry.is_dir():
                         if depth + 1 <= MAX_SCAN_DEPTH:
@@ -262,11 +273,12 @@ class ProjectService:
         root = Path(project["path"])
         if not root.is_dir():
             raise AppError(ErrorCode.NOT_FOUND, "项目文件夹不存在了，请重新指定")
+        root_resolved = root.resolve()
         if rel_paths:
             targets: list[Path] = []
             for rel in rel_paths[:MAX_STAGE_FILES]:
                 candidate = (root / rel).resolve()
-                if root.resolve() not in candidate.parents or not candidate.is_file():
+                if root_resolved not in candidate.parents or not candidate.is_file():
                     continue
                 if candidate.suffix.lower() not in DOC_EXTS:
                     continue

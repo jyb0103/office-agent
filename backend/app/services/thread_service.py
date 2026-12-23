@@ -25,6 +25,8 @@ class ThreadService:
         self.threads = threads
         self.messages = messages
         self.artifacts = artifacts
+        #: 运行期间被用户手动改过名的会话：跑完后自动标题不得再覆盖用户命名。
+        self._manual_titles: set[str] = set()
 
     def create(self, title: str | None = None) -> Thread:
         now = now_iso()
@@ -65,20 +67,54 @@ class ThreadService:
         keyword = (q or "").strip()
         total = self.threads.count(q=keyword)
         if include_all:
-            threads = self.threads.list(limit=max(1, total), offset=0, q=keyword)
+            threads = self.threads.list(limit=max(1, total), offset=0, q=keyword) if total else []
             return {
-                "threads": [self._summary(thread) for thread in threads],
+                "threads": self._summaries(threads),
                 "total": total,
                 "page": 1,
                 "page_size": total,
             }
-        threads = self.threads.list(limit=page_size, offset=(page - 1) * page_size, q=keyword)
+        threads = (
+            self.threads.list(limit=page_size, offset=(page - 1) * page_size, q=keyword)
+            if total
+            else []
+        )
         return {
-            "threads": [self._summary(thread) for thread in threads],
+            "threads": self._summaries(threads),
             "total": total,
             "page": page,
             "page_size": page_size,
         }
+
+    def _summaries(self, threads: list[Thread]) -> list[dict[str, Any]]:
+        """列表批量汇总：消息数/产物数各一次 GROUP BY，避免按会话数放大成 2N 次查询。"""
+        if not threads:
+            return []
+        ids = [thread.id for thread in threads]
+        message_counts = self._batch_counts(self.messages, ids)
+        artifact_counts = self._batch_counts(self.artifacts, ids)
+        return [
+            {
+                "thread_id": thread.id,
+                "title": thread.title,
+                "created_at": thread.created_at,
+                "updated_at": thread.updated_at,
+                "pinned": thread.pinned,
+                "message_count": message_counts.get(thread.id, 0),
+                "artifact_count": artifact_counts.get(thread.id, 0),
+            }
+            for thread in threads
+        ]
+
+    @staticmethod
+    def _batch_counts(repo: Any, thread_ids: list[str]) -> dict[str, int]:
+        batch = getattr(repo, "count_by_threads", None)
+        if callable(batch):
+            return batch(thread_ids)
+        counts: dict[str, int] = {}
+        for thread_id in thread_ids:
+            counts[thread_id] = int(repo.count_by_thread(thread_id))
+        return counts
 
     def _summary(self, thread: Thread) -> dict[str, Any]:
         return {
@@ -155,6 +191,8 @@ class ThreadService:
             if not cleaned:
                 raise AppError(ErrorCode.BAD_REQUEST, "标题不能为空")
             thread.title = cleaned[:100]
+            # 用户主动命名后，即便本轮还在后台跑，结束后也不允许自动标题覆盖它。
+            self._manual_titles.add(thread_id)
         if pinned is not None:
             thread.pinned = bool(pinned)
         thread.updated_at = now_iso()
@@ -194,6 +232,8 @@ class ThreadService:
         if not cleaned:
             return ""
         thread = self.get(thread_id)
+        if thread_id in self._manual_titles:
+            return thread.title
         if not cleaned or cleaned == thread.title:
             return thread.title
         thread.title = cleaned[:64]

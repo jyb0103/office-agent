@@ -2910,5 +2910,30 @@ html.lang-en .nav-links{gap:18px;font-size:13px;white-space:nowrap}
 })();
 </script>
 
+<script>
+/* R93：已登录访问者不再停留在欢迎页重新点登录；服务端未拦截到时由这里兜底跳转。 */
+(function(){
+  var checking = false;
+  function skipWelcomeIfSignedIn(){
+    if (checking) return;
+    checking = true;
+    fetch('/api/v1/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+      .then(function(res){ return res.ok ? res.json() : null; })
+      .then(function(data){
+        if (data && data.authenticated === true && data.auth_required !== false) {
+          window.location.replace('/');
+          return;
+        }
+        checking = false;
+      })
+      .catch(function(){ checking = false; });
+  }
+  skipWelcomeIfSignedIn();
+  window.addEventListener('pageshow', function(event){
+    if (event.persisted) skipWelcomeIfSignedIn();
+  });
+})();
+</script>
+
 </body>
 </html>

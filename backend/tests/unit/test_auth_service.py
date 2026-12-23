@@ -72,6 +72,10 @@ class FakeSessions:
     def touch(self, session_id: str, last_seen_at: str) -> None:
         self.rows[session_id].last_seen_at = last_seen_at
 
+    def shorten_expiry(self, session_id: str, expires_at: str) -> None:
+        if session_id in self.rows:
+            self.rows[session_id].expires_at = expires_at
+
     def delete_expired(self, now_iso: str) -> int:
         return 0
 
@@ -147,6 +151,49 @@ def test_timeout_and_logout_are_enforced_on_server(service: AuthService) -> None
     assert service.authenticate(fresh.id) is not None
     service.logout(fresh.id)
     assert service.authenticate(fresh.id) is None
+
+
+def test_rotation_returns_active_session_and_keeps_old_token_in_grace(service: AuthService) -> None:
+    service.bootstrap("admin", "Correct-Horse-9")
+    session, _ = service.login("admin", "Correct-Horse-9")
+
+    # 未到轮换周期：返回当前会话本身，不能让调用方误以为会话无效。
+    same = service.rotate_session(session.id)
+    assert same is not None and same.id == session.id
+
+    # 超过轮换周期：换发新令牌，但旧令牌在宽限期内仍可使用（并发请求/多标签页不掉线）。
+    service.sessions.rows[session.id].created_at = (
+        datetime.now(timezone.utc) - timedelta(days=2)
+    ).isoformat()
+    rotated = service.rotate_session(session.id)
+    assert rotated is not None and rotated.id != session.id
+    assert service.sessions.rows[session.id].revoked_at is None
+    assert service.authenticate(session.id) is not None
+    assert service.authenticate(rotated.id) is not None
+
+    # 宽限期结束后旧令牌自然过期。
+    service.sessions.rows[session.id].expires_at = (
+        datetime.now(timezone.utc) - timedelta(seconds=1)
+    ).isoformat()
+    assert service.authenticate(session.id) is None
+    assert service.authenticate(rotated.id) is not None
+
+
+def test_touch_write_failure_does_not_invalidate_a_valid_session(
+    service: AuthService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service.bootstrap("admin", "Correct-Horse-9")
+    session, user = service.login("admin", "Correct-Horse-9")
+    service.sessions.rows[session.id].last_seen_at = (
+        datetime.now(timezone.utc) - timedelta(minutes=2)
+    ).isoformat()
+
+    def boom(_session_id: str, _last_seen_at: str) -> None:
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(service.sessions, "touch", boom)
+    authenticated = service.authenticate(session.id)
+    assert authenticated is not None and authenticated.id == user.id
 
 
 def test_backend_rejects_weak_password_even_if_frontend_allowed_it(service: AuthService) -> None:

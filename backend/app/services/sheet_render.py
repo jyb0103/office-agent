@@ -14,10 +14,10 @@ Word 是排过版的，Excel 像随手另存的——`sheet_lexicon.py` 里已�
 **两条入口。**
 
 - `write_grid(...)`：二维网格。**每个格子由调用方指明位置**，不给它「按顺序流下去」
-  的机会。课表、排班、值班表、评分表这类「行列都是标签」的表必须走这条——
-  一旦按顺序流，中间空一格，后面整行就左移一位（线上真出过：周五的课跑到周一）。
-- `render_table(...)`：带表头的记录表（台账 / 明细 / 汇总）。表头 + 数据行，
-  数字格式与列宽按表头自动推断。
+  的机会。行列都是标签的结构化表格必须走这条——一旦按顺序流，中间空一格，
+  后面整行就左移一位。
+- `render_table(...)`：带表头的记录表。数字格式只认调用方显式传入，列宽按实际内容
+  估算，不按表头关键词猜业务格式或固定列宽。
 
 `xlsx_utils.write_table` 现在也走 `render_table`：样式只有一份实现，
 换版式改 `sheet_lexicon.SHEET_PRESETS`，不用逐个函数追。
@@ -44,8 +44,6 @@ try:  # 脚本工作目录里 *_utils.py 是平铺复制的，没有包结构，
         ROW_HEIGHTS,
         SHEET_FONTS,
         SHEET_SIZES,
-        guess_formats,
-        guess_widths,
         looks_like_id,
         resolve_preset,
         resolve_sheet_type,
@@ -57,8 +55,6 @@ except ImportError:  # pragma: no cover - 沙箱里平铺运行时走这条
         ROW_HEIGHTS,
         SHEET_FONTS,
         SHEET_SIZES,
-        guess_formats,
-        guess_widths,
         looks_like_id,
         resolve_preset,
         resolve_sheet_type,
@@ -72,9 +68,9 @@ __all__ = [
     "write_grid",
 ]
 
-#: 数字默认居中、文本左对齐。判断依据是「值本身是不是数」而不是「列名叫什么」：
-#: 列名写成「备注」但填了 12 的，居中也不难看；反过来「金额」列里塞了
-#: 「12 万元」这种文本，左对齐才对得上。
+#: 数值右对齐、文本左对齐。判断依据是「值本身是不是数」而不是「列名叫什么」：
+    #: 即使列名写的是备注但填了 12，右对齐也符合数字列习惯；反过来文本列左对齐
+    #: 才对得上。
 _NUMERIC = (int, float)
 
 #: 列宽下限。6 是「序号」那种窄列，比这更窄就看不见内容了。
@@ -98,6 +94,7 @@ class SheetPreset:
     border: str
     header_fill: str
     header_color: str
+    header_bold: bool
     header_align: str
     body_align: str
     number_align: str
@@ -122,7 +119,7 @@ class SheetPreset:
 
 
 def preset_of(name: str | None = "default") -> SheetPreset:
-    """版式名（含「课表」「排班表」这类口语）→ 一套参数。"""
+    """版式名（支持通用结构词，认不出按默认版式）→ 一套参数。"""
     raw = resolve_preset(name)
     return SheetPreset(
         name=str(name or "default"),
@@ -134,6 +131,7 @@ def preset_of(name: str | None = "default") -> SheetPreset:
         border=str(raw["border"]),
         header_fill=str(raw["header_fill"]),
         header_color=str(raw["header_color"]),
+        header_bold=bool(raw.get("header_bold", False)),
         header_align=str(raw["header_align"]),
         body_align=str(raw["body_align"]),
         number_align=str(raw["number_align"]),
@@ -187,7 +185,8 @@ def style_sheet(
 ) -> None:
     """给整块区域上样式：框线、字体、对齐。
 
-    `header_rows` 是表头的行号（1 起）：这些行只加粗、居中，不填底色。
+    `header_rows` 是表头的行号（1 起）：默认只保留细框线与文字，不加粗、不填底色，
+    也不强制居中；只有用户显式指定 header_bold/header_fill/header_align 时才强化。
     行高不在这里设——它按行号给，跟「哪一行是表头」是两件事，见 `_apply_heights`。
 
     **要在合并之前整块刷**：openpyxl 合并后只有左上角那一格能被样式命中，
@@ -205,9 +204,16 @@ def style_sheet(
             cell.font = Font(
                 name=preset.font,
                 size=preset.header_size if is_head else preset.body_size,
-                bold=is_head,
+                bold=bool(preset.header_bold and is_head),
                 color=preset.header_color if is_head else "000000",
             )
+            if is_head and preset.header_fill and preset.header_fill.upper() not in ("", "FFFFFF", "FFFFFFFF"):
+                try:
+                    from openpyxl.styles import PatternFill
+
+                    cell.fill = PatternFill("solid", fgColor=f"FF{preset.header_fill.lstrip('#')}")
+                except Exception:
+                    pass
             cell.alignment = _alignment(preset, header=is_head, value=cell.value)
             if box is not None:
                 cell.border = box
@@ -331,13 +337,12 @@ def write_grid(
 ) -> dict[str, Any]:
     """按 (行, 列) 摆好的二维网格 → .xlsx。
 
-    `rows` 必须**每行等长**：空格子写 `None`，但位置要占住。这不是形式主义——
-    课表里周三没课，如果那一段直接省掉，后面周四、周五的课就整体左移一格，
-    看起来是「内容填错了位置」，其实是列被吃掉了。所以这里宁可给整行补齐、
-    再把短了的行长报回去，也不按顺序流下去。
+    `rows` 必须**每行等长**：空格子写 `None`，但位置要占住。行列双维表里某个交叉格
+    为空时，如果直接省掉，后面各列会整体左移一格，看起来像内容错位；所以这里宁可
+    给整行补齐、再把短了的行长报回去，也不按顺序流下去。
 
-    `merges` 用 Excel 记法（`["A2:A3", "B1:B2"]`）：时段列「上午」跨两行、
-    表头「成绩」跨两列，都靠它。合并之后整块补框线，否则合并区只剩左上角有边。
+    `merges` 用 Excel 记法（`["A2:A3", "B1:B2"]`）：行标签跨行、列标题跨列都靠它。
+    合并之后整块补框线，否则合并区只剩左上角有边。
     """
     style = preset_of(preset)
     workbook = Workbook()
@@ -426,13 +431,13 @@ def write_grid(
 def _paint_title(
     worksheet: Worksheet, style: SheetPreset, title_row: int | None, columns: int
 ) -> None:
-    """标题行：合并整行、黑体、居中、比正文大一档。"""
+    """标题行：合并整行、黑体、左对齐、比正文大一档；不抢表头的层级。"""
     if not title_row:
         return
     box = style.box
     cell = worksheet.cell(row=title_row, column=1)
-    cell.font = Font(name=style.title_font, size=style.title_size, bold=True, color="000000")
-    cell.alignment = Alignment(horizontal="center", vertical="center")
+    cell.font = Font(name=style.title_font, size=style.title_size, bold=False, color="000000")
+    cell.alignment = Alignment(horizontal="left", vertical="center")
     for index in range(1, columns + 1):
         target = worksheet.cell(row=title_row, column=index)
         if box is not None:
@@ -463,6 +468,22 @@ def _merge_safely(worksheet: Worksheet, spec: str, style: SheetPreset) -> None:
 # --------------------------------------------------------------------------- #
 # 入口二：带表头的记录表
 # --------------------------------------------------------------------------- #
+def _content_widths(grid: Sequence[Sequence[Any]], *, max_width: float = _MAX_WIDTH) -> dict[str, float]:
+    """按实际内容估算列宽（中文字符按 2 格），完全不看表头名称。"""
+    columns = max((len(row) for row in grid), default=0)
+    widths: dict[str, float] = {}
+    for index in range(columns):
+        widest = 0.0
+        for row in grid:
+            if index >= len(row) or row[index] is None:
+                continue
+            for line in str(row[index]).splitlines() or [""]:
+                widest = max(widest, _display_width(line))
+        # 留 3.5 格余量（日期/长中文名称不会贴到右相邻列）；下限 6，上限跟随版式 max_width
+        widths[get_column_letter(index + 1)] = min(max(_MIN_WIDTH, max_width), max(_MIN_WIDTH, widest + 3.5))
+    return widths
+
+
 def render_table(
     path: str | Path,
     rows: Sequence[Sequence[Any]],
@@ -476,11 +497,11 @@ def render_table(
     widths: dict[str, float] | None = None,
     total_row: bool = False,
 ) -> dict[str, Any]:
-    """表头 + 数据行 → .xlsx（台账 / 明细 / 汇总这类记录表的通用入口）。
+    """表头 + 数据行 → .xlsx 的通用记录表入口。
 
-    `preset` 决定长相（default / grid / compact），`sheet_type` 决定行为
-    （冻哪边、要不要筛选）。两者分开，是因为同一张「排班表」既可能想要网格版式，
-    也可能只是普通记录表——长相和行为不是一回事。
+    `preset` 决定长相（default / grid / compact），`sheet_type` 决定视图行为
+    （冻结哪边、是否筛选、是否保留表头）。两者分开，因为版式与视图开关不是一回事。
+    表头是否保留、是否筛选只响应用户或调用方的显式结构描述。
     """
     style = preset_of(preset)
     kind = resolve_sheet_type(sheet_type) if sheet_type else {}
@@ -491,14 +512,16 @@ def render_table(
     if not grid:
         raise ValueError("表格至少要有一行：表头和数据行都是空的")
 
-    if headers and number_formats is None:
-        number_formats = guess_formats(list(headers))
-    if headers and widths is None:
-        widths = guess_widths(list(headers))
+    # 不再按表头关键词猜数字格式或列宽：格式只认调用方显式传入，
+    # 列宽由实际单元格内容长度推导，避免表头名称触发任何静态业务假设。
+    if widths is None:
+        widths = _content_widths(grid, max_width=style.max_width)
 
     freeze = str(kind.get("freeze") or style.freeze)
-    if not headers and freeze != "first_col":
-        freeze = "none"
+    keep_header = bool(kind.get("header", True)) if kind else True
+    if not headers or not keep_header:
+        if freeze != "first_col":
+            freeze = "none"
     use_filter = bool(kind["filter"]) if kind else style.filter
 
     result = write_grid(
@@ -507,7 +530,7 @@ def render_table(
         sheet=sheet,
         title=title,
         preset=preset,
-        header_rows=1 if headers else 0,
+        header_rows=1 if (headers and keep_header) else 0,
         widths=widths,
         freeze_cols=1 if freeze == "first_col" else 0,
         number_formats=number_formats,
@@ -537,6 +560,6 @@ def _append_total(path: str | Path, result: dict[str, Any], columns: int) -> Non
         if values and all(isinstance(value, _NUMERIC) for value in values):
             worksheet[f"{letter}{target}"] = f"=SUM({letter}2:{letter}{last})"
     for cell in worksheet[target]:
-        cell.font = Font(bold=True)
+        cell.font = Font(bold=False)
     workbook.save(str(path))
     result["total_row"] = target

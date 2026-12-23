@@ -22,18 +22,23 @@ def _grid() -> list[list[object]]:
     ]
 
 
-def test_sheet_default_style_centers_numbers_with_black_hair_borders() -> None:
-    """Excel 默认版式：数字居中，内外框线统一正常黑色细线。"""
+def test_sheet_default_style_is_plain_with_black_hair_borders() -> None:
+    """Excel 默认版式：白底黑字、不加粗不填底不强制居中，数字右对齐，黑色细框线。"""
     assert sheet_lexicon.BORDERS["细"] == ("hair", "FF000000")
     assert sheet_lexicon.BORDERS["中"] == ("thin", "FF000000")
-    assert sheet_render.preset_of("default").number_align == "center"
-    assert sheet_render.preset_of("compact").number_align == "center"
+    for preset_name in ("default", "grid", "compact"):
+        preset = sheet_render.preset_of(preset_name)
+        assert preset.header_bold is False
+        assert preset.header_align == "left"
+        assert preset.body_align == "left"
+        assert preset.number_align == "right"
+        assert preset.header_fill.upper() == "FFFFFF"
 
 
 def test_write_grid_keeps_every_cell_in_its_own_column(tmp_path: Path) -> None:
     """空格子必须占位：周三有课、周五没课，不能被挤到前一列。"""
     out = tmp_path / "课表.xlsx"
-    result = sheet_render.write_grid(out, _grid(), sheet="课表", preset="课表")
+    result = sheet_render.write_grid(out, _grid(), sheet="课表", preset="grid")
     assert result["rows"] == 3 and result["cols"] == 5
     assert "short_rows" not in result
 
@@ -47,21 +52,21 @@ def test_write_grid_keeps_every_cell_in_its_own_column(tmp_path: Path) -> None:
 
 
 def test_write_grid_applies_grid_preset_style(tmp_path: Path) -> None:
-    """版式来自词表：居中、自动换行、全框线、冻结首行首列。"""
+    """版式来自词表：默认左对齐、自动换行、全框线、冻结首行首列，不默认居中加粗。"""
     out = tmp_path / "课表.xlsx"
-    sheet_render.write_grid(out, _grid(), sheet="课表", preset="课表", freeze_cols=2)
+    sheet_render.write_grid(out, _grid(), sheet="课表", preset="grid", freeze_cols=2)
     sheet = load_workbook(str(out)).active
-    preset = sheet_render.preset_of("课表")
+    preset = sheet_render.preset_of("grid")
 
     assert sheet.freeze_panes == "C2"
     assert sheet.auto_filter.ref is None  # 网格表不加筛选：一筛就散了
     cell = sheet["C2"]
-    assert cell.alignment.horizontal == preset.body_align == "center"
+    assert cell.alignment.horizontal == preset.body_align == "left"
     assert cell.alignment.wrap_text is True
     assert cell.border.left.style == "hair"
     assert cell.font.name == sheet_lexicon.SHEET_FONTS["正文"]
     assert cell.font.sz == sheet_lexicon.SHEET_SIZES["正文"]
-    assert sheet["A1"].font.bold is True
+    assert sheet["A1"].font.bold is False
     assert (sheet["A1"].fill.fill_type or "none") == "none"
     assert sheet.row_dimensions[1].height == sheet_lexicon.ROW_HEIGHTS["表头"]
 
@@ -77,7 +82,7 @@ def test_write_grid_merges_and_borders_the_whole_block(tmp_path: Path) -> None:
         ["上午", "1–2", "语文"],
         [None, "3–4", "数学"],
     ]
-    sheet_render.write_grid(out, rows, sheet="课表", preset="课表", merges=["A2:A3"])
+    sheet_render.write_grid(out, rows, sheet="课表", preset="grid", merges=["A2:A3"])
     sheet = load_workbook(str(out)).active
     assert "A2:A3" in {str(item) for item in sheet.merged_cells.ranges}
     assert sheet["A2"].border.bottom.style == "hair"
@@ -107,18 +112,40 @@ def test_write_grid_rejects_empty_grid(tmp_path: Path) -> None:
 
 
 def test_render_table_keeps_sheet_type_behaviour(tmp_path: Path) -> None:
-    """表类型决定「冻哪边、要不要筛选」，长相仍由 preset 决定。"""
-    out = tmp_path / "排班.xlsx"
+    """结构描述决定「冻哪边、要不要筛选、是否保留表头」，长相由 preset 决定。"""
+    out = tmp_path / "表.xlsx"
     sheet_render.render_table(
         out,
         [["张三", "早班"], ["李四", "晚班"]],
         headers=["姓名", "班次"],
-        sheet_type="排班",
+        sheet_type="首列冻结",
         preset="default",
     )
     sheet = load_workbook(str(out)).active
     assert sheet.freeze_panes == "B2"
     assert sheet.auto_filter.ref is None
+
+    filtered = tmp_path / "筛选表.xlsx"
+    sheet_render.render_table(
+        filtered,
+        [["张三", "早班"], ["李四", "晚班"]],
+        headers=["姓名", "班次"],
+        sheet_type="筛选",
+        preset="default",
+    )
+    sheet2 = load_workbook(str(filtered)).active
+    assert sheet2.auto_filter.ref is not None
+
+    no_header = tmp_path / "无表头.xlsx"
+    sheet_render.render_table(
+        no_header,
+        [["张三", "早班"], ["李四", "晚班"]],
+        headers=["姓名", "班次"],
+        sheet_type="无表头",
+    )
+    sheet3 = load_workbook(str(no_header)).active
+    assert sheet3["A1"].value == "姓名"
+    assert sheet3["A1"].font.bold is not True
 
 
 def test_strip_proof_sheets_drops_appendix_but_keeps_check_notes(tmp_path: Path) -> None:

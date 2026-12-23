@@ -4682,6 +4682,28 @@
         }
       }
     },
+    "/api/v1/account/logout-all": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "退出全部设备",
+        "description": "撤销当前账号的所有服务端会话（含当前会话）——怀疑账号泄露时一键踢掉全部设备。",
+        "operationId": "logout_all_api_v1_account_logout_all_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountLogoutOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/update/check": {
       "get": {
         "tags": [
@@ -5860,7 +5882,6 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File",
             "description": "webm/opus、wav、mp3 均可，建议 16kHz 单声道"
@@ -5876,7 +5897,6 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File"
           }
@@ -5893,7 +5913,6 @@
             "anyOf": [
               {
                 "type": "string",
-                "format": "binary",
                 "contentMediaType": "application/octet-stream"
               },
               {
@@ -5907,7 +5926,6 @@
               {
                 "items": {
                   "type": "string",
-                  "format": "binary",
                   "contentMediaType": "application/octet-stream"
                 },
                 "type": "array"
@@ -7958,6 +7976,31 @@
         ],
         "title": "KnowledgeStatsOut"
       },
+      "LedgerCostBreakdownOut": {
+        "properties": {
+          "cache_hit_cny": {
+            "type": "number",
+            "title": "Cache Hit Cny",
+            "description": "命中缓存的输入 token 花费",
+            "default": 0.0
+          },
+          "cache_miss_cny": {
+            "type": "number",
+            "title": "Cache Miss Cny",
+            "description": "未命中缓存的输入 token 花费",
+            "default": 0.0
+          },
+          "output_cny": {
+            "type": "number",
+            "title": "Output Cny",
+            "description": "输出 token 花费",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "title": "LedgerCostBreakdownOut",
+        "description": "账本花费拆成三段：命中输入 / 未命中输入 / 输出。"
+      },
       "LedgerDayOut": {
         "properties": {
           "calls": {
@@ -7975,6 +8018,24 @@
             "type": "integer",
             "title": "Tokens",
             "default": 0
+          },
+          "cache_hit_tokens": {
+            "type": "integer",
+            "title": "Cache Hit Tokens",
+            "description": "输入里命中上下文缓存的 tokens",
+            "default": 0
+          },
+          "cache_miss_tokens": {
+            "type": "integer",
+            "title": "Cache Miss Tokens",
+            "description": "输入里未命中缓存的 tokens",
+            "default": 0
+          },
+          "cache_hit_rate": {
+            "type": "number",
+            "title": "Cache Hit Rate",
+            "description": "输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）",
+            "default": 0.0
           },
           "cost_cny": {
             "type": "number",
@@ -8011,6 +8072,24 @@
             "title": "Tokens",
             "default": 0
           },
+          "cache_hit_tokens": {
+            "type": "integer",
+            "title": "Cache Hit Tokens",
+            "description": "输入里命中上下文缓存的 tokens",
+            "default": 0
+          },
+          "cache_miss_tokens": {
+            "type": "integer",
+            "title": "Cache Miss Tokens",
+            "description": "输入里未命中缓存的 tokens",
+            "default": 0
+          },
+          "cache_hit_rate": {
+            "type": "number",
+            "title": "Cache Hit Rate",
+            "description": "输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）",
+            "default": 0.0
+          },
           "cost_cny": {
             "type": "number",
             "title": "Cost Cny",
@@ -8045,6 +8124,24 @@
             "type": "integer",
             "title": "Tokens",
             "default": 0
+          },
+          "cache_hit_tokens": {
+            "type": "integer",
+            "title": "Cache Hit Tokens",
+            "description": "输入里命中上下文缓存的 tokens",
+            "default": 0
+          },
+          "cache_miss_tokens": {
+            "type": "integer",
+            "title": "Cache Miss Tokens",
+            "description": "输入里未命中缓存的 tokens",
+            "default": 0
+          },
+          "cache_hit_rate": {
+            "type": "number",
+            "title": "Cache Hit Rate",
+            "description": "输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）",
+            "default": 0.0
           },
           "cost_cny": {
             "type": "number",
@@ -11576,11 +11673,27 @@
             "title": "Cache Miss Tokens",
             "default": 0
           },
+          "cache_hit_rate": {
+            "type": "number",
+            "title": "Cache Hit Rate",
+            "description": "输入缓存命中率（百分数 0–100）= 命中 /（命中 + 未命中）",
+            "default": 0.0
+          },
+          "cache_saved_cny": {
+            "type": "number",
+            "title": "Cache Saved Cny",
+            "description": "因缓存命中相对「全部按未命中计价」节省的输入费用（元）",
+            "default": 0.0
+          },
           "cost_cny": {
             "type": "number",
             "title": "Cost Cny",
             "description": "按现价重算的估算金额",
             "default": 0.0
+          },
+          "cost_breakdown": {
+            "$ref": "#/components/schemas/LedgerCostBreakdownOut",
+            "description": "花费构成：命中输入 / 未命中输入 / 输出各占多少钱"
           },
           "since": {
             "anyOf": [

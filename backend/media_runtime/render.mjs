@@ -22,6 +22,7 @@
  *   timeout_sec      可选，渲染超时（秒），默认 900
  */
 
+import os from 'node:os';
 import { bundle } from '@remotion/bundler';
 import {
   ensureBrowser,
@@ -30,6 +31,50 @@ import {
   renderStill,
 } from '@remotion/renderer';
 import { pruneWebpackCache } from './scripts/prune-webpack-cache.mjs';
+
+let responded = false;
+
+/**
+ * 只允许写一次协议 JSON；stdout 一旦断开（父进程退出）不能把 Node 带崩。
+ * exit=true 用于失败路径：写完就让进程退出，避免 Remotion 浏览器/子进程句柄
+ * 残留导致 Python 侧一直等到超时（表现为“渲染进程没有回话”）。
+ */
+function send(payload, options = {}) {
+  if (responded) return;
+  responded = true;
+  const { exit = false } = options;
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    if (exit) process.exit(1);
+  };
+  try {
+    process.stdout.write(JSON.stringify(payload), finish);
+  } catch {
+    finish();
+  }
+  if (exit) setTimeout(finish, 300);
+}
+
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
+const STABLE_ERROR_RE =
+  /FFmpeg quit|while piping frame|\bEPIPE\b|\bEOF\b|Target closed|browser has disconnected|Browser was closed|SIGKILL|SIGSEGV|killed/i;
+
+function isTransient(error) {
+  const message = error?.message || String(error);
+  return STABLE_ERROR_RE.test(message);
+}
+
+function readIntEnv(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
 
 function readStdin() {
   return new Promise((resolve, reject) => {
@@ -50,6 +95,18 @@ function log(message) {
 /** 把 Remotion / Node 的报错压成一行人话，前端要直接显示。 */
 function explain(error) {
   const message = error?.message || String(error);
+  // 0) 循环依赖导致的 TDZ：真实运行里出现过 scene 反向 import Root.tsx 的 THEME，
+  //    打包能过、渲染第一帧才报 Cannot access 'THEME' before initialization。
+  const tdz = message.match(/Cannot access '([^']+)' before initialization/);
+  if (tdz) {
+    return (
+      `模块循环依赖/初始化顺序错误：Cannot access '${tdz[1]}' before initialization。` +
+      `通常是 scene 文件反向 import Root.tsx 里的 THEME/共享常量，形成 Root ↔ scene 循环；` +
+      `请把 THEME 移到独立 theme.ts（import { makeMotionTheme } from './motion-kit'），` +
+      `Root.tsx 与所有 scene 都从 './theme' 导入，不要从 './Root' 导入变量。` +
+      `原始报错：${message.split('\n').slice(0, 2).join(' ').slice(0, 200)}`
+    );
+  }
   // 1) 素材加载失败：Remotion 报 "Error loading image with src: ..."。这类报错里
   //    常带 "browser may have logged errors" 之类的尾缀，绝不能被当成浏览器坏了
   //    ——2026-12-18 实测：素材别名 404 被误报成「渲染浏览器不可用」，模型信了，
@@ -84,9 +141,7 @@ async function main() {
   try {
     request = JSON.parse(raw);
   } catch (error) {
-    process.stdout.write(
-      JSON.stringify({ ok: false, error: `请求不是合法 JSON：${explain(error)}` }),
-    );
+    send({ ok: false, error: `请求不是合法 JSON：${explain(error)}`, transient: false }, { exit: true });
     return;
   }
 
@@ -106,9 +161,7 @@ async function main() {
   } = request;
 
   if (!projectDir || !output) {
-    process.stdout.write(
-      JSON.stringify({ ok: false, error: '缺 project_dir 或 output' }),
-    );
+    send({ ok: false, error: '缺 project_dir 或 output', transient: false }, { exit: true });
     return;
   }
 
@@ -150,13 +203,12 @@ async function main() {
 
     const compositions = await getCompositions(serveUrl);
     if (!compositions.length) {
-      process.stdout.write(
-        JSON.stringify({
-          ok: false,
-          error:
-            '项目里没有可渲染的合成。请确认 Root.tsx 里注册了 <Composition>，且 index.ts 调用了 registerRoot。',
-        }),
-      );
+      send({
+        ok: false,
+        error:
+          '项目里没有可渲染的合成。请确认 Root.tsx 里注册了 <Composition>，且 index.ts 调用了 registerRoot。',
+        transient: false,
+      }, { exit: true });
       return;
     }
 
@@ -164,14 +216,13 @@ async function main() {
     if (compositionId) {
       const found = compositions.find((item) => item.id === compositionId);
       if (!found) {
-        process.stdout.write(
-          JSON.stringify({
-            ok: false,
-            error: `项目里没有 id 为「${compositionId}」的合成。可用的有：${compositions
-              .map((item) => item.id)
-              .join('、')}`,
-          }),
-        );
+        send({
+          ok: false,
+          error: `项目里没有 id 为「${compositionId}」的合成。可用的有：${compositions
+            .map((item) => item.id)
+            .join('、')}`,
+          transient: false,
+        }, { exit: true });
         return;
       }
       composition = found;
@@ -179,26 +230,24 @@ async function main() {
 
     // 只打包不渲染：agent 不知道合成 id 时，先问清楚再动手，省掉一次白渲染。
     if (probe_only) {
-      process.stdout.write(
-        JSON.stringify({
-          ok: true,
-          output: '',
-          composition_id: composition.id,
-          width: composition.width,
-          height: composition.height,
-          fps: composition.fps,
-          duration_in_frames: composition.durationInFrames,
-          elapsed_ms: Date.now() - startedAt,
-          // 以前这里只给 id，agent 想看尺寸帧率还得再渲一次；把四元组一起给出去。
-          available: compositions.map((item) => ({
-            id: item.id,
-            width: item.width,
-            height: item.height,
-            fps: item.fps,
-            duration_in_frames: item.durationInFrames,
-          })),
-        }),
-      );
+      send({
+        ok: true,
+        output: '',
+        composition_id: composition.id,
+        width: composition.width,
+        height: composition.height,
+        fps: composition.fps,
+        duration_in_frames: composition.durationInFrames,
+        elapsed_ms: Date.now() - startedAt,
+        // 以前这里只给 id，agent 想看尺寸帧率还得再渲一次；把四元组一起给出去。
+        available: compositions.map((item) => ({
+          id: item.id,
+          width: item.width,
+          height: item.height,
+          fps: item.fps,
+          duration_in_frames: item.durationInFrames,
+        })),
+      });
       return;
     }
 
@@ -224,9 +273,24 @@ async function main() {
         inputProps: props,
         imageFormat: 'png',
         timeoutInMilliseconds: remaining(),
-        chromiumOptions: { gl: 'angle' },
+        chromiumOptions: { gl: process.env.OA_VIDEO_CHROMIUM_GL || 'angle' },
       });
     } else {
+      // R126：16GB 机器空闲内存常只剩 ~3GB，Remotion 默认 concurrency≈CPU/2 + 并行编码
+      // 会在 1080p 长片上连续触发 FFmpeg 崩溃 / EPIPE / EOF（真实样本 d05356 连续 3 次）。
+      // 默认降到 2 并发并关闭并行编码，把内存峰值压下来；可用环境变量覆盖。
+      const cpuCount = Math.max(1, os.cpus()?.length || 4);
+      const envConcurrency = readIntEnv(
+        'OA_VIDEO_RENDER_CONCURRENCY',
+        Math.min(2, Math.max(1, Math.floor(cpuCount / 2))),
+        1,
+        Math.max(1, cpuCount),
+      );
+      const disallowParallelEncoding =
+        (process.env.OA_VIDEO_DISALLOW_PARALLEL_ENCODING || '1') !== '0';
+      log(
+        `渲染参数：concurrency=${envConcurrency}（CPU ${cpuCount}），disallowParallelEncoding=${disallowParallelEncoding}`,
+      );
       await renderMedia({
         composition: target,
         serveUrl,
@@ -234,7 +298,9 @@ async function main() {
         outputLocation: output,
         inputProps: props,
         timeoutInMilliseconds: remaining(),
-        chromiumOptions: { gl: 'angle' },
+        chromiumOptions: { gl: process.env.OA_VIDEO_CHROMIUM_GL || 'angle' },
+        concurrency: envConcurrency,
+        disallowParallelEncoding,
         onBrowserLog: (logEntry) => {
           if (logEntry.type === 'error') {
             log(`浏览器日志：${logEntry.text}`);
@@ -243,34 +309,52 @@ async function main() {
       });
     }
 
-    process.stdout.write(
-      JSON.stringify({
-        ok: true,
-        output,
-        composition_id: composition.id,
-        width: target.width,
-        height: target.height,
-        fps: target.fps,
-        duration_in_frames: target.durationInFrames,
-        elapsed_ms: Date.now() - startedAt,
-        available: compositions.map((item) => ({
-          id: item.id,
-          width: item.width,
-          height: item.height,
-          fps: item.fps,
-          duration_in_frames: item.durationInFrames,
-        })),
-      }),
-    );
+    send({
+      ok: true,
+      output,
+      composition_id: composition.id,
+      width: target.width,
+      height: target.height,
+      fps: target.fps,
+      duration_in_frames: target.durationInFrames,
+      elapsed_ms: Date.now() - startedAt,
+      available: compositions.map((item) => ({
+        id: item.id,
+        width: item.width,
+        height: item.height,
+        fps: item.fps,
+        duration_in_frames: item.durationInFrames,
+      })),
+    });
   } catch (error) {
-    process.stdout.write(
-      JSON.stringify({
-        ok: false,
-        error: explain(error),
-        elapsed_ms: Date.now() - startedAt,
-      }),
-    );
+    send({
+      ok: false,
+      error: explain(error),
+      transient: isTransient(error),
+      elapsed_ms: Date.now() - startedAt,
+    }, { exit: true });
   }
 }
 
-main();
+process.on('uncaughtException', (error) => {
+  send({
+    ok: false,
+    error: `渲染进程未捕获异常：${explain(error)}`,
+    transient: isTransient(error),
+  }, { exit: true });
+});
+process.on('unhandledRejection', (error) => {
+  send({
+    ok: false,
+    error: `渲染进程未处理异步异常：${explain(error)}`,
+    transient: isTransient(error),
+  }, { exit: true });
+});
+
+main().catch((error) => {
+  send({
+    ok: false,
+    error: `渲染入口异常：${explain(error)}`,
+    transient: isTransient(error),
+  }, { exit: true });
+});

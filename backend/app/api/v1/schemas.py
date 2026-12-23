@@ -581,6 +581,11 @@ class LedgerBucketOut(BaseModel):
     calls: int = Field(description="发出去的请求数，含失败")
     failed_calls: int = Field(default=0, description="其中失败或被截断重试的请求")
     tokens: int = 0
+    cache_hit_tokens: int = Field(default=0, description="输入里命中上下文缓存的 tokens")
+    cache_miss_tokens: int = Field(default=0, description="输入里未命中缓存的 tokens")
+    cache_hit_rate: float = Field(
+        default=0.0, description="输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）"
+    )
     cost_cny: float = 0.0
 
 
@@ -598,6 +603,14 @@ class LedgerDayOut(LedgerBucketOut):
     date: str
 
 
+class LedgerCostBreakdownOut(BaseModel):
+    """账本花费拆成三段：命中输入 / 未命中输入 / 输出。"""
+
+    cache_hit_cny: float = Field(default=0.0, description="命中缓存的输入 token 花费")
+    cache_miss_cny: float = Field(default=0.0, description="未命中缓存的输入 token 花费")
+    output_cny: float = Field(default=0.0, description="输出 token 花费")
+
+
 class UsageLedgerOut(BaseModel):
     """全量调用账本：**这一栏才接近供应商控制台的口径**。
 
@@ -613,7 +626,17 @@ class UsageLedgerOut(BaseModel):
     output_tokens: int = 0
     cache_hit_tokens: int = 0
     cache_miss_tokens: int = 0
+    cache_hit_rate: float = Field(
+        default=0.0, description="输入缓存命中率（百分数 0–100）= 命中 /（命中 + 未命中）"
+    )
+    cache_saved_cny: float = Field(
+        default=0.0, description="因缓存命中相对「全部按未命中计价」节省的输入费用（元）"
+    )
     cost_cny: float = Field(default=0.0, description="按现价重算的估算金额")
+    cost_breakdown: LedgerCostBreakdownOut = Field(
+        default_factory=LedgerCostBreakdownOut,
+        description="花费构成：命中输入 / 未命中输入 / 输出各占多少钱",
+    )
     since: str | None = Field(
         default=None,
         description="账本最早一条记录的时间；此前的历史请求没有账可查，对不回来",

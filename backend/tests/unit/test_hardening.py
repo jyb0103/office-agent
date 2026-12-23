@@ -222,6 +222,17 @@ def test_auth_keeps_health_public(app_factory: _AppFactory) -> None:
         assert client.get("/").status_code == 200
 
 
+def test_auth_keeps_login_entrypoints_public(app_factory: _AppFactory) -> None:
+    """配置 API_TOKEN 后，登录/初始化/会话查询等公开入口不能被 token 中间件拦成 401。"""
+    with TestClient(app_factory.get("secret-token")) as client:
+        for path in ("/api/v1/auth/me", "/api/auth/me"):
+            response = client.get(path)
+            assert response.status_code == 200, (path, response.text)
+            assert response.json().get("error", {}).get("code") != "UNAUTHORIZED"
+        # 业务接口仍然必须带 token
+        assert client.get("/api/v1/tools").status_code == 401
+
+
 def test_auth_allows_cors_preflight(app_factory: _AppFactory) -> None:
     with TestClient(app_factory.get("secret-token")) as client:
         response = client.options(

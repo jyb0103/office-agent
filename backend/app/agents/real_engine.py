@@ -139,7 +139,7 @@ THINKING_CHUNK_CHARS = 12
 # 一次性刷完会显得比人还快、反而不可信（第十二轮反馈）。
 THINKING_CHUNK_DELAY_SECONDS = 0.035
 # 整轮预算：只防失控，不参与「思考得够不够」。
-TOKEN_BUDGET_PER_RUN = 1_000_000
+TOKEN_BUDGET_PER_RUN = 3_000_000
 
 # 「思考」在这个产品里的定位：不是每轮开工的仪式，而是**决策那一刻的一句话**。
 # 所以先要判断这句话里到底有没有决策：问句、给方向、说没把握、要用户点头才算。
@@ -313,7 +313,7 @@ TOOL_VERB = {
     "doc.analyze_material": "过一遍素材结构",
     "doc.generate_report": "生成文件",
     "doc.format_thesis": "排版论文",
-    "media.create_video": "模板成片",
+    "media.create_video": "素材成片",
     "media.render_video": "合成视频",
     "sheet.generate": "生成表格",
     "pdf.inspect": "看 PDF",
@@ -391,8 +391,8 @@ _MICRO_FALLBACK = {
     "file.search": "先把手头的素材翻一遍。",
     "skill.open": "先看这类活有没有现成做法。",
     "skill.route": "先看这类活有没有现成做法。",
-    "media.create_video": "先定模板与分镜，再把素材配进去。",
-    "media.render_video": "先把画面素材看一遍。",
+    "media.create_video": "素材足够时再按分镜剪成片。",
+    "media.render_video": "先搭好多场景画面与节奏，再逐场检查静帧。",
     "pdf.inspect": "先看 PDF 里到底写了什么。",
     "image.inspect": "先把图看清楚再决定。",
 }
@@ -1346,10 +1346,45 @@ def material_thought(facts: dict[str, Any]) -> str:
     return f"{files} 份、{size}；{lead}；{how}"
 
 
+_FAILURE_GUARD_NOTES = {
+    "media.render_video": (
+        "渲染未成功：按 error/errors 修改同一套源码或参数后继续用 media.render_video；"
+        "不要删减画面层次，也不要改用 media.create_video 模板、图片轮播或静态文档降级交差。"
+    ),
+    "media.create_video": (
+        "模板成片未成功：不要换更弱的静态/图片方案凑合；"
+        "原创宣传片/动态图形可直接改走质量更高的 media.render_video。"
+    ),
+    "media.dub_video": "混音未成功：不要改成无声成片交付；先解决 clips/音轨问题再混音。",
+    "media.synthesize_voice": (
+        "旁白未拿到自然音色：不要用 sapi 机械音或跳过旁白；"
+        "用相同文案/音色/语速重试 media.synthesize_voice 直到 edge-tts 成功。"
+    ),
+    "doc.generate_report": (
+        "文件未生成成功：不要在聊天里贴正文交差；"
+        "按 error 修正参数/模板后重新生成同一份文件。"
+    ),
+}
+
+
+def _failure_guard_note(tool: str, count: int) -> str:
+    """工具失败时给模型的“别降级”提示；同一工具连续失败时加重语气。"""
+    base = _FAILURE_GUARD_NOTES.get(tool, "")
+    if count >= 2:
+        prefix = f"同一工具本轮已连续失败 {count} 次；不要原样重试，也不要换成更弱的方案凑合。"
+        return prefix + base
+    return base
+
+
 def tool_failure_line(tool: str, error: str) -> str:
-    """某一步没有返回结果时的那句话：不在主对话播报失败，只说明接下来怎么继续。"""
+    """某一步没有返回结果时的那句话：说明接下来怎么修，而不是暗示换方案。"""
     verb = TOOL_VERB.get(tool, tool)
-    return f"{verb}这一步先按现有结果继续，下一步换一种方式核对"
+    message = str(error or "")
+    if re.search(r"超时|timeout|EPIPE|EOF|FFmpeg|渲染|预检|preflight", message, re.I):
+        return f"{verb}这一步报错了，先按错误修同一方案再重试，别换简化方案凑合"
+    if re.search(r"没有|找不到|未找到|缺少|no_media|no_files|not_found", message, re.I):
+        return f"{verb}这一步缺少所需内容，先补齐或说明缺口，不要换个做法硬出结果"
+    return f"{verb}这一步没成，先按错误提示修正当前做法，别降级凑合"
 
 
 def decision_kind(line: str) -> str:
@@ -1910,6 +1945,8 @@ class RealEngine:
         self._web_urls: set[str] = set()
         # 同一域名本轮已经确定打不开时直接短路，不再换 http/https 反复撞。
         self._failed_web_hosts: set[str] = set()
+        # 同一工具本轮连续失败次数（成功即清零），用于提示模型别再原样重试/降级。
+        self._tool_failures: dict[str, int] = {}
 
     # ================= 主入口 =================
     async def run(self, ctx: RunContext) -> AsyncIterator[EngineEvent]:
@@ -3385,8 +3422,13 @@ class RealEngine:
             if not isinstance(handler_result, dict):
                 handler_result = {"value": handler_result, "ok": True}
             raw_result = handler_result
+            # 模型读取的工具结果不能做 2000 字展示截断（sanitize 默认会砍到 2000 字，
+            # 技能正文/网页正文/源码都在这里被腰斩，模型误以为内容不全而反复重开或猜 props）。
+            # 这里只按字段名脱敏、不截断正文；发给前端/日志的事件输出仍走默认 sanitize 截断。
             output = {
-                key: sanitize(value) for key, value in raw_result.items() if not key.startswith("_")
+                key: sanitize(value, max_str_len=None)
+                for key, value in raw_result.items()
+                if not key.startswith("_")
             }
             ok = bool(raw_result.get("ok", True))
             summary = str(raw_result.get("_summary") or f"已执行 {spec.name}")
@@ -3430,7 +3472,7 @@ class RealEngine:
             summary=summary,
             duration_ms=duration_ms,
             input=sanitize(args),
-            output=output,
+            output=sanitize(output),
             artifact_id=artifact_id,
             step=step,
         )
@@ -3481,7 +3523,20 @@ class RealEngine:
 
         self._called_tools.add(spec.name)
         self._record_action(spec.name, ok)
-        observation = self._observation(output, summary, ok)
+        # skill.open / web.fetch 的正文由工具自己按 max_chars 截断；再走通用 4000 字
+        # 序列化截断会把正文拦腰砍成 JSON 字符串预览，模型只看到开头半篇，误以为技能
+        # 被截断而反复重开（R121 s5 实测）。这类工具结果原样交给模型。
+        observation = self._observation(
+            output, summary, ok, verbatim=spec.name in ("skill.open", "web.fetch")
+        )
+        if ok:
+            self._tool_failures.pop(spec.name, 0)
+        else:
+            fail_count = self._tool_failures.get(spec.name, 0) + 1
+            self._tool_failures[spec.name] = fail_count
+            guard = _failure_guard_note(spec.name, fail_count)
+            if guard:
+                observation["failure_guard"] = guard
         if spec.name == "file.read" and ok and raw_result is not None:
             observation = self._material_observation(
                 observation, str(raw_result.get("_material") or "")
@@ -4330,6 +4385,7 @@ class RealEngine:
         self._web_queries = set()
         self._web_urls = set()
         self._failed_web_hosts = set()
+        self._tool_failures = {}
 
     def _tool_context(self, ctx: RunContext) -> ToolContext:
         """本轮的工具上下文。
@@ -4610,8 +4666,12 @@ class RealEngine:
         return observation
 
     @staticmethod
-    def _observation(output: dict[str, Any], summary: str, ok: bool) -> dict[str, Any]:
+    def _observation(
+        output: dict[str, Any], summary: str, ok: bool, *, verbatim: bool = False
+    ) -> dict[str, Any]:
         observed: dict[str, Any] = {"ok": ok, "summary": summary, **output}
+        if verbatim:
+            return observed
         raw = json.dumps(observed, ensure_ascii=False, default=str)
         if len(raw) <= OBSERVATION_LIMIT_CHARS:
             return observed

@@ -43,6 +43,28 @@ function AuthGate() {
   if (auth.loading) {
     return <div className="route-frame grid place-items-center text-sm text-muted">正在检查登录态…</div>;
   }
+  if (!auth.known) {
+    // 还没拿到服务端的确定答复（例如后端正好在重启）：不能当成未登录踢去展示页。
+    return (
+      <div className="route-frame grid place-items-center px-6">
+        <div className="w-full max-w-[460px] rounded-card border border-line bg-surface p-6 text-center shadow-card">
+          <p className="text-title font-semibold text-ink">暂时无法确认登录状态</p>
+          <p className="mt-2 text-mini leading-relaxed text-muted">
+            本机服务可能正在重启或短暂不可用，当前不会被退出登录。服务恢复后会自动重试，也可以手动再试一次。
+          </p>
+          {auth.probeFailed ? (
+            <button
+              type="button"
+              onClick={() => void auth.refresh().catch(() => undefined)}
+              className="mt-4 inline-flex h-9 items-center justify-center rounded-control bg-brand-solid px-4 text-regular font-medium text-white shadow-card transition-colors hover:bg-brand-solid-hover"
+            >
+              重试
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
   if (auth.authRequired && !auth.authenticated) {
     // 未登录先落到展示页：先讲清楚这是什么，再由页面上的按钮去 /login。
     return <WelcomeRedirect />;

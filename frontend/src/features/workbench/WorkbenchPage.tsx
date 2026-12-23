@@ -188,6 +188,19 @@ export function WorkbenchPage() {
     window.localStorage.setItem('oa.leftRail', leftOpen ? 'expanded' : 'collapsed');
   }, [leftOpen]);
 
+  // 快捷键 Ctrl+B（macOS 上 ⌘B 同样生效）切换左侧边栏收起/展开；右侧栏不绑定快捷键。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      if (event.key.toLowerCase() !== 'b') return;
+      event.preventDefault();
+      setLeftOpen((value) => !value);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // 桌面端图标的「新建会话」快捷方式：/?new=1 进来直接开一张空白会话，再把参数抹掉
   const newThreadShortcut = controller.newThread;
   useEffect(() => {
@@ -207,8 +220,6 @@ export function WorkbenchPage() {
    * （后端还有一道同口径的兜底校验，真发不出去会收到明确报错）。
    */
   const modelBlocked = state.health.status === 'ok' && state.health.modelReady === false;
-  /** 底部余额那一行要显示的模型：mock / 一家 Key 都没配时没有账户可查，给 null */
-  const accountModel = engineMock || modelBlocked ? null : state.model;
 
   const startFromProject = useCallback(
     (payload: ProjectStartState) => {
@@ -481,18 +492,14 @@ export function WorkbenchPage() {
                 }
               />
 
-              {/* 余额常驻：跑没跑过都在这一行里，跑完了再把「运行完成 · 产物 N 个」
-                  接在它前面。没账户可查（mock / 没配 Key）时整块不占位。 */}
-              {state.usage || accountModel ? (
+              {/* 运行完成后只短暂显示「运行完成 · 产物 N 个」2 秒，之后整行消失；
+                  不显示余额，也不在空会话里常驻。 */}
+              {state.usage ? (
                 <div className="wb-credit-wrap mx-auto w-full max-w-[54.5rem] shrink-0 px-gutter pt-1">
                   <RunSummaryCard
-                    key={state.threadId ?? 'new'}
+                    key={`${state.threadId ?? 'new'}-${state.usage.run_id ?? state.usage.status}`}
                     usage={state.usage}
                     artifactCount={state.artifacts.length}
-                    model={accountModel}
-                    /* 空会话里这行只停 3 秒：没跑过的时候它只是个「账户里还有钱」的
-                       提醒，一直钉在输入框上方反而碍眼。跑完一轮它跟着结果常驻。 */
-                    autoHideMs={3000}
                   />
                 </div>
               ) : null}

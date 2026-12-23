@@ -1575,7 +1575,6 @@ _PPT_LAYOUT_ALIASES = {
     "twocol": "two_col",
     "columns": "two_col",
     "comparison": "two_col",
-    "two_col": "two_col",
     "比较": "two_col",
     "对比": "two_col",
     "两栏": "two_col",
@@ -1590,6 +1589,13 @@ _PPT_LAYOUT_ALIASES = {
     "柱状图": "chart",
     "折线图": "chart",
     "饼图": "chart",
+    "formula": "formula",
+    "equation": "formula",
+    "math": "formula",
+    "公式": "formula",
+    "公式页": "formula",
+    "方程": "formula",
+    "推导": "formula",
     "image": "image",
     "picture": "image",
     "photo": "image",
@@ -1649,6 +1655,9 @@ _CHART_OPTIONS = {
     "line": "line",
     "折线": "line",
     "折线图": "line",
+    "曲线": "line",
+    "曲线图": "line",
+    "函数图": "line",
     "趋势": "line",
     "bar": "bar",
     "column": "bar",
@@ -1689,6 +1698,225 @@ def _split_layout_hint(title: str) -> tuple[str, str, str]:
     return text, "", ""
 
 
+_LATEX_SYMBOLS = {
+    r"\cdots": "···", r"\ldots": "…", r"\dots": "…", r"\cdot": "·", r"\times": "×", r"\div": "÷",
+    r"\approx": "≈", r"\neq": "≠", r"\ne": "≠", r"\le": "≤", r"\leq": "≤", r"\ge": "≥", r"\geq": "≥",
+    r"\rightarrow": "→", r"\to": "→", r"\Rightarrow": "⇒", r"\leftarrow": "←", r"\infty": "∞",
+    r"\partial": "∂", r"\sum": "Σ", r"\prod": "Π", r"\int": "∫", r"\Delta": "Δ", r"\delta": "δ",
+    r"\Omega": "Ω", r"\omega": "ω", r"\alpha": "α", r"\beta": "β", r"\gamma": "γ", r"\theta": "θ",
+    r"\lambda": "λ", r"\mu": "μ", r"\sigma": "σ", r"\phi": "φ", r"\varphi": "φ", r"\pi": "π",
+    r"\tau": "τ", r"\varepsilon": "ε", r"\epsilon": "ε", r"\xi": "ξ", r"\zeta": "ζ", r"\eta": "η",
+    r"\rho": "ρ", r"\nu": "ν", r"\kappa": "κ", r"\chi": "χ", r"\psi": "ψ",
+    r"\prime": "′", r"\pm": "±", r"\mp": "∓",
+    r"\left": "", r"\right": "", r"\big": "", r"\Big": "", r"\bigg": "", r"\Bigg": "",
+    r"\quad": "  ", r"\qquad": "   ", r"\,": " ", r"\;": " ", r"\:": " ", r"\!": "", r"\ ": " ",
+    r"\begin{cases}": "", r"\end{cases}": "", r"\begin{aligned}": "", r"\end{aligned}": "",
+}
+
+
+def _read_tex_group(src: str, pos: int) -> tuple[str, int]:
+    """从 pos 起读取一个 LaTeX 参数：`{...}` 支持任意层嵌套，或单个字符。"""
+    n = len(src)
+    while pos < n and src[pos].isspace():
+        pos += 1
+    if pos >= n:
+        return "", pos
+    if src[pos] != "{":
+        return src[pos], pos + 1
+    depth = 0
+    i = pos
+    while i < n:
+        ch = src[i]
+        if ch == "{" and (i == 0 or src[i - 1] != "\\"):
+            depth += 1
+        elif ch == "}" and (i == 0 or src[i - 1] != "\\"):
+            depth -= 1
+            if depth == 0:
+                return src[pos + 1 : i], i + 1
+        i += 1
+    return src[pos + 1 :], n
+
+
+def _convert_tex_fracs(src: str) -> str:
+    """递归解析 \\frac / \\dfrac / \\tfrac，支持分子分母里继续嵌套 `{}` 与 `\\frac`。"""
+    out: list[str] = []
+    i = 0
+    n = len(src)
+    while i < n:
+        matched_cmd = ""
+        for cmd in ("\\dfrac", "\\tfrac", "\\cfrac", "\\frac"):
+            if src.startswith(cmd, i):
+                matched_cmd = cmd
+                break
+        if matched_cmd:
+            num, j = _read_tex_group(src, i + len(matched_cmd))
+            den, j = _read_tex_group(src, j)
+            num_txt = _convert_tex_fracs(num).strip()
+            den_txt = _convert_tex_fracs(den).strip()
+            out.append(f"({num_txt})/({den_txt})")
+            i = j
+            continue
+        out.append(src[i])
+        i += 1
+    return "".join(out)
+
+
+def _latex_to_plain(raw: str) -> str:
+    """把模型可能写出的 LaTeX 公式转成可编辑的线性可读文本（保留 ^ / _ 供 PPT 上下标渲染）。"""
+    s = str(raw or "").strip()
+    s = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", s)
+    s = s.replace("$$", "").replace("$", "").replace("\\[", "").replace("\\]", "").replace("\\(", "").replace("\\)", "")
+    s = s.replace("&", " ").replace("\\\\", " ; ")
+    s = _convert_tex_fracs(s)
+    # \sqrt{...} / \sqrt[n]{...}
+    for _ in range(4):
+        m = re.search(r"\\sqrt\s*(?:\[([^\]]*)\])?\s*\{", s)
+        if not m:
+            break
+        body, end = _read_tex_group(s, m.end() - 1)
+        root = f"{m.group(1)}√" if m.group(1) else "√"
+        s = s[: m.start()] + f"{root}({body})" + s[end:]
+    s = re.sub(r"\\(?:text|mathrm|mathbf|mathit|mathsf|operatorname|mathbb|mathcal)\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\bar\s*\{([^{}]+)\}", r"\1̄", s)
+    s = re.sub(r"\\overline\s*\{([^{}]+)\}", r"\1̄", s)
+    # 先保护上下标花括号，再按完整命令名整体替换，最后才去掉分组括号，避免把 \fracb 这类残片吃掉。
+    protected: list[str] = []
+
+    def _protect(match: re.Match[str]) -> str:
+        protected.append(match.group(0))
+        return f"@@P{len(protected) - 1}@@"
+
+    s = re.sub(r"[_^]\{[^{}]*\}", _protect, s)
+    for key in sorted(_LATEX_SYMBOLS, key=len, reverse=True):
+        if key.startswith("\\") and key[1:].isalpha():
+            continue  # 交给下面的正则整词替换
+        s = s.replace(key, _LATEX_SYMBOLS[key])
+    s = re.sub(r"\\[a-zA-Z]+", lambda m: _LATEX_SYMBOLS.get(m.group(0), ""), s)
+    s = s.replace("{", "").replace("}", "")
+    for i, item in enumerate(protected):
+        s = s.replace(f"@@P{i}@@", item)
+    s = re.sub(r"\s+", " ", s)
+    # 简单的单因子分式去掉括号：C(s)/R(s) 比 (C(s))/(R(s)) 更适合投影阅读。
+    def _read_paren(text: str, start: int) -> tuple[str, int]:
+        depth = 0
+        for idx in range(start, len(text)):
+            if text[idx] == "(":
+                depth += 1
+            elif text[idx] == ")":
+                depth -= 1
+                if depth == 0:
+                    return text[start + 1 : idx], idx + 1
+        return "", start + 1
+
+    out_chars: list[str] = []
+    i = 0
+    while i < len(s):
+        if s[i] == "(":
+            a, j = _read_paren(s, i)
+            if j < len(s) and s[j] == "/" and j + 1 < len(s) and s[j + 1] == "(":
+                b, k = _read_paren(s, j + 1)
+                if (
+                    a.strip() and b.strip()
+                    and re.fullmatch(r"[A-Za-z0-9_^.()′]+", a.strip())
+                    and re.fullmatch(r"[A-Za-z0-9_^.()′]+", b.strip())
+                ):
+                    out_chars.append(f"{a.strip()}/{b.strip()}")
+                    i = k
+                    continue
+        out_chars.append(s[i])
+        i += 1
+    s = "".join(out_chars)
+    s = re.sub(r"\s*=\s*", " = ", s)
+    s = re.sub(r"\s+", " ", s)
+    return s.strip(" ；;")
+
+
+def _looks_like_formula(text: str) -> bool:
+    t = str(text or "").strip().strip("*_` ")
+    if len(t) < 3 or len(t) > 240:
+        return False
+    if "$" in t or "\\frac" in t or re.search(r"\\[a-zA-Z]+", t):
+        return True
+    if any(tok in t for tok in ("≈", "→", "≤", "≥", "∞")) and len(re.findall(r"[\u4e00-\u9fff]", t)) <= 3:
+        return True
+    if "=" in t:
+        cjk = len(re.findall(r"[\u4e00-\u9fff]", t))
+        return cjk <= 4 and len(t) <= 200
+    return False
+
+
+_NOTE_PREFIX_RE = re.compile(r"^(?:公式说明|公式注释|注释|注解|说明|注|提示)\s*[:：]\s*(.*)$")
+_TAKEAWAY_PREFIX_RE = re.compile(r"^(?:一句话记住|记住|口诀|读表顺序|要点提示|结论提示)\s*[:：]\s*(.*)$")
+_FORMULA_PREFIX_RE = re.compile(r"^(?:主公式|核心公式|关系式|方程|公式)\s*[:：]\s*(.*)$")
+
+
+def _extract_formula_fields(
+    paras: list[str], bullets: list[str], quotes: list[str] | None = None,
+) -> dict[str, Any]:
+    """从一小节里分离主公式、注释、底部口诀和其余要点，不写死任何公式文本。"""
+    formula = ""
+    note = ""
+    takeaway = ""
+    rest_paras: list[str] = []
+    rest_bullets: list[str] = []
+    for raw in paras:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        m_note = _NOTE_PREFIX_RE.match(s)
+        m_take = _TAKEAWAY_PREFIX_RE.match(s)
+        m_form = _FORMULA_PREFIX_RE.match(s)
+        if m_note and not note:
+            note = m_note.group(1).strip()
+            continue
+        if m_take and not takeaway:
+            takeaway = m_take.group(1).strip()
+            continue
+        if not formula and m_form:
+            formula = m_form.group(1).strip()
+            continue
+        if not formula and _looks_like_formula(s):
+            formula = s
+            continue
+        rest_paras.append(s)
+    for raw in bullets or []:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        m_take = _TAKEAWAY_PREFIX_RE.match(s.strip("-* "))
+        m_form = _FORMULA_PREFIX_RE.match(s.strip("-* "))
+        if m_take and not takeaway:
+            takeaway = m_take.group(1).strip()
+            continue
+        if not formula and m_form:
+            formula = m_form.group(1).strip()
+            continue
+        if not formula and _looks_like_formula(s.strip("-* ")):
+            formula = s.strip("-* ")
+            continue
+        rest_bullets.append(s)
+    for raw in quotes or []:
+        s = str(raw or "").strip()
+        if not s:
+            continue
+        m_take = _TAKEAWAY_PREFIX_RE.match(s)
+        if m_take and not takeaway:
+            takeaway = m_take.group(1).strip()
+        elif not takeaway:
+            takeaway = s
+        elif not note:
+            note = s
+        else:
+            rest_paras.append(s)
+    return {
+        "formula": _latex_to_plain(formula),
+        "note": note,
+        "takeaway": takeaway,
+        "paras": rest_paras,
+        "bullets": rest_bullets,
+    }
+
+
 def _card_like(text: str) -> bool:
     value = str(text or "").strip()
     for sep in ("：", ":"):
@@ -1704,9 +1932,11 @@ _KPI_RE = re.compile(
     r"^\**\s*[+\-¥￥$]?\d[\d,.]*\s*(?:%|‰|万|亿|元|万元|单|人|天|小时|分|项|次|倍|x|X|pt|ms)?\s*[\s，,：:\-—·]+\S+"
 )
 
-#: 时间线条目前缀：2024 / 2024年 / Q1 / 第一阶段 / 1月 / 1. / 一、
+#: 时间线条目前缀：2024 / 2024年 / 1661年 / 唐代 / 乾隆 / Q1 / 第一阶段 / 1月 / 1. / 一、
 _TIMELINE_PREFIX_RE = re.compile(
-    r"^\s*(?:[*_`]*)\s*((?:19|20)\d{2}(?:Q[1-4]|年|[-/.](?:0?[1-9]|1[0-2]))?|Q[1-4]|第[一二三四五六七八九十\d]+[阶段步期季]|\d{1,2}\s*月|\d{1,2}[.、)]|[一二三四五六七八九十]+[、.])\s*[｜|:：\-—]\s*(.+)$"
+    r"^\s*(?:[*_`]*)\s*((?:19|20)\d{2}(?:Q[1-4]|年|[-/.](?:0?[1-9]|1[0-2]))?|1\d{3}年?|"
+    r"(?:唐代|唐朝|宋代|宋朝|北宋|南宋|元代|元朝|明代|明朝|清代|清朝|汉代|民国|乾隆|康熙|雍正|嘉庆|顺治|清顺治|今天|当前|至今|现在|如今)|"
+    r"Q[1-4]|第[一二三四五六七八九十\d]+[阶段步期季]|\d{1,2}\s*月|\d{1,2}[.、)]|[一二三四五六七八九十]+[、.])\s*[｜|:：\-—]\s*(.+)$"
 )
 
 
@@ -1778,6 +2008,178 @@ def _auto_chart_type(title: str, table: dict[str, Any]) -> str:
     return ""
 
 
+_INLINE_WEB_FIG_RE = re.compile(r"!\[([^\]\n]*)\]\((img:[^)\n]+)\)")
+_INLINE_CARD_RE = re.compile(r"\*\*([^*\n]{1,28})\*\*\s*[:：]")
+
+
+def _extract_inline_web_figs(text: str) -> tuple[str, list[dict[str, Any]]]:
+    """从段落中剥离 `![图注](img:检索词)`，返回干净正文与配图请求。
+
+    模型经常把在线配图写在段落末尾而不是独立一行（如「正文。![图注](img:xxx)」）；
+    这里统一剥离，避免 Markdown 图片语法漏进副题/卡片文字。
+    """
+    figs: list[dict[str, Any]] = []
+
+    def repl(match: re.Match[str]) -> str:
+        figs.append(
+            {
+                "query": match.group(2)[4:].strip(),
+                "path": match.group(2),
+                "caption": match.group(1).strip(),
+            }
+        )
+        return ""
+
+    cleaned = _INLINE_WEB_FIG_RE.sub(repl, text)
+    if figs:
+        cleaned = re.sub(r"[ \t]+([。；，、])", r"\1", cleaned)
+        cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+    return cleaned, figs
+
+
+def _split_inline_cards(text: str) -> list[str]:
+    """把连成一行的多个 `**短标题**：说明` 卡片拆成独立条目。
+
+    模型写 `{cards}` 时可能忽略换行，把 3–4 张卡挤在同一段；不拆的话只会
+    渲染出第一张卡，其余卡片内容全部丢失。
+    """
+    matches = list(_INLINE_CARD_RE.finditer(text))
+    if len(matches) < 2:
+        return [text]
+    parts: list[str] = []
+    prefix = text[: matches[0].start()].strip()
+    if prefix:
+        parts.append(prefix)
+    for i, match in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
+        chunk = text[match.start() : end].strip()
+        if chunk:
+            parts.append(chunk)
+    return parts
+
+
+_KPI_UNIT = r"(?:%|％|只|头|个|座|台|平方公里|平方千米|万平方米|亿元|万元|万人|公里|千米|项|种|处|家|条|张|次|倍|米|吨|件|所|位|名|余尊|余处|余个|余项)"
+
+
+def _split_inline_kpis(text: str) -> list[str]:
+    """把挤成一行的多条 KPI 拆开：`21978.44 平方公里 公园总面积1227 只 ...92% ...`。
+
+    Markdown 解析会把连续几行软换行合并成一段且不留分隔符，若不拆，整页会被当成
+    一条“金句”塞进一个大色块里，四条指标瞬移到同一段文字中。
+    """
+    raw = str(text or "").strip()
+    if len(raw) < 30:
+        return [raw] if raw else []
+    # 含逗号/句号的是正常描述句（如「2024 年产值首破 900 亿元，出口增 3.2 倍」），
+    # 句中的后续数字是叙述内容，不能当第二条 KPI 拆开；只有无标点粘连的
+    # 「21978.44 平方公里 公园总面积 1227 只 ...」才需要拆。
+    if any(ch in raw for ch in "，,。；;"):
+        return [raw]
+    pat = re.compile(
+        r"(?<=[\u4e00-\u9fff])(?=\d[\d,.]*\s*" + _KPI_UNIT + r"(?:\s|$))"
+        r"|(?<=\s)(?=\d[\d,.]*\s*" + _KPI_UNIT + r"(?:\s|$))"
+    )
+    parts = [p.strip() for p in pat.split(raw) if p and p.strip()]
+    if len(parts) <= 1:
+        return [raw]
+    # 首段必须像一条指标一样自带数字；若前半句只是「…分别增长」这类叙述，
+    # 后面的 29%、28.2% 属于同一句话，不能拆成两条 KPI 挤掉正文里的其他指标。
+    if not re.search(r"\d", parts[0]):
+        return [raw]
+    # 除第一段外，每段都应自己带一个数字/量词，避免把描述里的普通数字误拆成孤段
+    merged: list[str] = []
+    for part in parts:
+        if merged and not re.match(r"^(?:\d|[一二三四五六七八九十百千万亿两]+)", part):
+            merged[-1] = (merged[-1] + " " + part).strip()
+        else:
+            merged.append(part)
+    return merged
+
+
+def _normalize_hint_block_lines(body: str) -> str:
+    """把 `{timeline}` / `{kpi}` / `{cards}` / `{matrix}` 小节里连续书写的裸文本行
+    拆成独立段落：模型常把多个节点/多条指标一行一条连着写而没有空行，Markdown
+    会把它们并成一个段落，后续只能挤成一张卡或一个时间节点。这里在相邻裸文本行
+    之间补空行，并把行内独立的配图指令隔开，从源头保证一条内容就是一条。
+    """
+    out: list[str] = []
+    active = ""
+    section_re = re.compile(r"^##\s+.*\{\s*(timeline|kpi|cards|matrix)(?:\s*=[^}]*)?\s*\}\s*$")
+    special = ("#", "!", "|", "-", "*", ">", "```")
+    for raw_line in str(body or "").splitlines():
+        s = raw_line.strip()
+        if s.startswith("## "):
+            m = section_re.match(s)
+            active = m.group(1) if m else ""
+            out.append(raw_line)
+            continue
+        if active and s:
+            if s.startswith("!["):
+                if out and out[-1].strip():
+                    out.append("")
+                out.append(raw_line)
+                out.append("")
+                continue
+            if not s.startswith(special) and not re.match(r"^\d+[.、)]\s", s):
+                prev = out[-1].strip() if out else ""
+                if prev and not prev.startswith(special):
+                    out.append("")
+        out.append(raw_line)
+    return "\n".join(out)
+
+
+_FORMULA_LINE_PREFIX_RE = re.compile(
+    r"^(?:公式|主公式|核心公式|关系式|方程|说明|公式说明|注释|注|一句话记住|记住|口诀|读表顺序)\s*[:：]"
+)
+
+
+def _normalize_formula_block_lines(body: str) -> str:
+    """公式/图表小节里把独立公式行、`说明：`、`公式：`、`一句话记住：` 拆成独立段落。
+
+    Markdown 解析器会把相邻裸文本行并成一个段落（`$$…$$` 后面紧跟 `说明：…` 会被并成
+    一行），导致说明文字被吞进主公式；这里只在这些行两侧补空行，不动其它小节。
+    """
+    out: list[str] = []
+    in_formula_mode = False
+    in_display_math = False
+    head_re = re.compile(r"^##\s+.*\{\s*(?:formula|equation|公式|chart)(?:\s*=[^}]*)?\s*\}\s*$")
+    for raw_line in str(body or "").splitlines():
+        s = raw_line.strip()
+        if s.startswith("## "):
+            in_formula_mode = bool(head_re.match(s))
+            in_display_math = False
+            out.append(raw_line)
+            continue
+        if not in_formula_mode or not s:
+            out.append(raw_line)
+            continue
+        if s.startswith("$$"):
+            if out and out[-1].strip():
+                out.append("")
+            out.append(raw_line)
+            if not (len(s) > 2 and s.endswith("$$")) and s != "$$":
+                in_display_math = True
+            elif s == "$$":
+                in_display_math = not in_display_math
+            if not in_display_math:
+                out.append("")
+            continue
+        if in_display_math:
+            out.append(raw_line)
+            if s.endswith("$$"):
+                in_display_math = False
+                out.append("")
+            continue
+        if _FORMULA_LINE_PREFIX_RE.match(s):
+            if out and out[-1].strip():
+                out.append("")
+            out.append(raw_line)
+            out.append("")
+            continue
+        out.append(raw_line)
+    return "\n".join(out)
+
+
 def _pptx_pages_from_markdown(
     title: str,
     subtitle: str,
@@ -1794,6 +2196,8 @@ def _pptx_pages_from_markdown(
     """
     from ...services.doc_render import parse_markdown
 
+    body = _normalize_formula_block_lines(_normalize_hint_block_lines(body))
+
     sections: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
     sub: dict[str, Any] | None = None
@@ -1805,6 +2209,7 @@ def _pptx_pages_from_markdown(
                 "title": "",
                 "hint": "",
                 "option": "",
+                "subtitle": "",
                 "paras": [],
                 "bullets": [],
                 "tables": [],
@@ -1826,6 +2231,7 @@ def _pptx_pages_from_markdown(
                     "title": heading or "正文",
                     "hint": hint,
                     "option": option,
+                    "subtitle": "",
                     "paras": [],
                     "bullets": [],
                     "tables": [],
@@ -1840,11 +2246,83 @@ def _pptx_pages_from_markdown(
                 sub = {"title": _split_layout_hint(text)[0], "items": []}
                 section["subs"].append(sub)
             continue
+        if current is None and block.kind == "paragraph":
+            # 标题与第一节之间的导语是封面副题，不是独立页面。此前这里会 ensure()
+            # 出一个标题为空的 section，最终渲染成只有副题的空白 statement 页。
+            raw_intro = block.text.strip()
+            if raw_intro and "![" not in raw_intro and len(raw_intro) <= 90:
+                if not subtitle:
+                    subtitle = _clip_phrase(raw_intro, 88)
+                continue
         section = ensure()
         target = sub["items"] if sub is not None else None
         if block.kind == "paragraph":
             if block.text.strip():
-                (target if target is not None else section["paras"]).append(block.text.strip())
+                raw_para = block.text.strip()
+                # 模型常写「副题：…」「副标题：…」：提到标题下做真副题，不能漏成正文或第一条要点
+                sub_match = re.match(r"^(?:副题|副标题|导语)\s*[:：]\s*(.+)$", raw_para)
+                if sub_match:
+                    if target is None:
+                        section["subtitle"] = _clip_phrase(sub_match.group(1).strip(), 88)
+                    continue
+                # 写作大纲里的配图备注（如「（需要一张坐标图：…）」）只给绘图提示，不进成稿正文
+                if target is None and re.match(
+                    r"^[（(]?\s*(?:需要|本页|配|建议配|可配|插图|示意)[^。\n]{0,55}(?:图|示意)[^。\n]*[）)]?$",
+                    raw_para,
+                ):
+                    continue
+                bucket_para = target if target is not None else section["paras"]
+                inline_matches = list(_INLINE_WEB_FIG_RE.finditer(raw_para))
+                # `{kpi}` / `{cards}` 常见写法：多条内容挤在一行，用配图指令当分隔符
+                # （「4 个版本…![图](img:…)38 项变更…![图](img:…)…」），按图拆成独立条目。
+                if len(inline_matches) >= 2 and section.get("hint") in ("kpi", "cards"):
+                    pos = 0
+                    for match in inline_matches:
+                        seg = raw_para[pos : match.start()].strip()
+                        section["figures"].append(
+                            {
+                                "query": match.group(2)[4:].strip(),
+                                "path": match.group(2),
+                                "caption": match.group(1).strip(),
+                            }
+                        )
+                        pos = match.end()
+                        if seg:
+                            cleaned_seg, _ = _extract_inline_web_figs(seg)
+                            for chunk in _split_inline_cards(cleaned_seg):
+                                if not chunk.strip():
+                                    continue
+                                if section.get("hint") == "kpi":
+                                    for kpart in _split_inline_kpis(chunk):
+                                        if kpart.strip():
+                                            bucket_para.append(kpart.strip())
+                                else:
+                                    bucket_para.append(chunk.strip())
+                    tail_seg = raw_para[pos:].strip()
+                    if tail_seg:
+                        cleaned_tail, _ = _extract_inline_web_figs(tail_seg)
+                        for chunk in _split_inline_cards(cleaned_tail):
+                            if not chunk.strip():
+                                continue
+                            if section.get("hint") == "kpi":
+                                for kpart in _split_inline_kpis(chunk):
+                                    if kpart.strip():
+                                        bucket_para.append(kpart.strip())
+                            else:
+                                bucket_para.append(chunk.strip())
+                else:
+                    cleaned_text, inline_figs = _extract_inline_web_figs(raw_para)
+                    for fig in inline_figs:
+                        section["figures"].append(fig)
+                    for chunk in _split_inline_cards(cleaned_text):
+                        if not chunk.strip():
+                            continue
+                        if section.get("hint") == "kpi":
+                            for kpart in _split_inline_kpis(chunk):
+                                if kpart.strip():
+                                    bucket_para.append(kpart.strip())
+                        else:
+                            bucket_para.append(chunk.strip())
         elif block.kind in ("bullet", "number"):
             bucket = target if target is not None else section["bullets"]
             bucket.extend(item.strip() for item in block.items if item.strip())
@@ -1859,46 +2337,171 @@ def _pptx_pages_from_markdown(
             if block.text.strip():
                 section["quotes"].append(block.text.strip())
         elif block.kind == "figure":
-            section["figures"].append(
-                {"path": block.text.strip(), "caption": block.caption.strip()}
-            )
+            raw_fig = block.text.strip()
+            if raw_fig.lower().startswith("img:"):
+                section["figures"].append(
+                    {"query": raw_fig[4:].strip(), "path": raw_fig, "caption": block.caption.strip()}
+                )
+            else:
+                section["figures"].append(
+                    {"path": raw_fig, "caption": block.caption.strip()}
+                )
         elif block.kind == "code" and block.text.strip():
             section["paras"].append(block.text.strip())
 
     pages: list[dict[str, Any]] = [
         {"layout": "cover", "title": title, "subtitle": subtitle or "", "meta": meta_line}
     ]
+    # 模型常把「## 封面」或「## 文档同名标题」写进 body，被当成普通章节后多出一页空白封面/导语页。
+    # 首节若是封面语义且没有表格/列表，就把首段并入自动封面的副题，不再单独出页。
+    if sections:
+        first_sec = sections[0]
+        first_title = str(first_sec.get("title") or "").strip()
+        cover_like = first_title.lower() in ("封面", "cover") or first_title == title.strip()
+        if (
+            cover_like
+            and not first_sec.get("tables")
+            and not first_sec.get("bullets")
+            and len(first_sec.get("paras") or []) <= 2
+        ):
+            if first_sec.get("paras") and not pages[0].get("subtitle"):
+                pages[0]["subtitle"] = _clip_phrase(first_sec["paras"][0], 60)
+            first_figs = [f for f in first_sec.get("figures") or [] if isinstance(f, dict) and f.get("query")]
+            if first_figs:
+                pages[0]["web_figures"] = list(first_figs)
+            sections = sections[1:]
     toc_items: list[str] = []
+    pending_web_figs: list[dict[str, Any]] = []
+
+    def emit(page: dict[str, Any]) -> None:
+        """写入页面，并把本节里 `img:` 在线配图请求挂到本节第一张内容页。"""
+        if pending_web_figs and page.get("layout") not in ("cover", "section", "toc", "closing"):
+            page["web_figures"] = list(pending_web_figs)
+            pending_web_figs.clear()
+        pages.append(page)
 
     def add_toc(sec_title: str) -> None:
         if sec_title and sec_title not in ("正文",):
             toc_items.append(sec_title)
 
-    def table_pages(sec_title: str, tables: list[dict[str, Any]], takeaway: str = "") -> None:
+    def table_pages(sec_title: str, tables: list[dict[str, Any]], takeaway: str = "", note: str = "") -> None:
         for index, table in enumerate(tables):
             page_title = sec_title if index == 0 else f"{sec_title}（{index + 1}）"
-            pages.append(
-                {
-                    "layout": "table",
-                    "title": page_title,
-                    "subtitle": takeaway if index == 0 else "",
-                    "table": table,
-                }
-            )
+            page = {
+                "layout": "table",
+                "title": page_title,
+                "subtitle": takeaway if index == 0 else "",
+                "table": table,
+            }
+            if index == 0 and note:
+                page["note"] = note
+            emit(page)
+
+    content_titles: list[str] = []
+    _skip_first_overview = False
+    if sections and not pages[1:]:
+        _s0 = sections[0]
+        _t0 = re.sub(r"\*\*|__", "", str(_s0.get("title") or "")).strip()
+        _p0 = list(_s0.get("paras") or [])
+        _b0 = list(_s0.get("bullets") or [])
+        if (
+            not _s0.get("hint")
+            and not _s0.get("tables")
+            and not _s0.get("subs")
+            and _t0.lower() not in ("目录", "内容目录", "contents", "agenda")
+        ):
+            _w0 = any(k in _t0 for k in ("四件事", "四个入口", "四看", "看点", "导览", "概览", "速览", "读懂", "看懂", "读完", "一览"))
+            _l0 = bool(_b0) and len(_b0) >= 3 and len(_p0) <= 1 and all(len(str(b)) <= 46 for b in _b0)
+            _skip_first_overview = bool(_w0 or _l0)
+    for _idx, _sec in enumerate(sections):
+        _h = _sec.get("hint")
+        _t = re.sub(r"\*\*|__", "", str(_sec.get("title") or "")).strip()
+        if _idx == 0 and _skip_first_overview:
+            continue
+        if _h in ("cover", "closing", "toc", "section"):
+            continue
+        if not _h and _t.lower() in ("目录", "内容目录", "contents", "agenda"):
+            continue
+        if not _t or _t in content_titles:
+            continue
+        content_titles.append(_t)
 
     for section in sections:
         sec_title = section["title"]
         hint = section["hint"]
+        if not hint and sec_title.strip().lower() in ("目录", "内容目录", "contents", "agenda"):
+            # 模型只写了 `## 目录` 而没有 `{toc}` 标签时，也按目录页处理，
+            # 否则它会被当成普通卡片页，再叠加自动补的一页目录，出现两页“目录”。
+            hint = "toc"
         option = section["option"]
         paras: list[str] = list(section["paras"])
         bullets: list[str] = list(section["bullets"])
         tables: list[dict[str, Any]] = section["tables"]
         quotes: list[str] = section["quotes"]
         subs: list[dict[str, Any]] = section["subs"]
-        figs: list[dict[str, Any]] = section["figures"]
+        all_figs: list[dict[str, Any]] = section["figures"]
+        explicit_sub = str(section.get("subtitle") or "").strip()
+        web_figs = [f for f in all_figs if isinstance(f, dict) and f.get("query")]
+        figs = [f for f in all_figs if not (isinstance(f, dict) and f.get("query"))]
+        if hint == "cover":
+            # `## 标题{cover}` 是封面段：副题与配图都并入首页，不能再多出一页标题页。
+            cover_page = pages[0]
+            if paras and not cover_page.get("subtitle"):
+                cover_page["subtitle"] = _clip_phrase(paras[0], 88)
+            elif bullets and not cover_page.get("subtitle"):
+                cover_page["subtitle"] = _clip_phrase(bullets[0], 88)
+            if web_figs:
+                cover_page["web_figures"] = list(web_figs)
+            continue
+        # 模型常把「四件事看懂… / 四个入口，读完…」这类导览节写在正文第一节（无 {toc} 标签），
+        # 若把它当普通内容页，会和末尾自动补的目录叠成两页导览。首节是导览语义时直接转成目录，
+        # 目录条目取后续真实章节标题，并把它自带的配图请求顺手交给封面。
+        if len(pages) == 1 and not hint and not tables and not subs and len(content_titles) >= 3:
+            _overview_word = any(
+                k in sec_title for k in ("四件事", "四个入口", "四看", "看点", "导览", "概览", "速览", "读懂", "看懂", "读完", "一览")
+            )
+            _short_list = bool(bullets) and len(bullets) >= 3 and len(paras) <= 1 and all(len(b) <= 46 for b in bullets)
+            if _overview_word or _short_list:
+                if web_figs and not pages[0].get("web_figures"):
+                    pages[0]["web_figures"] = list(web_figs)
+                emit({"layout": "toc", "title": "目录", "items": [_clip_phrase(t, 28) for t in content_titles[:6]]})
+                continue
+        if web_figs:
+            pending_web_figs[:] = web_figs
+
+        # 公式页：{formula}，主公式 + 说明卡 + 可选口诀，全部来自本节内容
+        if hint == "formula":
+            fields = _extract_formula_fields(paras, bullets, quotes)
+            formula_text = fields["formula"]
+            formula_sub = explicit_sub
+            rest_paras = list(fields["paras"])
+            if not formula_sub and rest_paras and len(rest_paras[0]) <= 70 and "：" not in rest_paras[0] and ":" not in rest_paras[0]:
+                formula_sub = _clip_phrase(rest_paras.pop(0), 60)
+            cards = fields["bullets"] + rest_paras
+            if not formula_text:
+                # 没写公式但标了 {formula}：若给了表格按表格渲染，否则退普通要点页
+                if tables:
+                    table_pages(sec_title, tables, explicit_sub)
+                    add_toc(sec_title)
+                    continue
+            else:
+                page = {
+                    "layout": "formula",
+                    "title": sec_title,
+                    "subtitle": formula_sub,
+                    "formula": formula_text,
+                    "bullets": cards[:4],
+                }
+                if fields["note"]:
+                    page["formula_note"] = _clip_phrase(fields["note"], 90)
+                if fields["takeaway"]:
+                    page["takeaway"] = _clip_phrase(fields["takeaway"], 70)
+                emit(page)
+                add_toc(sec_title)
+                continue
 
         if hint == "section":
-            pages.append(
+            emit(
                 {
                     "layout": "section",
                     "title": sec_title,
@@ -1907,7 +2510,7 @@ def _pptx_pages_from_markdown(
             )
             continue
         if hint == "closing":
-            pages.append(
+            emit(
                 {
                     "layout": "closing",
                     "title": sec_title if sec_title not in ("正文", "结尾", "结束") else "谢谢",
@@ -1916,7 +2519,7 @@ def _pptx_pages_from_markdown(
             )
             continue
         if hint == "toc":
-            pages.append({"layout": "toc", "title": sec_title or "目录", "items": bullets or paras})
+            emit({"layout": "toc", "title": sec_title or "目录", "items": bullets or paras})
             continue
 
         # 图集页：{gallery} 或同一节里放了 3–6 张图且没有要点
@@ -1925,7 +2528,7 @@ def _pptx_pages_from_markdown(
             para_pool = list(paras)
             if para_pool and len(para_pool[0]) <= 90:
                 page_sub = _clip_phrase(para_pool.pop(0), 68)
-            pages.append(
+            emit(
                 {
                     "layout": "gallery",
                     "title": sec_title,
@@ -1940,8 +2543,8 @@ def _pptx_pages_from_markdown(
         if hint == "image" or figs:
             if figs:
                 para_pool = list(paras)
-                page_sub = ""
-                if para_pool and len(para_pool[0]) <= 90 and (bullets or len(para_pool) > 1 or len(figs) > 1):
+                page_sub = explicit_sub
+                if not page_sub and para_pool and len(para_pool[0]) <= 90 and (bullets or len(para_pool) > 1 or len(figs) > 1):
                     page_sub = _clip_phrase(para_pool.pop(0), 64)
                 page_bullets = bullets or para_pool
                 for index, fig in enumerate(figs):
@@ -1950,7 +2553,7 @@ def _pptx_pages_from_markdown(
                     side = option
                     if side == "alternate" or (not side and len(figs) > 1):
                         side = "left" if index % 2 == 0 else "right"
-                    pages.append(
+                    emit(
                         {
                             "layout": "image",
                             "title": page_title,
@@ -1964,7 +2567,7 @@ def _pptx_pages_from_markdown(
                 continue
             # 只有 {image} 提示但没有图片块：保底排成要点页，等 render_pptx 补素材图
             lead = paras[0] if paras else (bullets[0] if bullets else "")
-            pages.append(
+            emit(
                 {
                     "layout": "bullets",
                     "title": sec_title,
@@ -1980,21 +2583,27 @@ def _pptx_pages_from_markdown(
         if not chart_type and hint in ("", "chart") and tables and not bullets and not subs:
             chart_type = _auto_chart_type(sec_title, tables[0])
         if chart_type and tables:
-            para_pool = list(paras)
-            chart_sub = ""
-            if para_pool and len(para_pool[0]) <= 90:
+            fields = _extract_formula_fields(paras, bullets, quotes)
+            para_pool = list(fields["paras"])
+            chart_sub = explicit_sub
+            if not chart_sub and para_pool and len(para_pool[0]) <= 90 and not _looks_like_formula(para_pool[0]):
                 chart_sub = _clip_phrase(para_pool.pop(0), 68)
-            chart_bullets = bullets or para_pool
-            pages.append(
-                {
-                    "layout": "chart",
-                    "title": sec_title,
-                    "subtitle": chart_sub,
-                    "bullets": chart_bullets,
-                    "chart_type": chart_type,
-                    "table": tables[0],
-                }
-            )
+            chart_bullets = fields["bullets"] or para_pool
+            page = {
+                "layout": "chart",
+                "title": sec_title,
+                "subtitle": chart_sub,
+                "bullets": chart_bullets,
+                "chart_type": chart_type,
+                "table": tables[0],
+            }
+            if fields["formula"]:
+                page["formula"] = fields["formula"]
+            if fields["note"]:
+                page["formula_note"] = _clip_phrase(fields["note"], 80)
+            if fields["takeaway"]:
+                page["takeaway"] = _clip_phrase(fields["takeaway"], 70)
+            emit(page)
             if len(tables) > 1:
                 table_pages(f"{sec_title}（数据表）", tables[1:])
             add_toc(sec_title)
@@ -2004,6 +2613,7 @@ def _pptx_pages_from_markdown(
         timeline_like = hint == "timeline" or (not hint and not subs and _is_timeline_like(bullets))
         if timeline_like:
             timeline_items: list[dict[str, str]] = []
+            timeline_intro = ""
             if subs:
                 for sub_item in subs[:5]:
                     title_text = str(sub_item.get("title") or "").strip()
@@ -2013,12 +2623,19 @@ def _pptx_pages_from_markdown(
             elif bullets:
                 timeline_items = [_timeline_parts(item) for item in bullets[:5]]
             elif paras:
-                timeline_items = [_timeline_parts(item) for item in paras[:5]]
+                para_nodes = list(paras)
+                # 首个段落若不带年份/阶段前缀（只是总起句），提成副题，不再硬塞成第一个节点。
+                if len(para_nodes) >= 2 and not _timeline_parts(para_nodes[0]).get("time"):
+                    if any(_timeline_parts(x).get("time") for x in para_nodes[1:]):
+                        timeline_intro = _clip_phrase(para_nodes.pop(0), 68)
+                timeline_items = [_timeline_parts(item) for item in para_nodes[:5]]
             if len(timeline_items) >= 2:
-                timeline_sub = ""
-                if paras and bullets and len(paras[0]) <= 90 and not _card_like(paras[0]):
-                    timeline_sub = _clip_phrase(paras[0], 68)
-                pages.append(
+                timeline_sub = explicit_sub or timeline_intro or (
+                    _clip_phrase(paras[0], 68)
+                    if paras and bullets and len(paras[0]) <= 90 and not _card_like(paras[0])
+                    else ""
+                )
+                emit(
                     {
                         "layout": "timeline",
                         "title": sec_title,
@@ -2041,14 +2658,14 @@ def _pptx_pages_from_markdown(
             else:
                 raw_cells = list(bullets) or list(paras)
                 for cell_text in raw_cells[:4]:
-                    c_label, c_desc = _split_label(cell_text)
+                    c_label, c_desc = _split_short_label(cell_text)
                     if c_label:
                         cells.append({"title": c_label, "items": [c_desc] if c_desc else []})
                     else:
                         cells.append({"title": f"要点 {len(cells) + 1}", "items": [cell_text]})
             if len(cells) >= 2:
-                matrix_sub = _clip_phrase(paras[0], 64) if paras and len(paras[0]) <= 90 and not subs else ""
-                pages.append(
+                matrix_sub = explicit_sub or (_clip_phrase(paras[0], 64) if paras and len(paras[0]) <= 90 and not subs else "")
+                emit(
                     {
                         "layout": "matrix",
                         "title": sec_title,
@@ -2065,31 +2682,29 @@ def _pptx_pages_from_markdown(
                 {"title": item["title"], "items": (item["items"] or ["—"])[:5]}
                 for item in subs[:2]
             ]
-            two_sub = _clip_phrase(paras[0], 64) if paras and len(paras[0]) <= 90 else ""
-            pages.append({"layout": "two_col", "title": sec_title, "subtitle": two_sub, "columns": cols})
+            two_sub = explicit_sub or (_clip_phrase(paras[0], 64) if paras and len(paras[0]) <= 90 else "")
+            emit({"layout": "two_col", "title": sec_title, "subtitle": two_sub, "columns": cols})
             add_toc(sec_title)
             continue
 
         # 纯表格小节 → 原生表格（表前一段短结论做副题；多张表按续页接上）
         if tables and not bullets and not subs and hint not in ("cards", "kpi", "quote", "statement"):
-            takeaway = ""
+            takeaway = explicit_sub
             rest_paras: list[str] = []
             if paras:
-                if len(paras[0]) <= 90:
+                if explicit_sub:
+                    rest_paras = paras
+                elif len(paras[0]) <= 90:
                     takeaway = _clip_phrase(paras[0], 68)
                     rest_paras = paras[1:]
                 else:
                     rest_paras = paras
             if rest_paras:
-                pages.append(
-                    {
-                        "layout": "bullets",
-                        "title": sec_title,
-                        "subtitle": "",
-                        "bullets": rest_paras,
-                    }
-                )
-            table_pages(sec_title, tables, takeaway)
+                # 表格后的补充句并入表格页脚注，不再拆成只有一句话的独立图文页
+                # （那种页没有要点，配图会顶到标题上并造成重叠）。
+                table_pages(sec_title, tables, takeaway, note=" ".join(rest_paras))
+            else:
+                table_pages(sec_title, tables, takeaway)
             add_toc(sec_title)
             continue
 
@@ -2111,27 +2726,26 @@ def _pptx_pages_from_markdown(
                 quote_text, tail = quote_text.rsplit("——", 1)
                 attribution = attribution or tail.strip()
             attribution = attribution.lstrip("—- ").strip()
-            pages.append(
+            emit(
                 {
                     "layout": "quote",
                     "quote": quote_text.strip(),
                     "attribution": attribution,
                     "title": sec_title,
+                    "bullets": bullets[:4],
                 }
             )
             add_toc(sec_title)
             continue
 
         # 结论副题：正文节首段是一句短判断时，提到标题下，不再混进要点
-        page_subtitle = ""
+        page_subtitle = explicit_sub
         para_items = list(paras)
-        if para_items and bullets and hint == "kpi" and len(para_items[0]) <= 120:
-            # 显式 {kpi} 的节首说明段只能是副题，不能被当作第 5 个 KPI 拆出孤页
+        if para_items and bullets and len(para_items[0]) <= 96 and not _card_like(para_items[0]) and not page_subtitle:
             page_subtitle = _clip_phrase(para_items.pop(0), 68)
-        elif para_items and bullets and len(para_items[0]) <= 96 and not _card_like(para_items[0]):
-            page_subtitle = _clip_phrase(para_items.pop(0), 68)
-        elif para_items and hint in ("cards", "kpi") and len(para_items) >= 2 and len(para_items[0]) <= 96:
-            if (hint == "cards" and not _card_like(para_items[0])) or (hint == "kpi" and not _kpi_like(para_items[0])):
+        elif para_items and hint in ("cards", "kpi") and len(para_items) >= 2 and len(para_items[0]) <= 96 and not page_subtitle:
+            first_is_kpi = _kpi_like(para_items[0]) and not str(para_items[0]).rstrip().endswith("。")
+            if (hint == "cards" and not _card_like(para_items[0])) or (hint == "kpi" and not first_is_kpi):
                 page_subtitle = _clip_phrase(para_items.pop(0), 68)
         elif para_items and not bullets and hint not in ("cards", "kpi", "statement") and len(para_items) >= 2 and len(para_items[0]) <= 72 and not _card_like(para_items[0]):
             page_subtitle = _clip_phrase(para_items.pop(0), 64)
@@ -2143,13 +2757,34 @@ def _pptx_pages_from_markdown(
                 items.extend(para_items)
         else:
             items.extend(para_items)
+        if hint == "kpi":
+            # 模型写成连续多行（无项目符号、无空行）时也拆成一个个 KPI，避免整段塞进同一个数字块
+            expanded: list[str] = []
+            for it in items:
+                expanded.extend(part.strip() for part in re.split(r"[\r\n]+", str(it)) if part.strip())
+            items = expanded
+
+        if hint == "table" and tables:
+            # 模型标了 {table} 又补了几条要点时，旧逻辑会先出一页卡片、再出一页「（数据表）」，
+            # 同一标题连出两页。这里只保留完整数据表，把要点压成表下一行注释。
+            note = ""
+            if bullets:
+                heads = []
+                for b in bullets[:3]:
+                    head = re.split(r"[：:]", re.sub(r"\*\*|__", "", str(b)))[0].strip()
+                    if head:
+                        heads.append(head)
+                note = " · ".join(heads)
+            table_pages(sec_title, tables, note=note)
+            add_toc(sec_title)
+            continue
 
         if not items:
             if tables:
                 table_pages(sec_title, tables)
                 add_toc(sec_title)
             elif figs:
-                pages.append({"layout": "image", "title": sec_title, "image": figs[0]})
+                emit({"layout": "image", "title": sec_title, "image": figs[0]})
                 add_toc(sec_title)
             continue
 
@@ -2157,22 +2792,23 @@ def _pptx_pages_from_markdown(
         if hint == "cards" or (
             not hint and 2 <= width <= 6 and sum(1 for item in items if _card_like(item)) >= max(2, width - 1)
         ):
-            pages.append({"layout": "cards", "title": sec_title, "cards": items, "subtitle": page_subtitle})
+            emit({"layout": "cards", "title": sec_title, "cards": items, "subtitle": page_subtitle})
         elif hint == "kpi" or (not hint and 2 <= width <= 4 and all(_kpi_like(item) for item in items)):
-            pages.append({"layout": "kpi", "title": sec_title, "kpis": items, "subtitle": page_subtitle})
+            emit({"layout": "kpi", "title": sec_title, "kpis": items, "subtitle": page_subtitle})
         elif hint == "statement" or (
             not hint and len(paras) == 1 and not bullets and len(paras[0]) <= 64
         ):
-            pages.append(
+            emit(
                 {
                     "layout": "statement",
                     "title": sec_title,
                     "statement": paras[0],
                     "subtitle": paras[1] if len(paras) > 1 else "",
+                    "bullets": bullets[:4],
                 }
             )
         else:
-            pages.append(
+            emit(
                 {
                     "layout": "bullets",
                     "title": sec_title,
@@ -2188,10 +2824,14 @@ def _pptx_pages_from_markdown(
     # 模型自己已经写过目录页就不再补：2026-12-18 验收里第 2、3 页都叫「目录」，
     # 一页是模型写的、一页是这里自动插的，条目一长一短，用户一眼就看出是重复。
     has_explicit_toc = any(page.get("layout") == "toc" for page in pages)
-    if not has_explicit_toc and 5 <= len(toc_items) <= 8:
-        pages.insert(1, {"layout": "toc", "title": "目录", "items": toc_items})
+    # R106：内容小节达到 5 节就补目录（最多列 9 条），不再因为章节数超过 8 而整页缺失。
+    if not has_explicit_toc and len(toc_items) >= 5:
+        pages.insert(1, {"layout": "toc", "title": "目录", "items": toc_items[:9]})
+    # R106：模型漏写尾页时由内核补齐固定首尾页模板，保证每份稿子都有全幅图蒙版收尾。
+    if len(pages) > 1 and str(pages[-1].get("layout") or "") != "closing":
+        pages.append({"layout": "closing", "title": "感谢观看", "subtitle": _clip_phrase(title, 36)})
     if len(pages) == 1:
-        pages.append({"title": "正文", "bullets": []})
+        emit({"title": "正文", "bullets": []})
     return pages
 
 
@@ -2314,6 +2954,16 @@ def _ppt_online_enabled() -> bool:
     return raw not in ("0", "false", "off", "no")
 
 
+def _ppt_web_images_enabled() -> bool:
+    """在线配图排版开关：真实服务默认开启；pytest 环境默认关闭避免联网拖慢单测。"""
+    raw = str(os.environ.get("OFFICE_AGENT_PPT_WEB_IMAGES", "")).strip().lower()
+    if raw in ("0", "false", "off", "no"):
+        return False
+    if raw in ("1", "true", "on", "yes"):
+        return True
+    return not bool(os.environ.get("PYTEST_CURRENT_TEST"))
+
+
 def render_pptx(
     title: str,
     sections: list[DocSection],
@@ -2331,12 +2981,7 @@ def render_pptx(
     template_cache_dir: Path | None = None,
     template_timeout: float = 24.0,
 ) -> dict[str, Any] | None:
-    """pptx 产物：优先按用户实际目的找网络免费整套模板排版；失败时才回退内置版式引擎。
-
-    `template_query` 是这份 PPT 的用途关键词（新能源 / 电商 / 答辩 / 科技…），在线模板按它检索。
-    `allow_online_templates` 默认关闭（直接调用的单测不联网）；generate_report 在线上链路里打开。
-    在线模板成功时返回模板来源信息；否则返回 None（内置引擎 `family` 版式家族只是兜底）。
-    """
+    """pptx 产物：默认走动态图片版式引擎（任何主题同一链路，不按题材分类）。"""
     from ...services import pptx_utils
 
     meta_line = " · ".join(
@@ -2372,6 +3017,86 @@ def render_pptx(
                 )
     if not animate:
         pages = [{**page, "animate": False} for page in pages]
+    # R96：所有非宣传类 PPT 走在线图片策展引擎：逐页实时检索真实配图、
+    # 按首图取色或输入哈希配色、逐页变化构图 + 封面几何按输入哈希轮换，不按题材分类。
+    # 宣传/展示型交付先走动态图片杂志引擎（同一套主体抽取/在线检索，不预置题材分类）；
+    # 检索不到图时回退在线图片策展或在线模板。
+    promo_intent = False
+    if _ppt_web_images_enabled():
+        try:
+            from ...services.ppt_brand import is_promotional_request
+
+            promo_intent = bool(is_promotional_request(title, body, template_query))
+        except Exception:  # noqa: BLE001
+            promo_intent = False
+    style_hint = str(family or "").strip()
+    if style_hint.lower() in ("", "auto", "dynamic", "default", "none"):
+        style_hint = ""
+        try:
+            import re as _re
+            from ...services.ppt_masks import style_dna, style_names
+
+            haystack = f"{title}\n{subtitle}\n{body}\n{template_query}"
+            # 用户/提示词直接写 `cover=1,toc=6,cards=9,...` 时，把整段基因组串当作显式风格。
+            gmatch = _re.search(r"(?:cover|toc|cards|closing|封面|目录|卡片|结尾)\s*(?:=\s*[^，,。\n；;]{1,30}|[:：]\s*\d{1,2})", haystack, _re.I)
+            if gmatch:
+                raw_spec = gmatch.group(0).strip()
+                # 尽量把后续逗号连接的基因项一起收进来
+                tail = haystack[gmatch.end() :]
+                extra_parts = _re.findall(r"[,，;；]\s*(?:(?:cover|toc|cards|closing|mask|palette|surface|title_align|header|accent|density|radius|texture|border|badge|封面|目录|卡片|结尾|蒙版|配色|纸面|标题对齐|页眉|强调|密度|圆角|底纹|描边|标签)\s*[=:：]\s*[^，,。\n；;]{1,30})", tail, _re.I)
+                for part in extra_parts:
+                    raw_spec += part
+                if "=" in raw_spec or ":" in raw_spec or "：" in raw_spec:
+                    style_hint = raw_spec.replace("：", "=").replace(":", "=")
+            if not style_hint:
+                for sid in style_names():
+                    label = str(style_dna(sid).get("label") or "")
+                    if (label and label in haystack) or sid in haystack.lower():
+                        style_hint = sid
+                        break
+        except Exception:  # noqa: BLE001
+            style_hint = ""
+    # 显式风格（预设名或基因组串）优先级高于宣传意图：用户/模型已经点名了版式风格，
+    # 就不该被“介绍/展示”等普通措辞劫持到宣传模板。
+    promo_intent = bool(promo_intent and not style_hint)
+    if promo_intent:
+        try:
+            from ...services.ppt_promo import build_promo_deck
+
+            promo_meta = build_promo_deck(
+                pages, path, title=title, subtitle=subtitle, body=body, template_query=template_query,
+                style=style_hint,
+            )
+        except Exception:  # noqa: BLE001
+            promo_meta = None
+        if promo_meta is not None and path.exists() and path.stat().st_size > 0:
+            if animate:
+                from ...services.ppt_animation import apply_deck_animations, verify_animations
+
+                promo_meta["animations"] = verify_animations(apply_deck_animations(path))
+            return promo_meta
+    if _ppt_web_images_enabled():
+        try:
+            from ...services.ppt_editorial import build_editorial_deck
+
+            editorial_meta = build_editorial_deck(
+                pages,
+                path,
+                title=title,
+                subtitle=subtitle,
+                template_query=template_query,
+                theme=theme,
+                style=style_hint,
+                animate=animate,
+            )
+        except Exception:  # noqa: BLE001
+            editorial_meta = None
+        if editorial_meta is not None and path.exists() and path.stat().st_size > 0:
+            if animate:
+                from ...services.ppt_animation import apply_deck_animations, verify_animations
+
+                editorial_meta["animations"] = verify_animations(apply_deck_animations(path))
+            return editorial_meta
     if allow_online_templates:
         try:
             from ...services.ppt_templates import render_with_online_template
@@ -2390,12 +3115,21 @@ def render_pptx(
         except Exception:  # noqa: BLE001
             online_meta = None
         if online_meta is not None and path.exists() and path.stat().st_size > 0:
+            if animate:
+                # 模板自带动画常常指向已被删掉的占位 shape；统一按当前实际 shape 重建可播放动画
+                from ...services.ppt_animation import apply_deck_animations, verify_animations
+
+                online_meta["animations"] = verify_animations(apply_deck_animations(path))
             return online_meta
         if online_only:
             return None
     pptx_utils.write_deck(path, pages, title=title, theme=theme, family=family, figures=figures or [])
     if not path.exists() or path.stat().st_size == 0:
         raise RuntimeError("PPTX 保存失败")
+    if animate:
+        from ...services.ppt_animation import apply_deck_animations, verify_animations
+
+        verify_animations(apply_deck_animations(path))
     return None
 
 
@@ -2587,38 +3321,38 @@ def _markdown_from_material(text: str, *, title: str = "") -> str:
     "金额/完成率/合计/平均用公式，汇总行自动加；状态/优先级列自动加下拉可选值；多张表时「概览」页"
     "会自动加跨表计数/求和与跳转链接；表名含「占比/分布/构成/排名」会自动在表格右侧配占比条形图，"
     "表名含「趋势/走势」或名为「月度汇总」会自动配折线图（明细表不加图）。列名要简洁专业、数据类型统一，不要合并单元格、不要在单元格里写说明长句。"
-    "**PPT（pptx）**：目标是可以直接拿去讲的演示稿，文字是重点：每页标题必须写成一句有信息量的结论"
-    "（如「转化率提升 6.2 个百分点，带动周活增长」而不是「本周进展」）；标题下可紧接 1 段不超过 60 字的"
-    "结论副题/引导语（会自动放到标题下方）；要点每条写成「**判断/动作**：数据/原因/影响/责任人」两层结构，"
-    "2–6 条，禁止「加强/推进/优化」这类空话和编造数字。所有标题、要点、卡片、KPI、图表、表格必须来自用户本次提供的事实、数据和素材，"
-    "沿用用户口径与单位；不套用固定模板文案或示例里的模块名，没有数据就不要生成图表页，改用要点或陈述页。按 `##` 分页，标题尾部用花括号指定版式"
-    "（不写会按内容自动判断）：`{cards}`（2–6 张「**短标题**：说明」卡片）、`{kpi}`（2–4 个「数字+说明」数据卡）、"
-    "`{two_col}`（用 `### 小标题` 分左右两组对照）、`{table}`（原生表格，列名简洁、数据规范）、"
-    "`{chart=line}` / `{chart=bar}` / `{chart=pie}`（标题带趋势/占比语义的纯表格会自动转图表，也可显式指定；"
-    "需要点评时可再加 1–2 条要点）、`{image}` / `{image=right}`（图文页：默认左图右文，`{image=right}` 为左文右图，"
-    "也可写 `{image=left}`；在标题下加一行 `![图注](figure:1)` 引用第 1 张素材图，再写 2–4 条图注要点；"
-    "未显式引用的素材图会自动补在结尾前）、"
-    "`{timeline}`（时间线/里程碑：用 `- 2024：完成立项` 或 `### 阶段名` + 说明，3–5 个节点，写年份/季度开头的要点也会自动识别）、"
-    "`{matrix}`（四象限矩阵：用 2–4 个 `### 象限名` 各写 2–4 条短句，适合 SWOT、优先级、用户分层）、"
-    "`{gallery}`（图集：在标题下放 2–6 张 `![图注](figure:序号)`，自动拼成多图网格；同一节 3 张以上图不写要点也会自动走图集）、"
-    "`{quote}`（引用）、`{statement}`（一句结论）、`{section}`（分章过渡）、`{closing}`（结尾致谢）。"
-    "封面、目录自动生成，每个内容页自动配演讲备注、常规常用入场动画（文字/图片淡入、按阅读顺序轻量错峰）与按版式切换的页切换效果。"
-    "版式只是可选工具，不要为套版式硬造内容：连续要点自动在 editorial/split 等变体间交替，只有数字/步骤/对照/案例图能自然表达关系时才选对应版式。"
-    "**真模板优先（PPT 最重要）**：内核会按 template_query 代表的目的/行业，到网络上免费PPT模板站检索并下载**整套真实 .pptx 模板**"
-    "（真实封面、目录、章节、内容图形、结尾页，不是代码自造的固定模板），再把本次内容填进模板槽位；所以不同用途的 PPT（新能源、电商、答辩…）会长得完全不一样。"
-    "**template_query 必传（仅 PPT）**：写 1–3 个最能代表用户实际用途/行业/场景的短词，空格分隔、越准越好，"
-    "如「新能源 风电」「电商 直播带货」「毕业答辩」「科技 互联网」「党建工作汇报」「国风 传统文化」；"
+    "**PPT（pptx）**：目标是可以直接拿去讲的演示稿，靠真实内容与真实配图说话：每页标题写成一句有信息量的结论"
+    "（如「转化率提升 6.2 个百分点，带动周活增长」而不是「本周进展」）；标题下可紧接 1 段不超过 60 字的结论副题；"
+    "要点每条写成「**判断/动作**：数据/原因/影响/责任人」两层结构，2–6 条，禁止空话和编造数字，所有事实必须来自本次素材。"
+    "**去模板化 + 在线配图（R89 硬要求）**：不套固定模板、不套固定版式家族，每份 PPT 都由内核按内容现场检索真实配图、"
+    "从封面图取色、逐页变化构图。**风格多样性**：除非用户明确点名某种风格，否则不要主动传 family 基因组/预设名，留空交给内核按本次内容组合不同版式；"
+    "不要把同一段 cover=…,toc=…,cards=… 基因组复制给每份 PPT，否则四份稿子会排布一模一样。"
+    "**封面已自动生成**：body 里不要再写 `## 封面` 或与文档标题同名的封面节，直接写正文内容节；否则会多出一页重复封面/导语。"
+    "**R107 版式铁律（按用途自动分型）**：任何页面都不显示页码；图片/卡片/装饰形状一律不加纯色描边或顶部色条，图片只用矩形/圆角矩形/椭圆蒙版完整裁切；"
+    "整套中间页统一用同一张轻肌理或渐变背景，不再像纸片一样纯色平涂。宣传/文旅/校园导览/品牌展示等对外展示型，首尾页自动用全幅实拍+渐变蒙版+艺术文字，尾页自动换与封面不同的实拍图；"
+    "教学课堂讲解/学术汇报/工作总结/方案计划等简洁信息型，首尾页自动用统一肌理浅底+清晰大字，不用全幅蒙版；其中教学课堂讲解默认学院蓝配色，简洁通俗。"
+    "**教学/课堂讲解类内容要求**：按知识点真实配套 `{formula}` 主公式页、`{chart=line|bar}` 曲线/数据页（紧跟一张 Markdown 数据表）与 `{table}` 对照表，"
+    "公式页写法：`## 标题 {formula}` 下先写主公式（写成一行可读文本，如 `G(s)=C(s)/R(s)`，支持 `s^m`、`b_m`、τ/ω/≈/→，不要输出整段 LaTeX 源码），"
+    "再写 `说明：…` 与 2–4 条 `- 名称：解释`；图表页在表格后写 `公式：…`（只写这一条纯公式，不要把中文结论写在公式行里）和 2–3 条 `- 标签：说明`（每条标签用不同的小标题，如「整体趋势」「关键点」「结论」，不要都写成「读数」），不要给公式/图表/表格页写配图指令；"
+    "没有公式的课不要硬造公式；教学类的 template_query 传「教学课件」或「课堂讲解」即可。"
+    "**配图指令**：需要网图的宣传/展示及普通图文内容节，单独一行写 `![图注](img:检索词)`。"
+    "规则：`{cards}` / `{kpi}` 需要配图时，每张卡必须单独一行（禁止把多张卡挤在同一段），按条目顺序每张卡写一行 `![图注](img:检索词)`（2–6 行）；`![图注](img:检索词)` 必须独立成行，不要贴在句子末尾；"
+    "`{timeline}` / `{table}` / `{chart}` / 纯要点节可写 1–2 行配图指令；`{formula}` 与教学类页面不写 `img:` 检索词；`{gallery}` / `{image}` 用上传素材时仍写 `![图注](figure:1)`。"
+    "检索词写 2–4 个具体中文名词，能直接搜到实景/实物/界面（如「分布式光伏 屋顶 逆变器」「储能电池柜 集装箱」「代码评审 团队」「软件测试 看板」），"
+    "禁止「商务背景」「PPT配图」「科技感」这类空泛词，同一页不同条目检索词不要相同。"
+    "**版式提示只是语义建议**：标题尾部可写 `{cards}`（2–6 张卡）、`{kpi}`（2–4 个数字卡）、`{two_col}`（`###` 分左右两组）、"
+    "`{formula}`（主公式 + 2–4 条说明卡）、`{table}`、`{chart=line|bar|pie}`、`{image}` / `{image=right}`、`{timeline}`（3–5 个带年份/阶段的节点）、"
+    "`{matrix}`（2–4 个 `###` 象限名）、`{gallery}`、`{quote}`、`{statement}`、`{section}`、`{closing}`；不写则按内容自动判断。"
+    "不要为套版式硬造内容：没有数据就不生成图表页；相邻两页避免同一种构图，页序与页数由内容决定，不强制目录/KPI/图表/结语页。"
+    "封面与目录图由内核按标题与 template_query 现场检索（简洁信息型不必检索封面图）；同一份稿子全篇统一、不同稿子不雷同。"
+    "每个内容页自动配演讲备注、整页统一淡入淡出动画（所有元素同一时刻淡入，不错峰、不位移）与淡入淡出页切换，用户说“不要动画”时传 `animate=false`。"
+    "**template_query 建议传（仅 PPT）**：写 1–3 个最能代表实际用途/行业/场景的短词，空格分隔，越准越好，"
+    "如「新能源 风电」「电商 直播带货」「毕业答辩」「教学课件 自动控制」「科技 互联网」「党建工作汇报」「国风 传统文化」；它用于图片检索、主题气质与首尾页用途识别，不套任何固定模板。"
     "不要传配色词（商务蓝/极简），不要传「PPT模板」这种泛词，也不要把标题整句抄进去。"
-    "**兜底配色/版式**（仅当在线模板不可用、回退内置引擎时生效）：theme 可选 商务蓝 / 极简 / 深色 / 党政红 / 学术 / 极光 / 海盐 / "
-    "松林 / 暮霞 / 莓紫 / 暖砂 / 暗夜 / 赤金 / 国风 / 像素 / 霓虹；family 可选 杂志 / 网格 / 海报 / 国风。"
-    "**不要在没说明的情况下静默用默认商务蓝**：在线模板成功时配色由真实模板决定，theme 可留空直接传 template_query；"
-    "回退内置引擎且内容太抽象判断不了主题时，内核会返回 `needs_confirmation`（不生成文件），此时把 options 简明转问用户，"
-    "用户选定后传对应 theme；只有用户明确说“按默认/你定”时才传 `allow_defaults=true`。不得未经同意静默采用默认配色。"
-    "**文案去模板化**：标题和要点必须从本次素材里长出来，用具体事实、动作、数字和对象说话；禁止把“赋能/闭环/抓手/全面提升/持续推进/多维度”等空泛词当结论，"
-    "禁止连续多页套同一种“背景-举措-成效-展望”句式，也不要把每页小标题写成整齐对仗口号；同一份稿子的句式长短要有变化，像人写的提纲而不是模板填空。"
-    "**视觉统一**：同一份 PPT 只用一种主题色；封面、过渡页、内页沿用同一套图标/编号/卡片样式；"
-    "单页只讲一件事，标题结论化，能用 `cards/kpi/two_col/timeline/matrix/gallery/chart` 表达关系就不要堆纯文字要点；"
-    "常规图文排版（左图右文、左文右图、多图网格、带图注的图文页）由内核自动处理；默认带常规常用动画（内容淡入、按版式切换），用户明确说“不要动画”时传 `animate=false`。"
+    "**配色/版式**：theme 留空时内核会按标题与内容自动选择主题与版式风格，直接出稿，不反问用户；"
+    "用户点名了配色/风格再传 theme/style，没点名就不要自行追问或套默认模板；教学/课堂讲解未点名配色时由内核默认走学院蓝简洁模板；用户只给一句话需求时，你要自行把标题、正文与配图检索词补全成完整成稿。"
+    "**文案去模板化**：标题和要点必须从本次素材里长出来，用具体事实、动作、数字和对象说话；禁止“赋能/闭环/抓手/全面提升/持续推进/多维度”等空泛词，"
+    "禁止连续多页套同一种“背景-举措-成效-展望”句式，同一份稿子句式长短要有变化。"
     "**PDF/纯文本**：PDF 保留真表格，txt 保留【小节】标记；同一份 body 在四种格式里必须看到同一件事。"
     "title 是用户最终看到的文内标题与产物文件名：按「用户这次要什么 + 素材实际讲什么」起一个"
     "具体、可直接当文件名的名字（如「产品周会摘要（2026-W43）」「退款率复盘」），"
@@ -2771,7 +3505,51 @@ def generate_report(
     # 又裹成《meeting_notes_产品周会摘要（2026-W43）_2026-W51.docx》。现在有标题
     # 直接用标题；没标题才按素材首行标题 → 素材名 → 类型+日期 回退。
     stem = artifact_stem(title, template, sources, ctx.material_text or "", today=today)
-    path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
+    # R85：同一会话里的后续修改，在原产物上迭代更新，不再每次新建 (2)/(3)/(4) 和新的产物卡。
+    # 判据：同类型同格式 + 标题高度相近（或用户消息带「修改/优化/动画/排版/第X页」等迭代意图）。
+    existing_artifact = None
+    existing_revision = 1
+    try:
+        candidates = ctx.artifacts.list(
+            thread_id=ctx.thread_id, type=format_spec["artifact_type"], limit=20
+        )
+    except Exception:  # noqa: BLE001
+        candidates = []
+    refine_words = (
+        "修改", "优化", "更新", "调整", "改一下", "改成", "改为", "重做", "完善", "去掉",
+        "加上", "加上", "换成", "第", "页", "动画", "排版", "字体", "配图", "图片", "这个ppt",
+        "上一版", "当前", "基础上", "再改", "细化", "补上",
+    )
+    refining = any(word in (ctx.message or "").lower() for word in refine_words)
+
+    def _tokens(text: str) -> set[str]:
+        pure = re.sub(r"[\(\（\[【].*?[\)\）\]】]", "", text)
+        pure = re.sub(r"(终稿|终版|定稿|最终版|优化版|修改版|动画版|新版|第\d+版|R\d+)", "", pure)
+        pure = re.sub(r"[\s_\-·.·、，,/\\]+", "", pure)
+        return {pure[i : i + 2] for i in range(max(0, len(pure) - 1))}
+
+    new_tokens = _tokens(Path(stem).stem)
+    for cand in candidates:
+        cand_path = Path(cand.path)
+        if cand_path.suffix.lower() != f".{output_format}" or not cand_path.exists():
+            continue
+        cand_format = str((cand.extra or {}).get("format") or cand_path.suffix.lstrip(".").lower())
+        if cand_format != output_format:
+            continue
+        old_tokens = _tokens(cand_path.stem)
+        union = new_tokens | old_tokens
+        similarity = len(new_tokens & old_tokens) / len(union) if union else 0.0
+        same_base = Path(cand_path.stem).stem == Path(stem).stem
+        if same_base or similarity >= 0.5 or (refining and similarity >= 0.22):
+            existing_artifact = cand
+            existing_revision = int((cand.extra or {}).get("revision") or 1) + 1
+            break
+    if existing_artifact is not None:
+        path = Path(existing_artifact.path)
+        filename = existing_artifact.filename
+    else:
+        path = ctx.storage.new_artifact_path(f"{stem}.{output_format}")
+        filename = path.name
     meta = {
         "generated_at": today,
         "mode": ctx.mode,
@@ -2799,63 +3577,35 @@ def generate_report(
         ppt_figures = figures or _figures_from_sources(sources, ctx.uploads) or image_figures
         resolved_theme = (theme or "").strip()
         theme_reason = ""
-        online_meta: dict[str, Any] | None = None
-        if _ppt_online_enabled():
-            try:
-                cache_dir = Path(ctx.settings.resolve_data_path("./data/ppt-templates"))
-            except Exception:  # noqa: BLE001
-                cache_dir = Path("./data/ppt-templates")
-            # 先按用户实际目的去网络找免费真实整套模板排版；成功就不再走内置固定版式
-            online_meta = render_pptx(
-                doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
-                figures=ppt_figures, animate=animate, family=family,
-                template_query=template_query, allow_online_templates=True, online_only=True,
-                template_cache_dir=cache_dir,
-            )
-        if online_meta is None and not resolved_theme:
+        # R88：不再走在线固定模板（模板槽位会带入占位残留/库存图并压垮版式与动画校验），
+        # 一律走内置动态版式引擎；主题留空时按内容自动推断。
+        if not resolved_theme:
             from ...services.slide_lexicon import infer_theme_choice
 
             hint_text = "\n".join(
-                part for part in (str(getattr(ctx, "message", "") or ""), doc_title, subtitle) if part
+                part
+                for part in (
+                    str(getattr(ctx, "message", "") or ""),
+                    doc_title,
+                    subtitle,
+                    str(template_query or ""),
+                    str(body or "")[:800],
+                )
+                if part
             )
             choice = infer_theme_choice(hint_text)
             if choice.get("confident") and choice.get("theme"):
                 resolved_theme = str(choice["theme"])
                 theme_reason = str(choice.get("reason") or "")
-            elif allow_defaults:
-                # 只有用户明确同意“按默认来”时才落回商务蓝，并写清原因供交付说明
-                resolved_theme = "商务蓝"
-                theme_reason = "用户已同意采用默认配色 → 商务蓝"
             else:
-                suggested = str(choice.get("suggested") or "极简")
-                options = [
-                    {"theme": suggested, "label": "按内容气质推荐设计"},
-                    {"theme": "极简", "label": "极简黑白（克制、让内容说话）"},
-                    {"theme": "国风", "label": "国风宣纸（米白 + 朱砂 + 松绿）"},
-                    {"theme": "商务蓝", "label": "默认商务蓝（稳妥通用）"},
-                ]
-                seen_themes: set[str] = set()
-                deduped = []
-                for item in options:
-                    if item["theme"] in seen_themes:
-                        continue
-                    seen_themes.add(item["theme"])
-                    deduped.append(item)
-                return {
-                    "ok": False,
-                    "code": "needs_confirmation",
-                    "field": "theme",
-                    "question": "这份 PPT 的标题/内容偏抽象，还判断不出合适的配色方向。你希望采用哪套配色？",
-                    "options": deduped,
-                    "suggested": suggested,
-                    "reason": str(choice.get("reason") or ""),
-                    "_summary": "PPT 配色尚未确认，未生成文件；请先向用户确认配色（或明确说明采用默认商务蓝）",
-                }
-        if online_meta is None:
-            render_pptx(
-                doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
-                figures=ppt_figures, animate=animate, family=family,
-            )
+                # R106：一句话简单需求也必须直接出稿，不反问配色。
+                # 未命中题材规则时按内容气质给出推荐方向，后续版式由 editorial 自动风格池接管。
+                resolved_theme = str(choice.get("suggested") or "极简")
+                theme_reason = f"未点名配色 → 按内容气质自动匹配：{resolved_theme}"
+        render_meta = render_pptx(
+            doc_title, sections, path, meta, body=body, subtitle=subtitle, theme=resolved_theme,
+            figures=ppt_figures, animate=animate, family=family, template_query=template_query,
+        )
     else:
         # 只剩纯文本一种：md 已经从产物格式里摘掉了（不再承诺做不到的事）
         ctx.storage.write_text(path, render_text(doc_title, sections, meta, body=body))
@@ -2871,17 +3621,67 @@ def generate_report(
         "analyzed": bool(facts),
     }
     if output_format == "pptx":
-        if online_meta is not None:
+        anim_report = None
+        try:
+            from ...services.ppt_animation import inspect_deck_animations
+
+            anim_report = inspect_deck_animations(path)
+        except Exception:  # noqa: BLE001
+            anim_report = None
+        if anim_report:
+            extra["animations"] = {
+                "slides": anim_report["slides"],
+                "animated_slides": anim_report["animated_slides"],
+                "anim_effects": anim_report["anim_effects"],
+                "transitions": anim_report["transitions"],
+                "all_valid": anim_report["all_valid"],
+            }
+        if render_meta is not None and render_meta.get("builder") == "web_editorial":
+            style_id = str(render_meta.get("style_family") or "")
+            style_label = str(render_meta.get("style_label") or style_id or "动态风格")
+            extra["theme"] = "图片取色"
+            extra["template_source"] = "web_editorial"
+            extra["family"] = f"web_editorial/{style_id}" if style_id else "web_editorial"
+            extra["family_label"] = f"{style_label}（在线图片策展排版）"
+            extra["family_reason"] = f"按「{style_label}」15 基因组合 DNA 组织封面、目录、卡片、结尾与图片蒙版；支持自由混搭与内容哈希即兴基因组，配图逐页在线检索"
+            extra["style_family"] = style_id
+            extra["style_label"] = style_label
+            extra["style_count"] = render_meta.get("style_count") or 0
+            extra["style_dna"] = render_meta.get("style_dna") or {}
+            extra["genome"] = render_meta.get("genome") or ""
+            extra["axes"] = render_meta.get("axes") or {}
+            extra["gene_count"] = render_meta.get("gene_count") or 15
+            extra["style_space"] = render_meta.get("style_space") or 0
+            extra["variants"] = render_meta.get("variants") or []
+            extra["images"] = render_meta.get("images", 0)
+            extra["image_sources"] = render_meta.get("image_sources") or []
+            extra["layouts"] = render_meta.get("layouts") or []
+        elif render_meta is not None and render_meta.get("builder") == "promo_photo_magazine_dynamic":
+            style_id = str(render_meta.get("style") or "")
+            style_label = str(render_meta.get("style_label") or style_id or "动态风格")
+            extra["theme"] = "动态主题色"
+            extra["template_source"] = "promo_photo_magazine_dynamic"
+            extra["family"] = f"promo_photo_magazine_dynamic/{style_id}" if style_id else "promo_photo_magazine_dynamic"
+            extra["family_label"] = f"{style_label}（动态图片杂志版式）"
+            extra["family_reason"] = f"按指定/内容轮转的「{style_label}」风格 DNA 动态抽取主体、在线检索实拍并按首图取色"
+            extra["style_family"] = style_id
+            extra["style_label"] = style_label
+            extra["style_count"] = render_meta.get("style_count") or 0
+            extra["style_dna"] = render_meta.get("style_dna") or {}
+            extra["images"] = render_meta.get("photo_assets", 0)
+            extra["layouts"] = render_meta.get("layouts") or []
+            extra["queries"] = render_meta.get("queries") or []
+        elif render_meta is not None:
             extra["theme"] = resolved_theme or "在线模板"
             extra["template_source"] = "online"
-            extra["template_site"] = online_meta.get("template_site") or "优品PPT"
-            extra["template_title"] = online_meta.get("template_title") or ""
-            extra["template_url"] = online_meta.get("template_url") or ""
-            extra["template_queries"] = online_meta.get("queries") or []
+            extra["template_site"] = render_meta.get("template_site") or "优品PPT"
+            extra["template_title"] = render_meta.get("template_title") or ""
+            extra["template_url"] = render_meta.get("template_url") or ""
+            extra["template_queries"] = render_meta.get("queries") or []
             extra["family"] = "online_template"
-            extra["family_label"] = f"在线模板·{online_meta.get('template_title') or '真实模板'}"
+            extra["family_label"] = f"在线模板·{render_meta.get('template_title') or '真实模板'}"
             extra["family_reason"] = (
-                f"按用途关键词「{' '.join(str(q) for q in (online_meta.get('queries') or []))}」"
+                f"按用途关键词「{' '.join(str(q) for q in (render_meta.get('queries') or []))}」"
                 f"从{extra['template_site']}检索到的真实整套模板"
             )
             if theme_reason:
@@ -2951,25 +3751,61 @@ def generate_report(
     if unverified:
         extra["unverified_numbers"] = unverified
 
-    artifact = Artifact(
-        id=new_id("art"),
-        thread_id=ctx.thread_id,
-        run_id=ctx.run_id,
-        type=format_spec["artifact_type"],
-        filename=path.name,
-        path=str(path),
-        size=size,
-        sha256=sha,
-        content_type=format_spec["content_type"],
-        created_at=today,
-        extra=extra,
-    )
-    ctx.artifacts.add(artifact)
+    if existing_artifact is not None:
+        extra["revision"] = existing_revision
+        extra["updated_at"] = today
+        extra["updated_in_place"] = True
+        replacer = getattr(ctx.artifacts, "replace_file", None)
+        if callable(replacer):
+            replacer(
+                existing_artifact.id,
+                size=size,
+                sha256=sha,
+                created_at=today,
+            )
+        updater = getattr(ctx.artifacts, "update_extra", None)
+        if callable(updater):
+            updater(existing_artifact.id, extra)
+        elif callable(replacer):
+            # replace_file 没有 extra 入参时用 add 兜底会重复；这里保持旧记录不动，仅返回新内容
+            pass
+        artifact = Artifact(
+            id=existing_artifact.id,
+            thread_id=ctx.thread_id,
+            run_id=ctx.run_id,
+            type=format_spec["artifact_type"],
+            filename=existing_artifact.filename,
+            path=str(path),
+            size=size,
+            sha256=sha,
+            content_type=format_spec["content_type"],
+            created_at=today,
+            extra=extra,
+        )
+    else:
+        artifact = Artifact(
+            id=new_id("art"),
+            thread_id=ctx.thread_id,
+            run_id=ctx.run_id,
+            type=format_spec["artifact_type"],
+            filename=filename,
+            path=str(path),
+            size=size,
+            sha256=sha,
+            content_type=format_spec["content_type"],
+            created_at=today,
+            extra=extra,
+        )
+        ctx.artifacts.add(artifact)
     ctx.register_artifact(artifact)
 
     summary = (
-        f"已生成 {format_spec['label']}《{artifact.filename}》，"
-        f"{len(sections)} 个章节，{size:,} 字节"
+        f"已更新原文件《{artifact.filename}》（第 {existing_revision} 版，{len(sections)} 个章节，{size:,} 字节）"
+        if existing_artifact is not None
+        else (
+            f"已生成 {format_spec['label']}《{artifact.filename}》，"
+            f"{len(sections)} 个章节，{size:,} 字节"
+        )
     )
     if pdf_pages:
         summary += f"，共 {pdf_pages} 页"
@@ -2991,6 +3827,8 @@ def generate_report(
         "sha256": sha,
         "template": template,
         "format": output_format,
+        "updated_existing": existing_artifact is not None,
+        "revision": existing_revision if existing_artifact is not None else 1,
         "pages": pdf_pages or None,
         "last_page_chars": pdf_tail_chars or None,
         "sections": _body_headings(body) or [section["heading"] for section in sections],

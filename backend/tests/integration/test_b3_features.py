@@ -283,7 +283,8 @@ def test_artifact_pagination_regenerate_and_delete(client: httpx.Client, data_di
     assert regenerated[0][0] == "run.started"
     assert regenerated[-1][0] == "run.completed", regenerated[-3:]
     new_artifact = regenerated[-1][1]["artifact_ids"][0]
-    assert new_artifact != original_artifact
+    # R85：同一会话内同一份文档的重新生成在原产物上迭代（updated_in_place），不新建重复产物卡
+    assert new_artifact == original_artifact
     assert client.get(f"{PREFIX}/artifacts/{new_artifact}/download").status_code == 200
 
     removed = client.delete(f"{PREFIX}/artifacts/{new_artifact}")

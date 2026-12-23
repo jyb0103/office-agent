@@ -110,6 +110,8 @@ docs/test-evidence-*/shots/
 .backup/
 _work/
 oa-visual-review/
+# 测试/巡检脚本抓下来的截图、录屏、音频等原始产物，不入库
+_stock_out/
 
 cache/
 output/

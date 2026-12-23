@@ -241,6 +241,17 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
     }
   };
 
+  const signOutAll = async () => {
+    closeMenu();
+    try {
+      const response = await accountApi.logoutAll();
+      toast.show(response.data.message || '已退出全部设备', { tone: 'info' });
+      if (response.data.next) navigate(response.data.next, { viewTransition: true });
+    } catch {
+      toast.show('退出全部设备失败：本机服务没有响应', { tone: 'danger' });
+    }
+  };
+
   const menu = (
     <FloatingMenu
       open={open}
@@ -332,6 +343,13 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
 
       <div className="mt-1.5 border-t border-line/70 pt-1.5">
         <MenuRow icon={IconPower} label="退出登录" danger onClick={() => void signOut()} />
+        <MenuRow
+          icon={IconPower}
+          label="退出全部设备"
+          meta="全部下线"
+          danger
+          onClick={() => void signOutAll()}
+        />
       </div>
     </FloatingMenu>
   );

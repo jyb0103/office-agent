@@ -1,4 +1,4 @@
-"""R78 real 验收修复回归：DOCX 表格行禁止跨页拆断；Excel 占比/趋势表自动生成原生图表。"""
+"""R78 real 验收修复回归：DOCX 表格行禁止跨页拆断；Excel 只做值签名格式化，不自动加图表或派生列。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from pathlib import Path
 from docx import Document
 from docx.oxml.ns import qn
 from openpyxl import load_workbook
-from openpyxl.chart import BarChart, LineChart
 
 from app.services import docx_utils as d
 from app.services import xlsx_design
@@ -48,7 +47,7 @@ def test_doc_report_tables_mark_every_row_cant_split(tmp_path: Path) -> None:
         assert row._tr.trPr.find(qn("w:cantSplit")) is not None
 
 
-def test_percent_share_sheet_gets_native_bar_chart(tmp_path: Path) -> None:
+def test_percent_share_sheet_formats_by_value_without_auto_chart(tmp_path: Path) -> None:
     body = """## 分类占比
 | 分类 | 金额 | 占比 |
 | --- | --- | --- |
@@ -60,13 +59,14 @@ def test_percent_share_sheet_gets_native_bar_chart(tmp_path: Path) -> None:
     xlsx_design.render_workbook(out, "2026 年度个人学习预算表", body=body)
     wb = load_workbook(out, data_only=False)
     ws = wb["分类占比"]
-    assert len(ws._charts) == 1
-    chart = ws._charts[0]
-    assert isinstance(chart, BarChart)
-    assert chart.type == "bar"
+    # 默认极简：不做自动图表，只按单元格值识别数值/百分比格式。
+    assert len(ws._charts) == 0
+    assert wb.sheetnames == ["分类占比"]
+    rows = [[cell.value for cell in row] for row in ws.iter_rows()]
+    assert [4000, 0.5] in [row[1:3] for row in rows if len(row) >= 3]
 
 
-def test_monthly_summary_gets_native_line_chart(tmp_path: Path) -> None:
+def test_monthly_summary_keeps_values_without_auto_chart_or_derived_columns(tmp_path: Path) -> None:
     body = """## 月度汇总
 | 月份 | 预算金额 | 实际支出 |
 | --- | --- | --- |
@@ -78,5 +78,10 @@ def test_monthly_summary_gets_native_line_chart(tmp_path: Path) -> None:
     xlsx_design.render_workbook(out, "学习预算", body=body)
     wb = load_workbook(out, data_only=False)
     ws = wb["月度汇总"]
-    assert len(ws._charts) == 1
-    assert isinstance(ws._charts[0], LineChart)
+    assert len(ws._charts) == 0
+    values = [cell.value for row in ws.iter_rows() for cell in row if cell.value is not None]
+    # 不擅自派生差额/合计，也不默认加筛选与表头底色。
+    assert 1000 in values and 900 in values
+    assert ws.auto_filter.ref is None
+    header = next(cell for row in ws.iter_rows() for cell in row if cell.value == "月份")
+    assert header.font.bold is False and (header.fill.fill_type or "none") == "none"

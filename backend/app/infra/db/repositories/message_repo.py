@@ -56,3 +56,20 @@ class SqlMessageRepository:
         )
         with session_scope(self._sf) as session:
             return int(session.scalar(stmt) or 0)
+
+    def count_by_threads(self, thread_ids: list[str]) -> dict[str, int]:
+        """批量统计各会话消息数（排除 run_summary），列表页一次 GROUP BY 取回。"""
+        ids = [str(item) for item in thread_ids if item]
+        if not ids:
+            return {}
+        stmt = (
+            select(MessageModel.thread_id, func.count())
+            .where(MessageModel.thread_id.in_(ids))
+            .where(MessageModel.role != "run_summary")
+            .group_by(MessageModel.thread_id)
+        )
+        with session_scope(self._sf) as session:
+            counts = {thread_id: 0 for thread_id in ids}
+            for thread_id, total in session.execute(stmt):
+                counts[str(thread_id)] = int(total or 0)
+            return counts

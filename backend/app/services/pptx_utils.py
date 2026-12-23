@@ -2589,15 +2589,6 @@ def _cards_slide(
             )
         )
         sid += 1
-        shapes.append(
-            _text_box(
-                sid, x + card_w - 620000, y + card_h_eff - 620000, 560000, 560000,
-                _para(f"{i + 1:02d}", 2400 if n <= 4 else 2000,
-                      _mix_hex(pal["surface"], accent, 0.16), bold=True, align="r"),
-                anchor="b", deco=True,
-            )
-        )
-        sid += 1
         label, desc = _split_label(item)
         if not label:
             desc = item
@@ -2946,7 +2937,14 @@ def _timeline_slide(
         card_top = top + 520000
         card_h = min(max(1600000, bottom - card_top), 3400000)
         dense = n >= 4
+        date_re = re.compile(r"^(?:19|20)\d{2}\s*(?:年|[-/.]|\.)\s*[0-9一二三四五六七八九十]{1,2}(?:\s*[-—~至]\s*[0-9一二三四五六七八九十]{1,2})?\s*(?:月|季度|Q[1-4])?$")
         for i, item in enumerate(items):
+            time_txt, title_txt, desc_txt = item["time"], item["title"], item["desc"]
+            if not time_txt and title_txt and desc_txt and date_re.match(title_txt):
+                time_txt, title_txt = title_txt, ""
+            elif time_txt and title_txt and not desc_txt and len(title_txt) > 12:
+                # 「- 2026-07：v2.2 发布，遗留 bug 清零…」解析成 time + title，正文放到 desc 完整展示
+                title_txt, desc_txt = "", title_txt
             x = margin_x + i * (col_w + gap)
             shapes.append(
                 _sp_xml(
@@ -2967,16 +2965,18 @@ def _timeline_slide(
                                  fill=_solid(accent2 if i % 2 else accent)))
             sid += 1
             paras = ""
-            if item["time"]:
-                paras += _para(_clip(item["time"], 18), 1250 if dense else 1350, accent, bold=True, line_pct=110000)
-            paras += _para(_clip(item["title"], 16 if dense else 18), 1500 if dense else 1800, pal["title"], bold=True,
-                           line_pct=116000, space_before=220 if dense else 240)
-            if item["desc"]:
-                paras += _para(_clip(item["desc"], 46 if dense else 78), 1050 if dense else 1300,
-                               pal["body"], line_pct=120000 if dense else 124000, space_before=280 if dense else 420)
+            if time_txt:
+                paras += _para(_clip(time_txt, 18), 1250 if dense else 1350, accent, bold=True, line_pct=110000)
+            if title_txt:
+                paras += _para(_clip(title_txt, 22 if dense else 26), 1500 if dense else 1800, pal["title"], bold=True,
+                               line_pct=116000, space_before=220 if dense else 240)
+            if desc_txt:
+                paras += _para(_clip(desc_txt, 60 if dense else 78), 1150 if dense else 1350,
+                               pal["body"], line_pct=124000 if dense else 128000,
+                               space_before=240 if (dense and not title_txt) else (280 if dense else 420))
             shapes.append(
                 _text_box(sid, x + 230000, card_top + 460000, col_w - 440000, max(400000, card_h - 600000),
-                          paras, anchor="t")
+                          paras, anchor="ctr")
             )
             sid += 1
     foot, sid = _footer(sid, pal, width, height, page_no=page_no, deck_title=deck_title)
@@ -3378,7 +3378,7 @@ def _wrapped_lines(text: str, chars_per_line: float) -> int:
 #: 排版换行时尽量不拆开的常见双/多字词，避免「新能源汽/车」「行/业复盘」这类断词。
 _TITLE_GLUE_WORDS = (
     "新能源", "电动车", "智能车", "行业", "产业", "汽车", "车企", "充电", "电池", "整车",
-    "复盘", "报告", "分析", "方案", "总结", "规划", "项目", "系统", "平台", "年度", "季度",
+    "复盘", "报告", "分析", "方案", "总结", "规划", "项目", "系统", "平台", "装置", "年度", "季度",
     "月度", "增长", "市场", "品牌", "示例", "口径", "数据", "运营", "营销", "产品", "用户",
 )
 
@@ -4438,7 +4438,7 @@ def _slide_from_page(
 
 
 #: 一张表一页最多放几行数据（不含表头）。再多就拆页，别把字压成蚂蚁。
-MAX_TABLE_ROWS_PER_SLIDE = 6
+MAX_TABLE_ROWS_PER_SLIDE = 8
 
 
 def _table_payload(value: Any) -> dict[str, Any] | None:

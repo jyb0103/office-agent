@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from http.cookies import SimpleCookie
 from typing import Any
-from urllib.parse import urlunsplit
+from urllib.parse import urlsplit, urlunsplit
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, RedirectResponse
@@ -19,7 +19,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..core.config import Settings
 from ..core.errors import ErrorCode, error_body
+from ..core.logging import get_logger
 from ..core.utils import new_id
+
+logger = get_logger("app.auth")
 
 PUBLIC_AUTH_PATHS: frozenset[str] = frozenset(
     {
@@ -28,19 +31,41 @@ PUBLIC_AUTH_PATHS: frozenset[str] = frozenset(
         "/api/v1/auth/me",
         # 忘记密码的人没有会话，必须能到达重置接口（接口内再校验是否本机）。
         "/api/v1/auth/reset",
+        # 退出登录必须幂等：会话已过期/被撤销时也要能清掉浏览器里的陈旧 Cookie，
+        # 不能因为中间件先返回 401 就把用户卡在「退不出去」的状态。
+        "/api/v1/account/logout",
         # 展示页（登录之前）要能直接下载桌面端；这两个口只读服务端认的那一个安装包，
         # 不接受路径入参，见 api/v1/download.py（save 只往系统「下载」文件夹写固定文件名）。
         "/api/v1/download/desktop",
         "/api/v1/download/desktop/save",
         "/api/v1/download/desktop/info",
-        # 展示页「03 录音转文字」的在线试用：登录前就能录一段 / 传个音频直接转写。
+# 展示页「03 录音转文字」的在线试用：登录前就能录一段 / 传个音频直接转写。
         # 端点本身不碰任何用户数据（不落盘、不建记录），匿名可用；匿名请求的限流
         # 在 rate_limit.py 里单独收紧（rate_limit_dictation_per_minute）。
         "/api/v1/dictation",
+        # 更新检查只读版本信息，展示页/登录页就要拉，不能先要登录态。
+        "/api/v1/update/check",
         "/api/health",
         "/api/v1/health",
     }
 )
+
+
+def canonical_api_path(path: str) -> str:
+    """把 /api/v1 与旧 /api 兼容别名归一成同一路径（去掉末尾斜杠）。"""
+    raw = str(path or "")
+    if raw.startswith("/api/v1/"):
+        canonical = raw
+    elif raw.startswith("/api/"):
+        canonical = "/api/v1" + raw[4:]
+    else:
+        canonical = raw
+    return canonical.rstrip("/") or "/"
+
+
+def is_public_auth_path(path: str) -> bool:
+    """登录/初始化/重置/退出/桌面下载/健康检查等公开路径（含旧 /api 别名）。"""
+    return canonical_api_path(path) in PUBLIC_AUTH_PATHS
 
 
 def _request_scheme(scope: Scope, settings: Settings) -> str:
@@ -53,14 +78,20 @@ def _request_scheme(scope: Scope, settings: Settings) -> str:
 
 
 def _https_url(scope: Scope, settings: Settings) -> str:
-    host = Headers(scope=scope).get("host") or "127.0.0.1"
-    hostname = host.rsplit(":", 1)[0] if ":" in host else host
+    raw_host = Headers(scope=scope).get("host") or "127.0.0.1"
+    try:
+        hostname = urlsplit(f"//{raw_host}").hostname or "127.0.0.1"
+    except ValueError:
+        hostname = raw_host
+    # IPv6 字面量在 URL 里必须保留方括号：[::1]:443 而不是 ::1:443。
+    if ":" in hostname and not hostname.startswith("["):
+        hostname = f"[{hostname}]"
+    # 只认配置里的 HTTPS 端口；HTTP 请求 Host 里带的 8080/8000 不能带进 HTTPS 地址，
+    # 否则会重定向到 https://host:8080（不是 HTTPS 监听端口）甚至陷入循环。
     if settings.https_port and settings.https_port != 443:
         netloc = f"{hostname}:{settings.https_port}"
-    elif ":" in host:
-        netloc = host
     else:
-        netloc = host
+        netloc = hostname
     path = str(scope.get("path") or "/")
     raw_query = scope.get("query_string") or b""
     query = raw_query.decode("latin-1") if isinstance(raw_query, bytes) else str(raw_query)
@@ -117,7 +148,7 @@ class SessionAuthMiddleware:
             return
         path = str(scope.get("path") or "")
         method = str(scope.get("method") or "GET")
-        if method == "OPTIONS" or not path.startswith("/api/") or path.rstrip("/") in PUBLIC_AUTH_PATHS:
+        if method == "OPTIONS" or not path.startswith("/api/") or is_public_auth_path(path):
             await self.app(scope, receive, send)
             return
 
@@ -134,11 +165,26 @@ class SessionAuthMiddleware:
         container = getattr(container, "container", None) if container is not None else None
 
         user = None
+        auth_unavailable = False
         if container is not None and session_id:
             try:
                 user = await asyncio.to_thread(container.auth.authenticate, session_id)
-            except Exception:  # pragma: no cover - 数据库异常按未登录处理，不泄露细节
-                user = None
+            except Exception:  # noqa: BLE001
+                # 会话表瞬时读失败（SQLite 锁、磁盘抖动等）不是「登录失效」：
+                # 返回 503 而不是 401，避免前端把一次基础设施抖动当成退出登录并跳到展示页。
+                auth_unavailable = True
+                logger.exception(
+                    "session auth lookup failed",
+                    extra={"event": "auth_lookup_failed", "method": method, "path": path},
+                )
+        if auth_unavailable:
+            trace_id = str(state.get("trace_id") or "") or new_id("tr")
+            response = JSONResponse(
+                error_body(trace_id, ErrorCode.INTERNAL, "服务暂时不可用，请稍后重试"),
+                status_code=503,
+            )
+            await response(scope, receive, send)
+            return
         if user is None:
             trace_id = str(state.get("trace_id") or "") or new_id("tr")
             response = JSONResponse(
@@ -154,4 +200,10 @@ class SessionAuthMiddleware:
         await self.app(scope, receive, send)
 
 
-__all__ = ["PUBLIC_AUTH_PATHS", "HttpsOnlyMiddleware", "SessionAuthMiddleware"]
+__all__ = [
+    "PUBLIC_AUTH_PATHS",
+    "HttpsOnlyMiddleware",
+    "SessionAuthMiddleware",
+    "canonical_api_path",
+    "is_public_auth_path",
+]

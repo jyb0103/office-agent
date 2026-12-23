@@ -47,7 +47,7 @@ PRICE_TABLE_PATH = Path(__file__).resolve().parents[2] / "config" / "model_price
 PROBE_CACHE_TTL_SECONDS = 60.0
 RETRY_BACKOFF_SECONDS = 1.0
 CIRCUIT_COOLDOWN_SECONDS = 60.0
-TOKEN_BUDGET_PER_RUN = 1_000_000
+TOKEN_BUDGET_PER_RUN = 3_000_000
 # 单次运行最多保留多少条调用回执（超出只统计、不再追加明细）
 RECEIPT_LIMIT = 40
 

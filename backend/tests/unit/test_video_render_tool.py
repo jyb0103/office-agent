@@ -134,6 +134,25 @@ def test_compositions_skip_dynamic_ids_so_bundling_decides() -> None:
     assert _compositions_from_source([{"path": "Root.tsx", "content": dynamic}]) == []
 
 
+def test_list_compositions_reports_runtime_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """静态读不出合成时会走真打包，此时运行时未装好必须返回可读错误而不是 NameError。"""
+    from types import SimpleNamespace
+
+    import backend.app.services.media_render as media_render
+    from backend.app.tools.builtin.video import list_project_compositions
+
+    dynamic = "const list = specs.map((s) => <Composition key={s.id} id={s.id} {...s} />);"
+    monkeypatch.setattr(media_render, "runtime_ready", lambda: (False, "runtime missing"))
+    ctx = SimpleNamespace(compose_probes={})
+    result = list_project_compositions(
+        ctx,  # type: ignore[arg-type]
+        files=[{"path": "Root.tsx", "content": dynamic}],
+    )
+    assert result["ok"] is False
+    assert result["code"] == "runtime_not_ready"
+    assert "runtime missing" in result["error"]
+
+
 def test_composition_fingerprint_changes_with_content() -> None:
     """缓存键必须跟着源码走，否则改了文案还拿旧合成清单。"""
     from backend.app.tools.builtin.video import _files_fingerprint
@@ -249,9 +268,10 @@ def test_render_video_tool_reports_missing_root(monkeypatch: Any, tmp_path: Path
         files=[{"path": "Card.tsx", "content": "x"}],
     )
     assert result["ok"] is False
-    assert result["code"] == "render_failed"
+    assert result["code"] == "preflight_failed"
     assert "Root.tsx" in result["error"]
     assert "Root.tsx" in result["_summary"]
+    assert any("Root.tsx" in item for item in result["errors"])
 
 
 # ---------- 慢的（要显式开） ----------

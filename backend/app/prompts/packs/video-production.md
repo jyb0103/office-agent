@@ -1,49 +1,37 @@
-<!-- id: video-production; title: 视频制作·导演统筹、剪辑语法、镜头与声音; keywords: 做视频,做个视频,做一个视频,做一段视频,制作视频,视频制作,生成视频,短片,宣传片,混剪,成片,短视频,抖音,片头,片尾,开场,口播,配乐,分镜,故事板,Remotion,动画,MV,导演,运镜,转场,镜头,人声,旁白,剪辑风格,卡点,踩点,旅拍,蒙版,调色 -->
+<!-- id: video-production; title: 视频制作·按题材定风格、原创分镜与双路线; keywords: 做视频,做个视频,做一个视频,做一段视频,制作视频,视频制作,生成视频,短片,宣传片,混剪,成片,短视频,片头,片尾,开场,口播,配乐,分镜,Remotion,动画,MV,转场,人声,旁白 -->
 
 ## 视频制作内核：先做导演，再选技巧
 
-### 1. 先定片型、风格、画幅、剪辑风格
-- 片型 `template`：宣传/发布 `promo`；故事/回顾 `story`；数据 `data`；竖屏 `social`；教程 `tutorial`。
-- 视觉风格 `style`：`cinematic/realistic/documentary/pixel/ancient/comic/anime/watercolor/vintage/cyberpunk/minimal/motion/children`，可写中文，挑最近预设；用户没提儿童教学不用卡通/儿歌/幼稚口吻。
-- 画幅 `aspect`：`16:9 / 9:16 / 1:1`；剪辑风格 `edit_style`：`cinematic_verite` 人文纪实 / `beat_pulse` 节拍卡点 / `travel_flash` 旅拍闪白分屏 / `street_grade` 街头调色 / `creative_portal` 蒙版转场 / `tutorial_voice` 教程口播；不写按片型推断。
-- **默认先问**：`template/style/aspect` 任一未明确时 `media_create_video` 返回 `needs_confirmation`；把 question 转问并给推荐+2–3 方向；用户说「按你建议/默认/你定」才传 `allow_defaults=true`。
+### 1. 先判断画面来源，再定路线
+- 视觉语言从题材/情绪/信息/素材推导，不套固定片型/镜头顺序，不默认片尾「谢谢观看」。
+- 路线 1 `media.render_video`（手写 Remotion TSX，逐帧原创）：原创动态图形、品牌宣传片、知识讲解、曲线、粒子、插画、UI 演示等程序化画面。
+- 路线 2 `media.create_video`（图文/实拍剪辑）：真实图片/视频素材加字幕、图表、版式；`template/style/edit_style` 任意描述；颗粒/霓虹/网点/像素格等必须看得见。
 
-### 2. 分镜：结构由内容决定，不套模板
-- 镜头类型：`cover/point/stat/chart/image/video/compare/timeline/quote/montage/split/outro`；`montage` 快剪 `clips:[{asset,title,caption,transition}]` 2–6 段，是节奏高点不是全程碎切；`split` 双屏。
-- **不套路化**：别每支都「封面→要点→快剪→片尾」，一眼就能猜到；开场可直接切画面，中段可先给结论再补证据。
-- **不默认片尾**：不写「完/谢谢观看/THANK YOU」；收尾停在最后一个有信息的画面、写一句具体 `cta` 或淡出；确需落版才用 `outro`。
-- 节奏快慢并进：封面/图≥2s、双屏/要点≥2.4s、快剪单段≥1.2s、片尾≥1.6s；不够就减镜头，别压到 1 秒。
-- 时长：竖屏 4–8 镜、每镜 2–4 秒；横屏 30–60 秒，教程可 90 秒，上限 150 秒。
-- 每屏一句话，最多 3 条短要点；素材写进 `asset`，保留比例不拉伸；文案带具体数字/时间/地点，不喊空话不编造。
-- 单素材多镜头：先衍生 2–3 个不同景别/特写，split/montage 不原样重复同一张。
+### 2. 导演构思与宣传片基线（R115/R120 标准）
+1. **一句话目标**：观众记住什么，情绪/信息曲线怎么走；从题材提取 3–5 主色、底质、字体与图形语言。
+2. **分镜与旁白先行**：按内容设计顺序与时长，不套「封面→要点→片尾」。先写 5–9 句口语短句逐场景调 `media.synthesize_voice` 拿真实 `seconds`，再定场景边界、总帧数与每句起点，段末留 0.3–1.0 秒余量；每镜只讲一件事，关键词 4–8 字，长句显式分行。
+3. **多文件 + 内置 motion-kit（硬门禁）**：`Root.tsx` 只排时间线；长片一律 `kit=True`（不传也自动注入，`kit=False` 才关）复用 `motion-kit.tsx`+`motion-kit/*`（HeroLockup、ChapterHeader、3D 代码窗、FloatingTags、多列聚焦 ShowcaseColumns、阶梯流程 StepFlow、FeatureGrid、StatBoard、环形点阵 RadialDots、折线图 LineChart、片尾CTA EndCTA）；**不要自写简化 kit.tsx**；每个场景用 `SceneStage` 包住（流式组件直接塞 AbsoluteFill 会贴 0,0 被裁），单场 `ChapterHeader+1 主构图`，整片≥3 种构图组件，props 照 remotion-components 不猜同义词。每场景独立 `scene_*.tsx`。首次建项同时传 `project+files+kit=True+still=True+frame=首场中段帧`，之后静帧只传 `project+still+frame`，改单场只传 `project+改动文件`，最后只传 `project` 渲整片。
+4. **节奏与转场**：全片保留统一底色与连续元素，每场至少两层信息；按旁白把 2–4 个信息层分散到场景 15%–75% 时长（主标题→图形/副标→每提一个要点亮一条→末尾全亮/定版），**禁止前 1.5 秒全亮完再定格 5 秒**。`Root.tsx` 用 `SceneTrack` 串场（`scenes=[{Component,duration}]`、`sceneTrackDuration(scenes,10)`，自动重叠 10 帧真交叉淡化）；禁止每场首尾各自淡到 0 且 Sequence 不重叠（会露全黑空帧）。顶栏只在内容场景显示。
+5. **文字稳定（硬规则）**：标题/正文/字幕只做一次性 `opacity` 淡入 + 轻微上浮/缩放（≤24px，0–16 帧内完成，`clamp` 锁死）；禁止 `spring` 弹跳、逐帧位移、抖动、旋转或整层运镜；曲线、粒子、图标可自由动，文字入场后锁位。
+6. **声音自然且绝不静音**：成片必须有声；人声走 `media.synthesize_voice` → 渲染 → `media.dub_video`；讲解/宣传默认 `female`（晓晓）或 `male`（云希），`rate` -2～0，`pitch` 0；不用 `male2` 新闻腔，不用 +8% 赶时长。返回 `engine="sapi"` 或 `retryable=true`（离线机械音）必须用完全相同文案/音色/语速立刻重试，直到 `edge-tts` 成功再混音。`dub_video` 自带润色与响度归一，默认垫无鼓点协和原创氛围（低人声约 14 LU），纯人声传 `music="none"`；无旁白时系统按视觉与文本特征即时合成配乐兜底。
+7. **事实与日期**：届次/数据/赛项/时间/官网以大赛官网最新届别公告为准，高校旧通知与官网冲突时按官网；主办/指导/承办按官网口径（指导单位不写成主办），官网没写的不进画面；CTA 与时间按**当前日期**核对，报名期已过不写「报名已开启」，改真实阶段或「关注官网了解最新赛程」。
 
-### 3. 参考片剪辑语法（按 `edit_style` 落，不照搬花活）
-- 人文纪实：镜头 1.2–2.4s 按情绪呼吸；环境建立→人物近景→事件→高点→留白；硬切/淡入为主，少字，环境声+音乐
-- 节拍卡点：**先音乐后剪辑**；快剪写 `beat_sync:true` 并给 `audio`，引擎把每段对齐整数拍且≥1.2s；快剪内可用 `camera:"pulse"` 卡点缩放≤6%；强拍后停顿。
-- 旅拍闪白/画框分屏：远景每景 0.8–1.4s；闪白/斜切/分屏只在高潮用一次；全片一个居中大标题，内页不叠字。
-- 街头调色：镜头 1–1.8s 跟脚步/车流；手持/跟拍/失焦前景，暖高光冷阴影统一；几乎无字。
-- 创意蒙版转场：全片只做 1 次门户大转场（`iris` 圆形扩张/`diagonal` 斜切），转场点配重音，其余克制。
-- 教程口播：跟语义每 2.5–5s 切；屏幕/图表固定；关键词 4–8 字用强调色高亮，一步只讲一事；人声优先、配乐压低。
-- 底线：好剪辑是色彩、内容、人声、切换、镜头技巧的搭配，不是技巧数量；全片强转场 1 个就够，先让故事成立
+### 3. 参考片剪辑语法与素材策略
+- 能量/切镜/密度/运镜/节拍/口播权重由连续基因与 `edit_style` 融合，未知词不报错；卡点传 `beat_sync=true`+`audio`/`bpm`，`pulse` 只给快剪，`iris` 仅片头/片尾，复杂转场限额且不相邻。
+- 单素材多镜头：先做不同景别/裁切，不原样重复同一张；不足改图表/减镜头/问用户。实拍先问用户有无；说「你找」就 `web_search` 找权威直链→`media_fetch_asset`；机构可加 logo/校名角标蒙版不遮主体。
 
-### 4. 导演统筹：色彩、内容、人声、运镜、转场成套搭配
-- 先定三件事：观众记住的一句话、情绪曲线（哪里快哪里停）、色彩气质（全片统一）。
-- 技巧预算：`director_note` 会收敛过量技巧；炫技转场 1 个（表现型最多 2 且不相邻）；快剪内默认硬切/轻推。
-- 运镜 `camera`：`push-in/pull-out/pan-left/pan-right/tilt-up/tilt-down/handheld/orbit/static/pulse`；景别 `shot`：`wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro`；图表/文字页固定。
-- 转场：默认 `cut/fade/zoom/slide-*`，需要再选 `whip-*/wipe-*/iris/flip/spin/zoom-blur/glitch/blinds/flash/diagonal/push-*`；`flash/zoom-blur` 全片一次且只在重点句。
-- 文字：展示/旅拍/街头少字；教程用关键词高亮；字幕不遮主体、不逐字复述旁白。
-- 声音：旁白先 `media_synthesize_voice` 再 `media_dub_video`；成片默认 `media_add_bgm` 按内容配 BGM（context 写主题、mood auto/指定；人声闪避；不要配乐才跳过）。
-- 自检：删掉所有转场/运镜，故事还成立吗？节奏有长有短吗？每镜只有一个信息吗？否则先改内容与节奏再加技巧。
+### 4. `media.create_video` 参数速查
+- `template` 任意片型；`spec.style/edit_style/theme` 任意组合；aspect 为 16:9/9:16/1:1；`duration` 按内容定。
+- 镜头：`cover/chapter/statement/point/plot/stat/chart/image/video/compare/timeline/quote/montage/split/outro`；`plot` 解析函数曲线；不默认 `outro`。
+- `template/style/aspect` 未明确触发 `needs_confirmation`（原创片别调它）；同名 mp4 复用，重做传 `overwrite=true`。
 
-### 5. 版式、素材与交付
-- **开源优先（R84）**：视频模板、蒙版转场、字幕/调色等先从 GitHub 找成熟项目（如 remotion-dev/templates），借鉴并记来源；AGPL 只参考不复制代码。
-- **宣传类蒙版（R84）**：学校/美食/美景/文旅宣传片优先用**带机构 logo 与名称的图片蒙版模板**——学校类片头与左上角角标显示「校徽+校名」，美食/景点用无水印实拍配圆角/椭圆/渐变遮罩与胶囊图注；找不到如实说明，**不用带水印或别家品牌图凑数**。引擎不支持复杂蒙版时先用 Pillow 预处理成 PNG 作 asset，不裸放拉伸图。
-- 版式 `variant`：`editorial/spotlight/cards/grid/list/stack/split/full/plain`；图表 `chart_type`：`bar/column/donut`；同层级版式相近，关系变才换。
-- **缺素材先问、再联网找**：先问用户有没有；没有或说「你找」→ `web_search` 找直链图 → `media_fetch_asset` 存入会话素材并写进 `assets`/分镜 `asset`；交付注明来源与版权。
-- **找图别靠猜**：`web_search` 搜不到就用 `web_fetch` 开图片搜索页，`image_links` 是原图直链；随机/占位图（picsum、loremflickr）会被拒。
-- **取不到就停手**：`media_fetch_asset` 连续 3 次零成功喊停——别换源重试，说清卡在哪，请用户给素材或换题。
-- **不交纯文字片**：宣传/故事/竖屏分镜缺画面素材时 `create_video` 返回 `no_media`——回去找；用户明确要纯文字/图表才换 `data`/`tutorial`。
-- **交付物是 mp4**：要视频不能用分镜脚本 docx/大纲 pdf 顶替；明确要脚本才交文档。
-- **同名不重渲**：会话里已有同名 mp4 直接复用（`reused=true`）；要重做才传 `overwrite=true`。
-- **不要抽帧核对**：工具结果不给你看图片，抽了也核对不了，只会塞调试图进产物库；核对用 `media.inspect` 与 `duration_sec`/`scenes`。
-- 常规成片用 `media.create_video`，自定义工程才用 `media.render_video`；先 `still=true` 看静帧再渲整片；交付写清时长、画幅、风格、镜头数、素材、配音配乐与被收敛技巧（`director_note/pacing_note/editing_note/beat_sync_note` 如实转述）；改片用 `media.edit_video`。
+### 5. `media.render_video` 速查
+- `files=[{"path":"Root.tsx","content":"..."}]` 多文件一起传；必须 `export const RemotionRoot`，不写 `index.ts`；无 `@remotion/transitions`，转场用 `SceneTrack` 或重叠 `<Sequence>`+`interpolate`。
+- `Root.tsx` 注册 `<Composition id component durationInFrames fps={24|30} width={1920} height={1080}/>`；`SceneTrack` 写法见 `remotion-guide`。
+- 首次建项同时出静帧：`media.render_video(project="片名", kit=True, still=True, frame=首场中段帧, files=[...])`，不要首次直接渲整片；改单场只传 `project + 改动文件`，最后只传 `project` 渲整片。预检拦缺 Root/禁用包/丢 import/缺素材；多场景长片不用 motion-kit、只套淡入壳、首尾不重叠、节拍挤开头直接报错，按 `errors` 修源码再渲，别降级成简化/模板/轮播；超时调大 `timeout_sec` 重试，不删层次。
+
+### 6. 交付自检
+- 构图/配色是否从内容推导而非套模板？静帧查过溢出、遮挡、空洞、断词？文字有无抖动弹跳？
+- 是否用 motion-kit 场景组件并按旁白逐层揭示（不是前 2 秒全亮后定格）？转场是否重叠交叉淡化无黑场？
+- 人声是否自然（晓晓/云希、-2～0、全部 `edge-tts`），配乐压在人声下？成片确认含音轨、绝不无声？
+- 事实/届次/当前报名状态核实不过期？交付说明给时长/画幅/视觉/声音/来源。

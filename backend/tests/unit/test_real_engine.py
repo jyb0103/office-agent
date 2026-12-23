@@ -857,8 +857,33 @@ def test_file_read_observation_injects_material_body() -> None:
     assert observation["material_chars"] == len("本周完成登录联调，接口覆盖 12 个。")
     assert observation["material_truncated"] is False
     assert "不得编造" in observation["material_notice"]
+
+
+def test_verbatim_observation_keeps_long_skill_content() -> None:
+    """skill.open / web.fetch 的长正文不能被 4000 字序列化截断砍成 preview。"""
+    content = "组件 props 精确表\n" * 800
+    observation = RealEngine._observation(
+        {"ok": True, "content": content, "truncated": False},
+        "已展开技能 remotion-components（9000 字）",
+        True,
+        verbatim=True,
+    )
+    assert observation["content"] == content
+    assert "preview" not in observation
+    # 其他工具仍保持原有的 4000 字通用截断
+    capped = RealEngine._observation({"ok": True, "content": content}, "长输出", True)
+    assert capped["truncated"] is True and "preview" in capped
     # _sources 等冗余/内部字段不得注入模型观察
     assert "_sources" not in json.dumps(observation, ensure_ascii=False)
+    # 根因回归（R122 s7 实测）：引擎给模型构造观察时不能再经默认 sanitize 的 2000 字展示截断
+    from app.core.security import sanitize
+
+    long_text = content * 2
+    assert sanitize(long_text, max_str_len=None) == long_text
+    assert sanitize(long_text).startswith(long_text[:2000]) and sanitize(long_text).endswith("…(截断)")
+    # 敏感字段仍要脱敏，即使不截断正文
+    masked = sanitize({"content": long_text, "api_key": "sk-secret"}, max_str_len=None)
+    assert masked["content"] == long_text and masked["api_key"] == "***"
 
 
 def test_file_read_observation_truncates_long_material() -> None:

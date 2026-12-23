@@ -1680,6 +1680,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 退出全部设备
+         * @description 撤销当前账号的所有服务端会话（含当前会话）——怀疑账号泄露时一键踢掉全部设备。
+         */
+        post: operations["logout_all_api_v1_account_logout_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/update/check": {
         parameters: {
             query?: never;
@@ -2284,17 +2304,13 @@ export interface components {
         Body_dictation_api_v1_dictation_post: {
             /**
              * File
-             * Format: binary
              * @description webm/opus、wav、mp3 均可，建议 16kHz 单声道
              */
             file: string;
         };
         /** Body_import_skill_api_v1_skills_import_post */
         Body_import_skill_api_v1_skills_import_post: {
-            /**
-             * File
-             * Format: binary
-             */
+            /** File */
             file: string;
         };
         /** Body_upload_files_api_v1_threads__thread_id__files_post */
@@ -3624,6 +3640,30 @@ export interface components {
              */
             updatedAt: string;
         };
+        /**
+         * LedgerCostBreakdownOut
+         * @description 账本花费拆成三段：命中输入 / 未命中输入 / 输出。
+         */
+        LedgerCostBreakdownOut: {
+            /**
+             * Cache Hit Cny
+             * @description 命中缓存的输入 token 花费
+             * @default 0
+             */
+            cache_hit_cny: number;
+            /**
+             * Cache Miss Cny
+             * @description 未命中缓存的输入 token 花费
+             * @default 0
+             */
+            cache_miss_cny: number;
+            /**
+             * Output Cny
+             * @description 输出 token 花费
+             * @default 0
+             */
+            output_cny: number;
+        };
         /** LedgerDayOut */
         LedgerDayOut: {
             /**
@@ -3642,6 +3682,24 @@ export interface components {
              * @default 0
              */
             tokens: number;
+            /**
+             * Cache Hit Tokens
+             * @description 输入里命中上下文缓存的 tokens
+             * @default 0
+             */
+            cache_hit_tokens: number;
+            /**
+             * Cache Miss Tokens
+             * @description 输入里未命中缓存的 tokens
+             * @default 0
+             */
+            cache_miss_tokens: number;
+            /**
+             * Cache Hit Rate
+             * @description 输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）
+             * @default 0
+             */
+            cache_hit_rate: number;
             /**
              * Cost Cny
              * @default 0
@@ -3669,6 +3727,24 @@ export interface components {
              */
             tokens: number;
             /**
+             * Cache Hit Tokens
+             * @description 输入里命中上下文缓存的 tokens
+             * @default 0
+             */
+            cache_hit_tokens: number;
+            /**
+             * Cache Miss Tokens
+             * @description 输入里未命中缓存的 tokens
+             * @default 0
+             */
+            cache_miss_tokens: number;
+            /**
+             * Cache Hit Rate
+             * @description 输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）
+             * @default 0
+             */
+            cache_hit_rate: number;
+            /**
              * Cost Cny
              * @default 0
              */
@@ -3694,6 +3770,24 @@ export interface components {
              * @default 0
              */
             tokens: number;
+            /**
+             * Cache Hit Tokens
+             * @description 输入里命中上下文缓存的 tokens
+             * @default 0
+             */
+            cache_hit_tokens: number;
+            /**
+             * Cache Miss Tokens
+             * @description 输入里未命中缓存的 tokens
+             * @default 0
+             */
+            cache_miss_tokens: number;
+            /**
+             * Cache Hit Rate
+             * @description 输入缓存命中率（百分数 0–100，仅按 hit/(hit+miss) 计）
+             * @default 0
+             */
+            cache_hit_rate: number;
             /**
              * Cost Cny
              * @default 0
@@ -5526,11 +5620,25 @@ export interface components {
              */
             cache_miss_tokens: number;
             /**
+             * Cache Hit Rate
+             * @description 输入缓存命中率（百分数 0–100）= 命中 /（命中 + 未命中）
+             * @default 0
+             */
+            cache_hit_rate: number;
+            /**
+             * Cache Saved Cny
+             * @description 因缓存命中相对「全部按未命中计价」节省的输入费用（元）
+             * @default 0
+             */
+            cache_saved_cny: number;
+            /**
              * Cost Cny
              * @description 按现价重算的估算金额
              * @default 0
              */
             cost_cny: number;
+            /** @description 花费构成：命中输入 / 未命中输入 / 输出各占多少钱 */
+            cost_breakdown?: components["schemas"]["LedgerCostBreakdownOut"];
             /**
              * Since
              * @description 账本最早一条记录的时间；此前的历史请求没有账可查，对不回来
@@ -9103,6 +9211,26 @@ export interface operations {
         };
     };
     logout_api_v1_account_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLogoutOut"];
+                };
+            };
+        };
+    };
+    logout_all_api_v1_account_logout_all_post: {
         parameters: {
             query?: never;
             header?: never;

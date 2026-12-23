@@ -79,6 +79,8 @@ class ToolContext:
     skill_open_chars: int = 0
     """本轮已展开的技能正文总字数。`skill.open` 用它卡单轮预算：
     技能正文会随每一轮对话重发，开得越多，后续每一步都越贵。"""
+    skill_open_progress: dict[str, int] = field(default_factory=dict)
+    """每份技能本轮已返回到第几个字符（长技能截断后再次 open 从断点续传）。"""
     pack_candidates: list[str] = field(default_factory=list)
     """本轮 `knowledge.pack(query=...)` 给出的候选包 id。"""
     opened_packs: list[str] = field(default_factory=list)
@@ -108,6 +110,26 @@ class ToolContext:
     still 渲染干等 300 秒才超时，整轮卡死 8 分钟。连续两次渲染失败后就熔断，
     第三次调用直接拒绝并让模型停手、把错误告诉用户。渲染成功清零。
     """
+    video_custom_render_failures: int = 0
+    """本轮 `media.render_video`（原创 Remotion 路线）累计失败次数。
+
+    R125：2026-12-22 的真实运行里，高质量路线连续遇到预检/超时/EPIPE 失败时，
+    模型容易改走模板成片或删减画面层次“换一种思路”，效果明显变差。这里单独
+    记录原创路线的失败次数与错误签名，用来阻断原样重试并锁住路线，不拿质量换完成。
+    """
+    video_custom_route_active: bool = False
+    """本轮是否已经进入原创 Remotion 视频路线（保存过项目或开始渲染）。
+
+    一旦进入，未拿到成片前不允许 `media.create_video` 等模板/图文路线来降级交差；
+    原创路线渲染成功后才算完成。"""
+    video_custom_completed: bool = False
+    """本轮 `media.render_video` 是否已经成功产出成片（静帧不算）。"""
+    video_custom_error_signature: str = ""
+    """原创路线最近一次失败的归一化签名（错误码 + 错误文本）。"""
+    video_custom_error_streak: int = 0
+    """原创路线同一错误签名连续出现的次数；改源码后签名变化会重新计数。"""
+    video_custom_failed_fingerprint: str = ""
+    """原创路线最近一次失败时的源码指纹，用于拦住同一份源码原样重渲。"""
 
     def note_knowledge(self, citations: list[dict[str, Any]]) -> int:
         """登记引用，按 chunk_id 去重；返回本次新增条数。"""

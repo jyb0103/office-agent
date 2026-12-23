@@ -51,7 +51,7 @@ const PREVIEW_TAGS = new Set([
   'del', 'ins', 'sub', 'sup', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol',
   'li', 'blockquote', 'pre', 'code', 'table', 'thead', 'tbody', 'tfoot', 'tr',
   'th', 'td', 'colgroup', 'col', 'img', 'figure', 'figcaption', 'a', 'caption',
-  'dl', 'dt', 'dd',
+  'dl', 'dt', 'dd', 'article', 'header', 'footer', 'section',
 ]);
 const PREVIEW_DROP_TAGS = new Set([
   'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'link', 'meta',
@@ -424,6 +424,7 @@ function docxOptions(mammoth: MammothLib): Record<string, unknown> {
 /** 预览器认识这些类型 */
 const PREVIEWABLE = new Set([
   'docx',
+  'pptx',
   'xlsx',
   'pdf',
   'txt',
@@ -975,18 +976,19 @@ export function useArtifactPreview(
           setState('ready');
           return;
         }
-        if (type === 'xlsx') {
-          // 表格排版交给后端（openpyxl → HTML 表格），前端只负责注入
+        if (type === 'xlsx' || type === 'pptx') {
+          // 表格/幻灯片的版式交给后端（openpyxl / python-pptx → HTML），前端只负责清洗并注入。
+          // PPTX 的样式全部走 class 与允许的 inline style，sanitizeHtml 不会破坏版式。
           const response = await fetch(artifactsApi.artifactPreviewUrl(artifact.artifact_id), {
             headers: apiAuthHeaders(),
             signal: controller.signal,
             cache: 'no-store',
           });
           if (!response.ok) throw new Error(`预览不可用（HTTP ${response.status}）`);
-          const tableHtml = await response.text();
+          const previewHtml = await response.text();
           await waitForHeavySlot();
           if (controller.signal.aborted) return;
-          setHtml(sanitizeHtml(tableHtml));
+          setHtml(sanitizeHtml(previewHtml));
           setState('ready');
           return;
         }
@@ -1175,6 +1177,26 @@ export function ArtifactPreviewContent({
                   ? 'h-full w-full border-0 bg-surface'
                   : 'h-full w-full rounded-control border border-line bg-surface'
               }
+          />
+        </div>
+      ) : kind === 'pptx' ? (
+        // PPT 幻灯片是宽幅画布，不套 .doc-paper 的 820px 白纸约束：
+        // 弹窗全宽与右栏窄屏都能按容器宽度铺开，页内元素按 cqw 等比缩放。
+        <div
+          className={
+            inline
+              ? 'min-h-0 flex-1 overflow-auto p-3'
+              : full
+                ? 'min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-6'
+                : 'min-h-0 flex-1 overflow-auto px-4 py-4 sm:px-8'
+          }
+        >
+          <div
+            data-testid="preview-pptx"
+            data-no-i18n
+            translate="no"
+            // 服务端 python-pptx 解析，文本全部转义，前端已再次清洗
+            dangerouslySetInnerHTML={{ __html: html }}
           />
         </div>
       ) : isDocContent || kind === 'csv' ? (

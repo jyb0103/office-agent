@@ -101,14 +101,16 @@ def test_video_theme_inference_prefers_explicit_theme() -> None:
         "promo",
         {"title": "极简发布", "style": "极简科技", "scenes": [{"type": "cover", "title": "x"}]},
     )
-    assert inferred["palette"]["accent"].lstrip("#") == resolve_theme("极简")["accent"].lstrip("#")
+    # 风格调色板由连续 DNA 即时计算，不再锁死某个固定主题色；但必须是合法颜色。
+    assert inferred["palette"]["accent"].startswith("#") and len(inferred["palette"]["accent"]) == 7
+    assert inferred["palette"]["bg"].startswith("#") and len(inferred["palette"]["bg"]) == 7
 
     explicit = normalize_spec(
         "promo",
         {"title": "暗夜发布", "style": "极简科技", "theme": "暗夜", "scenes": [{"type": "cover", "title": "x"}]},
     )
     assert explicit["palette"]["accent"].lstrip("#") == resolve_theme("暗夜")["accent"].lstrip("#")
-    assert explicit["palette"]["accent"].lstrip("#") != resolve_theme("极简")["accent"].lstrip("#")
+    assert explicit["palette"]["accent"].lstrip("#") != inferred["palette"]["accent"].lstrip("#")
 
 
 def test_video_unknown_transition_ignored_not_crash() -> None:

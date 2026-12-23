@@ -18,7 +18,7 @@ router = APIRouter(tags=["account"])
 
 
 @router.get("/account/me", response_model=AccountProfileOut, summary="当前用户资料")
-async def get_account(request: Request, container: ContainerDep) -> dict[str, Any]:
+def get_account(request: Request, container: ContainerDep) -> dict[str, Any]:
     profile = container.account.profile()
     if container.settings.auth_required:
         profile["auth_mode"] = "account"
@@ -53,5 +53,31 @@ async def logout(request: Request, container: ContainerDep, response: Response) 
         "signed_in": not settings.auth_required,
         "next": "/login" if settings.auth_required else "",
         "message": "已退出登录" if settings.auth_required else "本机工作区没有登录态，本地数据都保留着",
+    }
+    return {"trace_id": request.state.trace_id, **result}
+
+
+@router.post("/account/logout-all", response_model=AccountLogoutOut, summary="退出全部设备")
+async def logout_all(
+    request: Request, container: ContainerDep, response: Response
+) -> dict[str, Any]:
+    """撤销当前账号的所有服务端会话（含当前会话）——怀疑账号泄露时一键踢掉全部设备。"""
+    settings = container.settings
+    user_id = str(getattr(request.state, "auth_user_id", "") or "")
+    if settings.auth_required and user_id:
+        await asyncio.to_thread(container.auth.logout_all, user_id)
+    response.delete_cookie(
+        key=settings.auth_cookie_name,
+        path="/",
+        httponly=True,
+        secure=bool(settings.auth_cookie_secure) and not settings.allow_insecure_auth,
+        samesite=settings.auth_cookie_samesite,
+    )
+    result = {
+        "ok": True,
+        "auth_mode": "account" if settings.auth_required else "local",
+        "signed_in": not settings.auth_required,
+        "next": "/login" if settings.auth_required else "",
+        "message": "已退出全部设备，请重新登录" if settings.auth_required else "本机工作区没有登录态",
     }
     return {"trace_id": request.state.trace_id, **result}

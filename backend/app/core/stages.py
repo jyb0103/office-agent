@@ -30,7 +30,7 @@ STAGE_LABELS: dict[str, str] = {
     "media.edit_video": "正在处理视频",
     "media.auto_edit_video": "正在剪辑视频",
     "media.render_video": "正在渲染视频",
-    "media.create_video": "正在套模板成片",
+    "media.create_video": "正在合成素材视频",
     "knowledge.search": "正在检索知识库",
     "knowledge.open": "正在核对知识库原文",
     "knowledge.find": "正在精确定位条款",

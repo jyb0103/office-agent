@@ -58,6 +58,54 @@ def test_展示页走干净的welcome地址(spa_client: TestClient):
     assert spa_client.get("/welcome.html").text == response.text
 
 
+def test_已登录访问welcome回工作台(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    class _Auth:
+        def authenticate(self, token: str):
+            return SimpleNamespace(id="u1", username="admin") if token == "good" else None
+
+    dist = _fake_dist(tmp_path)
+    from app.core.static_site import mount_spa
+    from fastapi import FastAPI
+
+    settings = Settings(auth_required=True, https_only=False, allow_insecure_auth=True)
+    app = FastAPI()
+    app.state.container = SimpleNamespace(settings=settings, auth=_Auth())
+    mount_spa(app, dist)
+    with TestClient(app) as client:
+        ok = client.get("/welcome", cookies={"oa_session": "good"}, follow_redirects=False)
+        assert ok.status_code == 302
+        assert ok.headers["location"] == "/"
+        assert ok.headers["cache-control"] == "no-store"
+        bad = client.get("/welcome", cookies={"oa_session": "bad"}, follow_redirects=False)
+        assert bad.status_code == 200
+        assert "产品展示页" in bad.text
+
+
+def test_会话表异常时welcome不把用户送回展示页(tmp_path: Path) -> None:
+    """数据库抖动时不能把已登录用户当未登录：/welcome 保守送回工作台让前端重试。"""
+    from types import SimpleNamespace
+
+    class _BrokenAuth:
+        def authenticate(self, token: str):
+            raise RuntimeError("database is locked")
+
+    dist = _fake_dist(tmp_path)
+    from app.core.static_site import mount_spa
+    from fastapi import FastAPI
+
+    settings = Settings(auth_required=True, https_only=False, allow_insecure_auth=True)
+    app = FastAPI()
+    app.state.container = SimpleNamespace(settings=settings, auth=_BrokenAuth())
+    mount_spa(app, dist)
+    with TestClient(app) as client:
+        response = client.get("/welcome", cookies={"oa_session": "good"}, follow_redirects=False)
+        assert response.status_code == 302
+        assert response.headers["location"] == "/"
+        assert response.headers["cache-control"] == "no-store"
+
+
 def test_子路由刷新不会404(spa_client: TestClient):
     """前端是 BrowserRouter：在 /settings 按 F5 必须还是界面，不是 404。"""
     response = spa_client.get("/settings")

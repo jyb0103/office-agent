@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { NavLink } from 'react-router-dom';
 import { FEATURE_FLAGS, NAV_ITEMS } from '../../../shared/config/feature-flags';
 import { timeAgo } from '../../../shared/lib/format';
@@ -275,6 +276,8 @@ export function SessionList({
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmBulk, setConfirmBulk] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
+  /** Shift 连选的上一次落点（当前可见列表下标），与鼠标点击配合一次选一段 */
+  const lastPickedIndexRef = useRef<number | null>(null);
   /** 会话搜索：只过滤标题，条数一多（26+）靠翻页找太慢 */
   const [query, setQuery] = useState('');
   const [flyout, setFlyout] = useState<FlyoutPayload>(null);
@@ -303,6 +306,7 @@ export function SessionList({
     setRenamingId(null);
     setSelected(new Set());
     setConfirmBulk(false);
+    lastPickedIndexRef.current = null;
     setSelecting(true);
   };
 
@@ -310,16 +314,35 @@ export function SessionList({
     setSelecting(false);
     setSelected(new Set());
     setConfirmBulk(false);
+    lastPickedIndexRef.current = null;
   };
 
-  const toggleSelected = (threadId: string) => {
+  /** 单击切换；按住 Shift 时从上次落点连选到当前行（可见列表内），适合清理一长串会话。 */
+  const toggleSelected = (threadId: string, index?: number, range = false) => {
     setConfirmBulk(false);
+    const from = lastPickedIndexRef.current;
+    if (range && index != null && from != null && from >= 0 && from < visibleSessions.length) {
+      const [lo, hi] = from < index ? [from, index] : [index, from];
+      const rangeIds = visibleSessions.slice(lo, hi + 1).map((item) => item.thread_id);
+      setSelected((prev) => {
+        const next = new Set(prev);
+        const shouldSelect = !prev.has(threadId);
+        for (const id of rangeIds) {
+          if (shouldSelect) next.add(id);
+          else next.delete(id);
+        }
+        return next;
+      });
+      lastPickedIndexRef.current = index;
+      return;
+    }
     setSelected((prev) => {
       const next = new Set(prev);
       if (next.has(threadId)) next.delete(threadId);
       else next.add(threadId);
       return next;
     });
+    lastPickedIndexRef.current = index ?? null;
   };
 
   /** 全选/取消：列表已经一次加载全量，不再分页，也就没有「先选本页再选全部」。 */
@@ -363,6 +386,7 @@ export function SessionList({
       setSelecting(false);
       setSelected(new Set());
       setConfirmBulk(false);
+      lastPickedIndexRef.current = null;
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -435,7 +459,7 @@ export function SessionList({
   /* ---------------------------------------------------------------- 收起态 */
   if (collapsed) {
     return (
-      <aside className="oa-panel window-inset-top relative flex h-full w-[3.25rem] shrink-0 flex-col items-center gap-1 overflow-visible rounded-panel border border-line pt-2 pb-2 shadow-panel">
+      <aside className="oa-panel wb-rail-collapsed window-inset-top relative flex h-full w-[3.25rem] shrink-0 flex-col items-center gap-1 overflow-visible rounded-panel border border-line pt-2 pb-2 shadow-panel">
         <div className="mb-1 flex h-8 w-8 items-center justify-center">
           <IconLogo size={19} className="oa-logo" />
         </div>
@@ -444,6 +468,7 @@ export function SessionList({
         <RailItem
           icon={IconPanelLeft}
           label="展开侧边栏"
+          hint="Ctrl+B 切换"
           onHover={setFlyout}
           onClick={onToggleCollapsed}
         />
@@ -468,19 +493,26 @@ export function SessionList({
             52px 的窄条拖出一条滚动条（第五十七轮）。会话列表只在展开态渲染，
             收起/展开的切换交给外层宽度动画，这里不留占位、不留空块。 */}
 
-        {flyout ? (
-          <div
-            className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-control border border-line bg-surface px-2.5 py-1.5 shadow-pop"
-            style={{ left: flyout.x, top: flyout.y }}
-          >
-            <div className="max-w-[15rem] truncate text-mini font-medium text-ink">
-              {flyout.label}
-            </div>
-            {flyout.hint ? (
-              <div className="max-w-[15rem] truncate text-caption text-faint">{flyout.hint}</div>
-            ) : null}
-          </div>
-        ) : null}
+        {/* 浮层必须 portal 到 body：工作台外层有 overflow-hidden 与 zoom 缩放容器，
+            留在 aside 里会被裁掉或随缩放错位，用户就看不到悬停文字提示。 */}
+        {flyout
+          ? createPortal(
+              <div
+                role="tooltip"
+                data-testid="rail-flyout"
+                className="pointer-events-none fixed z-[320] max-w-[16rem] -translate-y-1/2 rounded-control border border-line bg-surface px-2.5 py-1.5 shadow-pop"
+                style={{ left: flyout.x, top: flyout.y }}
+              >
+                <div className="max-w-[15rem] truncate text-mini font-medium text-ink">
+                  {flyout.label}
+                </div>
+                {flyout.hint ? (
+                  <div className="max-w-[15rem] truncate text-caption text-faint">{flyout.hint}</div>
+                ) : null}
+              </div>,
+              document.body,
+            )
+          : null}
       </aside>
     );
   }
@@ -530,8 +562,14 @@ export function SessionList({
                 {version ? `V${version} · 本地` : '本地'}
               </div>
             </div>
-            <Tooltip label="收起侧边栏" side="bottom">
-              <IconButton label="收起侧边栏" className="wb-rail-icon h-6 w-6" onClick={onToggleCollapsed}>
+            <Tooltip label="收起侧边栏 · Ctrl+B" side="bottom">
+              {/* tip={false}：关掉 IconButton 自带气泡，否则和外层带快捷键的气泡同时出现两条提示 */}
+              <IconButton
+                label="收起侧边栏"
+                tip={false}
+                className="wb-rail-icon h-6 w-6"
+                onClick={onToggleCollapsed}
+              >
                 <IconPanelLeft size={14} />
               </IconButton>
             </Tooltip>
@@ -658,12 +696,33 @@ export function SessionList({
         {/* 蓝框：只装会话行。高度由窗口高度反推，768/960/1080 分别精确是 400/504/600。 */}
         <div
           data-testid="rail-sessions"
-          className="mt-[2px] flex shrink-0 flex-col pb-[6px]"
-          style={{
-            height: 'var(--rail-session-h)',
-            flexBasis: 'var(--rail-session-h)',
-          }}
+          className="mt-[2px] flex min-h-0 shrink-0 flex-col pb-[6px]"
+          style={
+            selecting
+              ? { flex: '1 1 0%', minHeight: 0 }
+              : {
+                  height: 'var(--rail-session-h)',
+                  flexBasis: 'var(--rail-session-h)',
+                }
+          }
         >
+          {selecting ? (
+            <div
+              data-testid="bulk-select-bar"
+              className="mb-1 flex shrink-0 items-center justify-between gap-2 border-b border-line px-3 pb-1.5 pt-1"
+            >
+              <button
+                type="button"
+                className="rounded-chip px-2 py-0.5 text-caption font-medium text-brand transition-colors hover:bg-brand-soft"
+                onClick={toggleAllSelection}
+              >
+                {allSelected ? '取消全选' : `全选 ${sessions.length} 条`}
+              </button>
+              <span className="text-[calc(10px*var(--font-scale))] text-faint">
+                按住 Shift 可连选
+              </span>
+            </div>
+          ) : null}
           {/* 列表一直铺到面板底部；以后若要加底部身份卡，作为 aside 的固定尾块接入 */}
           <div
             className="scroll-quiet min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-2"
@@ -701,7 +760,7 @@ export function SessionList({
               </div>
             ) : (
               <ul className="space-y-0.5">
-                {visibleSessions.map((session) => {
+                {visibleSessions.map((session, visibleIndex) => {
                   const active = session.thread_id === activeThreadId;
                   const renaming = renamingId === session.thread_id;
                   const confirming = confirmDeleteId === session.thread_id;
@@ -798,9 +857,13 @@ export function SessionList({
                           // 选择模式下整行就是复选框（可勾可选、键盘可操作），不再承担「切会话」
                           role={selecting ? 'checkbox' : undefined}
                           aria-checked={selecting ? checked : undefined}
-                          onClick={() =>
+                          onClick={(event) =>
                             selecting
-                              ? toggleSelected(session.thread_id)
+                              ? toggleSelected(
+                                  session.thread_id,
+                                  visibleIndex,
+                                  event.shiftKey,
+                                )
                               : onSelect(session.thread_id)
                           }
                           className={`wb-session-row hover-lift-row flex h-[32px] w-full items-center gap-1.5 rounded-control px-2.5 text-left transition-colors ${
@@ -909,27 +972,33 @@ export function SessionList({
           </div>
 
           {selecting ? (
-            <div className="shrink-0 border-t border-line px-2 py-1.5">
-              <Button
-                variant="danger"
-                size="sm"
-                className={`w-full ${confirmBulk ? 'ring-2 ring-danger-line' : ''}`}
-                disabled={selected.size === 0 || bulkBusy}
-                loading={bulkBusy}
-                leading={bulkBusy ? undefined : <IconTrash size={12} />}
-                onClick={() => void runBulkDelete()}
-              >
-                {confirmBulk ? `确认删除 ${selected.size} 个` : `删除选中（${selected.size}）`}
-              </Button>
-              <div className="mt-1 flex items-center justify-between text-caption text-faint">
+            <div className="shrink-0 border-t border-line px-2 py-1">
+              {selected.size > 0 ? (
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className={`!h-7 w-full py-0 text-caption ${confirmBulk ? 'ring-2 ring-danger-line' : ''}`}
+                  disabled={bulkBusy}
+                  loading={bulkBusy}
+                  leading={bulkBusy ? undefined : <IconTrash size={12} />}
+                  onClick={() => void runBulkDelete()}
+                >
+                  {confirmBulk ? `确认删除 ${selected.size} 个` : `删除选中（${selected.size}）`}
+                </Button>
+              ) : (
+                <div className="flex h-7 items-center justify-center text-caption leading-none text-faint">
+                  勾选会话后可批量删除
+                </div>
+              )}
+              <div className="mt-0.5 flex items-center justify-between text-caption leading-none text-faint">
+                <span>Shift 连选 · Esc 退出</span>
                 <button
                   type="button"
-                  className="rounded-chip px-1 py-0.5 transition-colors hover:bg-surface-hover hover:text-ink"
+                  className="rounded-chip px-1 py-0 leading-none transition-colors hover:bg-surface-hover hover:text-ink"
                   onClick={toggleAllSelection}
                 >
                   {allSelected ? '取消全选' : '全选'}
                 </button>
-                <span>Esc 退出</span>
               </div>
             </div>
           ) : null}

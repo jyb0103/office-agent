@@ -61,46 +61,16 @@ _FILLER_TITLE_RE = re.compile(
 )
 _EXCLUDED_TITLE_WORDS = ("素材", "图表", "背景", "教程", "字体", "课件", "图片", "元素", "图标", "模板包")
 
-# 目的小词表：关键词 → 模板站搜索词
-_PURPOSE_QUERIES: dict[str, tuple[str, ...]] = {
-    "新能源": ("新能源", "风电", "光伏", "储能", "绿色发展", "碳中和", "电力", "电动汽车"),
-    "电商": ("电商", "电子商务", "营销策划", "品牌策划", "品牌营销", "销售运营", "直播带货", "促销", "购物"),
-    "美食": ("美食", "美食介绍", "地方特色美食", "餐饮美食", "美食文化", "美食推荐"),
-    "高校宣传": ("学院介绍", "高校宣传", "大学宣传", "学校介绍", "校园宣传", "校园"),
-    "科技": ("科技", "互联网", "人工智能", "大数据", "数字化", "软件科技", "智慧科技", "云计算"),
-    "答辩": ("答辩", "毕业答辩", "开题报告", "学术汇报", "论文答辩", "课题研究"),
-    "总结": ("工作总结", "工作汇报", "述职报告", "年终总结", "季度汇报", "月度总结", "项目汇报"),
-    "商务": ("商务", "公司介绍", "项目介绍", "产品发布", "商业计划", "企业宣传", "融资路演", "产品介绍"),
-    "国风": ("国风", "古风", "中国风", "传统文化", "水墨", "诗词", "新中式"),
-    "党政": ("党建", "党政", "红色", "党课", "理论宣讲", "政务"),
-    "教育": ("教育", "培训", "教学", "课程", "校园", "课件", "开学"),
-    "医疗": ("医疗", "医院", "健康", "护理", "医学"),
-    "环保": ("环保", "绿色低碳", "生态", "垃圾分类", "节约能源"),
-    "运动": ("运动", "体育", "健身", "篮球", "赛事"),
-}
-
-
-_PURPOSE_CATEGORIES: dict[str, tuple[str, ...]] = {
-    "新能源": ("/moban/shangwu/", "/moban/jingmei/"),
-    "电商": ("/moban/shangwu/", "/moban/jingmei/"),
-    "美食": ("/moban/jingmei/", "/moban/shangwu/"),
-    "高校宣传": ("/moban/shangwu/",),
-    "科技": ("/moban/kexue/",),
-    "答辩": ("/moban/lunwen/", "/moban/kaiti/"),
-    "总结": ("/moban/zongjie/",),
-    "商务": ("/moban/shangwu/",),
-    "国风": ("/moban/zhongguo/",),
-    "党政": ("/moban/zongjie/", "/moban/shangwu/"),
-    "教育": ("/moban/jingmei/", "/moban/shangwu/"),
-    "医疗": ("/moban/jingmei/", "/moban/shangwu/"),
-    "环保": ("/moban/jingmei/", "/moban/shangwu/"),
-    "运动": ("/moban/jingmei/", "/moban/shangwu/"),
-}
-
-
-# ---------------------------------------------------------------------------
-# 关键词 → 检索词
-# ---------------------------------------------------------------------------
+# 只剥离交付形态词/通用动作尾词；不维护任何题材/行业关键词表。
+_DELIVERY_SUFFIX_RE = re.compile(
+    r"(?:招生宣传|招生简章|招生|招聘|宣传片|宣传稿|宣传|推广|推介|介绍|展示|"
+    r"汇报|报告|方案|策划|演示文稿|幻灯片|模板|设计稿|设计|课件|答辩|申报|总结|复盘|规划|提案|"
+    r"案例分析|PPT|Ppt|ppt|POWERPOINT|pdf)+$"
+)
+_ACTION_TAIL_RE = re.compile(
+    r"(?:运营|年度|工作|建设|发展|管理|研究|实践|实施|推进|落地|升级|改造|策略|路径|思考|调研|现状|趋势|展望|计划)+$"
+)
+_QUERY_CONNECTORS_RE = re.compile(r"(?:一体化|背景下|视角下|视域下|新时代|下的|中的|项目中|工程中|与|和|及|的)")
 
 
 def derive_template_queries(
@@ -109,59 +79,50 @@ def derive_template_queries(
     body: str = "",
     subtitle: str = "",
 ) -> list[str]:
-    """把「用户要做这份 PPT 的目的」转成模板站可搜的短关键词列表（有序去重）。
+    """把当前输入转成模板站可搜的短关键词（无题材映射表、无固定兜底行业）。
 
-    模型显式给 template_query 时优先用它；没给时从标题/正文里按目的词表筛，
-    再退到标题核心词，最后兜底「商务 / 总结」。
+    优先级：用户/模型显式给出的 template_query → 从标题剥离交付形态后的主体 →
+    主体的 2–4 字分片；仍为空时退回标题原文或「演示文稿」这一交付形态词。
     """
     queries: list[str] = []
 
     def _add(word: str) -> None:
         word = re.sub(r"\s+", "", str(word or "").strip())
-        if word and 1 < len(word) <= 14 and word not in queries:
+        if word and 1 < len(word) <= 16 and word not in queries:
             queries.append(word)
 
     raw_query = str(template_query or "")
     for token in re.split(r"[,，;；、|/\s]+", raw_query):
         _add(token)
 
-    haystack = "\n".join(x for x in (raw_query, title, subtitle, body[:4000]) if x)
-    for purpose, words in _PURPOSE_QUERIES.items():
-        if any(w.lower() in haystack.lower() for w in words):
-            if purpose == "新能源":
-                # 新能源是用户明确点名的典型：优先抓「新能源 / 双碳 / 风电 / 光伏 / 电力」这类真实产业模板
-                for extra in ("新能源", "双碳", "风电", "光伏", "电力"):
-                    _add(extra)
-            elif purpose == "电商":
-                # 电商标题在模板站多为「营销策划 / 品牌策划」命名，顺带补这两类真实模板词
-                _add("电商")
-                for extra in ("营销策划", "品牌策划"):
-                    _add(extra)
-            elif purpose == "高校宣传":
-                # 模板站没有「周口师范学院」专属模板；按学院/学校/高校宣传这一实际用途检索，
-                # 把容易命中现代学院风版式的「学院介绍」放第一位，再补高校/大学/学校宣传词
-                for extra in words:
-                    _add(extra)
-            elif purpose == "美食":
-                # 美食/餐饮/地方菜：先搜「美食」「美食介绍」，再补地方特色美食/餐饮/美食文化
-                for extra in words:
-                    _add(extra)
-            else:
-                _add(purpose)
-                _add(words[0])
-            break
-
-    # 标题里的核心名词（去掉编号、标点、常见虚词）作补充，不做硬凑
     clean_title = re.sub(r"[（(].*?[)）]|【.*?】|《|》|：.*$|:.*$", "", str(title or "")).strip()
-    core = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", clean_title)
-    for suffix in ("演示文稿", "汇报PPT", "PPT", "ppt", "报告", "总结", "方案"):
-        if core.endswith(suffix) and len(core) > len(suffix) + 1:
-            core = core[: -len(suffix)]
-    if 2 <= len(core) <= 8:
-        _add(core)
-
+    core = re.sub(r"[\s\u3000·—\-_/\\|，,。.；;：:!?！？\"'“”‘’（）()\[\]]+", "", clean_title)
+    prev = None
+    while core and core != prev:
+        prev = core
+        core = _DELIVERY_SUFFIX_RE.sub("", core).strip("的")
+    prev = None
+    while core and core != prev:
+        prev = core
+        core = _ACTION_TAIL_RE.sub("", core).strip("的")
+    if core:
+        _add(core[:12])
+        # 长标题按通用连接词切成短片段（如「风光储一体化新能源电站」→「风光储」「新能源电站」），
+        # 再给过长片段补首 3 字/尾 2 字分片；全部来自输入本身，不预设行业词表。
+        for seg in _QUERY_CONNECTORS_RE.split(core):
+            seg = seg.strip("的")
+            if len(seg) < 2 or seg == core:
+                continue
+            _add(seg[:12])
+            if len(seg) >= 5:
+                _add(seg[:3])
+                _add(seg[-2:])
+        if 5 <= len(core) <= 12:
+            _add(core[-4:])
+            _add(core[:3])
     if not queries:
-        queries.extend(["商务", "工作总结"])
+        fallback = re.sub(r"\s+", "", str(subtitle or body or title or ""))[:12]
+        _add(fallback or "演示文稿")
     return queries[:5]
 
 
@@ -460,25 +421,28 @@ def _is_usable_content_info(info: dict[str, Any]) -> bool:
     return False
 
 
-_SCHOOL_SKIP_TITLE_RE = re.compile(
-    r"小学|小学生|初中|高中|幼儿|儿童|卡通|猫|狗|班会|安全|欺凌|法制|传染病|节日|茶道|礼仪|自我介绍|简历|兴趣班|辅导班|培训|职业生涯|入党|相册|毕业旅行|同学聚会|"
-    r"企业|公司|商务|营销|招商|产品|品牌|职场|招聘|环保|环境日|世界环境|画册|年终|述职|工作总结|会议|发布会"
-)
-_FOOD_SKIP_TITLE_RE = re.compile(
-    r"水果|西瓜|果汁|蔬菜|食材|马卡龙|夏季|夏天|春节|花朵|儿童|卡通|幼儿|小学|节日|圣诞|中秋|甜品|烘焙|奶茶|咖啡|蛋糕"
-)
+def _query_tokens(text: str) -> list[str]:
+    s = re.sub(r"[\s\u3000·—\-_/\\|，,。.；;：:!?！？\"'“”‘’（）()\[\]【】《》]+", "", str(text or "")).lower()
+    if not s:
+        return []
+    tokens = [s]
+    if len(s) >= 3:
+        tokens.extend(s[i:i + 2] for i in range(len(s) - 1))
+    return tokens
 
 
 def _skip_candidate_title(title: str, queries: list[str]) -> bool:
-    """按实际用途过滤明显错位的模板标题（高校宣传不要小学/卡通/自我介绍，美食不要水果/蔬菜/节日）。"""
+    """按本次查询词做通用相关性过滤：模板标题与查询词毫无重合才跳过。"""
     if not title:
         return False
-    qtext = " ".join(queries[:3])
-    if any(k in qtext for k in ("高校宣传", "学院介绍", "大学宣传", "学校介绍", "校园宣传", "师范")):
-        return bool(_SCHOOL_SKIP_TITLE_RE.search(title))
-    if any(k in qtext for k in ("美食", "地方特色美食", "餐饮美食", "美食文化")):
-        return bool(_FOOD_SKIP_TITLE_RE.search(title))
-    return False
+    hay = re.sub(r"\s+", "", str(title)).lower()
+    tokens: list[str] = []
+    for q in queries[:3]:
+        tokens.extend(_query_tokens(q))
+    tokens = [t for t in dict.fromkeys(tokens) if len(t) >= 2]
+    if not tokens:
+        return False
+    return not any(t in hay for t in tokens)
 
 
 def _collect_candidates(
@@ -488,7 +452,7 @@ def _collect_candidates(
     session: requests.Session,
     deadline: float,
 ) -> list[dict[str, Any]]:
-    """搜索候选（相关度优先）+ 对应分类列表（最新可下载优先）。"""
+    """按本次查询词搜索候选模板；不再按题材映射固定分类页。"""
     ordered: list[dict[str, Any]] = []
     seen: set[str] = set()
     for query in queries[:5]:
@@ -497,42 +461,11 @@ def _collect_candidates(
             break
         for cand in search_ypppt(query, limit=10, timeout=min(6.0, rem), session=session):
             title = str(cand.get("title") or "")
-            # 明确要风电/光伏/储能/电力时，跳过「电动新能源汽车」这种主题错位的模板
-            energy_focus = any(
-                any(k in q for k in ("风电", "光伏", "风能", "太阳能", "储能", "电力", "发电"))
-                for q in queries
-            )
-            if energy_focus and re.search(r"汽车|电动车|电动", title):
-                continue
             if _skip_candidate_title(title, queries):
                 continue
             if cand["aid"] not in seen:
                 seen.add(cand["aid"])
                 ordered.append({**cand, "_query": query})
-
-    category_paths: list[str] = []
-    front = queries[0] if queries else ""
-    matched = False
-    for purpose, words in _PURPOSE_QUERIES.items():
-        if front == purpose or any(front == w or front in w or w in front for w in words):
-            matched = True
-            for p in _PURPOSE_CATEGORIES.get(purpose, ("/moban/shangwu/",)):
-                if p not in category_paths:
-                    category_paths.append(p)
-            break
-    if not matched:
-        category_paths = ["/moban/shangwu/"]
-    for path in category_paths[:2]:
-        rem = deadline - time.monotonic()
-        if rem < 2:
-            break
-        for cand in list_ypppt_category(path, limit=16, timeout=min(6.0, rem), session=session):
-            title = str(cand.get("title") or "")
-            if _skip_candidate_title(title, queries):
-                continue
-            if cand["aid"] not in seen:
-                seen.add(cand["aid"])
-                ordered.append({**cand, "_query": front})
     return ordered
 
 
@@ -1547,7 +1480,7 @@ def _page_items(page: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _inject_slot_icons(info: dict[str, Any], slot_texts: list[tuple[dict[str, Any], str, str]]) -> list[str]:
-    """R82：给真实模板的槽位标题旁补充 GitHub 开源 3D 图标（失败不影响成稿）。"""
+    """给真实模板的槽位标题旁补图标（英文素材直配或按标题现场生成字徽，失败不影响成稿）。"""
     if not slot_texts:
         return []
     try:
@@ -1563,7 +1496,6 @@ def _inject_slot_icons(info: dict[str, Any], slot_texts: list[tuple[dict[str, An
             leaf_shapes,
             slide_w=slide_w,
             slide_h=slide_h,
-            theme=str(info.get("_icon_theme") or "general"),
             page_title=str(info.get("_page_title") or ""),
         )
     except Exception as exc:  # noqa: BLE001
@@ -1970,11 +1902,49 @@ def _apply_chart_page(info: dict[str, Any], page: dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _template_style(seed: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """按当前文稿标题/正文哈希取一套风格 DNA 与配色，模板填充不再统一写死视觉。"""
+    from .ppt_brand import hash_palette
+    from .ppt_masks import style_dna
+
+    key = str(seed or "presentation")
+    return style_dna(key), hash_palette(key)
+
+
+def _resolve_deck_title(pages: list[dict[str, Any]], deck_title: str) -> str:
+    for page in pages or []:
+        if str(page.get("layout") or "") == "cover" and str(page.get("title") or "").strip():
+            return str(page.get("title")).strip()
+    return str(deck_title or "").strip()
+
+
+def _closing_copy(page: dict[str, Any] | None, deck_title: str, dna: dict[str, Any]) -> tuple[str, str]:
+    """结尾页主副标题按内容与风格生成，不再固定写「谢谢观看 / 感谢您的聆听」。"""
+    page = page or {}
+    raw_title = str(page.get("title") or "").strip()
+    raw_sub = str(page.get("subtitle") or "").strip()
+    if not raw_title or raw_title in ("结尾", "致谢", "谢谢", "总结"):
+        raw_title = f"{deck_title or '本次分享'}：要点回顾"
+    if not raw_sub:
+        endings = (
+            "以上为本次内容的核心结论",
+            "关键要点与后续行动建议",
+            "结论、重点与下一步方向",
+            "内容回顾 · 供后续查阅",
+            "核心发现与落地建议",
+        )
+        raw_sub = endings[int(dna.get("closing", 0)) % len(endings)]
+    return raw_title, raw_sub
+
+
 def _polish_logo_badges(slide: Any, text: str) -> None:
     """把模板里很小的「LOGO」图片徽标替换成主题短名，保留其背后的胶囊底色。"""
     label = str(text or "").strip()[:6]
     if not label:
         return
+    dna, pal = _template_style(text)
+    accent = pal.get("accent") or (255, 255, 255)
+    badge_font = str(dna.get("font") or "Microsoft YaHei")
     try:
         from pptx.dml.color import RGBColor
         from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
@@ -2009,7 +1979,7 @@ def _polish_logo_badges(slide: Any, text: str) -> None:
                 run.text = label
                 run.font.size = Pt(9.5)
                 run.font.bold = True
-                run.font.name = "Microsoft YaHei"
+                run.font.name = badge_font
                 run.font.color.rgb = RGBColor(255, 255, 255)
                 parent = pic._element.getparent()
                 if parent is not None:
@@ -2034,8 +2004,8 @@ def _polish_logo_badges(slide: Any, text: str) -> None:
                 run.text = label
                 run.font.size = Pt(9.5)
                 run.font.bold = True
-                run.font.name = "Microsoft YaHei"
-                run.font.color.rgb = RGBColor(255, 255, 255)
+                run.font.name = badge_font
+                run.font.color.rgb = RGBColor(*[int(c) for c in accent])
             except Exception:  # noqa: BLE001
                 continue
     except Exception:  # noqa: BLE001
@@ -2171,7 +2141,7 @@ def _fill_cover(slide: Any, page: dict[str, Any], deck_title: str, meta_line: st
             continue
         if re.search(r"汇报人|演讲人|答辩人|汇报者|主讲人", text):
             _set_shape_lines(
-                s["shape"], ["汇报人：Office Agent"],
+                s["shape"], [f"汇报人：{deck_title or '分享人'}"[:18]],
                 box_w=s["width"], box_h=s["height"], base_pt=(s["size"] or 14.0), force_size=True,
             )
             used.add(s["key"])
@@ -2208,7 +2178,7 @@ def _is_presenter_or_meta(text: str) -> bool:
     )
 
 
-def _fill_closing(slide: Any, page: dict[str, Any] | None) -> None:
+def _fill_closing(slide: Any, page: dict[str, Any] | None, deck_title: str = "", style_seed: str = "") -> None:
     infos = []
     for sh, al, at, aw, ah in _iter_leaf_shapes(slide.shapes):
         if not getattr(sh, "has_text_frame", False):
@@ -2234,9 +2204,8 @@ def _fill_closing(slide: Any, page: dict[str, Any] | None) -> None:
         usable = infos
     usable.sort(key=lambda s: (-(s["size"] or 0), s["top"]))
     main = usable[0]
-    main_text = str((page or {}).get("title") or "").strip()
-    if not main_text or main_text in ("结尾", "致谢"):
-        main_text = "谢谢观看"
+    dna, _pal = _template_style(style_seed or deck_title or (page or {}).get("title") or "closing")
+    main_text, dynamic_sub = _closing_copy(page, deck_title, dna)
     keep = {main["key"]}
     _set_shape_lines(
         main["shape"], [main_text],
@@ -2257,7 +2226,7 @@ def _fill_closing(slide: Any, page: dict[str, Any] | None) -> None:
     )
     if second is not None:
         keep.add(second["key"])
-        sub = str((page or {}).get("subtitle") or "").strip() or "感谢您的聆听"
+        sub = str((page or {}).get("subtitle") or "").strip() or dynamic_sub
         _set_shape_lines(
             second["shape"], [sub],
             box_w=second["width"], box_h=second["height"], base_pt=(second["size"] or 18.0), force_size=True,
@@ -2265,7 +2234,7 @@ def _fill_closing(slide: Any, page: dict[str, Any] | None) -> None:
     for s in presenters:
         keep.add(s["key"])
         _set_shape_lines(
-            s["shape"], ["汇报人：Office Agent"],
+            s["shape"], [f"汇报人：{deck_title or '分享人'}"[:18]],
             box_w=s["width"], box_h=s["height"], base_pt=(s["size"] or 14.0), force_size=True,
         )
     _wipe_stray_text(slide, keep)
@@ -2511,9 +2480,20 @@ def _image_source(item: Any) -> Any:
     return None
 
 
-def _insert_user_images(slide: Any, images: list[Any], slide_w: float, slide_h: float) -> None:
+def _insert_user_images(
+    slide: Any, images: list[Any], slide_w: float, slide_h: float, *, style_seed: str = "",
+) -> None:
     from PIL import Image
     from .ppt_masks import add_caption_pill, add_masked_picture
+
+    dna, pal = _template_style(style_seed or "presentation")
+    mask = str(dna.get("mask") or "roundRect")
+    accent = pal.get("accent") or (255, 255, 255)
+    dark = pal.get("dark") or (20, 26, 34)
+    pal_primary = pal.get("primary") or dark
+    border = tuple(int(accent[i] * 0.45 + 255 * 0.55) for i in range(3))
+    radius = 0.1 if mask in ("roundRect", "round2SameRect", "round1Rect", "snipRoundRect", "plaque") else 0.0
+    pill_fill = tuple(int(dark[i] * 0.8 + pal_primary[i] * 0.2) for i in range(3))
 
     items = []
     for raw in images:
@@ -2551,10 +2531,10 @@ def _insert_user_images(slide: Any, images: list[Any], slide_w: float, slide_h: 
         draw_h = h_px * ratio
         left = area_l + c * cell_w + (cell_w - draw_w) / 2
         top = area_t + r * cell_h + (cell_h - draw_h) / 2
-        # R84：用户/素材图统一套圆角蒙版 + 白色细描边，和宣传模板的实景卡语言一致。
+        # 蒙版/描边/胶囊色随当前风格 DNA 与主题色变化，不再统一圆角+白边+深蓝胶囊。
         pic = add_masked_picture(
             slide, src, left, top, draw_w, draw_h,
-            mask="roundRect", radius=0.085, border=(255, 255, 255), border_pt=1.6,
+            mask=mask, radius=radius, border=border, border_pt=1.4 if border else 0,
             name="oa_masked_picture",
         )
         if pic is None:
@@ -2563,7 +2543,7 @@ def _insert_user_images(slide: Any, images: list[Any], slide_w: float, slide_h: 
             pill_w = min(max(0.62, draw_w - 0.16), max(0.70, 0.155 * len(caption) + 0.30))
             add_caption_pill(
                 slide, left + 0.08, top + draw_h - 0.31, pill_w, 0.23, caption,
-                font_pt=8.4, fill=(15, 23, 42), fill_alpha=0.66,
+                font_pt=8.4, fill=pill_fill, fill_alpha=0.74,
                 name="oa_image_caption",
             )
 
@@ -2689,8 +2669,8 @@ def _clone_cover_as_closing(prs: Any, cover_slide: Any) -> Any:
     return new_slide
 
 
-def _fill_cloned_closing(slide: Any, page: dict[str, Any] | None) -> None:
-    """把复制来的封面改写成结尾页：主标题写谢谢观看，副标题写致谢，其余文字清掉。"""
+def _fill_cloned_closing(slide: Any, page: dict[str, Any] | None, deck_title: str = "", style_seed: str = "") -> None:
+    """把复制来的封面改写成总结页：标题与副标题按当前内容/风格 DNA 生成，其余文字清掉。"""
     infos = []
     for sh, al, at, aw, ah in _iter_leaf_shapes(slide.shapes):
         if not getattr(sh, "has_text_frame", False):
@@ -2704,9 +2684,8 @@ def _fill_cloned_closing(slide: Any, page: dict[str, Any] | None) -> None:
     usable = [s for s in infos if not _is_decor_number(s["text"])] or infos
     usable.sort(key=lambda s: (-(s["size"] or 0), s["top"]))
     main = usable[0]
-    main_text = str((page or {}).get("title") or "").strip()
-    if not main_text or main_text in ("结尾", "致谢"):
-        main_text = "谢谢观看"
+    dna, _pal = _template_style(style_seed or deck_title or (page or {}).get("title") or "closing")
+    main_text, dynamic_sub = _closing_copy(page, deck_title, dna)
     keep = {main["key"]}
     main_pt = _choose_font_pt(
         [main_text], main["width"], max(main["height"], 1.2),
@@ -2732,7 +2711,7 @@ def _fill_cloned_closing(slide: Any, page: dict[str, Any] | None) -> None:
     )
     if second is not None:
         keep.add(second["key"])
-        sub = str((page or {}).get("subtitle") or "").strip() or "感谢聆听 · 敬请指正"
+        sub = str((page or {}).get("subtitle") or "").strip() or dynamic_sub
         # 封面原有大标题占位很低，改成单行「谢谢观看」后副标题容易贴上去：按主标题实际字高下移避让
         needed_top = main["top"] + main_pt / 72.0 * 1.15 + 0.12
         if second["top"] < needed_top:
@@ -2751,7 +2730,7 @@ def _fill_cloned_closing(slide: Any, page: dict[str, Any] | None) -> None:
     for s in presenters:
         keep.add(s["key"])
         _set_shape_lines(
-            s["shape"], ["汇报人：Office Agent"],
+            s["shape"], [f"汇报人：{deck_title or '分享人'}"[:18]],
             box_w=s["width"], box_h=s["height"], base_pt=(s["size"] or 14.0), force_size=True,
         )
     _wipe_stray_text(slide, keep)
@@ -2794,21 +2773,8 @@ def fill_template_pptx(
     content_infos = [
         x for x in analysis if x["kind"] == "content" and _is_usable_content_info(x)
     ]
-    deck_icon_theme = "general"
-    try:
-        from app.services import ppt_icons
-        deck_icon_theme = ppt_icons.detect_theme(
-            deck_title,
-            *[
-                f"{p.get('title') or ''} {p.get('subtitle') or ''}"
-                for p in pages
-                if isinstance(p, dict)
-            ],
-        )
-    except Exception:  # noqa: BLE001
-        deck_icon_theme = "general"
     for x in analysis:
-        x["_icon_theme"] = deck_icon_theme
+        x["_icon_theme"] = "dynamic"
 
     content_pages = [
         p for p in pages
@@ -3009,14 +2975,14 @@ def fill_template_pptx(
             if closing_infos and not closing_used:
                 info = closing_infos[0]
                 closing_used = True
-                _fill_closing(info["slide"], page)
+                _fill_closing(info["slide"], page, deck_title, style_seed=deck_title)
                 if info["index"] not in order:
                     order.append(info["index"])
                     slide_layouts[info["index"]] = "closing"
             elif cloned_closing_slide is not None and not closing_used:
                 # 模板本身没有结尾页（如 15034 末页是广告页）：用预克隆的封面改成结尾页
                 closing_used = True
-                _fill_cloned_closing(cloned_closing_slide, page)
+                _fill_cloned_closing(cloned_closing_slide, page, deck_title, style_seed=deck_title)
                 if cloned_closing_idx is not None and cloned_closing_idx not in order:
                     order.append(cloned_closing_idx)
                     slide_layouts[cloned_closing_idx] = "closing"
@@ -3038,9 +3004,9 @@ def fill_template_pptx(
                 _apply_items_to_content(info, page)
             if layout == "image":
                 img = page.get("image")
-                _insert_user_images(info["slide"], [img] if isinstance(img, dict) else [], slide_w, slide_h)
+                _insert_user_images(info["slide"], [img] if isinstance(img, dict) else [], slide_w, slide_h, style_seed=deck_title)
             elif layout == "gallery":
-                _insert_user_images(info["slide"], list(page.get("images") or []), slide_w, slide_h)
+                _insert_user_images(info["slide"], list(page.get("images") or []), slide_w, slide_h, style_seed=deck_title)
             if info["index"] not in order:
                 order.append(info["index"])
                 slide_layouts[info["index"]] = layout or "content"
@@ -3051,7 +3017,7 @@ def fill_template_pptx(
         order.insert(0, cover_info["index"])
         slide_layouts[cover_info["index"]] = "cover"
     if closing_infos and not closing_used:
-        _fill_closing(closing_infos[0]["slide"], None)
+        _fill_closing(closing_infos[0]["slide"], None, deck_title, style_seed=deck_title)
         order.append(closing_infos[0]["index"])
         slide_layouts[closing_infos[0]["index"]] = "closing"
 
@@ -3067,7 +3033,7 @@ def fill_template_pptx(
 
     _prune_and_reorder(prs, order)
 
-    # R84：宣传类模板的品牌锁合与图片蒙版编排（学校/美食/文旅）。普通汇报保持原样。
+    # 动态主题增强：仅对宣传/展示型交付生效，主题与素材全部来自本次输入。
     ordered_layouts = [slide_layouts.get(idx, "") for idx in order]
     promo_stats: dict[str, Any] = {}
     try:
@@ -3079,7 +3045,7 @@ def fill_template_pptx(
         )
     except Exception as exc:  # noqa: BLE001
         logger.info("promo deck enhancement failed: %s", exc)
-        promo_stats = {"promo_kind": "", "promo_error": str(exc)[:160]}
+        promo_stats = {"promo_applied": False, "promo_error": str(exc)[:160]}
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(out_path))

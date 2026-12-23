@@ -76,6 +76,21 @@ export function LoginPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  // 已登录或还在查登录态时不要先把登录表单闪出来：以前会先渲染表单再 navigate，
+  // 用户看到的是「明明登录了还让我再登一次」。这里直接在守卫态等待跳转。
+  if (auth.loading) {
+    return (
+      <div className="route-frame grid place-items-center text-sm text-muted">正在检查登录态…</div>
+    );
+  }
+  if (auth.authRequired && auth.authenticated) {
+    return (
+      <div className="route-frame grid place-items-center text-sm text-muted">
+        已登录，正在进入工作台…
+      </div>
+    );
+  }
+
   const fail = (message: string) => {
     setNotice('');
     setError(message);

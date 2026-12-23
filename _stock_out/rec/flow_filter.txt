@@ -1,7 +1,0 @@
-[0:v]split=5[s1][s2][s3][s4][s5];
-[s1]trim=start=5.90:end=10.80,setpts=(PTS-STARTPTS)/1.0[a];
-[s2]trim=start=10.80:end=27.60,setpts=(PTS-STARTPTS)/6.0[b];
-[s3]trim=start=27.60:end=41.40,setpts=(PTS-STARTPTS)/1.6[c];
-[s4]trim=start=41.40:end=49.40,setpts=(PTS-STARTPTS)/4.0[d];
-[s5]trim=start=49.40:end=57.20,setpts=(PTS-STARTPTS)/1.3[e];
-[a][b][c][d][e]concat=n=5:v=1:a=0,fps=25,format=yuv420p[v]

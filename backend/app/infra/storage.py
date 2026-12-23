@@ -87,16 +87,25 @@ class LocalFileStorage:
         return ""
 
     def restore_file(self, from_path: str, to_path: str) -> bool:
-        """回收站恢复：把文件从 trash 挪回原路径（原目录不存在时自动创建）。"""
+        """回收站恢复：把文件从 trash 挪回原路径（原目录不存在时自动创建）。
+
+        目标位置已有同名文件时拒绝覆盖并返回 False：那是用户后来重新生成/放回的文件，
+        静默覆盖会直接丢数据；由上层保留回收站记录并提示冲突。
+        """
+        if not from_path or not to_path:
+            return False
         source = Path(from_path)
         if not source.exists():
             return False
         target = Path(to_path)
-        with contextlib.suppress(OSError):
+        if target.exists():
+            return False
+        try:
             target.parent.mkdir(parents=True, exist_ok=True)
             source.replace(target)
             return True
-        return False
+        except OSError:
+            return False
 
     def delete_file(self, path: str) -> None:
         """彻底删除单个文件（回收站「永久删除」用，只接受 trash 内的路径）。"""

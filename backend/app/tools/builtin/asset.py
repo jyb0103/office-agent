@@ -85,6 +85,14 @@ _PLACEHOLDER_HOSTS = frozenset(
         "via.placeholder.com",
         "fakeimg.pl",
         "lorem-ipsum.com",
+        # 2026-12-20 R89 实测：模型从 Vecteezy 下载的封面图带满屏重复水印，
+        # 不能只靠提示词约束，常见付费图库/预览站一律按域名拦掉。
+        "vecteezy.com", "www.vecteezy.com", "shutterstock.com", "www.shutterstock.com",
+        "dreamstime.com", "www.dreamstime.com", "istockphoto.com", "www.istockphoto.com",
+        "gettyimages.com", "www.gettyimages.com", "alamy.com", "www.alamy.com",
+        "depositphotos.com", "www.depositphotos.com", "123rf.com", "www.123rf.com",
+        "freepik.com", "www.freepik.com", "stocksy.com", "www.stocksy.com",
+        "stock.adobe.com", "adobestock.com", "www.adobestock.com",
     }
 )
 #: 文件名里带这些词的多半是示例图 / 占位图，同样不收。
