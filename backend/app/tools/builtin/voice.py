@@ -23,6 +23,7 @@ Remotion 渲染时会去 `http://127.0.0.1:8000/media/xxx.wav` 取，和之前�
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -49,17 +50,181 @@ VOICES = {
 # 很机械，不柔和」，那是拼接式 SAPI 的天花板，靠调 rate 补不回来。
 # 它走微软在线语音、免费、不消耗模型额度；没网或没装时自动退回 SAPI，
 # 保证断网也有声音，只是音质降一档。
-EDGE_VOICES = {
-    "female": "zh-CN-XiaoxiaoNeural",
-    "female2": "zh-CN-XiaoyiNeural",
-    "male": "zh-CN-YunxiNeural",
-    "male2": "zh-CN-YunyangNeural",
+#
+# 2026-12-22：用户反馈成片旁白仍然生硬。查到本机 .venv 根本没装 edge-tts，
+# 每次都静默退回 SAPI；而且英文稿也套中文音色（Huihui/Kangkang 念英文），
+# 双重失真。现在按文案语言选母语音色，并把 edge-tts 写进 media 依赖。
+EDGE_VOICES: dict[str, dict[str, str]] = {
+    "zh": {
+        "female": "zh-CN-XiaoxiaoNeural",  # 自然温和，口播/讲解首选
+        "female2": "zh-CN-XiaoyiNeural",
+        "male": "zh-CN-YunxiNeural",  # 年轻男声，偏口语
+        "male2": "zh-CN-YunjianNeural",  # 纪录片/宣传片旁白，沉稳有力
+    },
+    "en": {
+        "female": "en-US-AvaNeural",  # 最接近真人对话的语气
+        "female2": "en-US-EmmaNeural",
+        "male": "en-US-AndrewNeural",
+        "male2": "en-US-BrianNeural",
+    },
 }
 
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+# 念出来会显得「机器念稿」的标记：markdown 强调、标题井号、链接语法、表情符号
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_MD_MARKS_RE = re.compile(r"[*_`#>|]")
+_EMOJI_RE = re.compile(
+    "[\U0001f000-\U0001faff\U00002600-\U000027bf\U0000fe0f\U0001f1e6-\U0001f1ff]"
+)
 
-def _synthesize_edge(body: str, voice_name: str, rate: int, target: Path) -> str:
+
+def clean_for_speech(text: str) -> str:
+    """把文案整理成适合朗读的纯文本：去 markdown 标记/表情，别让 TTS 把符号念出来。"""
+    value = _MD_LINK_RE.sub(r"\1", text or "")
+    value = _MD_MARKS_RE.sub("", value)
+    value = _EMOJI_RE.sub("", value)
+    # 行首的列表符号和多余空行会让朗读节奏断成一口一口的，收成正常停顿
+    value = re.sub(r"(?m)^\s*[-+•]\s+", "", value)
+    value = re.sub(r"[ \t]+", " ", value)
+    value = re.sub(r"\n{3,}", "\n\n", value)
+    return value.strip()
+
+
+def detect_language(text: str) -> str:
+    """按字符占比判语言：中文稿沿用中文音色，纯英文稿换母语音色。"""
+    cjk = len(_CJK_RE.findall(text or ""))
+    latin = len(_LATIN_RE.findall(text or ""))
+    if latin > 0 and latin >= cjk * 2:
+        return "en"
+    return "zh"
+
+
+def pick_edge_voice(text: str, voice_key: str = "female") -> tuple[str, str]:
+    """返回 (语言, edge-tts 音色名)。未知音色键回退回该语言下最自然的默认女声。"""
+    lang = detect_language(text)
+    key = (voice_key or "female").strip().lower()
+    table = EDGE_VOICES[lang]
+    return lang, table.get(key, table["female"])
+
+
+def split_sentences(text: str) -> list[str]:
+    """把一段文案切成句子，用来控制句与句之间的「呼吸」。
+
+    2026-12-22 用户第二轮反馈：声音要更真实，一句话读完不要戛然而止、减少 AI 味。
+    整段丢给 TTS 时句间停顿完全由模型决定，往往一口气念完、句尾干净得像被剪断。
+    按句子分开合成、句间插一段带轻微抖动的停顿（0.42～0.56s），句尾再留气口，
+    才有真人播讲的节奏。
+    """
+    parts: list[str] = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        # 中文标点直接断句；英文的 .!? 后面得跟空白或行尾才算句末（别把 1.53 拆开）
+        chunks = re.findall(r".+?(?:[。！？；…]+|[.!?]+(?=\s|$))|.+$", line)
+        parts.extend(chunk.strip() for chunk in chunks if chunk.strip())
+    return parts or ([text.strip()] if (text or "").strip() else [])
+
+
+def _edge_mp3(
+    text: str, voice_name: str, pace: str, tone: str, mp3: Path, python_exe: str
+) -> str:
+    """调一次 edge-tts 把 `text` 写进 `mp3`。成功返回空串，否则返回失败原因。"""
+    last_reason = ""
+    # 在线合成偶发超时/断连：再试一次再退回 SAPI，别一次抖动就掉回机械音
+    for _ in range(2):
+        mp3.unlink(missing_ok=True)
+        try:
+            done = run_with_tree_kill(
+                [
+                    python_exe,
+                    "-m",
+                    "edge_tts",
+                    "--voice",
+                    voice_name,
+                    f"--rate={pace}",
+                    f"--pitch={tone}",
+                    "--text",
+                    text,
+                    "--write-media",
+                    str(mp3),
+                ],
+                capture_output=True,
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired:
+            last_reason = "edge-tts 超时"
+            continue
+        except OSError as exc:
+            return f"edge-tts 调不起来：{exc}"
+        if mp3.is_file() and mp3.stat().st_size >= 1024:
+            return ""
+        detail = (done.stderr or b"").decode("utf-8", "ignore")[:200].strip()
+        last_reason = f"edge-tts 没有产出（可能没网）：{detail or '空文件'}"
+    return last_reason or "edge-tts 没有产出"
+
+
+def _read_wav_frames(path: Path) -> tuple[int, bytes]:
+    """读 16bit PCM 单声道 wav 的采样率与帧数据。"""
+    import wave
+
+    with wave.open(str(path), "rb") as reader:
+        rate = reader.getframerate()
+        channels = reader.getnchannels()
+        frames = reader.readframes(reader.getnframes())
+    if channels > 1:
+        # 只取第一声道：edge-tts 转出来固定单声道，这里只是兜底
+        step = channels * 2
+        frames = b"".join(frames[i : i + 2] for i in range(0, len(frames), step))
+    return rate, frames
+
+
+def _trim_edge_silence(frames: bytes, rate_hz: int) -> bytes:
+    """剪掉 edge-tts 合成开头/结尾自带的静音。
+
+    神经音色每段开头约有 0.15～0.25s 的空白，原样按 `at` 秒贴进时间线，人声就会比
+    画面/字幕晚半拍。这里按短时峰值找到第一个和最后一个有声音的采样点：开头只留
+    20ms 起音（不切辅音），结尾留 100ms 收尾，后面的呼吸停顿和余韵由拼接时补。
+    """
+    import array
+
+    if len(frames) < 4:
+        return frames
+    pcm = array.array("h")
+    pcm.frombytes(frames)
+    peak = max(max(pcm), -min(pcm))
+    if peak < 200:  # 几乎全静音，别乱剪
+        return frames
+    threshold = max(350, int(peak * 0.03))
+    step = max(1, rate_hz // 1000)  # 1ms 一档
+
+    def loud(i: int) -> bool:
+        chunk = pcm[i : i + step]
+        return max(chunk) >= threshold or -min(chunk) >= threshold
+
+    first = next((i for i in range(0, len(pcm), step) if loud(i)), None)
+    last = None
+    for i in range(len(pcm) - step, -1, -step):
+        if loud(i):
+            last = i + step
+            break
+    if first is None or last is None:
+        return frames
+    start = max(0, first - int(rate_hz * 0.02))
+    end = min(len(pcm), last + int(rate_hz * 0.10))
+    if end - start < rate_hz * 0.1:
+        return frames
+    return pcm[start:end].tobytes()
+
+
+def _synthesize_edge(
+    body: str, voice_name: str, rate: int, target: Path, pitch: int = 0
+) -> str:
     """用 edge-tts 合成到 `target`（48kHz 单声道 wav）。
 
+    按句合成再拼接：句间加自然的呼吸停顿，句尾留一点衰减尾巴（轻混响 + 淡出），
+    避免整段平铺直叙、念完就「啪」地断掉。
     返回空串表示成功；否则返回失败原因，调用方据此退回 SAPI。
     """
     try:
@@ -73,33 +238,97 @@ def _synthesize_edge(body: str, voice_name: str, rate: int, target: Path) -> str
     # edge-tts 的 rate 是百分比字符串；SAPI 的 -10～10 档按一档 5% 换算。
     # 必须用 `--rate=-5%` 这种等号写法：`-5%` 以短横线开头，argparse 会把它
     # 当成另一个选项，直接抛 usage 错误（实测踩过）。
-    pace = f"{max(-50, min(50, int(rate) * 5)):+d}%"
+    # 默认再放慢 4%：神经音色原速偏「播音腔」，稍慢一点更像真人娓娓道来。
+    pace = f"{max(-50, min(50, int(rate) * 5 - 4)):+d}%"
+    # pitch 每档 2Hz（-10～10 档 = ±20Hz），小一点就够：略降更沉稳，别做成变声器
+    safe_pitch = max(-10, min(10, int(pitch or 0)))
+    tone = f"{safe_pitch * 2:+d}Hz"
+
+    sentences = split_sentences(body)
+    if not sentences:
+        return "没有可朗读的文本"
+
     with tempfile.TemporaryDirectory() as tmp:
-        mp3 = Path(tmp) / "line.mp3"
-        try:
-            done = run_with_tree_kill(
-                [
-                    sys.executable,
-                    "-m",
-                    "edge_tts",
-                    "--voice",
-                    voice_name,
-                    f"--rate={pace}",
-                    "--text",
-                    body,
-                    "--write-media",
-                    str(mp3),
-                ],
-                capture_output=True,
-                timeout=120,
+        tmp_dir = Path(tmp)
+        # 1) 逐句合成 mp3 → wav（48k/16bit/单声道），拿到 PCM
+        clips: list[tuple[int, bytes, str]] = []
+        for index, sentence in enumerate(sentences):
+            mp3 = tmp_dir / f"s{index}.mp3"
+            wav = tmp_dir / f"s{index}.wav"
+            reason = _edge_mp3(
+                sentence, voice_name, pace, tone, mp3, sys.executable
             )
-        except subprocess.TimeoutExpired:
-            return "edge-tts 超时"
-        except OSError as exc:
-            return f"edge-tts 调不起来：{exc}"
-        if not mp3.is_file() or mp3.stat().st_size < 1024:
-            detail = (done.stderr or b"").decode("utf-8", "ignore")[:200].strip()
-            return f"edge-tts 没有产出（可能没网）：{detail or '空文件'}"
+            if reason:
+                return reason
+            try:
+                run_with_tree_kill(
+                    [
+                        _ffmpeg_exe(),
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-i",
+                        str(mp3),
+                        "-ar",
+                        "48000",
+                        "-ac",
+                        "1",
+                        "-c:a",
+                        "pcm_s16le",
+                        "-y",
+                        str(wav),
+                    ],
+                    capture_output=True,
+                    timeout=120,
+                )
+            except Exception as exc:
+                return f"转 wav 失败：{exc}"
+            if not wav.is_file() or wav.stat().st_size < 1024:
+                return "转码后没有产物"
+            rate_hz, frames = _read_wav_frames(wav)
+            # 剪掉神经音色自带的头尾静音：保证 `at` 秒那一刻就是开口的第一个字
+            frames = _trim_edge_silence(frames, rate_hz)
+            clips.append((rate_hz, frames, sentence))
+
+        # 2) 拼 PCM：句间留呼吸停顿（带一点不规则抖动，免得像节拍器），句尾留衰减尾巴
+        out_rate = clips[0][0]
+        silence_unit = b"\x00\x00"
+        buffer = bytearray()
+        for index, (rate_hz, frames, sentence) in enumerate(clips):
+            buffer.extend(frames)
+            if index < len(clips) - 1:
+                # 0.42 ~ 0.56s：句子越短越像说完一个意思，气口略长一点；问句/感叹句收尾略停
+                jitter = ((index * 37) % 13) / 100.0
+                gap_sec = 0.42 + jitter
+                if len(sentence) <= 8:
+                    gap_sec += 0.1
+                if sentence[-1] in "？！?!":
+                    gap_sec += 0.06
+                buffer.extend(silence_unit * int(rate_hz * gap_sec))
+        # 结尾 0.38s 的余韵：让混响尾巴和淡出有地方落，不贴着最后一字掐断
+        tail_sec = 0.38
+        buffer.extend(silence_unit * int(out_rate * tail_sec))
+
+        joined = tmp_dir / "joined.wav"
+        import wave
+
+        with wave.open(str(joined), "wb") as writer:
+            writer.setnchannels(1)
+            writer.setsampwidth(2)
+            writer.setframerate(out_rate)
+            writer.writeframes(bytes(buffer))
+
+        # 3) 收尾润色：一点很轻的房间反射（短延迟、低衰减）给声音「空气感」，
+        #    末尾淡出 0.26s，保证收尾是渐弱而不是硬切。
+        total_sec = len(buffer) / 2 / out_rate
+        fade_start = max(0.0, total_sec - 0.26)
+        filters = (
+            "highpass=f=65,"
+            # 两级短反射：约 32ms / 70ms，衰减 -19dB / -24dB 左右，只让声音不那么「干」
+            "aecho=0.9:0.9:32|70:0.11|0.06,"
+            f"afade=t=in:st=0:d=0.015,"
+            f"afade=t=out:st={fade_start:.3f}:d=0.26"
+        )
         try:
             run_with_tree_kill(
                 [
@@ -108,19 +337,23 @@ def _synthesize_edge(body: str, voice_name: str, rate: int, target: Path) -> str
                     "-loglevel",
                     "error",
                     "-i",
-                    str(mp3),
+                    str(joined),
+                    "-af",
+                    filters,
                     "-ar",
                     "48000",
                     "-ac",
                     "1",
+                    "-c:a",
+                    "pcm_s16le",
                     "-y",
                     str(target),
                 ],
                 capture_output=True,
                 timeout=120,
             )
-        except Exception as exc:  # noqa: BLE001
-            return f"转 wav 失败：{exc}"
+        except Exception as exc:
+            return f"收尾处理失败：{exc}"
     if target.is_file() and target.stat().st_size > 1024:
         return ""
     return "转码后没有产物"
@@ -165,9 +398,11 @@ def _wav_seconds(path: Path) -> float:
 @tool(
     "media.dub_video",
     "给已经渲染好的视频配上人声讲解：按每条旁白的起点把 wav 叠到音轨上，画面原样保留。"
-    "混完会自动做一遍音效处理（响度归一到 -15 LUFS、切低频去浑浊、提清晰度、"
+    "混完会自动做一遍轻度润色（响度归一到 -16 LUFS、切低频、轻提清晰度、"
     "垫一层很轻的氛围和弦），不用另外调。"
-    "clips 传 [{file, at}]，file 是 media.synthesize_voice 返回的 file，at 是这句从第几秒开始；"
+    "clips 传 [{file, at}]，file 是 media.synthesize_voice 返回的 file，at 是这句从第几秒开始开口"
+    "（用 Remotion 分镜里对应镜头的起始帧换算成秒，旁白开口会精确落在 at 上，别再往后留空拍）；"
+    "混完要配乐时再调 media.add_bgm 按内容铺一条 BGM（会自动避让人声）。"
     "video 传文件名或 artifact_id，不传则取本会话最近一个视频。",
     risk="low",
 )
@@ -239,10 +474,11 @@ def dub_video(
     # 每条旁白先各自按起点延迟，再一次混起来。normalize=0 保住原音量——
     # 默认的 amix 会把每条除以输入数，三条一起就只剩三分之一，人声听着像耳语。
     #
-    # 混完再走一道「提亮」：只拼不加处理出来的音轨是 -22 LUFS 单声道，
-    # 手机外放听着闷、远、糊在底下。四步：
-    # 85Hz 以下切掉（隆隆声）→ 380Hz 挖 2.5dB（浑浊的来源）→
-    # 3kHz 提 3.5dB（清晰度）→ 8kHz 提 1.5dB（空气感），再归一到 -15 LUFS。
+    # 混完只做很轻的「润色」：神经音色频响本身均衡，再猛提 3k/8k 会把齿音和
+    # 金属味顶出来，反而像机器播报。所以：
+    # 65Hz 以下切掉 → 180Hz 加一点暖度 → 320Hz 轻挖 1.2dB（去闷）→
+    # 3.2kHz 只提 1.2dB（咬字清楚不刺）→ 压缩比降到 1.8:1（留住说话起伏）→
+    # -16 LUFS、LRA 放到 13（更接近真人录制，不压成一条直线）。
     chains = []
     labels = []
     for index, (_, delay_ms) in enumerate(entries, start=1):
@@ -251,40 +487,59 @@ def dub_video(
     voice = (
         ";".join(chains)
         + f";{''.join(labels)}amix=inputs={len(entries)}:duration=longest:normalize=0,"
-        # SAPI 出的是 22050Hz 单声道，混完不重采样会得到一条很闷的音轨
+        # 兜底的 SAPI 出的是 22050Hz 单声道，混完不重采样会得到一条很闷的音轨
         "aresample=48000,"
-        "highpass=f=85,"
-        "equalizer=f=380:width_type=o:width=1.2:g=-2.5,"
-        "equalizer=f=3000:width_type=o:width=1.4:g=3.5,"
-        "equalizer=f=8000:width_type=o:width=1.2:g=1.5,"
-        "acompressor=threshold=-18dB:ratio=2.5:attack=8:release=180:makeup=1,"
+        "highpass=f=65,"
+        "equalizer=f=180:width_type=o:width=1.0:g=0.8,"
+        "equalizer=f=320:width_type=o:width=1.2:g=-1.2,"
+        "equalizer=f=3200:width_type=o:width=1.6:g=1.2,"
+        "acompressor=threshold=-18dB:ratio=1.8:attack=18:release=240:makeup=1,"
         "aformat=channel_layouts=stereo,"
-        "loudnorm=I=-15:TP=-1.5:LRA=9[voice]"
+        "loudnorm=I=-16:TP=-1.5:LRA=13[voice]"
     )
 
-    # 垫一层很轻的和弦（A 小调 A2/E3/A3/C#4）：只有人声、前后纯静音的片子
-    # 会显得干，垫到人声的百分之几就够，低通 900Hz 只留厚度不抢字。
+    # 垫一层极轻的和弦（A 小调 A2/E3/A3/C#4）：只有人声、前后纯静音的片子
+    # 会显得干，垫到人声的百分之二就够，低通 800Hz 只留厚度不抢字；首尾淡入淡出，
+    # 免得片头片尾被一刀切。
     span = _video_seconds(source) or 20.0
+    pad_out = max(0.0, span - 1.6)
     pad = (
         f"sine=frequency=110:duration={span:.2f}[p0];"
         f"sine=frequency=164.81:duration={span:.2f}[p1];"
         f"sine=frequency=220:duration={span:.2f}[p2];"
         f"sine=frequency=277.18:duration={span:.2f}[p3];"
         "[p0][p1][p2][p3]amix=inputs=4:normalize=0,"
-        "volume=0.05,"
-        "lowpass=f=900,"
-        "tremolo=f=0.16:d=0.35,"
+        "volume=0.018,"
+        "lowpass=f=800,"
+        "tremolo=f=0.16:d=0.30,"
         "aformat=channel_layouts=stereo,"
-        "aecho=0.7:0.6:180|320:0.25|0.15[pad]"
+        "aecho=0.7:0.6:180|320:0.22|0.12,"
+        f"afade=t=in:st=0:d=1.5,afade=t=out:st={pad_out:.2f}:d=1.6[pad]"
     )
 
+    # 再垫一层几乎听不见的「房间底噪」（粉噪 -50dB 左右）：真录音里没有绝对数字静音，
+    # 句子之间的停顿有空气感，听起来不像合成器里插播的人声。
+    room = (
+        f"anoisesrc=color=pink:sample_rate=48000:amplitude=0.003:duration={span:.2f},"
+        "lowpass=f=900,"
+        "aformat=channel_layouts=stereo,"
+        "afade=t=in:st=0:d=0.8[room]"
+    )
+
+    fade_out_start = max(0.0, span - 1.4)
     graph = (
         voice
         + ";"
         + pad
-        + ";[voice][pad]amix=inputs=2:normalize=0:duration=longest,"
+        + ";"
+        + room
+        + ";[voice][pad][room]amix=inputs=3:normalize=0:duration=longest,"
         # echo 的尾巴会超出片长，截到画面长度，免得容器里音频比视频长
-        + f"atrim=0:{span:.2f}[aout]"
+        + f"atrim=0:{span:.2f},"
+        # 片尾整体淡出：声音渐弱收住，而不是在最后一帧被硬切。
+        # 注意不要给整条混音加片头淡入：垫音和底噪各自已经淡入，整轨再淡 0.6s
+        # 会把开口靠前的第一句旁白压掉半截，听起来就像人声起晚、音画不同步。
+        + f"afade=t=out:st={fade_out_start:.2f}:d=1.4[aout]"
     )
 
     command = [_ffmpeg_exe(), "-y", "-i", str(source)]
@@ -337,7 +592,7 @@ def dub_video(
         "seconds": _video_seconds(target),
         "clips": len(entries),
         "polished": True,
-        "_summary": f"已把 {len(entries)} 段旁白混进《{target_name}》（已提亮并归一响度）",
+        "_summary": f"已把 {len(entries)} 段旁白混进《{target_name}》（轻度润色并归一响度）",
     }
 
 
@@ -355,10 +610,12 @@ def _video_seconds(path: Path) -> float:
 
 @tool(
     "media.synthesize_voice",
-    "把一段中文文案合成为人声旁白，返回可以直接塞进 Remotion 的 "
+    "把一段文案合成为像真人说话的人声旁白，返回可以直接塞进 Remotion 的 "
     "`<Audio src>` 的 url。给视频配讲解、口播时先用它出旁白，再在合成里引用这个 url。"
-    "默认走在线神经音色（自然，失败自动退回本机离线音色）；"
-    "voice 可选 female（默认）/ female2 / male / male2；rate 是 -10～10 的语速档，0 为正常。",
+    "默认走在线神经音色（自然，失败自动退回本机离线音色）；会按文案语言自动选音色："
+    "中文稿用中文神经音色，英文稿自动切英文母语音色（别用中文音色念英文）。"
+    "voice 可选 female（默认）/ female2 / male / male2；rate 是 -10～10 的语速档，0 为正常；"
+    "pitch 是 -10～10 的音高微调档，0 为正常（旁白想更沉稳可给 -1～-3，别调大）。",
     risk="low",
 )
 def synthesize_voice(
@@ -366,8 +623,10 @@ def synthesize_voice(
     text: str,
     voice: str = "female",
     rate: int = 0,
+    pitch: int = 0,
 ) -> dict[str, Any]:
-    body = (text or "").strip()
+    raw_body = (text or "").strip()
+    body = clean_for_speech(raw_body)
     if not body:
         return {"ok": False, "error": "没有要给旁白的文案。", "_summary": "旁白文案是空的"}
     if len(body) > MAX_CHARS:
@@ -381,16 +640,18 @@ def synthesize_voice(
     voice_name = VOICES.get(key, VOICES["female"])
     # SAPI 的 Rate 是 -10～10 的整数档，越界会直接抛异常，这里先夹住
     safe_rate = max(-10, min(10, int(rate)))
+    safe_pitch = max(-10, min(10, int(pitch or 0)))
 
     stamp = time.strftime("%H%M%S")
     name = f"voice_{stamp}_{uuid.uuid4().hex[:6]}"
     target = _media_dir() / f"{name}.wav"
     public_copy = _public_dir() / f"{name}.wav"
 
-    # 先用神经音色（自然）；没网/没装才退回本机 SAPI（离线、机械，但一定有声音）
+    # 先用神经音色（自然，按语言选母语音色）；没网/没装才退回本机 SAPI
     engine = "sapi"
-    edge_name = EDGE_VOICES.get(key)
-    if edge_name and not _synthesize_edge(body, edge_name, safe_rate, target):
+    lang, edge_name = pick_edge_voice(body, key)
+    edge_error = _synthesize_edge(body, edge_name, safe_rate, target, pitch=safe_pitch)
+    if not edge_error:
         engine = "edge-tts"
         voice_name = edge_name
 
@@ -439,7 +700,9 @@ def synthesize_voice(
         )
         return {
             "ok": False,
-            "error": f"没有生成音频文件。{detail or '可能是这个音色没装、且 edge-tts 也不可用。'}",
+            "error": (
+                f"没有生成音频文件。{detail or edge_error or '可能是这个音色没装、且 edge-tts 也不可用。'}"
+            ),
             "_summary": "旁白没有生成出来",
         }
 
@@ -455,6 +718,7 @@ def synthesize_voice(
     except Exception:
         pass
 
+    engine_label = "在线神经音色" if engine == "edge-tts" else f"本机离线音色，{edge_error or '未启用在线音色'}"
     return {
         "ok": True,
         "url": f"http://127.0.0.1:8000/media/{target.name}",
@@ -462,7 +726,8 @@ def synthesize_voice(
         "path": str(target),
         "seconds": seconds,
         "voice": voice_name,
+        "language": lang,
         "engine": engine,
         "chars": len(body),
-        "_summary": f"旁白已合成 {seconds or '?'} 秒（{voice_name}，{engine}）",
+        "_summary": f"旁白已合成 {seconds or '?'} 秒（{voice_name}，{engine_label}）",
     }

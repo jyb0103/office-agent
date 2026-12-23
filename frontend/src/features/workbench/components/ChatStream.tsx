@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useThinkingView } from '../../../shared/lib/thinking-pref';
-import { IconChevronDown } from '../../../shared/ui/Icons';
+import { IconChevronDown, IconPlay } from '../../../shared/ui/Icons';
 import { Button } from '../../../shared/ui/primitives';
 import { PlanCard } from '../../runs';
 import { ToolCard } from '../../runs';
@@ -153,6 +153,7 @@ export function ChatStream({
   runError = null,
   emptyState,
   onAddArtifact,
+  onContinue,
   threadTitle,
 }: {
   items: TimelineItem[];
@@ -160,12 +161,17 @@ export function ChatStream({
   /** 本轮/本会话生成的文件：直接摆在对话末尾，能预览能下载 */
   artifacts?: ArtifactItem[];
   /** 这一轮中断的原因：过程区要把它写出来，不能只留一个「已中断」。 */
-  runError?: { message: string } | null;
+  runError?: { message: string; retryable?: boolean } | null;
   /** 当前正在跑的 run id（保留给调用方，产物栏现在按「是否在跑」整块隐藏） */
   currentRunId?: string | null;
   emptyState: ReactNode;
   /** 把交付区里的某份产物放回对话框（作为下一轮素材） */
   onAddArtifact?: (artifact: ArtifactItem) => Promise<boolean>;
+  /**
+   * 继续被中断的最后一轮任务：入参是这一轮用户原本说的话，
+   * 让调用方不用依赖内存里的 lastUserMessage（刷新 / 切会话后也能继续）。
+   */
+  onContinue?: (taskMessage: string) => void;
   /** 当前会话标题：当后端计划事件没带 task_title 时，给进度卡当退路 */
   threadTitle?: string;
 }) {
@@ -362,6 +368,21 @@ export function ChatStream({
               ) : item.kind === 'thinking' ? (
                 <ThinkingBlock key={item.id} thinking={item.thinking} />
               ) : null;
+            // 这一轮用户原本的想法：点「继续工作」时带给控制器，不用用户再敲一遍
+            const taskText =
+              turn.items.find(
+                (item): item is Extract<TimelineItem, { kind: 'message' }> =>
+                  item.kind === 'message' && item.message.role === 'user',
+              )?.message.content ?? '';
+            // 只有最近一轮中断才给「继续工作」：更早的失败轮次后面已经有新任务了，
+            // 在它下面再挂一个继续按钮会让人不知道到底续哪一桩。
+            // 明确标了不可重试的错误（例如模型没配好）不摆这个按钮，点了也是白点。
+            const showContinue =
+              failedTurn &&
+              isLastTurn &&
+              Boolean(onContinue) &&
+              taskText.trim().length > 0 &&
+              !(status === 'error' && runError?.retryable === false);
             return (
               <Fragment key={turn.key}>
                 {lead.map(bubble)}
@@ -389,6 +410,21 @@ export function ChatStream({
                   />
                 ) : null}
                 {replies.map(bubble)}
+                {showContinue ? (
+                  <div className="flex flex-wrap items-center gap-2.5 px-2.5 pt-0.5">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      leading={<IconPlay size={13} />}
+                      onClick={() => onContinue?.(taskText)}
+                    >
+                      继续工作
+                    </Button>
+                    <span className="text-caption text-muted">
+                      从中断的地方接着做，不用重新输入想法
+                    </span>
+                  </div>
+                ) : null}
               </Fragment>
             );
           })}

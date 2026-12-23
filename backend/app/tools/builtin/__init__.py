@@ -3,6 +3,7 @@
 from . import (
     analyze,
     asset,
+    bgm,
     code,
     doc,
     file,
@@ -23,6 +24,7 @@ from . import (
 __all__ = [
     "analyze",
     "asset",
+    "bgm",
     "code",
     "doc",
     "file",

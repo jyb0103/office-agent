@@ -17,9 +17,9 @@ from ..core.skill_meta import parse_frontmatter, split_triggers
 from ..core.fingerprint import (
     compute_fingerprint,
     dist_built_at,
-    dist_newer_than_sources,
+    live_dist_newer_than_sources,
     live_fingerprint,
-    src_last_modified_at,
+    live_src_last_modified_at,
 )
 from ..core.utils import detect_git_sha
 from ..domain.ports import FileStorage
@@ -148,6 +148,10 @@ class AgentRuntime:
 
     # ---------- 健康检查 ----------
     def health(self) -> dict[str, Any]:
+        # 现读指纹只算一次：/health 每次都要前端+后端两份，原来看似 4 次其实靠 live 缓存
+        # 侥幸只算 2 次；这里显式复用同一个值，缓存过期时也不会多算。
+        src_fp_frontend_live = live_fingerprint("frontend")
+        src_fp_backend_live = live_fingerprint("backend")
         return {
             "status": "ok",
             "version": self.settings.version,
@@ -159,15 +163,15 @@ class AgentRuntime:
             # 内容指纹才是界面判断「谁旧了」的依据：sha 只用于展示。
             # 启动快照 vs 现读快照：前端构建时会把当时的前端指纹带进产物，
             # 界面拿它跟 src_fp_frontend_live 比；后端则是启动快照跟现读比。
-            "src_fp_frontend": self.src_fp_frontend or live_fingerprint("frontend"),
-            "src_fp_backend": self.src_fp_backend or live_fingerprint("backend"),
-            "src_fp_frontend_live": live_fingerprint("frontend"),
-            "src_fp_backend_live": live_fingerprint("backend"),
-            "dist_newer_than_src": dist_newer_than_sources(),
+            "src_fp_frontend": self.src_fp_frontend or src_fp_frontend_live,
+            "src_fp_backend": self.src_fp_backend or src_fp_backend_live,
+            "src_fp_frontend_live": src_fp_frontend_live,
+            "src_fp_backend_live": src_fp_backend_live,
+            "dist_newer_than_src": live_dist_newer_than_sources(),
             # 两个时间戳只用于把话说清楚：用户「我明明 build 过了」时，
             # 界面要能摆出「构建 19:09 / 源码最后改动 19:12」，而不是只喊重新 build。
             "dist_built_at": dist_built_at(),
-            "src_last_modified_at": src_last_modified_at(),
+            "src_last_modified_at": live_src_last_modified_at(),
             "mode": "mock"
             if (self.degraded or not self.settings.real_model_configured)
             else "real",

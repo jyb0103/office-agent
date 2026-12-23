@@ -447,7 +447,9 @@ export function WorkbenchPage() {
                 connection={state.connection}
                 runError={state.runError}
                 notice={state.notice}
-                onRetryRun={() => controller.retryRun(outputFormat, compactDocStyle(docStyle))}
+                onRetryRun={() =>
+                  controller.continueRun(undefined, outputFormat, compactDocStyle(docStyle))
+                }
                 onRetryHealth={() => void controller.checkHealth()}
                 onDismissNotice={controller.dismissNotice}
                 rightOpen={rightOpen}
@@ -462,6 +464,9 @@ export function WorkbenchPage() {
                 currentRunId={state.runId}
                 runError={state.runError}
                 onAddArtifact={addArtifactToChat}
+                onContinue={(taskMessage) =>
+                  controller.continueRun(taskMessage, outputFormat, compactDocStyle(docStyle))
+                }
                 threadTitle={state.threadTitle}
                 emptyState={
                   <EmptyState

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BUILD_ID, onStaleBuild, probeBuildFreshness } from '../lib/build-info';
+import { BUILD_ID, onBuildFresh, onStaleBuild, probeBuildFreshness } from '../lib/build-info';
 import { IconRefresh } from './Icons';
 import type { BuildMismatch } from '../lib/build-info';
 import type { ReactNode } from 'react';
@@ -82,6 +82,8 @@ export function StaleBuildBanner() {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => onStaleBuild((detail) => setStale(detail)), []);
+  // 后端重启/重新构建后复检对上了：提示条自己收起来，不再挂着等用户点「重新检查」
+  useEffect(() => onBuildFresh(() => setStale(null)), []);
 
   // 首屏对一次就够：这条提示不会自己变来变去，用户切回窗口时再看一次也无害
   useEffect(() => {
@@ -92,6 +94,16 @@ export function StaleBuildBanner() {
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
+
+  // 提示条挂着的时候每 4 秒悄悄复检一次：后端被重启后不用手动点按钮，过几秒它自己消失
+  const staleKind = stale?.kind;
+  useEffect(() => {
+    if (!staleKind || dismissed) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void probeBuildFreshness();
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [staleKind, dismissed]);
 
   if (!stale || dismissed) return null;
 

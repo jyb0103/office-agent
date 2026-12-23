@@ -26,8 +26,11 @@ from ..core.utils import new_id
 
 TOKEN_HEADER = "X-API-Token"  # noqa: S105 - 这是请求头名，不是密钥
 
-# 免鉴权路径：容器 healthcheck 与根路由探活需要无凭据访问
-PUBLIC_PATHS: frozenset[str] = frozenset({"/", "/api/v1/health", "/api/health"})
+# 免鉴权路径：容器 healthcheck 与根路由探活需要无凭据访问；
+# 展示页「录音转文字」在线试用也要在登录前可用（端点不落盘、不碰用户数据，另有入口限流）。
+PUBLIC_PATHS: frozenset[str] = frozenset(
+    {"/", "/api/v1/health", "/api/health", "/api/v1/dictation"}
+)
 
 
 def is_public_path(path: str) -> bool:

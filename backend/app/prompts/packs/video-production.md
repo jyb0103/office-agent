@@ -32,7 +32,7 @@
 - 运镜 `camera`：`push-in/pull-out/pan-left/pan-right/tilt-up/tilt-down/handheld/orbit/static/pulse`；景别 `shot`：`wide/medium/close-up/extreme-close/aerial/low-angle/high-angle/macro`；图表/文字页固定。
 - 转场：默认 `cut/fade/zoom/slide-*`，需要再选 `whip-*/wipe-*/iris/flip/spin/zoom-blur/glitch/blinds/flash/diagonal/push-*`；`flash/zoom-blur` 全片一次且只在重点句。
 - 文字：展示/旅拍/街头少字；教程用关键词高亮；字幕不遮主体、不逐字复述旁白。
-- 声音：讲解/品牌/教程优先旁白（口语短句 8–18 字，先 `media_synthesize_voice` 再 `media_dub_video`）；纯氛围可只留音乐+环境声；配乐走 `audio`/`assets`，不合适宁可不配。
+- 声音：旁白先 `media_synthesize_voice` 再 `media_dub_video`；成片默认 `media_add_bgm` 按内容配 BGM（context 写主题、mood auto/指定；人声闪避；不要配乐才跳过）。
 - 自检：删掉所有转场/运镜，故事还成立吗？节奏有长有短吗？每镜只有一个信息吗？否则先改内容与节奏再加技巧。
 
 ### 5. 版式、素材与交付

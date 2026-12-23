@@ -515,6 +515,59 @@ describe('ChatStream', () => {
     expect(screen.getByText('先看素材')).toBeInTheDocument();
   });
 
+  it('中断的那一轮下面直接给「继续工作」，点一下带出用户原本的想法', () => {
+    const onContinue = vi.fn();
+    const interrupted: TimelineItem[] = [
+      { kind: 'message', id: 'u1', message: message({ role: 'user', content: '整理素材出周报' }) },
+      { kind: 'thinking', id: 't1', thinking: thinking({ content: '先看素材' }) },
+    ];
+    render(
+      <ChatStream
+        items={interrupted}
+        status="error"
+        runError={{ message: '服务重启，这次运行已中断', retryable: true }}
+        onContinue={onContinue}
+        emptyState={null}
+      />,
+    );
+    const button = screen.getByRole('button', { name: '继续工作' });
+    fireEvent.click(button);
+    expect(onContinue).toHaveBeenCalledWith('整理素材出周报');
+  });
+
+  it('更早的失败轮次不摆「继续工作」：只续最近中断的那一桩', () => {
+    const olderFailed: TimelineItem[] = [
+      { kind: 'message', id: 'u1', message: message({ role: 'user', content: '旧任务' }) },
+      { kind: 'message', id: 'u2', message: message({ role: 'user', content: '新任务' }) },
+      { kind: 'message', id: 'm2', message: message({ content: '新任务已经做完了' }) },
+    ];
+    render(
+      <ChatStream
+        items={olderFailed}
+        status="done"
+        onContinue={vi.fn()}
+        emptyState={null}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '继续工作' })).toBeNull();
+  });
+
+  it('明确不可重试的错误不摆「继续工作」按钮', () => {
+    const interrupted: TimelineItem[] = [
+      { kind: 'message', id: 'u1', message: message({ role: 'user', content: '写周报' }) },
+    ];
+    render(
+      <ChatStream
+        items={interrupted}
+        status="error"
+        runError={{ message: '还没有可用的模型', retryable: false }}
+        onContinue={vi.fn()}
+        emptyState={null}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '继续工作' })).toBeNull();
+  });
+
   it('没有推理原文、也没有计划时，不显示空的深度思考入口', () => {
     const simple: TimelineItem[] = [
       { kind: 'message', id: 'u1', message: message({ role: 'user', content: '在吗' }) },

@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
   recognizeFile: vi.fn(),
   submitApproval: vi.fn(),
   cancelRun: vi.fn(),
+  listRuns: vi.fn(),
   streamRun: vi.fn(),
   resumeRunEvents: vi.fn(),
   mockCreateThread: vi.fn(),
@@ -93,6 +94,7 @@ vi.mock('../../runs', () => ({
   runsApi: {
     submitApproval: mocks.submitApproval,
     cancelRun: mocks.cancelRun,
+    listRuns: mocks.listRuns,
   },
   streamRun: mocks.streamRun,
   resumeRunEvents: mocks.resumeRunEvents,
@@ -185,6 +187,10 @@ beforeEach(() => {
   mocks.deleteThread.mockResolvedValue({ data: {}, traceId: null });
   mocks.submitApproval.mockResolvedValue({ data: {}, traceId: null });
   mocks.cancelRun.mockResolvedValue({ data: {}, traceId: null });
+  mocks.listRuns.mockResolvedValue({
+    data: { runs: [], total: 0, page: 1, page_size: 0 },
+    traceId: null,
+  });
   mocks.streamRun.mockResolvedValue(undefined);
   mocks.resumeRunEvents.mockResolvedValue(undefined);
   mocks.runMockStream.mockResolvedValue(undefined);
@@ -339,6 +345,125 @@ describe('恢复上次会话', () => {
     await waitFor(() => expect(second.result.current.state.sessionsStatus).not.toBe('loading'));
     expect(second.result.current.state.threadId).toBeNull();
     expect(mocks.getThread).not.toHaveBeenCalled();
+  });
+
+  it('该会话还有后台在跑的任务 → 恢复时自动续上事件流，结束后再对齐一次详情', async () => {
+    window.localStorage.setItem('oa:last-thread', 't1');
+    mocks.listRuns.mockResolvedValue({
+      data: {
+        runs: [{ run_id: 'r-live', thread_id: 't1', status: 'running' }],
+        total: 1,
+        page: 1,
+        page_size: 1,
+      },
+      traceId: null,
+    });
+    let replaying = false;
+    mocks.resumeRunEvents.mockImplementation(
+      async (_input: unknown, handlers: { onOpen?: () => void; onFrame?: (f: SseFrame) => void }) => {
+        replaying = true;
+        handlers.onOpen?.();
+        handlers.onFrame?.(frame('1', 'run.started', startedPayload('r-live', 't1')));
+        handlers.onFrame?.(
+          frame('2', 'message.completed', {
+            version: 1,
+            run_id: 'r-live',
+            message_id: 'm-live',
+            channel: 'reply',
+            content: '继续跑完了',
+          }),
+        );
+        handlers.onFrame?.(frame('3', 'run.completed', completedPayload('r-live')));
+      },
+    );
+
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(mocks.resumeRunEvents).toHaveBeenCalledTimes(1));
+    expect(replaying).toBe(true);
+    expect(mocks.listRuns).toHaveBeenCalledWith({ threadId: 't1', status: 'running', pageSize: 1 });
+    expect(mocks.resumeRunEvents.mock.calls[0]?.[0]).toMatchObject({
+      runId: 'r-live',
+      lastEventId: null,
+    });
+    // 续流自然结束后用服务端会话详情对齐一次（首次恢复 1 次 + 对齐 1 次）
+    await waitFor(() => expect(mocks.getThread.mock.calls.length).toBeGreaterThanOrEqual(2));
+    expect(result.current.state.threadId).toBe('t1');
+  });
+
+  it('运行中切走页面（卸载）只断开前端订阅、不取消后端任务；回来时自动续流', async () => {
+    window.localStorage.setItem('oa:last-thread', 't1');
+    let aborted = false;
+    let release: (() => void) | undefined;
+    mocks.streamRun.mockImplementation(
+      async (
+        input: { signal: AbortSignal },
+        handlers: { onOpen?: () => void; onFrame: (f: SseFrame) => void },
+      ) => {
+        handlers.onOpen?.();
+        handlers.onFrame(frame('1', 'run.started', startedPayload('r-live', 't1')));
+        input.signal.addEventListener('abort', () => {
+          aborted = true;
+        });
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+    );
+
+    const first = renderHook(() => useWorkbench());
+    await waitFor(() => expect(first.result.current.state.threadId).toBe('t1'));
+    let running: Promise<void> | undefined;
+    act(() => {
+      running = first.result.current.sendMessage('长任务');
+    });
+    await waitFor(() => expect(first.result.current.state.status).toBe('streaming'));
+
+    // 模拟切到别的页面：工作台卸载
+    first.unmount();
+    expect(aborted).toBe(true);
+    // 关键：切页面不能顺手把后端任务取消掉
+    expect(mocks.cancelRun).not.toHaveBeenCalled();
+    release?.();
+    await running;
+
+    // 用户在别的页面转了一圈回来：任务还在后端跑，挂载后应自动把流续上
+    mocks.listRuns.mockResolvedValue({
+      data: {
+        runs: [{ run_id: 'r-live', thread_id: 't1', status: 'running' }],
+        total: 1,
+        page: 1,
+        page_size: 1,
+      },
+      traceId: null,
+    });
+    mocks.resumeRunEvents.mockImplementation(
+      async (
+        input: { signal: AbortSignal },
+        handlers: { onOpen?: () => void; onFrame?: (f: SseFrame) => void },
+      ) => {
+        if (input.signal.aborted) return;
+        handlers.onOpen?.();
+        handlers.onFrame?.(frame('2', 'run.started', startedPayload('r-live', 't1')));
+        handlers.onFrame?.(frame('3', 'run.completed', completedPayload('r-live')));
+      },
+    );
+    mocks.getThread.mockResolvedValue({
+      data: {
+        thread_id: 't1',
+        title: '旧会话',
+        messages: [{ message_id: 'm1', role: 'assistant', content: '续上后的结果' }],
+        artifacts: [],
+      },
+      traceId: null,
+    });
+
+    const second = renderHook(() => useWorkbench());
+    await waitFor(() => expect(mocks.resumeRunEvents).toHaveBeenCalledTimes(1));
+    expect(mocks.resumeRunEvents.mock.calls[0]?.[0]).toMatchObject({ runId: 'r-live' });
+    await waitFor(() => {
+      const item = second.result.current.state.timeline.find((entry) => entry.kind === 'message');
+      expect(item?.kind === 'message' ? item.message.content : '').toBe('续上后的结果');
+    });
   });
 });
 
@@ -713,6 +838,36 @@ describe('发送任务', () => {
     };
     expect(lastInput.message).toBe('写周报');
     expect(lastInput.outputFormat).toBe('pdf');
+  });
+
+  it('继续工作：不重发原话，发一条「接着往下做」的指令重新起流', async () => {
+    replayStream([
+      frame('1', 'run.started', startedPayload()),
+      frame('2', 'run.completed', completedPayload()),
+    ]);
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.sendMessage('整理素材出周报'));
+    await act(async () => result.current.continueRun('整理素材出周报', 'pdf'));
+
+    expect(mocks.streamRun).toHaveBeenCalledTimes(2);
+    const lastInput = mocks.streamRun.mock.calls.at(-1)?.[0] as {
+      message: string;
+      outputFormat?: string;
+    };
+    expect(lastInput.message).toContain('继续刚才中断的任务');
+    expect(lastInput.message).not.toBe('整理素材出周报');
+    expect(lastInput.outputFormat).toBe('pdf');
+  });
+
+  it('继续工作：没有可续的任务时只提示，不起流', async () => {
+    const { result } = renderHook(() => useWorkbench());
+    await waitFor(() => expect(result.current.state.sessionsStatus).toBe('ready'));
+
+    await act(async () => result.current.continueRun());
+    expect(result.current.state.notice?.text).toBe('没有可继续的任务');
+    expect(mocks.streamRun).not.toHaveBeenCalled();
   });
 });
 

@@ -37,6 +37,8 @@ export const BUILD_FP: string =
   typeof __BUILD_FP__ === 'string' && __BUILD_FP__.length > 0 ? __BUILD_FP__ : '';
 
 export const STALE_BUILD_EVENT = 'office-agent:stale-build';
+/** 复检后对上了（比如后端重启完新代码）：让提示条自己收起来，不用用户手点「重新检查」。 */
+export const BUILD_FRESH_EVENT = 'office-agent:build-fresh';
 
 /** 谁旧了：界面（产物没重建）/ 后端进程（老进程跨了提交还在跑）/ 两边都旧。 */
 export type BuildMismatchKind = 'frontend' | 'backend' | 'both';
@@ -126,6 +128,19 @@ export function emitStaleBuild(detail: BuildMismatch): void {
   window.dispatchEvent(new CustomEvent(STALE_BUILD_EVENT, { detail }));
 }
 
+function emitBuildFresh(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(BUILD_FRESH_EVENT));
+}
+
+/** 订阅「复检已对齐」，返回退订函数。提示条靠它自动收起。 */
+export function onBuildFresh(handler: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = () => handler();
+  window.addEventListener(BUILD_FRESH_EVENT, listener);
+  return () => window.removeEventListener(BUILD_FRESH_EVENT, listener);
+}
+
 /** 订阅落后提示，返回退订函数（React effect 直接 return 它）。 */
 export function onStaleBuild(handler: (detail: BuildMismatch) => void): () => void {
   if (typeof window === 'undefined') return () => {};
@@ -165,7 +180,11 @@ export async function probeBuildFreshness(timeoutMs = 4000): Promise<boolean> {
       src_last_modified_at?: number | null;
       mock?: boolean;
     };
-    if (payload.mock) return false;
+    // mock 模式不做版本比对；如果之前弹过提示，这次也算「已确认无误」收起来
+    if (payload.mock) {
+      emitBuildFresh();
+      return false;
+    }
     const mismatch = classifyBuildMismatch({
       backend: payload.git_sha,
       live: payload.git_sha_live,
@@ -176,7 +195,10 @@ export async function probeBuildFreshness(timeoutMs = 4000): Promise<boolean> {
       builtAt: payload.dist_built_at ?? null,
       srcAt: payload.src_last_modified_at ?? null,
     });
-    if (!mismatch) return false;
+    if (!mismatch) {
+      emitBuildFresh();
+      return false;
+    }
     emitStaleBuild(mismatch);
     return true;
   } catch {

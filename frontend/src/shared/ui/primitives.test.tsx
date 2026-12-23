@@ -396,6 +396,19 @@ describe('Modal', () => {
     expect(screen.getByText('内容')).toBeTruthy();
   });
 
+  it('弹窗挂到 document.body：不落在调用方容器里（否则会被工作台的 scale 画布放大裁切）', () => {
+    const { container } = render(
+      <div style={{ transform: 'scale(1.2)' }}>
+        <Modal title="测试" onClose={() => undefined} size="preview">
+          <p>内容</p>
+        </Modal>
+      </div>,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(dialog.closest('[style*="scale"]')).toBeNull();
+  });
+
   it('Esc 关闭', async () => {
     const onClose = vi.fn();
     render(
