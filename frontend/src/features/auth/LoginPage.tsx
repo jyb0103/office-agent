@@ -3,30 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { errorMessage } from '../../shared/lib/api';
 import { validatePasswordLocal, validateUsernameLocal } from './api';
 import { useAuth } from './AuthContext';
+import { SparkleGlyph } from './BrandGlyph';
+import { HumanCheck, LoginSteps } from './HumanCheck';
 import './login.css';
 
 type Mode = 'login' | 'setup' | 'reset';
-
-/**
- * 品牌双星图形：与工作台 IconLogo、public/icons/icon.svg 同一个形状，
- * 只把颜色换成当前页面的基准色（这里的 stroke 走 currentColor = 展示页墨色 #18223A）。
- */
-function SparkleGlyph() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
-      <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z" />
-    </svg>
-  );
-}
+type LoginStep = 'form' | 'human';
 
 /**
  * 登录页：一屏居中的表单，只放登录信息本身。
@@ -44,6 +26,8 @@ export function LoginPage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const [mode, setMode] = useState<Mode>('login');
+  const [step, setStep] = useState<LoginStep>('form');
+  const [humanRound, setHumanRound] = useState(0);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -62,6 +46,10 @@ export function LoginPage() {
     // 账号已存在时不允许停在「创建管理员」态，避免撞上「不能重复创建」。
     if (hasAccount && mode === 'setup') setMode('login');
   }, [auth.loading, auth.bootstrapAvailable, auth.authenticated, hasAccount, mode]);
+
+  useEffect(() => {
+    if (mode !== 'login' && step !== 'form') setStep('form');
+  }, [mode, step]);
 
   useEffect(() => {
     if (!auth.loading && auth.authRequired && auth.authenticated) {
@@ -99,6 +87,7 @@ export function LoginPage() {
 
   const switchMode = (next: Mode) => {
     setMode(next);
+    setStep('form');
     setError('');
     setNotice('');
   };
@@ -117,14 +106,16 @@ export function LoginPage() {
       fail(passwordError);
       return;
     }
+    if (mode === 'login') {
+      // 账号密码格式先过本地校验，点击登录后进入人机测验；测验通过才真正提交登录。
+      setHumanRound((value) => value + 1);
+      setStep('human');
+      return;
+    }
     setBusy(true);
     const name = username.trim().toLowerCase();
     try {
-      if (mode === 'login') {
-        await auth.signIn(name, password);
-        setPassword('');
-        navigate('/', { replace: true });
-      } else if (mode === 'setup') {
+      if (mode === 'setup') {
         await auth.signUp(name, password, displayName);
         setPassword('');
         navigate('/', { replace: true });
@@ -146,6 +137,30 @@ export function LoginPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const completeLogin = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const name = username.trim().toLowerCase();
+    try {
+      await auth.signIn(name, password);
+      setPassword('');
+      navigate('/', { replace: true });
+    } catch (cause) {
+      // 人机测验已过，失败说明账号密码或网络有问题：退回登录表单保留输入，方便修改重试。
+      setStep('form');
+      fail(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const backToForm = () => {
+    setStep('form');
+    setError('');
+    setNotice('');
   };
 
   const trackCapsLock = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -192,9 +207,22 @@ export function LoginPage() {
         </div>
       </header>
 
-      <section className="oa-login-panel" aria-label="登录面板">
+      <section
+        className="oa-login-panel"
+        aria-label={mode === 'login' && step === 'human' ? '人机测验面板' : '登录面板'}
+      >
         <div className="oa-login-halo" aria-hidden="true" />
-        <form className="oa-login-card" onSubmit={(event) => void submit(event)} noValidate>
+        {mode === 'login' && step === 'human' ? (
+          <HumanCheck
+            key={humanRound}
+            username={username.trim().toLowerCase()}
+            busy={busy}
+            onPass={() => void completeLogin()}
+            onBack={backToForm}
+          />
+        ) : (
+        <form className="oa-login-card oa-login-swap" onSubmit={(event) => void submit(event)} noValidate>
+          {mode === 'login' && <LoginSteps active={1} />}
           <div className="oa-login-head">
             <span className="oa-login-mark" aria-hidden="true">
               <SparkleGlyph />
@@ -325,6 +353,7 @@ export function LoginPage() {
             </div>
           </div>
         </form>
+        )}
       </section>
 
       <div className="oa-login-trust">

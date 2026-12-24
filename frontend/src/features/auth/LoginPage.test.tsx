@@ -1,6 +1,6 @@
 /** 登录页的忘记密码路径：不误入创建态、可直接重置账号、本机边界说明可见。 */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPage } from './LoginPage';
 
 const mocks = vi.hoisted(() => ({
@@ -43,6 +43,10 @@ function fillCredentials(password = PASSWORD) {
 beforeEach(() => {
   mocks.navigate.mockClear();
   Object.assign(mocks.auth, makeAuth());
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('LoginPage 忘记密码直接重置', () => {
@@ -134,5 +138,76 @@ describe('LoginPage 忘记密码直接重置', () => {
     fireEvent.click(screen.getByRole('button', { name: /创建并登录/ }));
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/', { replace: true }));
     expect(screen.queryByTestId('recovery-issued')).toBeNull();
+  });
+});
+
+describe('LoginPage 登录前的人机测验', () => {
+  it('点击登录先进入人机测验，拖动对准后才真正登录', async () => {
+    // 固定随机数让卡槽位置确定为 68（58 + 0.5 * 20），便于模拟一次对准拖动。
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const signIn = vi.fn(async () => ({ username: 'admin', displayName: '' }));
+    Object.assign(mocks.auth, makeAuth({ signIn }));
+    render(<LoginPage />);
+
+    fillCredentials();
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+
+    expect(screen.getByRole('heading', { name: '人机测验' })).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
+
+    const slider = screen.getByRole('slider', { name: /人机测验滑块/ });
+    fireEvent.change(slider, { target: { value: '68' } });
+    fireEvent.mouseUp(slider);
+
+    expect(screen.getByText('验证通过，正在进入工作台…')).toBeInTheDocument();
+    await waitFor(() => expect(signIn).toHaveBeenCalledWith('admin', PASSWORD), { timeout: 2000 });
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/', { replace: true }));
+  });
+
+  it('没有对准卡槽时不通过，可以换一题或返回上一步修改账号密码', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const signIn = vi.fn();
+    Object.assign(mocks.auth, makeAuth({ signIn }));
+    render(<LoginPage />);
+
+    fillCredentials();
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+    const slider = screen.getByRole('slider', { name: /人机测验滑块/ });
+    fireEvent.change(slider, { target: { value: '10' } });
+    fireEvent.mouseUp(slider);
+
+    expect(screen.getByRole('alert')).toHaveTextContent('没有对准');
+    expect(screen.getByRole('heading', { name: '人机测验' })).toBeInTheDocument();
+    expect(signIn).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '换一题' }));
+    expect(screen.getByText('按住方块左右拖动，对准后松手')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /返回上一步/ }));
+    expect(screen.getByRole('heading', { name: '登录工作台' })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('3–64 位字母、数字或点')).toHaveValue('admin');
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it('人机测验通过但密码错误时退回登录表单并保留账号', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const signIn = vi.fn(async () => {
+      throw new Error('账号或密码不正确');
+    });
+    Object.assign(mocks.auth, makeAuth({ signIn }));
+    render(<LoginPage />);
+
+    fillCredentials();
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+    const slider = screen.getByRole('slider', { name: /人机测验滑块/ });
+    fireEvent.change(slider, { target: { value: '68' } });
+    fireEvent.mouseUp(slider);
+
+    await waitFor(() => expect(signIn).toHaveBeenCalled(), { timeout: 2000 });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: '登录工作台' })).toBeInTheDocument(),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('账号或密码不正确');
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 });

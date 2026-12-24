@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -65,11 +66,17 @@ def _engine_reason(container: ContainerDep, requested: str, effective: str) -> s
 
 
 @router.get("/health", response_model=HealthOut, summary="健康检查")
-def health(request: Request, container: ContainerDep) -> dict[str, Any]:
-    base = container.runtime.health()
+async def health(request: Request, container: ContainerDep) -> dict[str, Any]:
+    # runtime.health() 要扫源码树算指纹（缓存过期的那一次是秒级同步 IO），media.capabilities()
+    # 也要探测组件。直接在 async handler 里跑会把整个事件循环卡住：所有对话 / SSE /
+    # 静态页请求都跟着顿一下。丢进线程池，事件循环照常转。
+    base, media = await asyncio.gather(
+        asyncio.to_thread(container.runtime.health),
+        asyncio.to_thread(container.artifacts.media.capabilities),
+    )
     engine_state = _engine_state(container)
     base["mode"] = engine_state["engine_effective"]
     base["mock"] = engine_state["engine_effective"] == "mock"
     # 识别组件装没装、用的哪个模型：界面据此决定「图片 / 录音」入口亮不亮
-    base["media"] = container.artifacts.media.capabilities()
+    base["media"] = media
     return {"trace_id": request.state.trace_id, **base, **engine_state}

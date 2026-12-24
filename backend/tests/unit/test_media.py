@@ -6,8 +6,9 @@
 1. **白名单**：图片 / 音视频 / 转写稿必须被 `validate_upload` 放行，但**不能**混进
    `OUTPUT_FORMATS`（否则产物下拉里会多出点不出来的 PNG、MP3）；扩展名对、内容
    不对的文件（把 .exe 改成 .mp4）要当场拒掉。
-2. **拿到字**：图片走 OCR、录音走转写、srt/vtt 直接按文本解析；识别不出内容时给
-   的是「可重试的失败」，不是一段空文本 —— 空文本会让模型拿着文件名编会议纪要。
+2. **拿到字**：图片走 OCR、录音走转写、srt/vtt 直接按文本解析；图片没有文字
+   （纯照片 / 无字截图）或文字太糊时不判失败，按「仅画面」素材收下交给多模态理解；
+   文档解析不出正文才算失败，不能拿文件名编内容。
 3. **时序**：上传立刻返回「识别中」，后台出字后才变成「可用 N 字」；识别没完就
    发任务必须被拦下（前端拦一次，这里再拦一次）。
 
@@ -428,14 +429,15 @@ def test_ocr_joins_lines_and_reports_meta():
     assert result.meta["scaled"] is False
 
 
-def test_ocr_without_text_is_a_non_retryable_failure():
-    """纯照片不是故障：重试一百次也没有字，提示要说清原因。"""
+def test_ocr_without_text_is_ready_for_visual_understanding():
+    """纯照片不是故障：不抛错、不标红，返回空文本并标记仅画面，交给多模态链路看原图。"""
     engine = _recognizer()
     engine._ocr = lambda data: _FakeOcrResult([])
-    with pytest.raises(MediaError) as err:
-        engine.ocr(_png_bytes((900, 400)))
-    assert err.value.retryable is False
-    assert "没有识别到文字" in err.value.message
+    result = engine.ocr(_png_bytes((900, 400)))
+    assert result.text == ""
+    assert result.meta["lines"] == 0
+    assert result.meta["visual_only"] is True
+    assert result.meta["size"] == [900, 400]
 
 
 def test_transcribe_prefixes_timestamps_and_asks_for_zh():
@@ -689,6 +691,26 @@ def test_image_upload_returns_processing_then_ready(tmp_path: Path):
     assert stored.extra["chars"] == count_chars("截图里的三行文字\n第二行\n第三行")
     assert "截图里的三行" in stored.extra["text_preview"]
     assert Path(stored.extra["text_path"]).read_text(encoding="utf-8").startswith("截图里的三行")
+
+
+def test_image_upload_without_text_is_ready_visual_only(tmp_path: Path):
+    """纯照片 / 无字截图：不标红、不报失败，按「仅画面」素材收下交给多模态理解。"""
+    media = _FakeMedia(text="")
+    service, artifacts = _service(tmp_path, media)
+
+    result = service.upload("th_1", "风景照.jpg", _png_bytes())
+    service.wait_for_recognition(timeout=10)
+    stored = artifacts.items[result["artifact_id"]]
+    record = stored.extra["media"]
+    assert record["status"] == "ready"
+    assert stored.extra["parsed"] is True
+    assert stored.extra["chars"] == 0
+    assert record["meta"]["visual_only"] is True
+    assert "可直接看图" in record["meta"]["note"]
+    assert "error" not in record
+    listed = service.list_files("th_1")[0]
+    assert listed["status"] == "ready"
+    assert listed["media"]["meta"]["visual_only"] is True
 
 
 def test_audio_failure_is_marked_retryable_then_retry_recovers(tmp_path: Path):
@@ -1074,14 +1096,14 @@ def test_ocr_table_keeps_wrapped_lines_in_the_same_column():
     assert "物理" in rows[4]
 
 
-def test_ocr_all_low_confidence_says_blurry_not_no_text():
-    """「有字但认不出」和「图里没字」是两种原因，提示不能混着说。"""
+def test_ocr_all_low_confidence_still_returns_visual_only():
+    """「有字但认不出」也不该把图片判失败：标出丢弃块数，按画面素材继续。"""
     engine = _recognizer()
     engine._ocr = lambda data: _FakeOcrResult(["洍乂"], scores=[0.1], boxes=[_box(10, 10)])
-    with pytest.raises(MediaError) as err:
-        engine.ocr(_png_bytes((900, 400)))
-    assert "模糊" in err.value.message
-    assert err.value.retryable is False
+    result = engine.ocr(_png_bytes((900, 400)))
+    assert result.text == ""
+    assert result.meta["visual_only"] is True
+    assert result.meta["dropped"] == 1
 
 
 def test_ocr_scales_down_huge_photo_before_engine():
@@ -1525,9 +1547,9 @@ def test_ocr_does_not_rotate_when_page_is_simply_blank():
 
     engine = _recognizer()
     engine._ocr = fake
-    with pytest.raises(MediaError) as err:
-        engine.ocr(_png_bytes((900, 400)))
-    assert "没有识别到文字" in err.value.message
+    result = engine.ocr(_png_bytes((900, 400)))
+    assert result.text == ""
+    assert result.meta["visual_only"] is True
     assert len(calls) == 1
 
 

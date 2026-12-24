@@ -1,0 +1,3 @@
+BUILTIN\Administrators               别名   S-1-5-32-544 必需的组, 启用于默认, 启用的组, 组的所有者
+Mandatory Label\High Mandatory Level 标签   S-1-16-12288                                           
+done 

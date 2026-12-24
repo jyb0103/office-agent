@@ -67,6 +67,11 @@ class RateLimitMiddleware:
         if method == "POST" and path.rstrip("/").endswith("/runs"):
             run_limit = int(getattr(self.settings, "rate_limit_runs_per_minute", 0) or 0)
             return run_limit or global_limit
+        if method == "POST" and path.rstrip("/").endswith("/dictation"):
+            # 听写对匿名用户开放（展示页在线试用），每次都要跑本地 whisper，
+            # 单独收紧到低上限，防止被脚本刷成 CPU 炸弹。
+            dictation_limit = int(getattr(self.settings, "rate_limit_dictation_per_minute", 0) or 0)
+            return dictation_limit or global_limit
         return global_limit
 
     def _client_key(self, scope: Scope, path: str) -> str:

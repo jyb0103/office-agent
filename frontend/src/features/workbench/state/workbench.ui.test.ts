@@ -326,6 +326,8 @@ describe('thread 新建 / 选择 / 重命名', () => {
     });
     expect(state.threadId).toBe('a');
     expect(state.status).toBe('idle');
+    // 刷新 / 切会话后「继续」仍可用：最后一条用户消息从历史里恢复
+    expect(state.lastUserMessage).toBe('问题');
     expect(state.timeline).toHaveLength(2);
     expect(first(state.timeline).kind).toBe('message');
     expect(state.artifacts).toHaveLength(1);

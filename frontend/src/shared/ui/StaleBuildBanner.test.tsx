@@ -118,6 +118,28 @@ describe('StaleBuildBanner', () => {
     await waitFor(() => expect(screen.queryByTestId('stale-build-banner')).toBeNull());
   });
 
+  it('后端重启后不用手点：轮询复检对上了，提示条会自己消失', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(async () => ({ ok: false, json: async () => ({}) }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      render(<StaleBuildBanner />);
+      act(() => {
+        emitStaleBuild({ frontend: '8195a64', backend: '1daa671', live: '8195a64', kind: 'backend' });
+      });
+      expect(screen.getByTestId('stale-build-banner')).toBeInTheDocument();
+
+      // 后端已经换了新进程：/health 返回一致（测试环境里 BUILD_FP 为空，classify 返回 null）
+      fetchMock.mockImplementation(async () => ({ ok: true, json: async () => ({ status: 'ok' }) }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(4100);
+      });
+      expect(screen.queryByTestId('stale-build-banner')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('「刷新」按钮会重新加载页面', () => {
     stubFetch();
     const reload = vi.fn();

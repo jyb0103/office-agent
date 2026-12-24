@@ -301,6 +301,8 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 600
     # 创建运行（最贵的一类）单独更严的上限；0 = 继承全局。
     rate_limit_runs_per_minute: int = 60
+    # 录音转文字（匿名也能调，每次要跑一遍本地 whisper）：单独更严的上限；0 = 继承全局。
+    rate_limit_dictation_per_minute: int = 20
     # ---- 本机访问守卫 ----
     # 只接受 Host 为本机名的请求、拒绝跨站写操作（挡 DNS rebinding 与跨站表单 POST）。
     # 要做局域网共享时置 0，并同时配 API_TOKEN。

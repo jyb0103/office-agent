@@ -375,12 +375,16 @@ class RunService:
                     break
                 yield item
         finally:
-            if not producer.done():
-                # 页面关闭/客户端断流：取消生产者，但不置 explicit_cancel。
-                # 不在这里 pop _active：交给 _produce 的 finally，避免取消收尾期间
-                # cancel() 误以为「进程内没有活跃生产者」而绕过它直接写库。
-                producer.cancel()
-            self._close_broker(run_id)
+            # 客户端断流（切到别的页面 / 刷新 / 关标签）只代表这一个订阅者走了，
+            # 不是「用户点了停止」：生产者继续在后台把这一轮跑完并落库，用户回到
+            # 会话时由 resume() 续上事件。真正取消只走 cancel() 显式接口。
+            # 之前这里 producer.cancel() 会把 RUNNING 记成 cancelled，切个页面回来
+            # 就看到「已中断 · 这一轮没有跑完」。
+            # 这里也不能 _close_broker(run_id)：那会把其他订阅者（含 resume 补流）
+            # 一并掐断；生产者收尾时自己会关闭 broker。
+            # 无消费者期间 _push 写的是有界队列（SSE_QUEUE_MAXSIZE），增量帧会丢弃，
+            # 不会无限堆积、也不会反过来阻塞生产者的模型调用。
+            _ = producer
             reset_log_context(ctx_tokens)
 
     async def _produce(

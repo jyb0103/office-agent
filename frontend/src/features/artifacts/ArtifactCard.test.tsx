@@ -249,11 +249,11 @@ describe('ArtifactCard', () => {
 describe('ArtifactPreviewModal', () => {
   it('正文铺在统一的「纸」容器上：阅读宽度与留白由 .doc-paper 决定，组件不自己写宽度', async () => {
     fetchOk(new ArrayBuffer(8));
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
     // 要是哪天有人把宽度/内边距写回组件里的 Tailwind 类，这里的断言会先炸
-    const article = container.querySelector('[data-testid="preview-doc"]');
+    const article = document.querySelector('[data-testid="preview-doc"]');
     expect(article?.className).toContain('doc-paper');
     expect(article?.className).toContain('prose-docx');
     expect(article?.className).not.toMatch(/\bmax-w-\[/);
@@ -261,11 +261,11 @@ describe('ArtifactPreviewModal', () => {
 
   it('docx：下载后用 mammoth 转 HTML 渲染', async () => {
     fetchOk(new ArrayBuffer(8));
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
     expect(mammothMock.convertToHtml).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('.prose-docx')).not.toBeNull();
+    expect(document.querySelector('.prose-docx')).not.toBeNull();
   });
 
   it('docx：图和图注包成 figure，预览里能按「图 + 注」排版', async () => {
@@ -276,10 +276,10 @@ describe('ArtifactPreviewModal', () => {
         '<p class="doc-caption">图1 杉道晴光</p><p>正文</p>',
       messages: [],
     });
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
-    const figure = container.querySelector('figure');
+    const figure = document.querySelector('figure');
     expect(figure).not.toBeNull();
     expect(figure?.querySelector('img')).not.toBeNull();
     expect(figure?.querySelector('figcaption')?.textContent).toBe('图1 杉道晴光');
@@ -291,10 +291,10 @@ describe('ArtifactPreviewModal', () => {
       value: '<p onclick="alert(1)">安全</p><script>alert(2)</script><iframe src="x"></iframe>',
       messages: [],
     });
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('安全')).toBeInTheDocument());
-    const article = container.querySelector('.prose-docx');
+    const article = document.querySelector('.prose-docx');
     expect(article?.innerHTML).not.toContain('script');
     expect(article?.innerHTML).not.toContain('iframe');
     expect(article?.innerHTML).not.toContain('onclick');
@@ -302,13 +302,13 @@ describe('ArtifactPreviewModal', () => {
 
   it('md：拉原文后按 Markdown 渲染标题，不再是原样 # 号', async () => {
     fetchOk('# 标题\n正文');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('标题')).toBeInTheDocument());
     // 文档里的 # 就是一级标题：以前整体降了一级，h1 和正文只差 1px
-    expect(container.querySelector('h1')).not.toBeNull();
+    expect(document.querySelector('h1')).not.toBeNull();
     expect(screen.queryByText(/# 标题/)).toBeNull();
     expect(mammothMock.convertToHtml).not.toHaveBeenCalled();
   });
@@ -340,14 +340,14 @@ describe('ArtifactPreviewModal', () => {
         '结论写在这里。',
       ].join('\n'),
     );
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'txt' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('后端三块核心机制导读')).toBeInTheDocument());
-    expect(container.querySelector('h1.doc-title')?.textContent).toBe('后端三块核心机制导读');
-    expect(container.querySelector('p.doc-lead')?.textContent).toContain('office-agent-mvp');
-    const body = container.querySelector('[data-testid="preview-doc"]')?.textContent ?? '';
+    expect(document.querySelector('h1.doc-title')?.textContent).toBe('后端三块核心机制导读');
+    expect(document.querySelector('p.doc-lead')?.textContent).toContain('office-agent-mvp');
+    const body = document.querySelector('[data-testid="preview-doc"]')?.textContent ?? '';
     expect(body).not.toContain('依据《');
     expect(body).not.toContain('关键文件索引');
     expect(body).not.toContain('artifact_service.py');
@@ -358,13 +358,13 @@ describe('ArtifactPreviewModal', () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'pdf' })} onClose={vi.fn()} />,
     );
 
     // 标题栏的 h2 也带同名 title（长文件名截断时用），这里只认 iframe
     const frame = (await waitFor(() => {
-      const element = container.querySelector('iframe');
+      const element = document.querySelector('iframe');
       expect(element).not.toBeNull();
       return element;
     })) as HTMLIFrameElement;
@@ -375,12 +375,12 @@ describe('ArtifactPreviewModal', () => {
 
   it('xlsx：走后端表格预览（HTML 表格直接注入）', async () => {
     fetchOk('<table><tbody><tr><td>单元格</td></tr></tbody></table>');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'xlsx' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('单元格')).toBeInTheDocument());
-    expect(container.querySelector('table')).not.toBeNull();
+    expect(document.querySelector('table')).not.toBeNull();
   });
 
   it('未知类型：只给下载 / 系统程序打开引导', async () => {
@@ -529,36 +529,36 @@ describe('ArtifactPreviewModal 排版', () => {
 
   it('Markdown：连续正文行合成一段，不再每行撑出一段空白', async () => {
     fetchOk('第一行\n第二行\n\n新的一段');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText(/第一行/)).toBeInTheDocument());
-    const paragraphs = Array.from(container.querySelectorAll('.prose-docx p'));
+    const paragraphs = Array.from(document.querySelectorAll('.prose-docx p'));
     expect(paragraphs).toHaveLength(2);
     expect(paragraphs[0]?.querySelectorAll('br')).toHaveLength(1);
   });
 
   it('Markdown：二级列表挂在父项里，层级不再被抹平', async () => {
     fetchOk('- 一级\n  - 二级\n- 同级');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('一级')).toBeInTheDocument());
-    const article = container.querySelector('.prose-docx');
+    const article = document.querySelector('.prose-docx');
     expect(article?.querySelectorAll('ul')).toHaveLength(2);
     expect(article?.querySelector('li > ul > li')?.textContent?.trim()).toBe('二级');
   });
 
   it('Markdown：有序列表与标题层级照原文走', async () => {
     fetchOk('# 一级标题\n\n## 二级标题\n\n1. 第一步\n2. 第二步');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('一级标题')).toBeInTheDocument());
-    const article = container.querySelector('.prose-docx');
+    const article = document.querySelector('.prose-docx');
     expect(article?.querySelector('h1')?.textContent).toBe('一级标题');
     expect(article?.querySelector('h2')?.textContent).toBe('二级标题');
     expect(article?.querySelectorAll('ol li')).toHaveLength(2);
@@ -566,24 +566,24 @@ describe('ArtifactPreviewModal 排版', () => {
 
   it('Markdown：项与项之间空一行（松散列表）仍是一个列表，不拆成多个', async () => {
     fetchOk('- 甲\n\n- 乙\n\n- 丙');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('甲')).toBeInTheDocument());
-    const article = container.querySelector('.prose-docx');
+    const article = document.querySelector('.prose-docx');
     expect(article?.querySelectorAll('ul')).toHaveLength(1);
     expect(article?.querySelectorAll('ul > li')).toHaveLength(3);
   });
 
   it('Markdown：列表项的缩进续行并进上一项，不把列表切成两截', async () => {
     fetchOk('- 一级\n  - 二级：说明\n    续行文字\n  - 二级二\n- 同级');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('一级')).toBeInTheDocument());
-    const article = container.querySelector('.prose-docx');
+    const article = document.querySelector('.prose-docx');
     expect(article?.querySelectorAll('ul')).toHaveLength(2);
     // 续行留在二级项里，没有变成夹在列表中间的段落
     expect(article?.querySelectorAll('ul > p')).toHaveLength(0);
@@ -596,22 +596,22 @@ describe('ArtifactPreviewModal 排版', () => {
       value: '<p>周报</p><p>生成时间：2026-10-28T20:14 | 模式：real</p><h3>摘要</h3>',
       messages: [],
     });
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText(/生成时间/)).toBeInTheDocument());
-    const metas = container.querySelectorAll('.prose-docx p.doc-meta');
+    const metas = document.querySelectorAll('.prose-docx p.doc-meta');
     expect(metas).toHaveLength(1);
     expect(metas[0]?.textContent).toContain('生成时间');
   });
 
   it('Markdown：竖线表格渲染成 table，不再是两行裸竖线', async () => {
     fetchOk('| 现象 | 根因 |\n| --- | --- |\n| 字小 | 用了 rem |\n| 挤 | 没留白 |');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'md' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('现象')).toBeInTheDocument());
-    const article = container.querySelector('.prose-docx');
+    const article = document.querySelector('.prose-docx');
     expect(article?.querySelectorAll('table')).toHaveLength(1);
     expect(article?.querySelectorAll('thead th')).toHaveLength(2);
     expect(article?.querySelectorAll('tbody tr')).toHaveLength(2);
@@ -622,12 +622,12 @@ describe('ArtifactPreviewModal 排版', () => {
 
   it('纯文本按段落收拢：相邻两行同属一段', async () => {
     fetchOk('第一段第一行\n第一段第二行\n\n第二段');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'txt' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText(/第一段第一行/)).toBeInTheDocument());
-    expect(container.querySelectorAll('.prose-docx p')).toHaveLength(2);
+    expect(document.querySelectorAll('.prose-docx p')).toHaveLength(2);
   });
 });
 
@@ -638,30 +638,30 @@ describe('ArtifactPreviewModal 排版', () => {
 describe('ArtifactPreviewModal 窗口尺寸', () => {
   it('默认是半窗口：不铺满、纸仍是卡片（全窗口是临时放大，不该成为默认）', async () => {
     fetchOk(new ArrayBuffer(8));
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
     expect(screen.getByRole('dialog')).not.toHaveAttribute('data-fullscreen');
-    const article = container.querySelector('[data-testid="preview-doc"]');
+    const article = document.querySelector('[data-testid="preview-doc"]');
     expect(article?.className).not.toContain('doc-paper--full');
     expect(screen.getByRole('button', { name: '全窗口查看' })).toBeTruthy();
   });
 
   it('点展开切到全窗口，再点还原回半窗口', async () => {
     fetchOk(new ArrayBuffer(8));
-    const { container } = render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
+    render(<ArtifactPreviewModal artifact={artifact()} onClose={vi.fn()} />);
 
     await waitFor(() => expect(screen.getByText('正文')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '全窗口查看' }));
 
     expect(screen.getByRole('dialog')).toHaveAttribute('data-fullscreen', 'true');
-    expect(container.querySelector('[data-testid="preview-doc"]')?.className).toContain(
+    expect(document.querySelector('[data-testid="preview-doc"]')?.className).toContain(
       'doc-paper--full',
     );
 
     fireEvent.click(screen.getByRole('button', { name: '还原半窗口' }));
     expect(screen.getByRole('dialog')).not.toHaveAttribute('data-fullscreen');
-    expect(container.querySelector('[data-testid="preview-doc"]')?.className).not.toContain(
+    expect(document.querySelector('[data-testid="preview-doc"]')?.className).not.toContain(
       'doc-paper--full',
     );
   });
@@ -684,13 +684,13 @@ describe('ArtifactPreviewModal 窗口尺寸', () => {
 
   it('表格类在全窗口下换满宽（宽表不被挤成竖条）', async () => {
     fetchOk('<table><tbody><tr><td>单元格</td></tr></tbody></table>');
-    const { container } = render(
+    render(
       <ArtifactPreviewModal artifact={artifact({ type: 'xlsx' })} onClose={vi.fn()} />,
     );
 
     await waitFor(() => expect(screen.getByText('单元格')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: '全窗口查看' }));
-    const article = container.querySelector('[data-testid="preview-doc"]');
+    const article = document.querySelector('[data-testid="preview-doc"]');
     expect(article?.className).toContain('doc-paper--table');
     expect(article?.className).toContain('doc-paper--full');
   });

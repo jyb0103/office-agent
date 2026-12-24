@@ -238,6 +238,11 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
       for (const runId of new Set([...thoughtsByRun.keys(), ...toolsByRun.keys()])) {
         pushThoughts(runId);
       }
+      // 刷新 / 切回会话后也要能「继续」：从历史里把最后一条用户消息捞回来，
+      // 不能依赖内存里的 lastUserMessage（thread/selected 会重置成 null）。
+      const lastHistoryUser = [...action.history]
+        .reverse()
+        .find((message) => message.role === 'user' && message.content.trim());
       return {
         ...base,
         sessions: state.sessions,
@@ -255,6 +260,7 @@ export function workbenchReducer(state: WorkbenchState, action: WorkbenchAction)
         uploads: [],
         threadUploads: action.threadUploads ?? [],
         timeline,
+        lastUserMessage: lastHistoryUser?.content ?? null,
         status: 'idle',
         queue: state.queue,
         queuePaused: state.queuePaused,

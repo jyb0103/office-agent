@@ -23,6 +23,9 @@ dependencies = [
     "httpx>=0.27",
     "pyyaml>=6.0",
     "argon2-cffi>=23.1",
+    # 在线神经音色旁白（media.synthesize_voice）：声音自然像真人；没装会退回本机
+    # SAPI 离线音色（机械音）。体积很小，所以放进核心依赖，保证启动器装得上。
+    "edge-tts>=7.0",
 ]
 
 # 可选：图片 OCR 与会议录音/视频转写。不打进默认依赖，是因为模型与推理框架
@@ -62,7 +65,7 @@ include = ["app*"]
 [tool.setuptools.package-data]
 # 技能说明与提示词都是 .md，setuptools 默认只收 .py；不打进包里，
 # 装成 wheel 后 `skills/SKILL.md` 与 `prompts/packs/*.md` 会缺失。
-app = ["**/*.md", "evals/*.json", "infra/db/migrations/*.mako"]
+app = ["**/*.md", "evals/*.json", "infra/db/migrations/*.mako", "assets/bgm/*.m4a"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -39,6 +39,10 @@ PUBLIC_AUTH_PATHS: frozenset[str] = frozenset(
         "/api/v1/download/desktop",
         "/api/v1/download/desktop/save",
         "/api/v1/download/desktop/info",
+# 展示页「03 录音转文字」的在线试用：登录前就能录一段 / 传个音频直接转写。
+        # 端点本身不碰任何用户数据（不落盘、不建记录），匿名可用；匿名请求的限流
+        # 在 rate_limit.py 里单独收紧（rate_limit_dictation_per_minute）。
+        "/api/v1/dictation",
         # 更新检查只读版本信息，展示页/登录页就要拉，不能先要登录态。
         "/api/v1/update/check",
         "/api/health",

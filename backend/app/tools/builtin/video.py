@@ -580,6 +580,7 @@ def _auto_kit_wanted(files: list[dict[str, str]]) -> bool:
     "**成片绝不能无声**：如果 TSX 没有写 `<Audio>` 或旁白，渲染后系统会按风格词、题材文本与视觉特征即时合成原创配乐，"
     "不会套固定曲种表；需要人声讲解时先用 media.synthesize_voice 分段合成，再在渲染后用 media.dub_video 按每段起点混入"
     "（默认垫极轻原创氛围，比人声低约 14 LU；要纯人声传 music=\"none\"），比在复杂 TSX 里依赖 `<Audio>` 更稳。"
+    "成片后可按内容再调 media.add_bgm 铺一条完整 BGM（有旁白时自动压低闪避）；用户明确说不要配乐时跳过。"
     "渲染要几十秒到几分钟，属正常。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
@@ -1001,6 +1002,7 @@ def render_video(
     "声音也是叙事的一部分：**成片绝对不能静音**。用户没指定旁白/配乐时，优先用 media.synthesize_voice 生成旁白或直接用模板配乐；"
     "如果分镜没给 audio、TSX 也没写 `<Audio>`，渲染后会按风格 token、片型节奏与题材文本融合连续配乐基因并即时合成原创配乐兜底，"
     "未知词由稳定哈希投射，返回的 audio 字段会说明；模板配乐自带 0.6s 淡入/1s 淡出。"
+    "**成片后（无论有没有旁白）只要用户没明确说不要配乐/保持静音，默认再调 media.add_bgm 按内容铺一条合适 BGM**：context 写清视频主题/内容气质/文案概要，**mood 默认必须传 auto，不要自己替用户指定成 cinematic/tech 等具体风格**；只有用户原话明确说了配乐风格时才传对应 warm/tech/guofeng/light/upbeat/cinematic；有旁白会自动压低并在说话时闪避，交付时说明选了什么配乐。"
     "**音乐卡点**：写 spec.beat_sync=true 并在 spec.audio/assets 给音频（可显式给 spec.bpm）；引擎识别约 BPM 后把快剪每段对齐整数拍且≥1.2s，识别不稳保持原时长，不强行乱切。"
     "theme 可传任意主题名或颜色描述（16 套预设可参考：商务蓝/极简/深色/党政红/学术/极光/海盐/松林/暮霞/莓紫/暖砂/暗夜/赤金/国风/像素/霓虹）；aspect 可选 16:9 / 9:16 / 1:1，不填跟片型默认。"
     "**默认确认**：template、style、aspect 任一未明确给出时返回 `needs_confirmation`（不渲染、不扣时长），"
@@ -1013,6 +1015,7 @@ def render_video(
     "**同名成片不会重复渲染**：会话里已有同名 mp4 时直接复用并返回 reused=true；要重做传 overwrite=true。"
     "**不要自动加片尾**：没写 outro 就不会多出片尾卡。可传 audio 或 assets 里的音频名作为背景音乐（可选，音量已压低）。"
     "先传 still=true + frame 可秒出 PNG 预览；still 单帧超时上限 120 秒（默认 90 秒）。"
+    "返回的 scene_times 给出每镜真实起止秒，旁白 clips 的 at 直接取对应镜头 start（画面与转场从该秒开始，不用再扣转场时长）。"
     "**同一轮连续 2 次渲染失败后本工具会熔断**：再调直接返回 render_circuit_open，这时不要再试，如实告知失败原因并问下一步。",
     risk="high",
     effect=lambda _args: EFFECT_OUTPUT,
@@ -1272,6 +1275,25 @@ def create_video(
 
     from .media import _save_artifact
 
+    # 每镜真实起止秒数（与模板 frameList 的“名义起点即出场起点”一致）。
+    # 旁白混音 media.dub_video 的 clips.at 直接取对应镜头的 start，不用再手算转场重叠。
+    scene_times: list[dict[str, Any]] = []
+    cursor_frames = 0
+    scene_fps = max(1, int(result.fps or normalized.get("fps") or 30))
+    for index, scene in enumerate(normalized.get("scenes") or [], start=1):
+        raw_duration = float(scene.get("duration") or 4.5)
+        dur_frames = max(scene_fps, int(round(raw_duration * scene_fps)))
+        scene_times.append(
+            {
+                "index": index,
+                "type": str(scene.get("type") or ""),
+                "title": str(scene.get("title") or ""),
+                "start": round(cursor_frames / scene_fps, 3),
+                "end": round((cursor_frames + dur_frames) / scene_fps, 3),
+            }
+        )
+        cursor_frames += dur_frames
+
     try:
         artifact = _save_artifact(
             ctx,
@@ -1293,6 +1315,7 @@ def create_video(
                 "pacing": normalized.get("pacing") or {},
                 "editing": normalized.get("editing") or {},
                 "beat_sync": normalized.get("beat_sync") or {},
+                "scene_times": scene_times,
                 **({"audio": audio_info} if audio_info else {}),
             },
         )
@@ -1339,6 +1362,7 @@ def create_video(
         "fps": result.fps,
         "duration_sec": result.duration_sec,
         "scene_count": len(normalized["scenes"]),
+        "scene_times": scene_times,
         "elapsed_ms": result.elapsed_ms,
         "assets": manifest,
         "director": normalized.get("director") or {},

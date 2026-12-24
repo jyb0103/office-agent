@@ -707,7 +707,12 @@ export function Modal({
     };
   }, []);
 
-  return (
+  // 挂到 body 上（portal）：工作台整页套了一层 transform: scale() 的设计画布，
+  // 弹窗如果还渲染在画布里面，position:fixed 会以画布为参照系再被放大一遍，
+  // 100dvh 又按真实视口算——结果弹窗比窗口还高、标题栏的 × 被顶到屏幕外面点不到
+  // （2026-12-20 用户反馈「预览窗口太大、打开后关不上」）。portal 出去后
+  // inset-0 / dvh / 标题栏留白全都按真实视口生效，工作台里的弹窗、别的页面的弹窗走同一套。
+  return createPortal(
     /* 独立窗口里窗口按钮浮在最上面一条：弹窗容器让出这条高度，
        否则弹窗标题行会压到 — □ ✕ 底下（遮罩不需要让，background 仍铺满整屏） */
     <div
@@ -737,10 +742,10 @@ export function Modal({
             ? 'h-full max-h-none max-w-none rounded-none border-0'
             : `rounded-card border border-line shadow-pop ${
                 size === 'preview'
-                  ? // 预览窗改用大窗（2026-12-18 用户反馈 840px 宽时图片四周留白太多）：
-                    // 宽度最多 1200px（窄屏 94vw），高度吃掉除标题栏外整屏再留 2.5rem 呼吸边。
-                    // 图片 / 视频按比例 contain 铺满窗口内部，文档也能多显示几行。
-                    'h-[calc(100dvh-var(--titlebar-h,0px)-2.5rem)] max-h-none max-w-[min(94vw,1200px)]'
+                  ? // 预览窗是「放大的卡片」，不是第二个全屏：
+                    // 宽度最多 980px（窄屏 92vw），高度封顶 46rem 且上下各留出约 3rem 遮罩，
+                    // 打开后四周看得见背后的页面、点外面就能关；真要铺满看细节点标题栏的「全窗口查看」。
+                    'h-[min(calc(100dvh-var(--titlebar-h,0px)-6rem),46rem)] max-h-none max-w-[min(92vw,980px)]'
                   : `max-h-[calc(100dvh-2rem)] ${
                       /*
                         宽档也给固定像素：文档预览要在弹窗里留出「桌面上一张纸」的关系，
@@ -817,7 +822,8 @@ export function Modal({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

@@ -94,17 +94,45 @@ def compute_fingerprint(kind: str, root: Path | None = None) -> str:
     return digest.hexdigest()[:16]
 
 
-def live_fingerprint(kind: str, root: Path | None = None) -> str:
-    """现读指纹（带几秒缓存）：源码刚被改过时，下一次健康检查就能看出来。"""
-    base = root or PROJECT_ROOT
-    key = f"{kind}:{base}"
+def _live_cached(key: str, compute):
+    """带几秒 TTL 的现读缓存：健康检查会被界面反复拉，没必要每次重算。"""
     now = time.monotonic()
     cached = _live_cache.get(key)
     if cached and now - cached[0] < _CACHE_TTL_SECONDS:
         return cached[1]
-    value = compute_fingerprint(kind, base)
+    value = compute()
     _live_cache[key] = (now, value)
     return value
+
+
+def live_fingerprint(kind: str, root: Path | None = None) -> str:
+    """现读指纹（带几秒缓存）：源码刚被改过时，下一次健康检查就能看出来。"""
+    base = root or PROJECT_ROOT
+    return _live_cached(f"{kind}:{base}", lambda: compute_fingerprint(kind, base))
+
+
+def _newest_frontend_source_mtime(base: Path) -> float:
+    newest = 0.0
+    for rel in _iter_rel_files(base, FRONTEND_DIRS, FRONTEND_FILES):
+        try:
+            newest = max(newest, (base / rel).stat().st_mtime)
+        except OSError:
+            continue
+    return newest
+
+
+def _frontend_freshness(base: Path) -> tuple[float, bool]:
+    """一次遍历同时算出「前端源码最新修改时间」与「dist 是否不比源码旧」。
+
+    健康检查两个字段都要用，原来各自 `_iter_rel_files` 把 frontend/src 走两遍；
+    合并成一次遍历，再套上 live 缓存。
+    """
+    newest = _newest_frontend_source_mtime(base)
+    try:
+        dist_mtime = (base / "frontend" / "dist" / "index.html").stat().st_mtime
+    except OSError:
+        return newest, False
+    return newest, dist_mtime >= newest
 
 
 def dist_newer_than_sources(root: Path | None = None) -> bool:
@@ -115,17 +143,7 @@ def dist_newer_than_sources(root: Path | None = None) -> bool:
     的假黄条。
     """
     base = root or PROJECT_ROOT
-    try:
-        dist_mtime = (base / "frontend" / "dist" / "index.html").stat().st_mtime
-    except OSError:
-        return False
-    newest = 0.0
-    for rel in _iter_rel_files(base, FRONTEND_DIRS, FRONTEND_FILES):
-        try:
-            newest = max(newest, (base / rel).stat().st_mtime)
-        except OSError:
-            continue
-    return dist_mtime >= newest
+    return _frontend_freshness(base)[1]
 
 
 def dist_built_at(root: Path | None = None) -> float | None:
@@ -145,13 +163,19 @@ def dist_built_at(root: Path | None = None) -> float | None:
 def src_last_modified_at(root: Path | None = None) -> float | None:
     """前端源码里最新一个文件的修改时间（epoch 秒）；一个文件都没有时返回 None。"""
     base = root or PROJECT_ROOT
-    newest = 0.0
-    for rel in _iter_rel_files(base, FRONTEND_DIRS, FRONTEND_FILES):
-        try:
-            newest = max(newest, (base / rel).stat().st_mtime)
-        except OSError:
-            continue
-    return newest or None
+    return _newest_frontend_source_mtime(base) or None
+
+
+def live_dist_newer_than_sources(root: Path | None = None) -> bool:
+    """`dist_newer_than_sources` 的现读版（带几秒缓存），给 /health 用。"""
+    base = root or PROJECT_ROOT
+    return _live_cached(f"freshness:{base}", lambda: _frontend_freshness(base))[1]
+
+
+def live_src_last_modified_at(root: Path | None = None) -> float | None:
+    """`src_last_modified_at` 的现读版（带几秒缓存），与上者共用同一次遍历。"""
+    base = root or PROJECT_ROOT
+    return _live_cached(f"freshness:{base}", lambda: _frontend_freshness(base))[0] or None
 
 
 def reset_live_cache() -> None:

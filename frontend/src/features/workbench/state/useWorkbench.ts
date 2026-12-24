@@ -44,7 +44,7 @@ import {
   selectRunBusy,
   workbenchReducer,
 } from './workbench';
-import type { QueuedMessage, UploadItem, WorkbenchAction } from './types';
+import type { QueuedMessage, TimelineItem, UploadItem, WorkbenchAction } from './types';
 import type { ApprovalDecision } from '../../../shared/types/events';
 import type { SseFrame } from '../../runs';
 
@@ -52,6 +52,25 @@ import type { SseFrame } from '../../runs';
 const NOTICE_TTL_MS = 2000;
 /** 批量删除单次请求上限（后端 `thread_ids` 的 max_length=200）。 */
 const BULK_DELETE_CHUNK = 200;
+/**
+ * 点「继续工作」时发给模型的话。
+ *
+ * 不重发用户原来的整段想法：历史里已经有原话和中断前做到一半的上下文，
+ * 再发一遍原文会让模型以为要推倒重来。这句话只负责告诉它「从中断处接着干」。
+ */
+const CONTINUE_MESSAGE = '继续刚才中断的任务，从中断的地方接着往下做，已完成的部分不用重复。';
+
+/** 从时间线里倒着找最后一条用户消息：刷新 / 切会话后内存里的 lastUserMessage 可能已丢。 */
+function lastUserTextFromTimeline(items: TimelineItem[]): string | null {
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index];
+    if (!item || item.kind !== 'message') continue;
+    if (item.message.role === 'user' && item.message.content.trim()) {
+      return item.message.content;
+    }
+  }
+  return null;
+}
 
 export function useWorkbench() {
   const [state, dispatch] = useReducer(workbenchReducer, undefined, createInitialState);
@@ -196,54 +215,6 @@ export function useWorkbench() {
     });
   }, [loadSessions]);
 
-  /**
-   * 回到工作台时恢复上次打开的会话（只跑一次）。
-   * 没有记录 / 记录已失效就保持空状态 —— 是否新建会话完全由用户点「新建会话」决定，
-   * 任何情况下都不在挂载时自动建线程。
-   */
-  const restoredRef = useRef(false);
-  useEffect(() => {
-    if (restoredRef.current) return;
-    restoredRef.current = true;
-    const saved = readLastThreadId();
-    if (!saved) return;
-
-    void (async () => {
-      try {
-        const [detailResult, auditResult] = await Promise.allSettled([
-          sessionsApi.getThread(saved),
-          auditApi.getAudit(saved),
-        ]);
-        if (detailResult.status === 'rejected') {
-          clearLastThreadId(); // 会话已删 / 后端重置：丢掉记录，停在空状态
-          return;
-        }
-        // 请求期间用户已经选了别的会话或新建了会话：以用户操作为准，不覆盖
-        if (threadIdRef.current !== null || restoreCancelledRef.current) return;
-
-        const detail = detailResult.value.data;
-        const assets = toThreadAssets(detail);
-        dispatch({
-          type: 'thread/selected',
-          threadId: saved,
-          title: detail.title ?? '会话',
-          history: toHistoryMessages(detail),
-        thinking: toHistoryThinking(detail),
-        tools: toHistoryTools(detail),
-          ...assets,
-          approvals:
-            auditResult.status === 'fulfilled'
-              ? toApprovalItems(auditResult.value.data.approvals ?? [])
-              : [],
-        });
-        // 恢复会话时，昨天识别完的素材不该再弹一次「识别完成」
-        seedNotifiedMedia(assets.threadUploads);
-      } catch {
-        clearLastThreadId();
-      }
-    })();
-  }, [seedNotifiedMedia]);
-
   // notice 自动消失
   useEffect(() => {
     if (!state.notice) return;
@@ -256,7 +227,9 @@ export function useWorkbench() {
     };
   }, [state.notice]);
 
-  // 卸载（关页面/切到别的 feature）时中断所有流：前台一条 + 后台若干条
+  // 卸载（关页面/切到别的 feature）时中断所有流：前台一条 + 后台若干条。
+  // 这里只断开前端的 SSE 订阅，不取消后端运行：生产者会继续把这一轮跑完并落库，
+  // 用户回到工作台时由 watchRunningRun 续上事件流（真正取消只走 stopRun）。
   useEffect(() => {
     const controllers = streamCtrlsRef.current;
     return () => {
@@ -334,6 +307,149 @@ export function useWorkbench() {
     },
     [],
   );
+
+  /**
+   * 接上会话里仍在后台跑的那一轮运行。
+   *
+   * 切到别的页面（工作台卸载）时前端只会 abort 自己的 SSE 连接，后端生产者继续
+   * 把这一轮跑完并落库（取消只走显式「停止」）。回到工作台 / 切回会话时靠这里
+   * 查一次「这个会话还有没有 running 的 run」，有就用 resume 接口把事件流续上，
+   * 界面才能继续看到进度和最终结果；续流结束时再以服务端会话详情对齐一次，
+   * 把断线期间可能漏掉的最终消息与产物补齐。
+   */
+  const watchRunningRun = useCallback(
+    async (threadId: string) => {
+      if (isMockMode()) return;
+      if (threadIdRef.current !== threadId || activeKeyRef.current) return;
+      const busyBefore = stateRef.current.status;
+      if (busyBefore === 'streaming' || busyBefore === 'waiting_approval') return;
+
+      let runId: string | null = null;
+      try {
+        // 守卫：个别单测的 runs mock 没提供列表接口，不能因此打断会话恢复
+        if (typeof runsApi.listRuns !== 'function') return;
+        const response = await runsApi.listRuns({ threadId, status: 'running', pageSize: 1 });
+        runId = response.data.runs[0]?.run_id ?? null;
+      } catch {
+        return; // 查询失败不影响会话本身的展示
+      }
+      if (!runId) return;
+      if (threadIdRef.current !== threadId || activeKeyRef.current) return;
+      const busyNow = stateRef.current.status;
+      if (busyNow === 'streaming' || busyNow === 'waiting_approval') return;
+
+      const key = `attach_${runId}`;
+      const controller = new AbortController();
+      streamCtrlsRef.current.set(key, controller);
+      activeKeyRef.current = key;
+      abortRef.current = controller;
+
+      const isActive = () => activeKeyRef.current === key;
+      const emit = (action: WorkbenchAction) => {
+        if (isActive()) dispatch(action);
+      };
+      let lastSeq = 0;
+
+      emit({ type: 'run/connection', connection: 'connecting' });
+
+      const applyFrame = (frame: SseFrame): void => {
+        if (frame.id) {
+          const seq = Number(frame.id);
+          if (Number.isFinite(seq)) {
+            if (seq <= lastSeq) return; // 续传去重
+            lastSeq = seq;
+          }
+        }
+        let payload: unknown;
+        try {
+          payload = JSON.parse(frame.data) as unknown;
+        } catch {
+          return;
+        }
+        const parsed = parseRunEvent(frame.event, payload);
+        if (!parsed) return;
+        emit({ type: 'run/event', parsed, frameId: frame.id, at: new Date().toISOString() });
+      };
+
+      try {
+        await resumeRunEvents(
+          { runId, lastEventId: null, signal: controller.signal },
+          {
+            onFrame: applyFrame,
+            onOpen: () => emit({ type: 'run/connection', connection: 'open' }),
+            onFailure: () => undefined,
+            onClose: () => undefined,
+            onAbort: () => undefined,
+          },
+        );
+      } catch {
+        // 续流失败：下面的 finally 会以服务端会话详情为准对齐，不弹错误卡片
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        if (activeKeyRef.current === key) activeKeyRef.current = null;
+        streamCtrlsRef.current.delete(key);
+        // 续流自然结束（运行已落终态 / 被取消）或断线：重新拉一次会话详情，
+        // 用服务端真相覆盖界面状态（流式增量没落库，只有它能补齐最终结果）
+        if (!controller.signal.aborted && threadIdRef.current === threadId) {
+          await reloadThread(threadId);
+          void loadSessions({ silent: true });
+        }
+      }
+    },
+    [loadSessions, reloadThread],
+  );
+
+  /**
+   * 回到工作台时恢复上次打开的会话（只跑一次）。
+   * 没有记录 / 记录已失效就保持空状态 —— 是否新建会话完全由用户点「新建会话」决定，
+   * 任何情况下都不在挂载时自动建线程。
+   */
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = readLastThreadId();
+    if (!saved) return;
+
+    void (async () => {
+      try {
+        const [detailResult, auditResult] = await Promise.allSettled([
+          sessionsApi.getThread(saved),
+          auditApi.getAudit(saved),
+        ]);
+        if (detailResult.status === 'rejected') {
+          clearLastThreadId(); // 会话已删 / 后端重置：丢掉记录，停在空状态
+          return;
+        }
+        // 请求期间用户已经选了别的会话或新建了会话：以用户操作为准，不覆盖
+        if (threadIdRef.current !== null || restoreCancelledRef.current) return;
+
+        const detail = detailResult.value.data;
+        const assets = toThreadAssets(detail);
+        dispatch({
+          type: 'thread/selected',
+          threadId: saved,
+          title: detail.title ?? '会话',
+          history: toHistoryMessages(detail),
+          thinking: toHistoryThinking(detail),
+          tools: toHistoryTools(detail),
+          ...assets,
+          approvals:
+            auditResult.status === 'fulfilled'
+              ? toApprovalItems(auditResult.value.data.approvals ?? [])
+              : [],
+        });
+        // 恢复会话时，昨天识别完的素材不该再弹一次「识别完成」
+        seedNotifiedMedia(assets.threadUploads);
+        // 让紧跟其后的续流判断立刻知道「当前会话就是这个」（ref 的同步 effect 要等下一次渲染）
+        threadIdRef.current = saved;
+        // 离开期间任务还在后台跑：把事件流续上，别让界面停在「空闲」
+        void watchRunningRun(saved);
+      } catch {
+        clearLastThreadId();
+      }
+    })();
+  }, [seedNotifiedMedia, watchRunningRun]);
 
   /**
    * 只补拉产物与素材，不动对话。
@@ -551,8 +667,13 @@ export function useWorkbench() {
       });
       // 老素材的识别结果不再当新闻播报（只报这一轮新传的）
       seedNotifiedMedia(assets.threadUploads);
+      // 同上：先同步 ref，续流判断才不会因为 React 还没重渲染而误判「已经切走」
+      threadIdRef.current = threadId;
+      // 这个会话里还有没跑完的任务（例如用户刚才切去别的页面触发过工作台重载）：
+      // 把事件流接上，用户点回来看得到实时进度
+      void watchRunningRun(threadId);
     },
-    [detachCurrentStream, notify, seedNotifiedMedia, state.sessions],
+    [detachCurrentStream, notify, seedNotifiedMedia, state.sessions, watchRunningRun],
   );
 
   /* ---------------------------------------------------------------- */
@@ -1085,6 +1206,33 @@ export function useWorkbench() {
     [notify, sendMessage, state.lastUserMessage],
   );
 
+  /**
+   * 任务异常中断后「继续工作」：沿用同一会话里已有的上下文从中断处接着做。
+   *
+   * `originalMessage` 通常由中断轮次自带（或者从时间线里取），所以刷新页面、
+   * 切换会话回来照样能点，不要求用户把原来的想法再打一遍。
+   */
+  const continueRun = useCallback(
+    (originalMessage?: string, outputFormat?: string, docStyle?: Record<string, unknown>) => {
+      if (selectRunBusy(stateRef.current)) {
+        notify('info', '当前任务还在运行，等它结束再继续');
+        return;
+      }
+      const task = (
+        originalMessage ??
+        stateRef.current.lastUserMessage ??
+        lastUserTextFromTimeline(stateRef.current.timeline) ??
+        ''
+      ).trim();
+      if (!task) {
+        notify('info', '没有可继续的任务');
+        return;
+      }
+      void sendMessage(CONTINUE_MESSAGE, outputFormat, undefined, undefined, docStyle);
+    },
+    [notify, sendMessage],
+  );
+
   /* ---------------------------------------------------------------- */
   /* 审批                                                              */
   /* ---------------------------------------------------------------- */
@@ -1295,6 +1443,7 @@ export function useWorkbench() {
     stopRun,
     stopBackgroundTask,
     retryRun,
+    continueRun,
     submitApproval,
     uploadFile,
     uploadFiles,

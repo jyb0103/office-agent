@@ -57,6 +57,8 @@ REQUIRED_MODULES = (
     "httpx",
     "yaml",
     "multipart",
+    # 在线神经音色旁白（media.synthesize_voice）；缺了会退回本机机械音
+    "edge_tts",
 )
 
 PYPI_MIRROR = "https://mirrors.aliyun.com/pypi/simple"

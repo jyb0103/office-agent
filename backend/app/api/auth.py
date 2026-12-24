@@ -28,10 +28,18 @@ from .transport_security import is_public_auth_path
 
 TOKEN_HEADER = "X-API-Token"  # noqa: S105 - 这是请求头名，不是密钥
 
-# 免鉴权路径：健康检查、根路由探活，以及登录/初始化/重置/退出/桌面下载/更新检查
-# 这些在会话建立之前就必须可达的入口（复用会话中间件同一份公开路径清单）。
+# 免鉴权路径：容器 healthcheck 与根路由探活需要无凭据访问；
+# 展示页「录音转文字」在线试用也要在登录前可用（端点不落盘、不碰用户数据，另有入口限流）；
+# 登录/初始化/重置/退出/桌面下载/更新检查在会话建立前就必须可达（复用会话中间件公开路径清单）。
 PUBLIC_PATHS: frozenset[str] = frozenset(
-    {"/", "/api/v1/health", "/api/health", "/api/v1/auth/login", "/api/v1/auth/setup"}
+    {
+        "/",
+        "/api/v1/health",
+        "/api/health",
+        "/api/v1/dictation",
+        "/api/v1/auth/login",
+        "/api/v1/auth/setup",
+    }
 )
 
 

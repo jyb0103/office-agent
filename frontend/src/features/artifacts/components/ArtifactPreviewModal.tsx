@@ -1249,7 +1249,7 @@ export function ArtifactPreviewModal({
   onClose: () => void;
 }) {
   const preview = useArtifactPreview(artifact);
-  const { kind, typeLabel, style, TypeIcon, notice, opening, download, openWithApp } = preview;
+  const { typeLabel, style, TypeIcon, notice, opening, download, openWithApp } = preview;
   /** 全窗口阅读：默认半窗口（一张纸摆在桌面上），要细看时再铺满整个窗口 */
   const [full, setFull] = useState(false);
 
@@ -1289,16 +1289,11 @@ export function ArtifactPreviewModal({
         </span>
       }
       onClose={onClose}
-      // Esc 在这两类的含义不同：
-      // - 视频：它是「全窗口 ↔ 半窗口」的来回键（用户点名要拿它当缩放键），
-      //   所以不关弹窗，关窗走右上角的 × 或底部按钮。
-      // - 其余（文档、PDF、表格）：全窗口时先退回半窗口（像看全屏 PDF 那样），
-      //   再按一次才关；直接关掉会让人「一按 Esc 预览就没了」，还得重新点开。
       onEscape={() => {
-        if (kind === 'video') {
-          setFull((value) => !value);
-          return;
-        }
+        // 统一规则：全窗口时 Esc 先退回普通预览窗（像看全屏 PDF 那样），
+        // 再按一次就关掉；普通预览窗里 Esc 直接关。
+        // 以前视频类被特判成「Esc 永远只切全窗口/半窗口」，在视频预览里按 Esc 老是关不掉，
+        // 和别的类型、和用户对 Esc 的直觉都对不上。
         if (full) {
           setFull(false);
           return;
