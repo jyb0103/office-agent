@@ -2350,7 +2350,11 @@ function SceneSlot({
   const sceneType = String(scene.type);
   const isMedia = ["cover", "image", "video", "stat", "chart", "quote", "outro", "montage", "split"].includes(sceneType);
   const showChrome = !isMedia || sceneType === "cover";
-  const localActive = Math.max(0, Math.min(dur, frame - leadBefore));
+  // 场景从名义起点（active）开始，不再把转场提前到 active - leadBefore：
+  // 否则画面和场内动画会比分镜起点早 0.23–0.30 秒，配音按分镜起点 at 混入时
+  // 听起来就是“音画稍微不同步”。转场改成在当前场景尾部向外延伸 leadAfter，
+  // 与下一镜的前 leadBefore 重叠，总时长仍是各镜 duration 之和。
+  const localActive = Math.max(0, Math.min(dur, frame));
   const progress = Math.max(0, Math.min(1, (activeStart + localActive) / Math.max(1, totalFrames)));
   const camProgress = Math.max(0, Math.min(1, localActive / Math.max(1, dur)));
   const rawCamera = String(scene.camera || "").toLowerCase();
@@ -2414,10 +2418,10 @@ function frameList() {
     const dur = Math.max(FPS, Math.round((scene.duration || SCENE_SECONDS[scene.type] || 4.5) * FPS));
     const leadBefore = leads[i];
     const leadAfter = i < scenes.length - 1 ? leads[i + 1] : 0;
-    const from = Math.max(0, active - leadBefore);
-    // 下一镜会在 active - leadBefore 处提前进场做转场，本镜只需要覆盖到 active 结束；
-    // leadAfter 只用于 fade 退场的关键帧，不能再额外拉长画面，否则两镜会重叠 2×lead 秒。
-    const frames = Math.max(1, dur + leadBefore);
+    const from = active;
+    // 名义起点就是真实出现时间：声音按分镜起点落入时画面也开始进场。
+    // 本镜在 active + dur 之后继续多留 leadAfter 帧做退场/被推走，与下一镜进场重叠。
+    const frames = Math.max(1, dur + leadAfter);
     const item = { scene, from, frames, dur, activeStart: active, leadBefore, leadAfter, kind: kinds[i], nextKind: kinds[i + 1] || "" };
     active += dur;
     return item;

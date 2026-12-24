@@ -871,13 +871,9 @@ class MediaRecognizer:
                     break
 
         lines, dropped, scores = _collect_ocr_lines(blocks, min_score=min_score)
-        if not lines:
-            if dropped:
-                raise MediaError("图里有文字但太模糊／太小，认不出来；把截图放大一点再试")
-            raise MediaError("这张图里没有识别到文字（可能是纯照片或分辨率过低）")
         text = "\n".join(lines)
         frames = int(prepared_meta.get("frames") or 1)
-        if frames > 1:
+        if text and frames > 1:
             # 多页 TIFF 只认第一页：不说清楚，用户会以为后面几页没内容
             text += f"\n\n（这是 {frames} 页 TIFF 的第 1 页，只识别了这一页）"
         meta: dict[str, Any] = {
@@ -888,7 +884,21 @@ class MediaRecognizer:
             "scaled": prepared_meta["scaled"],
             "elapsed": round(time.monotonic() - started, 1),
         }
-        if lines and lines[0].startswith("（以下是表格"):
+        if not lines:
+            # 没有文字（纯照片、风景照、无字截图）或字太糊认不出，都不是上传失败：
+            # 图片本体已经收下，后续多模态链路会把原图直接交给模型看画面。
+            # 这里返回空文本 + 标记，让上层按「仅画面」素材继续，而不是把卡片标红。
+            meta["visual_only"] = True
+            if dropped:
+                meta["dropped"] = dropped
+            if prepared_meta.get("enhanced"):
+                meta["enhanced"] = True
+            if rotated:
+                meta["rotated"] = rotated
+            if frames > 1:
+                meta["frames"] = frames
+            return RecognitionResult(text="", meta=meta)
+        if lines[0].startswith("（以下是表格"):
             # 记一笔「按表格读的」。识别结果不对时第一件事就是看它当时认成了什么
             # 结构——是格子还原错了，还是压根没认成表格，两种情况改法完全不同。
             meta["shape"] = "table"

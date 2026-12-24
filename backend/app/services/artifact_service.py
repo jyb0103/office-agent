@@ -446,11 +446,17 @@ class ArtifactService:
             # 图片没有字、视频没有音轨，都不等于「识别失败」：视觉链路已经能看画面。
             # 只有文档类才把「没识别到文字」当成失败。
             if kind in (KIND_IMAGE, KIND_VIDEO):
+                result_meta = result.meta or {}
+                note = (
+                    "图里的文字太模糊没认出来，已按画面素材收下，可直接看图理解"
+                    if result_meta.get("dropped")
+                    else "没有文字，已按画面素材收下，可直接看图理解"
+                )
                 self._mark_media(
                     artifact_id,
                     status="ready",
                     text="",
-                    meta={**(result.meta or {}), "visual_only": True, "note": "没有文字，画面可直接看"},
+                    meta={**result_meta, "visual_only": True, "note": note},
                 )
                 return
             self._mark_media(artifact_id, status="failed", error="没有识别到文字")

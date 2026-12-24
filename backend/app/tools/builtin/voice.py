@@ -538,9 +538,10 @@ def _wav_seconds(path: Path) -> float:
     "混音会自动做柔和的人声处理（响度 -16 LUFS、轻压缩、去低频浑浊、收齿音、补清晰度），"
     "并默认垫一层按文案情绪即时合成的极轻原创氛围配乐；配乐比人声低约 14 LU，不会抢字。"
     "clips 传 [{file, at}]，file 是 media.synthesize_voice 返回的 file，at 是这句从第几秒开始"
-    "（用 Remotion 分镜里对应镜头的起始帧换算成秒，旁白开口会精确落在 at 上）；"
+    "（模板成片直接用 create_video 返回的 scene_times 里对应镜头的 start；画面/转场从镜头名义起点开始，"
+    "不要再手动加减转场时长。旁白开口会精确落在 at 上）；"
     "music 可写情绪提示（如「极简 舒缓 科技」「温暖 钢琴」），传 \"none\" 则输出纯旁白不垫配乐；"
-    "混完要更完整的配乐时再调 media.add_bgm 按内容铺一条 BGM（会自动避让人声）。"
+    "混完要更完整的配乐时再调 media.add_bgm 按内容铺一条 BGM（mood 默认传 auto，只有用户明确要求某种配乐风格时才指定；会自动避让人声）。"
     "video 传文件名或 artifact_id，不传则取本会话最近一个视频。",
     risk="low",
 )

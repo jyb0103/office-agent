@@ -102,6 +102,10 @@ function UploadChip({
   const recognizing = upload.media_status === 'processing';
   const mediaFailed = upload.media_status === 'failed';
   const mediaLabel = upload.media_kind ? MEDIA_KIND_LABELS[upload.media_kind] : '';
+  /** 图片里没有文字（纯照片 / 无字截图）：已按画面素材收下，模型能直接看图 */
+  const visualOnly = upload.media_status === 'ready' && Boolean(upload.media_meta?.visual_only);
+  const visualNote =
+    visualOnly && typeof upload.media_meta?.note === 'string' ? upload.media_meta.note : null;
 
   const chip = (
     <div
@@ -154,9 +158,11 @@ function UploadChip({
                   ? '识别失败'
                   : upload.note
                     ? '读不出文字'
-                    : upload.chars != null
-                      ? `${upload.chars} 字`
-                      : formatBytes(upload.size)}
+                    : visualOnly && !upload.chars
+                      ? '可看图'
+                      : upload.chars != null
+                        ? `${upload.chars} 字`
+                        : formatBytes(upload.size)}
       </span>
       {isUploading ? (
         <span className="h-1 w-10 shrink-0 overflow-hidden rounded-full bg-surface-hover">
@@ -189,7 +195,7 @@ function UploadChip({
 
   // 文件名本身就在卡上，再挂一个跟着鼠标的提示纯属噪音；失败原因与
   // 「读不出文字」的说明值得用提示补充（后者要告诉用户换成什么格式）
-  const failure = upload.error ?? upload.media_error ?? upload.note;
+  const failure = upload.error ?? upload.media_error ?? upload.note ?? visualNote;
   return failure ? (
     <Tooltip label={failure} side="top">
       {chip}

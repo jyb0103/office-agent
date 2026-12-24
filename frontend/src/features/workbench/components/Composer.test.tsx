@@ -874,6 +874,26 @@ describe('Composer 添加媒体素材', () => {
     fireEvent.click(screen.getByRole('button', { name: /发送/ }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
+
+  it('纯照片没有文字也视为识别完成：显示「可看图」而不是「0 字」，且能正常发送', () => {
+    const { onSubmit } = renderComposer({
+      value: '描述一下这张照片',
+      uploads: [
+        upload({
+          filename: '风景照.jpg',
+          ext: '.jpg',
+          media_kind: 'image',
+          media_status: 'ready',
+          chars: 0,
+          media_meta: { visual_only: true, note: '没有文字，已按画面素材收下，可直接看图理解' },
+        }),
+      ],
+    });
+    expect(screen.getByText('可看图')).toBeInTheDocument();
+    expect(screen.queryByText('0 字')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Composer 语音输入状态', () => {

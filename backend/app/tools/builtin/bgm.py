@@ -66,7 +66,8 @@ BGM_STYLES: dict[str, dict[str, Any]] = {
             "国风", "古风", "中国风", "传统", "历史", "文化", "非遗", "文物", "古迹", "古城",
             "古镇", "古都", "洛阳", "长安", "西安", "开封", "敦煌", "江南", "茶", "瓷", "书画",
             "诗词", "汉服", "中医", "节气", "山水", "古典", "古韵", "东方", "古筝", "竹笛",
-            "朝代", "博物馆", "文旅", "名胜", "古建", "民俗", "chinese", "heritage", "tradition",
+            "朝代", "博物馆", "文旅", "名胜", "古建", "民俗", "丝绸之路", "黄河", "运河",
+            "非物质文化遗产", "传统文化", "chinese", "heritage", "tradition",
         ],
     },
     "light": {
@@ -75,11 +76,12 @@ BGM_STYLES: dict[str, dict[str, Any]] = {
         "file": "light.m4a",
         "desc": "清新、轻快、不打扰；适合美食、校园、亲子、萌宠、日常 vlog、教程、科普口播",
         "keywords": [
-            "美食", "探店", "校园", "学生", "亲子", "儿童", "孩子", "宠物", "萌宠", "vlog",
-            "日常", "好物", "开箱", "种草", "穿搭", "教程", "教学", "科普", "知识", "课程",
-            "培训", "演示", "讲解", "口播", "轻快", "清新", "活泼", "明亮", "露营", "周末",
-            "旅行攻略", "手账", "小技巧", "英语", "学习", "干货", "food", "cooking", "campus",
-            "kids", "tutorial", "study", "sharing",
+            "美食", "探店", "亲子", "儿童", "孩子", "宠物", "萌宠", "vlog",
+            "日常", "好物", "开箱", "种草", "穿搭", "教程", "教学", "讲解", "口播", "轻快",
+            "清新", "活泼", "明亮", "露营", "周末", "旅行攻略", "手账", "小技巧", "干货",
+            "科普", "知识", "原理", "冷知识", "动物", "自然科普", "英语", "口语", "学习",
+            "课程", "培训", "演示", "入门", "读书", "背单词", "语法", "发音", "听写",
+            "food", "cooking", "campus", "kids", "tutorial", "study", "sharing",
         ],
     },
     "upbeat": {
@@ -91,7 +93,9 @@ BGM_STYLES: dict[str, dict[str, Any]] = {
             "运动", "健身", "跑步", "篮球", "足球", "比赛", "赛事", "青春", "活力", "动感",
             "节奏", "卡点", "快剪", "活动", "招募", "招新", "音乐节", "街舞", "潮流", "时尚",
             "促销", "大促", "挑战", "极限", "冒险", "游戏", "电竞", "能量", "冲刺", "加油",
-            "热血", "团建", "party", "sport", "fitness", "energetic", "sale", "promo",
+            "热血", "团建", "招生", "迎新", "校庆", "开学", "校园", "高校", "大学", "学院",
+            "高考", "考生", "报考", "志愿", "新生", "社团", "运动会", "体育", "basketball",
+            "nba", "party", "sport", "fitness", "energetic", "sale", "promo",
         ],
     },
     "cinematic": {
@@ -100,10 +104,11 @@ BGM_STYLES: dict[str, dict[str, Any]] = {
         "file": "cinematic.m4a",
         "desc": "大气、开阔、有纵深；适合纪录片、城市形象片、航拍风光、人文专题、致敬与回顾",
         "keywords": [
-            "纪录片", "纪实", "航拍", "风光", "自然", "山河", "城市", "城市形象", "宣传片",
-            "大气", "史诗", "宏阔", "开阔", "人文", "专题", "致敬", "成就", "建设", "发展",
-            "历程", "纪念", "战争", "时代", "震撼", "壮丽", "辽远", "星空", "海洋", "山脉",
-            "国家", "家国", "厚重", "年份", "近代", "历史进程", "时代变迁",
+            "纪录片", "纪实", "航拍", "风光", "山河", "城市形象", "城市宣传片", "国家形象",
+            "自然纪录", "自然风光", "野生动物", "生态纪录", "大气", "史诗", "宏阔", "开阔",
+            "人文", "专题", "致敬", "成就", "建设", "发展", "历程", "纪念", "战争", "时代",
+            "震撼", "壮丽", "辽远", "星空", "海洋", "山脉", "国家", "家国", "厚重", "年份",
+            "近代", "历史进程", "时代变迁",
             "documentary", "epic", "cinematic", "aerial", "landscape", "trailer",
         ],
     },
@@ -161,6 +166,45 @@ def _scores(text: str) -> dict[str, int]:
     return scores
 
 
+def _explicit_style_id(mood: str) -> str:
+    """把显式风格说法（键、别名或夹着别名的一句话）映射到曲库键，认不出返回空串。"""
+    requested = str(mood or "").strip()
+    if not requested:
+        return ""
+    lowered = requested.lower()
+    if lowered in BGM_STYLES:
+        return lowered
+    if lowered in _STYLE_ALIASES:
+        return _STYLE_ALIASES[lowered]
+    if requested in _STYLE_ALIASES:
+        return _STYLE_ALIASES[requested]
+    for alias in sorted(_STYLE_ALIASES, key=len, reverse=True):
+        if alias and (alias in lowered or alias in requested):
+            return _STYLE_ALIASES[alias]
+    return ""
+
+
+def _style_mentioned(style_id: str, text: str) -> bool:
+    """用户原话里是否明确点名了某个配乐风格（避免把「科技视频」误当「要科技风配乐」）。"""
+    raw = str(text or "").strip()
+    if not raw:
+        return False
+    lowered = raw.lower()
+    candidates = [style_id, str((BGM_STYLES.get(style_id) or {}).get("name") or "")]
+    candidates.extend(alias for alias, mapped in _STYLE_ALIASES.items() if mapped == style_id)
+    for token in candidates:
+        token = str(token or "").strip()
+        if not token:
+            continue
+        low = token.lower()
+        if re.fullmatch(r"[a-z0-9 ]+", low):
+            if re.search(rf"(?<![a-z0-9]){re.escape(low)}(?![a-z0-9])", lowered):
+                return True
+        elif token in raw or low in lowered:
+            return True
+    return False
+
+
 def select_bgm(mood: str = "auto", context: str = "") -> tuple[str, str]:
     """按 `mood` 与内容文本选一条 BGM，返回 `(风格键, 选择理由)`。
 
@@ -170,31 +214,39 @@ def select_bgm(mood: str = "auto", context: str = "") -> tuple[str, str]:
     requested = str(mood or "").strip()
     lowered = requested.lower()
     if lowered and lowered not in _AUTO_TOKENS:
-        # 1) 完全相同的键或别名
-        if lowered in BGM_STYLES:
-            style = lowered
-        elif lowered in _STYLE_ALIASES:
-            style = _STYLE_ALIASES[lowered]
-        elif requested in _STYLE_ALIASES:
-            style = _STYLE_ALIASES[requested]
-        else:
-            # 2) 一句描述里夹着风格词，例如「温暖一点的钢琴」/「欢快的科技感」
-            style = ""
-            for alias in sorted(_STYLE_ALIASES, key=len, reverse=True):
-                if alias and (alias in lowered or alias in requested):
-                    style = _STYLE_ALIASES[alias]
-                    break
-            if not style:
-                # 3) 识别不出来时就把它当作内容描述，跟 context 一起参与推断
-                inferred, reason = _infer_style(f"{requested} {context}")
-                if inferred != _FALLBACK_STYLE:
-                    return inferred, reason
-                return inferred, f"未识别出明确风格，选用百搭的「{BGM_STYLES[inferred]['name']}」"
+        # 1) 完全相同的键或别名，或一句话里夹着风格词（例如「温暖一点的钢琴」）
+        style = _explicit_style_id(requested)
+        if not style:
+            # 2) 识别不出来时就把它当作内容描述，跟 context 一起参与推断
+            inferred, reason = _infer_style(f"{requested} {context}")
+            if inferred != _FALLBACK_STYLE:
+                return inferred, reason
+            return inferred, f"未识别出明确风格，选用百搭的「{BGM_STYLES[inferred]['name']}」"
         info = BGM_STYLES[style]
         return style, f"按指定风格「{info['name']}」选用（{info['instruments']}）"
 
     inferred, reason = _infer_style(context)
     return inferred, reason
+
+
+def choose_bgm(
+    mood: str = "auto", context: str = "", user_message: str = ""
+) -> tuple[str, str]:
+    """面向工具调用的最终选曲入口。
+
+    模型经常「好心」替用户把 mood 猜成 cinematic / tech，结果所有视频都铺同一条。
+    这里加一道闸：**只有用户原话确实点名了某种风格，才采纳具体 mood**；否则一律
+    按 context（视频主题/文案/镜头概要）+ 片名 + 用户原话重新做内容匹配。
+    """
+    requested = str(mood or "").strip()
+    user_text = str(user_message or "").strip()
+    if requested and requested.lower() not in _AUTO_TOKENS:
+        explicit = _explicit_style_id(requested)
+        if explicit and (not user_text or _style_mentioned(explicit, user_message)):
+            return select_bgm(requested, context)
+        # 模型自行指定的风格不作数：合并原话一起按内容重选，避免全站都是同一条 BGM。
+    merged = " ".join(part for part in (context, user_text) if part).strip()
+    return select_bgm("auto", merged)
 
 
 def _infer_style(context: str) -> tuple[str, str]:
@@ -345,11 +397,13 @@ def mix_bgm(
     "根据视频内容铺一条合适的背景音乐（BGM）并自动混音。"
     "**做视频时用户没有明确说「不要配乐 / 保持静音」时，成片后默认用本工具按内容配一条**，"
     "不用等用户开口；用户明确说不要配乐、只要现场声时才跳过。"
-    "mood 传 auto 时按 context（视频主题/文案/镜头概要）+ 片名 + 本轮用户原话自动挑选风格；"
-    "也可显式指定：warm 温暖治愈 / tech 科技商务 / guofeng 国风雅韵 / light 轻松明亮 / "
+    "**mood 默认传 auto，不要自己替用户判断成 cinematic/tech 等具体风格；**"
+    "只有用户原话明确说了配乐风格（如「国风配乐」「科技感」「轻快一点」「动感」「治愈」「大片感」）时才传对应 mood。"
+    "后端会按 context（视频主题/文案/镜头概要）+ 片名 + 用户原话自动挑选风格；"
+    "可选值：warm 温暖治愈 / tech 科技商务 / guofeng 国风雅韵 / light 轻松明亮 / "
     "upbeat 活力动感 / cinematic 纪录大片。"
-    "context 写清这条片子在讲什么（如「洛阳历史文化与城市文旅宣传片」）；"
-    "不写时只按片名猜，容易选偏。"
+    "context 写清这条片子在讲什么、什么气质（如「老虎习性科普短片，轻松讲解动物知识」）；"
+    "不要只写「宣传片」「视频」这类空词，否则容易选偏。"
     "已有旁白时会自动压低 BGM 并在说话时侧链闪避（ducking），不会盖住人声；"
     "无声视频则直接铺到合适响度。BGM 自动循环补足时长、首尾淡入淡出；画面原样保留，"
     "产物是新的 mp4，原片不动。video 传文件名或 artifact_id，不传取本会话最近一个视频。"
@@ -379,10 +433,9 @@ def add_bgm(
         return {"ok": False, "error": f"读不到视频 {source.name} 的时长。", "_summary": "视频时长未知"}
 
     # 自动挑风格时把能拿到内容线索都算上：显式 context 为主，片名和用户原话兜底
-    context_text = " ".join(
-        part for part in (context, source.stem, getattr(ctx, "message", "") or "") if part
-    ).strip()
-    style_id, reason = select_bgm(mood, context_text)
+    context_text = " ".join(part for part in (context, source.stem) if part).strip()
+    user_message = str(getattr(ctx, "message", "") or "")
+    style_id, reason = choose_bgm(mood, context_text, user_message)
     info = BGM_STYLES[style_id]
 
     stem = source.stem

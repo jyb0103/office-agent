@@ -191,8 +191,11 @@ def test_director_summary_and_tsx_defaults_are_restrained() -> None:
     assert '["whip-left", "zoom-blur", "slide-up", "flash", "glitch", "zoom"]' not in tsx
     assert '["zoom-blur", "slide-left", "flash", "glitch", "diagonal", "whip-left"]' not in tsx
     assert "defaultClipPool" in tsx and "TEXT_HEAVY_TYPES" in tsx
-    # 转场重叠只保留 leadBefore 一份，不再叠加 leadAfter 造成双镜重影；双屏面板快速进场
-    assert "const frames = Math.max(1, dur + leadBefore);" in tsx
+    # 转场以分镜名义起点为基准：场景不再提前 leadBefore 进场（否则配音按 at 混入会慢半拍），
+    # 改为当前场景尾部延长 leadAfter 与下一镜进场重叠，重叠量仍只有一份。
+    assert "const from = active;" in tsx
+    assert "const frames = Math.max(1, dur + leadAfter);" in tsx
+    assert "const from = Math.max(0, active - leadBefore);" not in tsx
     assert "fast?: boolean;" in tsx
 
 
