@@ -38,11 +38,11 @@ import {
 import {
   IconBook,
   IconCheck,
+  IconChevronRight,
   IconFolder,
   IconInfo,
   IconMoon,
   IconRefresh,
-  IconShield,
   IconSparkle,
   IconSun,
 } from '../../shared/ui/Icons';
@@ -74,7 +74,7 @@ import type { ModelOut, SettingsOut, StorageKind, StoragePathsOut } from './api'
 import type { FormState } from './form';
 import type { HealthOut, SettingsUpdateIn } from '../../shared/api/types';
 
-type SectionKey = 'model' | 'approval' | 'appearance' | 'data' | 'knowledge' | 'about';
+type SectionKey = 'model' | 'appearance' | 'data' | 'knowledge' | 'about';
 
 const SECTIONS: {
   group: string;
@@ -82,10 +82,7 @@ const SECTIONS: {
 }[] = [
   {
     group: '功能',
-    items: [
-      { key: 'model', label: '模型与运行', icon: IconSparkle },
-      { key: 'approval', label: '审批与授权', icon: IconShield },
-    ],
+    items: [{ key: 'model', label: '模型与运行', icon: IconSparkle }],
   },
   {
     group: '偏好',
@@ -492,8 +489,6 @@ export function SettingsPage() {
         const name = form?.modelName ?? '';
         return name.includes('-') ? name.split('-').slice(1).join('-') : name;
       }
-      case 'approval':
-        return settings ? `${Math.round(settings.approval_timeout_seconds / 60)} 分钟` : '';
       case 'appearance':
         return theme === 'dark' ? '深色' : '浅色';
       case 'data': {
@@ -520,25 +515,28 @@ export function SettingsPage() {
     0,
   );
 
+  const noticeClass =
+    'inline-flex w-fit max-w-full items-start gap-1.5 rounded-chip border px-2.5 py-1 text-caption leading-snug';
   const statusBanner = (() => {
     if (saveError) {
       return (
-        <div className="rounded-control border border-danger-line bg-danger-soft px-3 py-2 text-caption text-danger">
+        <div role="alert" className={`${noticeClass} border-danger-line bg-danger-soft text-danger`}>
           {saveError}
         </div>
       );
     }
     if (savedAt) {
       return (
-        <div className="rounded-control border border-ok-line bg-ok-soft px-3 py-2 text-caption text-ok">
-          设置已保存并生效（{savedAt}）。新运行将使用最新配置。
+        <div role="status" className={`${noticeClass} border-ok-line bg-ok-soft text-ok`}>
+          <IconCheck size={12} className="mt-[2px] shrink-0" />
+          <span>设置已保存并生效（{savedAt}）</span>
         </div>
       );
     }
     if (dirty) {
       return (
-        <div className="rounded-control border border-brand-line bg-brand-soft px-3 py-2 text-caption text-brand-strong">
-          有未保存的修改：点右上角「保存设置」后生效。
+        <div className={`${noticeClass} border-brand-line bg-brand-soft text-brand-strong`}>
+          有未保存的修改：点右上角「保存设置」后生效
         </div>
       );
     }
@@ -587,20 +585,25 @@ export function SettingsPage() {
           <Button
             variant="secondary"
             size="sm"
+            aria-label="刷新"
+            title="刷新"
             onClick={() => void load()}
             leading={<IconRefresh size={13} />}
           >
-            刷新
+            {/* R132：<640 顶栏动作只留图标，375 下不再撑出横向滚动 */}
+            <span className="max-sm:hidden">刷新</span>
           </Button>
           <Button
             variant="primary"
             size="sm"
+            aria-label="保存设置"
+            title="保存设置"
             onClick={() => void save()}
             disabled={!form || saving}
             loading={saving}
             leading={!saving ? <IconCheck size={13} /> : undefined}
           >
-            保存设置
+            <span className="max-sm:hidden">保存设置</span>
           </Button>
         </>
       }
@@ -614,11 +617,11 @@ export function SettingsPage() {
           <CardError message={loadError} onRetry={() => void load()} />
         </Card>
       ) : !form ? null : (
-        <div className="grid gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)]">
+        <div className="grid gap-4 lg:grid-cols-[11.5rem_minmax(0,1fr)]">
           {/* 左侧分区导航（桌面）；窄屏退化为一行可横滑的 pill */}
           <nav
             aria-label="设置分区"
-            className="flex snap-x gap-1 overflow-x-auto pb-1 lg:sticky lg:top-0 lg:block lg:h-fit lg:space-y-4 lg:overflow-visible lg:pb-0"
+            className="flex snap-x gap-1 overflow-x-auto pb-1 lg:sticky lg:top-0 lg:block lg:h-fit lg:space-y-3 lg:overflow-visible lg:pb-0"
           >
             {SECTIONS.map((group) => (
               <div key={group.group} className="contents lg:block lg:space-y-0.5">
@@ -657,9 +660,50 @@ export function SettingsPage() {
                 })}
               </div>
             ))}
+            {/* 桌面端左栏底部的小状态卡：删掉「审批与授权」后补一块轻量概览，
+                不点进各分区也能看到当前引擎 / 模型与审计入口。 */}
+            <div className="hidden rounded-panel border border-line/70 bg-surface-soft p-3 lg:block">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-caption font-semibold text-ink-soft">运行状态</span>
+                <span
+                  className={`inline-flex items-center gap-1 text-caption ${
+                    form.mockMode ? 'text-warn' : 'text-ok'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      form.mockMode ? 'bg-warn' : 'bg-ok'
+                    }`}
+                  />
+                  {form.mockMode ? '演示模式' : '真实模型'}
+                </span>
+              </div>
+              <div className="mt-2 space-y-1 text-caption">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-faint">引擎</span>
+                  <span className="truncate font-mono text-ink-soft">
+                    {health?.engine_effective ?? '—'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-faint">模型</span>
+                  <span className="max-w-[7.5rem] truncate font-mono text-ink-soft" title={form.modelName}>
+                    {form.modelName || '—'}
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/audit')}
+                className="mt-2 inline-flex items-center gap-1 text-caption text-brand transition-colors hover:text-brand-strong"
+              >
+                查看审计用量
+                <IconChevronRight size={11} />
+              </button>
+            </div>
           </nav>
 
-          <div className="min-w-0 space-y-4">
+          <div className="min-w-0 space-y-3">
             {statusBanner}
 
             {section === 'model' ? (
@@ -676,7 +720,7 @@ export function SettingsPage() {
                 >
                   <SettingRow
                     title="执行引擎"
-                    description="「真实」用你配置的模型；「演示」不联网，用预置数据跑一遍流程"
+                    description="真实：调用已配置模型；演示：本地预置流程"
                     error={fieldErrors.engine}
                   >
                     <div className="w-full">
@@ -702,7 +746,7 @@ export function SettingsPage() {
 
                   <SettingRow
                     title="模型供应商"
-                    description="列出自带与已登记的供应商，未配置 Key 的会标出来"
+                    description="自带与已登记供应商，未配置 Key 会标出"
                     error={fieldErrors.provider}
                   >
                     <Select
@@ -776,7 +820,7 @@ export function SettingsPage() {
 
                   <SettingRow
                     title="演示模式"
-                    description="不调用真实模型，全程本地演示，不会产生任何费用"
+                    description="本地演示，不调用真实模型、不产生费用"
                   >
                     <Toggle
                       checked={form.mockMode}
@@ -804,73 +848,22 @@ export function SettingsPage() {
                 />
 
                 <SettingSection flush title="安全提示">
-                  <ul className="space-y-1.5 px-5 py-3.5 text-caption leading-relaxed text-muted">
-                    <li>· 页面不会显示完整的 API Key，只告诉你「已配置 / 未配置」。</li>
-                    <li>
-                      · Key
-                      只保存在这台电脑的服务配置里；测试连通性时不经过浏览器，页面也读不到密钥。
-                    </li>
-                    <li>· 保存后立即作用于下一次运行。</li>
-                  </ul>
+                  <p className="px-5 py-2.5 text-caption leading-relaxed text-muted">
+                    完整 API Key 不显示、不经过浏览器；仅存本机，保存后立即生效。
+                  </p>
                 </SettingSection>
               </div>
-            ) : null}
-
-            {section === 'approval' ? (
-              <SettingSection
-                title="审批与授权"
-                description="高风险工具真正执行前会先停下来等你确认。这一页目前是只读视图，还不支持在界面里改。"
-                action={<Badge tone="neutral">只读</Badge>}
-              >
-                <SettingRow
-                  title="审批超时"
-                  description="超过这个时间没有确认，这次调用自动作废，不会一直挂着"
-                >
-                  <span className="tabular-nums text-caption text-ink-soft">
-                    {settings
-                      ? `${settings.approval_timeout_seconds} 秒 · ${Math.round(
-                          settings.approval_timeout_seconds / 60,
-                        )} 分钟`
-                      : '—'}
-                  </span>
-                </SettingRow>
-                <SettingRow
-                  title="需要审批的工具"
-                  description="带改动或对外动作的工具，执行前必须先问你一句"
-                  stacked
-                >
-                  <div className="flex flex-wrap gap-1.5">
-                    {(settings?.approval_rules ?? []).length ? (
-                      settings?.approval_rules.map((rule) => (
-                        <span
-                          key={rule}
-                          className="rounded-chip border border-line/60 bg-surface-soft px-2 py-[3px] font-mono text-caption text-ink-soft"
-                        >
-                          {rule}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-caption text-faint">当前没有需要审批的工具</span>
-                    )}
-                  </div>
-                </SettingRow>
-                <SettingRow title="审批记录" description="每次确认、拒绝都会写进审计，事后可查">
-                  <Button variant="ghost" size="sm" onClick={() => navigate('/audit')}>
-                    去审计页看
-                  </Button>
-                </SettingRow>
-              </SettingSection>
             ) : null}
 
             {section === 'knowledge' ? (
               <SettingSection
                 title="知识库来源"
-                description="知识包与来源随版本内置，页面里改不了；这里把当前规模和收录规则摊开给你看。"
+                description="随版本内置，只读。"
                 action={<Badge tone="neutral">只读</Badge>}
               >
                 <SettingRow
                   title="知识包"
-                  description="按领域分好的办公知识单元，每个都带可下载资料与参考来源"
+                  description="按领域整理的办公知识单元，附可下载资料与来源"
                 >
                   <span className="tabular-nums text-caption text-ink-soft">
                     {KNOWLEDGE_TOTAL_PACKS} 个包 · {KNOWLEDGE_TOTAL_RESOURCES} 份资料
@@ -878,7 +871,7 @@ export function SettingsPage() {
                 </SettingRow>
                 <SettingRow
                   title="参考来源"
-                  description="只收「打开即正文」的页面；要登录、只到栏目首页的一律不收"
+                  description="只收打开即正文的页面；需登录或只到栏目首页的不收"
                 >
                   <span className="tabular-nums text-caption text-ink-soft">
                     {knowledgeSourceCount} 条
@@ -893,10 +886,10 @@ export function SettingsPage() {
             ) : null}
 
             {section === 'appearance' ? (
-              <SettingSection title="外观" description="只影响这台电脑上的当前浏览器。">
+              <SettingSection title="外观" description="只影响当前浏览器。">
                 <SettingRow
                   title="思考过程"
-                  description="选择想看到多少过程细节：完全显示会摊开决策行、计划与每一步工具调用；只看主要步骤留决策行和计划主线；不显示则对话里只剩回复和产物"
+                  description="调整思考过程、计划与工具调用的显示程度"
                   controlWidth="w-[13rem]"
                 >
                   <Select
@@ -915,7 +908,7 @@ export function SettingsPage() {
                 </SettingRow>
                 <SettingRow
                   title="主题"
-                  description="默认深色（长时间盯屏更省眼），浅色适合投屏演示；改过之后按本地记忆走"
+                  description="默认深色，浅色适合投屏"
                 >
                   <ThemeSwitch
                     value={theme}
@@ -927,7 +920,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="界面缩放"
-                  description={`工作台主区整体缩放（标题、正文、控件一起），侧栏不跟着这个滑块单独变宽；工作台整页按 90% 视觉密度铺满窗口（等同浏览器 90% 观感），其他分页同步缩放间距。当前 ${uiScale}%${uiScale === UI_SCALE_DEFAULT ? '（适中）' : ''}。只想改字号请用下一行的「字体大小」`}
+                  description={`工作台整体视觉密度，当前 ${uiScale}%${uiScale === UI_SCALE_DEFAULT ? '（适中）' : ''}`}
                   controlWidth="w-[16rem]"
                 >
                   <ScaleSlider
@@ -948,7 +941,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="字体大小"
-                  description={`只缩放文字，行高跟着按比例变，间距与控件尺寸不动，当前 ${fontScale}%。100% 是默认观感，130% 适合高分屏或投屏`}
+                  description={`只缩放文字，当前 ${fontScale}%`}
                   controlWidth="w-[16rem]"
                 >
                   <ScaleSlider
@@ -969,7 +962,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="字体粗细"
-                  description={`正文字重，当前 ${fontWeight}：调细看长文更清爽，调粗在投屏时更清楚；标题与按钮始终比正文重一档`}
+                  description={`正文字重，当前 ${fontWeight}`}
                   controlWidth="w-[16rem]"
                 >
                   <ScaleSlider
@@ -998,7 +991,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="字体样式"
-                  description="换一套字形：宋体适合长文，楷体、行楷偏手写感。系统里没装该字体会自动回退，不会变成乱码"
+                  description="缺字体会自动回退，不影响导出"
                   controlWidth="w-[15rem]"
                 >
                   <Select
@@ -1021,7 +1014,7 @@ export function SettingsPage() {
 
                 <SettingRow
                   title="恢复默认外观"
-                  description="主题、界面缩放、字体大小、字体粗细、字体样式、思考过程显示一并回到初始值"
+                  description="主题、缩放、字体与思考过程一并恢复初始值"
                 >
                   <Button variant="secondary" size="sm" onClick={resetAppearance}>
                     恢复默认
@@ -1033,23 +1026,29 @@ export function SettingsPage() {
             {section === 'data' ? (
               <SettingSection
                 title="数据与路径"
-                description="全部落在本机文件系统；清理由你自行处理，界面不会自动删文件。"
+                description="全部落在本机文件系统，界面不会自动删文件；修改后立即生效，重启或重新登录仍会保留。"
               >
                 {storageNotice ? (
-                  <div className="border-b border-line px-4 py-2 text-caption text-muted">
-                    {storageNotice}
+                  <div className="px-4 pt-2.5">
+                    <div
+                      role="status"
+                      className={`${noticeClass} border-ok-line bg-ok-soft text-ok`}
+                    >
+                      <IconCheck size={12} className="mt-[2px] shrink-0" />
+                      <span>{storageNotice}</span>
+                    </div>
                   </div>
                 ) : null}
                 {renderDirRow(
                   'uploads',
                   '上传目录',
-                  '你拖进来的 PDF / Word / 表格，原件会先存到这个文件夹；想直接看原件或清理磁盘就点路径打开。存不下时可以改到 D 盘。',
+                  '上传原件存放位置；可改到其他磁盘。',
                   storage?.uploads.path ?? settings?.upload_dir ?? '—',
                 )}
                 {renderDirRow(
                   'artifacts',
                   '产物目录',
-                  'Agent 生成的 Word / PDF / 表格都写到这里；「产物 → 打开文件夹」打开的也是它。',
+                  '生成文件的保存位置；「产物 → 打开文件夹」打开的就是它。',
                   storage?.artifacts.path ?? settings?.artifact_dir ?? '—',
                 )}
                 <SettingRow title="运行环境" description="启动时的环境标识与日志级别">
@@ -1062,8 +1061,8 @@ export function SettingsPage() {
 
             {section === 'about' ? (
               <>
-                <SettingSection title="关于" description="本机部署信息与引擎实际生效状态。">
-                  <SettingRow title="版本" description="当前安装的版本与提交">
+                <SettingSection title="关于" description="本机部署与引擎状态。">
+                  <SettingRow title="版本" description="当前版本与提交">
                     <span className="font-mono text-caption text-ink-soft">
                       {/* 打包版读不到 sha 时只显示版本号，别留一个孤零零的分隔点 */}
                       {health
@@ -1071,7 +1070,7 @@ export function SettingsPage() {
                         : '—'}
                     </span>
                   </SettingRow>
-                  <SettingRow title="引擎" description="配置值 / 实际生效值">
+                  <SettingRow title="引擎" description="配置值 → 实际生效值">
                     <span className="flex items-center gap-1.5 text-caption">
                       <span className="rounded-chip border border-line bg-surface-soft px-1.5 py-[1px] font-mono text-ink-soft">
                         {health?.engine ?? '—'}
@@ -1102,7 +1101,7 @@ export function SettingsPage() {
                         : '—'}
                     </span>
                   </SettingRow>
-                  <SettingRow title="能力" description="已注册的工具与子智能体数量">
+                  <SettingRow title="能力" description="工具与子智能体数量">
                     <span className="text-caption text-ink-soft">
                       {health ? `${health.tools} 个工具 · ${health.subagents} 个子智能体` : '—'}
                     </span>

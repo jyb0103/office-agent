@@ -394,75 +394,60 @@ describe('Composer 加号菜单', () => {
     expect(screen.queryByRole('menuitem', { name: /审计用量/ })).toBeNull();
   });
 
-  it('点字号就把这一项交给上层，面板不跟着收起来（常常要连着改三项）', () => {
+  it('改字号就把这一项交给上层，面板不跟着收起来（常常要连着改三项）', () => {
     const { onDocStyleChange } = renderMenu();
     fireEvent.pointerOver(screen.getByRole('menuitem', { name: /文档格式/ }));
 
-    fireEvent.click(screen.getByRole('button', { name: '三号' }));
+    fireEvent.change(screen.getByLabelText('字号'), { target: { value: '三号' } });
     expect(onDocStyleChange).toHaveBeenCalledWith({ size: '三号' });
     // 面板还在：连续改字体 / 行距不用重新展开
-    expect(screen.getByRole('button', { name: '楷体' })).toBeInTheDocument();
+    expect(screen.getByLabelText('字体')).toBeInTheDocument();
   });
 
-  it('再点一次同一项就是取消（回到「交给 Agent 判断」）', () => {
+  it('把某一项改回「跟随文档」就是取消（回到交给 Agent 判断）', () => {
     const { onDocStyleChange } = renderMenu({ docStyle: { size: '三号' } });
     fireEvent.pointerOver(screen.getByRole('menuitem', { name: /文档格式/ }));
 
-    fireEvent.click(screen.getByRole('button', { name: '三号' }));
+    fireEvent.change(screen.getByLabelText('字号'), { target: { value: '' } });
     expect(onDocStyleChange).toHaveBeenCalledWith({});
   });
 
-  it('默认值用浅底标出来，蓝底才代表「这一轮我定了」', () => {
+  it('精简后的面板用紧凑下拉承接六项格式，不再平铺两排 chips', () => {
     renderMenu();
     fireEvent.pointerOver(screen.getByRole('menuitem', { name: /文档格式/ }));
 
-    // 什么都不选时：宋体 / 小四 / 1.5 倍 / 2 字符 / 两端对齐 是预设默认——淡底色，不是选中。
-    // 选中意味着「别改」，默认意味着「不出声就按这个来，但公文还能换仿宋三号」。
-    // 上一版给默认项画的是虚线，白卡片上几乎看不出，改成只深一档的底色。
-    for (const label of ['宋体', '小四', '1.5 倍', '2 字符', '两端对齐']) {
-      const chip = screen.getByRole('button', { name: label });
-      expect(chip).toHaveClass('bg-surface-sunken');
-      expect(chip).not.toHaveClass('border-dashed');
-      expect(chip).toHaveAttribute('aria-pressed', 'false');
+    // 字体 / 字号 / 行距 / 缩进 / 对齐：未设置时统一显示「跟随文档」
+    for (const label of ['字体', '字号', '行距', '首行缩进', '对齐方式']) {
+      const select = screen.getByLabelText(label);
+      expect(select).toHaveValue('');
     }
-    // 不是默认值的项保持白底，三种状态（默认 / 选中 / 普通）不能糊成一片
-    expect(screen.getByRole('button', { name: '黑体' })).not.toHaveClass('bg-surface-sunken');
-    // 底部把整份默认摆出来（五项全在），用户不用点开一层层猜
-    const receipt = screen.getByTestId('doc-style-receipt');
-    expect(receipt).toHaveAttribute('title', '默认 宋体 · 小四 · 1.5 倍 · 2 字符 · 两端对齐');
-    expect((receipt.textContent ?? '').replace(/\s+/g, '')).toBe(
-      '默认宋体·小四·1.5倍·2字符·两端对齐',
-    );
-    // 没设值时按钮也在，只是置灰——它是这个面板唯一的退路，不能藏起来
+    expect(screen.getByRole('option', { name: '宋体' })).toBeInTheDocument();
+    // 字型 B / I / U 仍可独立开关，且未选中
+    expect(screen.getByRole('button', { name: '加粗' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '斜体' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '下划线' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: '恢复默认' })).toBeDisabled();
   });
 
-  it('底部始终是完整的一份样式，改哪项就替换哪一项', () => {
+  it('已设置的值在下拉里原样回显，没设置的项仍显示跟随文档', () => {
     renderMenu({ docStyle: { indent_chars: '1' } });
     fireEvent.pointerOver(screen.getByRole('menuitem', { name: /文档格式/ }));
 
-    // 只动了首行缩进：其余四项照默认显示，用户仍能一眼看全整份样式
-    const receipt = screen.getByTestId('doc-style-receipt');
-    expect(receipt).toHaveAttribute('title', '宋体 · 小四 · 1.5 倍 · 1 字符 · 两端对齐');
-    expect((receipt.textContent ?? '').replace(/\s+/g, '')).toBe('宋体·小四·1.5倍·1字符·两端对齐');
-    // 改过之后不再是「默认」，那两个字跟着去掉
-    expect(receipt).not.toHaveTextContent('默认');
+    expect(screen.getByLabelText('首行缩进')).toHaveValue('1');
+    expect(screen.getByLabelText('字体')).toHaveValue('');
+    expect(screen.getByLabelText('字号')).toHaveValue('');
+    expect(screen.getByLabelText('对齐方式')).toHaveValue('');
   });
 
-  it('底部替换的是文字，不是把整行缩成一项', () => {
+  it('改过任意一项后，其余项仍保持跟随文档，不会被默认值写死', () => {
     renderMenu({ docStyle: { size: '三号', align: 'center' } });
     fireEvent.pointerOver(screen.getByRole('menuitem', { name: /文档格式/ }));
 
-    const receipt = screen.getByTestId('doc-style-receipt');
-    expect(receipt).toHaveAttribute('title', '宋体 · 三号 · 1.5 倍 · 2 字符 · 居中');
-    // 字体 / 行距 / 缩进没动过，仍然在行里
-    for (const kept of ['宋体', '1.5 倍', '2 字符']) {
-      expect(receipt).toHaveTextContent(kept);
-    }
-
-    // 选了居中之后，两端对齐就不再是「本轮默认」，浅底跟着撤掉
-    expect(screen.getByRole('button', { name: '居中' })).toHaveClass('bg-brand-soft');
-    expect(screen.getByRole('button', { name: '两端对齐' })).not.toHaveClass('bg-surface-sunken');
+    expect(screen.getByLabelText('字号')).toHaveValue('三号');
+    expect(screen.getByLabelText('对齐方式')).toHaveValue('center');
+    expect(screen.getByLabelText('字体')).toHaveValue('');
+    expect(screen.getByLabelText('行距')).toHaveValue('');
+    expect(screen.getByLabelText('首行缩进')).toHaveValue('');
   });
 
   it('「恢复默认」始终在场，点了就把这一轮设的全清掉', () => {

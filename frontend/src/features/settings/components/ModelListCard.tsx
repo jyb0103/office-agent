@@ -88,7 +88,6 @@ export function ModelListCard({
                   <div className="mt-0.5 text-caption text-danger">
                     × 还差
                     {model.base_url ? ' Key' : '接口地址'}
-                    {model.base_url ? '（环境变量中未找到，仅返回引用）' : '（填完地址再添加 Key）'}
                   </div>
                 )}
               </div>
@@ -145,22 +144,18 @@ export function ModelListCard({
         )}
       </div>
       {keyNotice ? (
-        <div
-          role="status"
-          className="border-t border-ok-line bg-ok-soft px-4 py-2 text-caption text-ok"
-        >
-          {keyNotice}
+        <div className="px-4 pt-2">
+          <div
+            role="status"
+            className="inline-flex w-fit max-w-full items-start gap-1.5 rounded-chip border border-ok-line bg-ok-soft px-2.5 py-1 text-caption leading-snug text-ok"
+          >
+            {keyNotice}
+          </div>
         </div>
       ) : null}
-      <div className="border-t border-line/50 px-5 py-2.5 text-caption text-faint">
-        Key 只写进本机 .env 与服务端内存，界面只显示掩码，不会回传明文。
-        <span className="mt-1 block">
-          换主模型：在左边「模型供应商」里选，保存后生效（这一栏只管 Key 与接口）。
-        </span>
-        <span className="mt-1 block">
-          把项目分享或部署给别人前，点「断开」把 Key 从本机彻底清掉（含 .env），别人就 用不了你的
-          Key；重新粘贴一把新 Key 即可再接上。
-        </span>
+      <div className="border-t border-line/50 px-5 py-2 text-caption text-faint">
+        <span>Key 只存本机 .env 与服务端内存；分享或部署前点「断开」清除。</span>
+        <span className="mt-0.5 block">换主模型：在左边「模型供应商」里选，保存后生效。</span>
       </div>
     </Shell>
   );

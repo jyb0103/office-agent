@@ -87,9 +87,9 @@ function concisePriceNote(note: string | null | undefined): string {
   // 再加上必须保留的两句边界；完整原文仍挂在 title 上。
   const price = note?.match(/：([^；。]+)/)?.[1]?.trim();
   if (price) {
-    return `官方分时价：${price}（元/百万 tokens）；高峰翻倍。仅计成功调用，以账单为准。`;
+    return `官方分时价：${price}（元/百万 tokens）· 高峰翻倍 · 以账单为准`;
   }
-  return '按官方价估算 · 仅计成功调用，以账单为准。';
+  return '按官方价估算 · 以账单为准。';
 }
 
 /** 统计卡（数值 + 说明）。`onDetail` 只给「消费金额 / Token 消耗」两张：
@@ -444,7 +444,7 @@ function cacheRateOf(usage: UsageOut): number | null {
 }
 
 /** 运行质量：状态构成 + 单次运行的平均值。 */
-function QualityCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: string }) {
+function QualityCard({ usage }: { usage: UsageOut }) {
   const counts = usageCounts(usage);
   const failedRate = counts.total > 0 ? counts.failed / counts.total : null;
   const cacheRate = cacheRateOf(usage);
@@ -465,7 +465,6 @@ function QualityCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: strin
     <Card className="oa-glass flex h-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-[44px] items-center gap-2 border-b border-line px-4 py-2.5">
         <span className="text-regular font-semibold text-ink">运行质量</span>
-        <span className="ml-auto text-caption text-faint">{rangeLabel}</span>
       </div>
       <div className="flex items-start gap-2 px-4 pt-3.5">
         <div className="flex items-baseline gap-1">
@@ -545,7 +544,7 @@ function QualityCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: strin
 }
 
 /** 用量来源：模型、供应商、Token 构成合并成一个卡片，避免单模型时卡片太空。 */
-function SourceCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: string }) {
+function SourceCard({ usage }: { usage: UsageOut }) {
   const models = usage.by_model ?? [];
   const providers = usage.by_provider ?? [];
   const hit = usage.cache_hit_tokens;
@@ -555,18 +554,10 @@ function SourceCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: string
   const tokenTotal = hit + miss + output || usage.tokens || 0;
   const partPercent = (value: number) => (tokenTotal > 0 ? (value / tokenTotal) * 100 : 0);
 
-  const insight =
-    models.length === 0
-      ? '这段时间还没有模型用量。'
-      : models.length === 1
-        ? `${rangeLabel}只有 1 个计费模型，100% 花费集中在 ${models[0]?.model ?? '当前模型'}。`
-        : `${rangeLabel}有 ${models.length} 个计费模型，按 token 占比展示。`;
-
   return (
     <Card className="oa-glass flex h-full min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-[44px] items-center gap-2 border-b border-line px-4 py-2.5">
         <span className="text-regular font-semibold text-ink">用量来源</span>
-        <span className="ml-auto text-caption text-faint">价格按模型独立估算</span>
       </div>
 
       <div className="px-4 py-3">
@@ -685,10 +676,6 @@ function SourceCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: string
           </div>
         </div>
       </div>
-
-      <div className="mt-auto border-t border-line bg-surface-soft px-4 py-2 text-caption leading-relaxed text-faint">
-        {insight}
-      </div>
     </Card>
   );
 }
@@ -698,15 +685,11 @@ function SourceCard({ usage, rangeLabel }: { usage: UsageOut; rangeLabel: string
 function TopDaysCard({ usage }: { usage: UsageOut }) {
   const days = [...usage.by_day].sort((a, b) => b.cost_cny - a.cost_cny).slice(0, 12);
   const maxCost = Math.max(...days.map((day) => day.cost_cny), 0);
-  const scrollable = days.length > 4;
 
   return (
     <Card className="oa-glass flex h-full max-h-[25.5rem] min-w-0 flex-col overflow-hidden">
       <div className="flex min-h-[44px] items-center gap-2 border-b border-line px-4 py-2.5">
         <span className="text-regular font-semibold text-ink">花费最高的日期</span>
-        <span className="ml-auto text-caption text-faint">
-          {scrollable ? `前 ${days.length} 天 · 可滚动` : '按消费金额排序'}
-        </span>
       </div>
       {days.length === 0 ? (
         <CardEmpty label="还没有消费记录" hint="完成一次真实运行后，这里会按天汇总" />
@@ -842,6 +825,8 @@ function TopUpMenu({ usedProviders }: { usedProviders: string[] }) {
           size="sm"
           aria-expanded={open}
           aria-haspopup="menu"
+          aria-label="去充值"
+          title="去充值"
           onKeyDown={(event) => {
             if (event.key === 'Escape' && open) {
               event.preventDefault();
@@ -859,7 +844,7 @@ function TopUpMenu({ usedProviders }: { usedProviders: string[] }) {
           }}
           trailing={<IconExternal size={12} />}
         >
-          去充值
+          <span className="max-sm:hidden">去充值</span>
         </Button>
       </span>
       {open && pos
@@ -958,11 +943,6 @@ export function AuditPage() {
     void load();
   }, [load]);
 
-  const threadLabel = useMemo(() => {
-    if (!threadId) return '全部会话';
-    return threads.find((thread) => thread.thread_id === threadId)?.title ?? threadId;
-  }, [threadId, threads]);
-
   /**
    * 按日序列：只画真的有调用的日期。
    *
@@ -998,18 +978,21 @@ export function AuditPage() {
   return (
     <PageShell
       title="审计用量"
-      description="运行消耗与用量趋势：数据来自每次运行的审计记录，充值请点右上角选供应商。"
+      description="运行消耗与用量趋势。"
       actions={
         <div className="flex items-center gap-2">
           <TopUpMenu usedProviders={usedProviders} />
           <Button
             variant="secondary"
             size="sm"
+            aria-label="刷新"
+            title="刷新"
             onClick={() => void load()}
             leading={<IconRefresh size={13} />}
             loading={loading}
           >
-            刷新
+            {/* R132：<640 顶栏动作只留图标，375 下去充值 + 刷新不再溢出 */}
+            <span className="max-sm:hidden">刷新</span>
           </Button>
         </div>
       }
@@ -1072,9 +1055,6 @@ export function AuditPage() {
                   清除筛选条件
                 </Button>
               ) : null}
-              <span className="ml-auto text-caption text-faint">
-                当前范围：{RANGE_LABEL[range]} · {threadLabel}
-              </span>
             </div>
           </Card>
 
@@ -1126,7 +1106,7 @@ export function AuditPage() {
                   hint={
                     ledger
                       ? ledger.cache_saved_cny > 0
-                        ? `缓存已省 ${formatCost(ledger.cache_saved_cny)} · 未命中的输入仅占 ${(
+                        ? `未命中的输入仅占 ${(
                             100 - (cacheRate ?? 0) * 100
                           ).toFixed(1)}%`
                         : '按输入 命中/(命中+未命中) 计算'
@@ -1210,12 +1190,12 @@ export function AuditPage() {
                     </div>
                   ) : null}
                 </Card>
-                <QualityCard usage={usage} rangeLabel={RANGE_LABEL[range]} />
+                <QualityCard usage={usage} />
               </div>
 
               {/* 用量来源 + 花费最高的日期 */}
               <div className="grid gap-4 lg:grid-cols-2">
-                <SourceCard usage={usage} rangeLabel={RANGE_LABEL[range]} />
+                <SourceCard usage={usage} />
                 <TopDaysCard usage={usage} />
               </div>
 

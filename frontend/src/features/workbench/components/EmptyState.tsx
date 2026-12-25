@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  IconChevronRight,
   IconDoc,
   IconList,
   IconLogo,
@@ -71,7 +72,7 @@ export function EmptyState({
           </h1>
         </div>
         <p className="empty-hero__lead max-w-[36rem] text-center text-mini text-muted">
-          把素材放进来，说一句想要的结果。计划、工具调用和确认，都留在同一段对话里。
+          把素材放进来，说一句想要的结果。
         </p>
 
         {/* 拖拽区：整块可点。虚线边框本身就是「可以放东西」的提示，
@@ -116,15 +117,21 @@ export function EmptyState({
               <button
                 type="button"
                 onClick={() => onPickStarter?.(starter.prompt)}
-                className="wb-sug-card h-full w-full rounded-[12px] border border-line bg-surface py-2.5 pl-3 pr-8 text-left shadow-card transition-colors duration-150 hover:border-brand-line hover:bg-brand-soft/80"
+                title="点击填入输入框"
+                className="wb-sug-card group/card h-full w-full cursor-pointer rounded-[12px] border border-line bg-surface py-2.5 pl-3 pr-8 text-left shadow-card transition-[border-color,background-color,box-shadow,transform] duration-150 hover:-translate-y-0.5 hover:border-brand hover:bg-brand-soft hover:shadow-[0_10px_24px_-14px_var(--color-brand)] active:translate-y-0"
               >
-                <span className="wb-sug-st flex min-w-0 items-center gap-1.5 text-mini font-semibold text-ink">
+                <span className="wb-sug-st flex min-w-0 items-center gap-1.5 text-mini font-semibold text-ink transition-colors group-hover/card:text-brand-strong">
                   <StarterIcon id={starter.id} />
                   <span className="min-w-0">{starter.title}</span>
                 </span>
-                <span className="wb-sug-sd mt-1 block text-caption leading-snug text-faint">
+                <span className="wb-sug-sd mt-1 block text-caption leading-snug text-faint transition-colors group-hover/card:text-ink-soft">
                   {starter.desc}
                 </span>
+                <IconChevronRight
+                  size={13}
+                  aria-hidden="true"
+                  className="wb-sug-go absolute right-2 bottom-2.5 translate-x-0.5 text-brand opacity-0 transition-[opacity,transform] duration-150 group-hover/card:translate-x-0 group-hover/card:opacity-100"
+                />
               </button>
               <button
                 type="button"

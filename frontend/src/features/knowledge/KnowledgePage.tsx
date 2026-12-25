@@ -282,14 +282,19 @@ function ScrollBox({
   className?: string;
   ariaLabel: string;
 }) {
-  /* 只在真的溢出时才画底部渐隐：容器没溢出还盖一层，会把最后一行压淡，
-     看着像"底下还有东西"却怎么滚也滚不出来。 */
+  /* 只在当前可滚动方向做渐隐，借鉴 Dify ScrollArea 的 scroll-fade：遮罩直接作用在
+     滚动容器上，不再叠一块与 oa-glass 半透明底不同色的渐变层。到底/到顶就撤掉，
+     免得最后一行被压淡却怎么滚也滚不出来。 */
   const ref = useRef<HTMLDivElement>(null);
-  const [over, setOver] = useState(false);
+  const [fade, setFade] = useState({ top: false, bottom: false });
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const check = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    const check = () => {
+      const bottom = el.scrollHeight - el.scrollTop - el.clientHeight > 1;
+      const top = el.scrollTop > 1;
+      setFade((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+    };
     check();
     el.addEventListener('scroll', check, { passive: true });
     let ro: ResizeObserver | null = null;
@@ -303,16 +308,20 @@ function ScrollBox({
     };
   }, []);
 
+  const fadeSize = '1.15rem';
+  const mask =
+    fade.top || fade.bottom
+      ? `linear-gradient(to bottom, transparent 0, #000 ${fade.top ? fadeSize : '0px'}, #000 calc(100% - ${fade.bottom ? fadeSize : '0px'}), transparent 100%)`
+      : undefined;
+
   return (
-    <div ref={ref} aria-label={ariaLabel} className={`overscroll-contain ${className}`}>
+    <div
+      ref={ref}
+      aria-label={ariaLabel}
+      className={`overscroll-contain ${className}`}
+      style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+    >
       {children}
-      {/* 渐隐 1rem 高、不接收鼠标事件：贴住可视区底部，滚到底时自然消失 */}
-      {over ? (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none sticky bottom-0 -mt-4 h-4 bg-gradient-to-t from-surface to-surface/0"
-        />
-      ) : null}
     </div>
   );
 }
@@ -362,10 +371,9 @@ function DomainNav({
   return (
     <div
       ref={navRef}
-      className="oa-glass rise-in flex max-h-[34rem] flex-col overflow-hidden rounded-card border border-line bg-surface px-4 py-3.5 shadow-card"
+      className="oa-glass rise-in flex max-h-[34rem] flex-col overflow-hidden rounded-card border border-line bg-surface px-3 py-2.5 shadow-card"
     >
       {showTitle ? <SectionLabel>按领域翻</SectionLabel> : null}
-      <p className={`text-note text-faint ${showTitle ? 'mt-1' : ''}`}>选一个领域，再选细分类</p>
 
       {/* 域竖排成一列：每域一行，整行都是点按区，计数靠右对齐。
           高度按 6 行封顶（用户要求）：一屏先给 6 个领域，剩下的靠滚。
@@ -376,7 +384,7 @@ function DomainNav({
           滚动条走 .scroll-quiet：不滚的时候看不见，指针进来才浮出来。 */}
       <ScrollBox
         ariaLabel="领域列表"
-        className="scroll-quiet mt-2.5 max-h-[13.4rem] min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5"
+        className="scroll-quiet mt-2 max-h-[12.2rem] min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5"
       >
         {KNOWLEDGE_EFFECTIVE_DOMAINS.map((domain) => {
           const on = domain.id === activeDomain;
@@ -389,7 +397,7 @@ function DomainNav({
               data-zone="domain"
               data-picked={on ? 'true' : 'false'}
               onClick={() => onPickDomain(on ? null : domain.id)}
-              className={`hover-lift-row flex w-full items-center gap-2 rounded-control border px-2.5 py-1.5 text-left text-note transition-colors ${
+              className={`hover-lift-row flex w-full items-center gap-2 rounded-control border px-2 py-1 text-left text-note transition-colors ${
                 on
                   ? 'border-brand-line bg-brand-soft font-medium text-brand-strong'
                   : 'border-transparent text-muted hover:bg-surface-hover hover:text-ink'
@@ -424,7 +432,7 @@ function DomainNav({
                   data-zone="category"
                   data-picked={on ? 'true' : 'false'}
                   onClick={() => onPickCategory(on ? null : category)}
-                  className={`hover-lift-row flex w-full items-center gap-2 rounded-control border px-2.5 py-1.5 text-left text-note transition-colors ${
+                  className={`hover-lift-row flex w-full items-center gap-2 rounded-control border px-2 py-1 text-left text-note transition-colors ${
                     on
                       ? 'border-brand-line bg-brand-soft font-medium text-brand-strong'
                       : 'border-transparent text-muted hover:bg-surface-hover hover:text-ink'
@@ -512,16 +520,16 @@ export function KnowledgePage() {
   return (
     <PageShell
       title="知识库"
-      description="面向企业文档办公与论文写作的专题知识库：搜一个词就能命中章节、来源与可下载清单。"
+      description="面向办公文档与论文写作的专题知识库。"
     >
       <div className="kb-canvas">
       {/* 页面级总概括框：整页最顶上、铺满一整栏，描边走 summary-frame 的彩色渐变。
           原来那条 1px 顶边渐变线换掉了——它只在顶边有一道，浅色下几乎看不见。 */}
-      <Card className="summary-frame mb-5 px-4 py-3.5">
+      <Card className="summary-frame mb-3 px-4 py-2.5">
         {/* 搜索框：满宽 1199px → 620px，h36 → h44，底色改 surface。
             原来它和同页的 chip 一样高，又是凹陷底，看着像一个普通输入框；
             这是这一页唯一的主控件，现在给它该有的体量。 */}
-        <label className="search-glow flex h-11 w-full max-w-[620px] items-center gap-2.5 rounded-control border border-line-strong bg-surface px-3">
+        <label className="search-glow flex h-9 w-full max-w-[620px] items-center gap-2.5 rounded-control border border-line-strong bg-surface px-3">
           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-[8px] bg-brand-soft text-brand-strong">
             <IconSearch size={14} />
           </span>
@@ -550,7 +558,7 @@ export function KnowledgePage() {
             </IconButton>
           ) : null}
         </label>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="mr-0.5 text-note text-faint">大家常搜</span>
           {SUGGESTED_QUERIES.map((word) => (
             <button
@@ -590,10 +598,10 @@ export function KnowledgePage() {
         </div>
       </Card>
 
-      <div className="grid gap-x-6 lg:grid-cols-[minmax(0,1fr)_288px]">
+      <div className="grid gap-x-4 lg:grid-cols-[minmax(0,1fr)_232px]">
         {/* 第一行：左列工具条 / 右栏标题。两行网格让右栏卡片的上沿自动跟左列首卡齐平，
             标题正好落进原来那截 36px 的空白里。 */}
-        <div className="mb-2.5 flex items-baseline gap-2.5">
+        <div className="mb-2 flex items-baseline gap-2.5">
           <SectionLabel>
             {category
               ? `分类 · ${category}`
@@ -633,7 +641,7 @@ export function KnowledgePage() {
         {/* 右栏标题：只在宽屏外置（小屏仍留在卡片里，避免多出一行孤零零的标题）。
             这里只放标题与领域数——「选一个领域，再选细分类」留在卡内说一次就够，
             两处都写会在同一屏重复同一句话。 */}
-        <div className="mb-2.5 hidden items-baseline gap-2 lg:flex">
+        <div className="mb-2 hidden items-baseline gap-2 lg:flex">
           <SectionLabel>按领域翻</SectionLabel>
           <span className="text-note text-faint">{KNOWLEDGE_EFFECTIVE_DOMAINS.length} 个领域</span>
         </div>

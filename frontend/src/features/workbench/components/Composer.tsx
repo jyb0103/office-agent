@@ -456,7 +456,7 @@ function ComposerPlusMenu({
   };
 
   const rowClass =
-    'flex w-full items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
+    'flex w-full items-center gap-2.5 rounded-control px-2 py-1.5 text-left text-mini text-ink-soft transition-colors hover:bg-surface-hover hover:text-ink';
 
   const sourceFormat = uploads.length > 0 ? extOfFilename(uploads[0]?.filename ?? '') : '';
   const formatOptions: MenuGroupOption<OutputFormat>[] = OUTPUT_FORMATS.map((format) => ({
@@ -500,7 +500,7 @@ function ComposerPlusMenu({
           role="menu"
           aria-label="更多输入选项"
           onPointerLeave={scheduleGroupClose}
-          className="absolute bottom-full left-0 z-30 mb-2 w-[16rem] rounded-card border border-line bg-surface p-1 shadow-pop"
+          className="absolute bottom-full left-0 z-30 mb-2 w-[14.5rem] rounded-card border border-line bg-surface p-1 shadow-pop"
         >
           {/* 「添加文件」就是打开系统对话框，不再先问「加什么类型」：
               对话框永远开在同一个位置，分五类也定位不到具体文件夹，

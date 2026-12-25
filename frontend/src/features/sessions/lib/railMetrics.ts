@@ -45,6 +45,13 @@ export interface RailMetrics {
  */
 export const RAIL_SCROLL_INSET = 88.9;
 
+/**
+ * 工作台外壳（.wb-shell）上下留白：calc(12px / 0.9) × 2。
+ * 这段高度在 aside 之外，同样吃掉窗口高度；之前没扣，导致会话区比实际可用空间
+ * 高 20 多像素，滚到最底时最后一条会话被底部身份行盖住，点不到。
+ */
+export const RAIL_SHELL_PAD_Y = (12 / 0.9) * 2;
+
 /** 预览稿稿值（1280×720 视觉 px） */
 const DRAFT = {
   brand: 46.7,
@@ -91,7 +98,7 @@ export function railMetricsForHeight(viewportHeight: number): RailMetrics {
 
   return {
     navHeight,
-    sessionHeight: Math.max(0, Math.round(height - RAIL_SCROLL_INSET * tighten - navHeight)),
+    sessionHeight: Math.max(0, Math.round(height - RAIL_SHELL_PAD_Y - RAIL_SCROLL_INSET * tighten - navHeight)),
     brandHeight: r(DRAFT.brand),
     newButtonHeight: r(DRAFT.newButton),
     searchHeight: r(DRAFT.search),

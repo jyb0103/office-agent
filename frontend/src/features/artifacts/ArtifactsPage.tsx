@@ -498,11 +498,14 @@ export function ArtifactsPage() {
           variant="secondary"
           size="sm"
           className="oa-btn-soft"
+          aria-label="刷新"
+          title="刷新"
           onClick={() => void refreshAll()}
           leading={<IconRefresh size={13} />}
           loading={loading}
         >
-          刷新
+          {/* R132：<640 顶栏只留刷新图标，避免 375 下动作区把页面撑出横向滚动 */}
+          <span className="max-sm:hidden">刷新</span>
         </Button>
       }
     >

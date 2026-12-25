@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Office Agent 全项目改动评审（2026-11-14 → 2026-12-24）</title>
+<style>
+
+:root {
+  --primary: #1e2bfa;
+  --secondary: #1e40af;
+  --background: #fdfae7;
+  --text: #1a1a1a;
+  --font: 'Segoe UI', system-ui, sans-serif;
+  --heading-font: 'Segoe UI', system-ui, sans-serif;
+  --accent: #f59e0b;
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: var(--font);
+  background: var(--background);
+  color: var(--text);
+  overflow: hidden;
+  /* 舞台是 1920×1080，浏览器的默认 16px 在这个尺度上小到看不清。
+     正文 1.2em ≈ 29px、标题 2.2em ≈ 53px，才是 1920 宽舞台该有的体量。 */
+  font-size: 24px;
+}
+
+.reveal {
+  width: 100vw;
+  height: 100vh;
+  position: relative;
+  overflow: hidden;
+  background: #0b0b0d;
+}
+
+/* 固定 16:9 舞台：内容按 1920×1080 排版，整体等比缩放居中。
+   这是上游 frontend-slides 的核心做法——幻灯片在任何屏幕上都是 16:9，
+   手机上也是（上下加黑边），不会把内容拉变形、也不会让长表格撑破版心。
+   缩放由一小段 JS 按视口算，写在 :root 的 --stage-scale 上。 */
+.stage {
+  position: absolute;
+  top: 50%; left: 50%;
+  width: 1920px;
+  height: 1080px;
+  transform: translate(-50%, -50%) scale(var(--stage-scale, 1));
+  transform-origin: center center;
+}
+
+.slides {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.slide {
+  position: absolute;
+  top: 0; left: 0;
+  width: 100%; height: 100%;
+  padding: 100px 140px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+  transform: translateX(30px);
+  /* 这一页要自己铺底色和字色。
+     `.reveal` 是深黑的信箱边，`.slide` 原本透明，于是浅色主题的正文
+     （var(--text) 近黑）压在黑底上＝看不见——浅色设计系统整套都读不了。
+     底色跟着主题走，深色主题也照样成立。 */
+  background: var(--background);
+  color: var(--text);
+}
+
+.slide.active {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+}
+
+.slide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 30px;
+  border-bottom: 3px solid var(--primary);
+  padding-bottom: 15px;
+}
+
+.slide-title {
+  font-family: var(--heading-font);
+  font-size: 2.2em;
+  color: var(--secondary);
+  line-height: 1.3;
+}
+
+.slide-tag {
+  font-size: 0.9em;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-weight: 600;
+}
+
+.content-body {
+  font-size: 1.2em;
+  line-height: 1.8;
+  /* 1920 宽的舞台给正文留 1400px 版心；原来 900px 只占屏幕不到一半，
+     长句被压成窄条，读起来费劲。 */
+  max-width: 1400px;
+}
+
+.content-body p { margin-bottom: 1em; }
+
+.layout-fullscreen .content-body {
+  font-size: 1.5em;
+  text-align: center;
+  max-width: 100%;
+}
+
+.layout-two-column .two-col-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  width: 100%;
+}
+
+.col-content {
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+  padding: 25px;
+  border-radius: 12px;
+  border-left: 4px solid var(--accent);
+  line-height: 1.7;
+  min-height: 200px;
+}
+
+.align-center .content-body,
+.align-center .slide-header { text-align: center; justify-content: center; }
+.align-right .content-body { text-align: right; }
+
+.progress-bar {
+  position: fixed;
+  bottom: 0; left: 0;
+  height: 4px;
+  background: var(--accent);
+  width: 0%;
+  transition: width 0.3s ease;
+  z-index: 100;
+}
+
+.slide-number {
+  position: fixed;
+  bottom: 20px; right: 30px;
+  font-size: 0.9em;
+  color: var(--secondary);
+  background: color-mix(in srgb, var(--background) 80%, transparent);
+  padding: 5px 12px;
+  border-radius: 15px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  z-index: 100;
+}
+
+.notes {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .slide { padding: 30px 25px; }
+  .slide-title { font-size: 1.6em; }
+  .content-body { font-size: 1em; }
+  .layout-two-column .two-col-grid { grid-template-columns: 1fr; }
+}
+
+
+</style>
+</head>
+<body>
+<div class="reveal">
+  <div class="stage">
+    <div class="slides">
+<section class="slide layout-fullscreen align-center" data-index="1">
+  <div class="slide-header">
+    <h2 class="slide-title">全项目改动评审</h2>
+    <span class="slide-tag">01</span>
+  </div>
+  <div class="content-body">2026-11-14 → 2026-12-24<br />基线 45fbcaf（10-31） → HEAD 9919da5（12-24）<br /><br />前端为主 · 后端为辅 · 51 个提交 · 约 2.5 分钟读完</div>
+  <aside class="notes">基线是 11-14 之前最后一个提交（10-31）。11-14 到 12-13 的工作没有逐笔提交，12-13 上午才由两笔大提交一次性入库。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="2">
+  <div class="slide-header">
+    <h2 class="slide-title">结论先行</h2>
+    <span class="slide-tag">02</span>
+  </div>
+  <div class="content-body">1 · 前端换了一遍骨架：路由、页面域、设计令牌、共享组件、思考交互、产物中心全部重做<br />    frontend/src 4.1 万行 → 7.4 万行（+80%），文件 180 → 413<br />2 · 三个新页面域：/welcome 展示页、/login 登录页、/knowledge 知识库（122 个知识包）<br />3 · 后端思考链从一张词表拆成七层：读懂 → 任务框架 → 深度闸门 → 写权限门控 → 知识规划 → 深度思考原文<br />4 · 后端 +8.5 万行里，真正的非技能代码约 9.4 万行；技能正文 11.2 万行属可检索资产<br />5 · 两个遗留：CHANGELOG 自 11-10 停更；React 版 features/landing 写完了但没接进路由</div>
+  <aside class="notes">一句话：不是加了几个功能，是前端换骨架、后端把思考链拆层。</aside>
+</section>
+<section class="slide layout-two-column align-left" data-index="3">
+  <div class="slide-header">
+    <h2 class="slide-title">总览：改了多少</h2>
+    <span class="slide-tag">03</span>
+  </div>
+  <div class="two-col-grid">
+  <div class="col-left"><div class="col-content">前端<br />src 行数 41,256 → 74,265（+80%）<br />文件数 180 → 413<br />其中测试文件 58 → 86<br />feature 模块 8 → 11<br />tokens.css 889 → 4,104 行<br />本次差异 416 文件，净 +57,515 行</div></div>
+  <div class="col-right"><div class="col-content">后端<br />app/*.py 19,439 → 104,670 行<br />非技能代码 94,413 行<br />services 文件 21 → 100<br />agents 模块 8 → 15<br />tools/builtin 10 → 22<br />测试文件 78 → 182<br />技能 41 装 / 39 库 · 知识包 122</div></div>
+</div>
+  <aside class="notes">前端是本轮的主体，下面一栏是后端。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="4">
+  <div class="slide-header">
+    <h2 class="slide-title">前端 P1 · 路由与页面骨架重写</h2>
+    <span class="slide-tag">04</span>
+  </div>
+  <div class="content-body">app/router.tsx：从 &lt;Routes&gt; + key={pathname} 整棵重挂，改为 React Router data router<br /><br />· 换页不再整棵重建——旧写法丢滚动位置、接口重发、骨架屏闪一下，动画再顺也像在刷新；现在用浏览器 View Transition 合成过渡<br />· 新增 RouteFrame 外壳、AuthGate 登录守卫（只认后端 /auth/me，不看 localStorage）、WelcomeRedirect<br />· 后端暂时不可用 ≠ 未登录：此时显示可重试提示，不会被误踢到展示页<br />· /knowledge 由 PlaceholderPage 占位换成真实 KnowledgePage</div>
+  <aside class="notes">守卫区分「确定未登录」与「后端暂时不可用」，这一条是实机踩出来的。</aside>
+</section>
+<section class="slide layout-two-column align-left" data-index="5">
+  <div class="slide-header">
+    <h2 class="slide-title">前端 P2 · 三个新页面域</h2>
+    <span class="slide-tag">05</span>
+  </div>
+  <div class="two-col-grid">
+  <div class="col-left"><div class="col-content">features/landing（写完未接路由）<br />264 行页面 + 1,513 行 CSS<br />6 个动画模块：Hero、审计台账、文档堆栈、知识探针、多模态探针、视频故事<br />features/auth<br />登录页 365 + login.css 1,208 · 人机校验 228 · 会话保持</div></div>
+  <div class="col-right"><div class="col-content">features/knowledge<br />页面 695 + 知识包弹窗 604 + 语料 951<br />122 个知识包 JSON · 领域两级筛选 · 审查徽标 · 审查缓存</div></div>
+</div>
+  <aside class="notes">展示页目前有两套实现，右栏说明线上跑的是哪一套。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="6">
+  <div class="slide-header">
+    <h2 class="slide-title">前端 P3 / P4 · 设计令牌与共享 UI 基础件</h2>
+    <span class="slide-tag">06</span>
+  </div>
+  <div class="content-body">tokens.css 889 → 4,104 行：新增 --oa-*（工作台语义 42 个）、--knowledge-*（知识库 10 个）、--sk-*（技能页 7 个），另加阴影、圆角、悬停、导航态；颜色字体间距全部收敛到一处<br /><br />shared/ui 从 7 个文件到 24 个：<br />primitives 879（Button / Card / Modal / SectionLabel / CardEmpty / CardLoading / CardError）· Icons 716 · Toast + toast-context · Select · Checkbox · Markdown · DetailReader · category-tone · useCountUp · useSlidingIndicator</div>
+  <aside class="notes">组件层从此不再各写各的颜色。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="7">
+  <div class="slide-header">
+    <h2 class="slide-title">前端 P5 · 对话区「思考」交互重构（最重的一块）</h2>
+    <span class="slide-tag">07</span>
+  </div>
+  <div class="content-body">workbench 模块文件 40 → 61<br /><br />ExecutionTrace 898 执行轨迹全景 · WebEvidence 508 网页证据分层（官方一手 / 专业主流 / 社区二手，不揉成无出处的链接列表）· MicroThinking 171 主对话中文进度 · DeepThought 56 推理正文 · ThinkingBlock 50 决策行（取代过去固定四维的大段推演）<br />还有 BackgroundTasksBar · ApprovalPanel · ArtifactDelivery · QueuedMessages · PlanTraceRows · RunSummaryCard · DocStylePanel · StarterPromptEditor · ComposerQuickAccess · RightPanel<br /><br />状态层新增 thinking.ts / background-tasks.ts / starter-prompts.ts / thinking-pref.ts / reasoning.ts（推理强度 low-high-max，去掉实际等价的 medium）</div>
+  <aside class="notes">思考链路的三段式：MicroThinking 跑完退场，DeepThought 留原文，ThinkingBlock 只给一行决策。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="8">
+  <div class="slide-header">
+    <h2 class="slide-title">前端 P6 / P7 · 产物中心与状态反馈</h2>
+    <span class="slide-tag">08</span>
+  </div>
+  <div class="content-body">artifacts 文件 10 → 19：ExtensionTrash 342 回收站 · ArtifactInlinePreview 内联预览 · VideoPreview 493 · OpenWithMenu · PagedGrid 分页网格 · RecycleEmpty · renderTextDoc（TXT / DOCX 预览排版）<br />ArtifactPreviewModal 改 mammoth 动态 import，docx 预览不再拖慢首屏（主包 310KB / gzip 99KB）<br /><br />状态反馈：RouteProgress 顶部 3px 光带（有请求才亮，全应用只一条）· StaleBuildBanner（源码 / 产物 / 进程三者对不上）· NewBuildBanner（产物已新，只需刷新）· ServiceDownBanner · TitlebarDock（桌面端标题栏让位 + 透明拖拽区）</div>
+  <aside class="notes">回收站是新增的产品级能力，产物不再是只能删。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="9">
+  <div class="slide-header">
+    <h2 class="slide-title">后端 B1 · 思考链：从一张词表拆成七层</h2>
+    <span class="slide-tag">09</span>
+  </div>
+  <div class="content-body">reading 1432 读懂这轮要什么、授权到哪一步（弃用关键词表：把语法特征当意图、用长度代替理解）<br />intent 1401 确定性信号层（有无内容 / 是否整句寒暄 / 是否在问「该怎么做」）<br />task_frame 643 任务框架（提示词、预检索、门控、引用台账读同一份口径）<br />policy 484 写权限门控（理解层负责猜，门控层负责安全：猜错也不出事故）<br />knowledge_planner 416 先规划再检索（模板 / 术语表 / 规范）<br />mock_thought 404 深度思考原文（按真实材料与工具返回组织，不同任务不同入口）<br />depth_gate 217 深度闸门（这一轮值不值得展开推理）<br /><br />配套 core/stages.py：工具名 → 正在清点素材 / 正在核对结构 / 正在排版文档</div>
+  <aside class="notes">旧链路是 reading → intent(write) → 出文件，判断错一次就产出一份没人要的文件；现在把猜与安全拆开。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="10">
+  <div class="slide-header">
+    <h2 class="slide-title">后端 B2 / B3 · domain 层、服务与工具</h2>
+    <span class="slide-tag">10</span>
+  </div>
+  <div class="content-body">domain 4 → 12 文件：media 格式表 · rag · knowledge_store · knowledge_titles · pack_library · capability_gate 能力目录与门控 · skill_router · formats（业务规则从 services 下沉到纯逻辑层）<br /><br />services 21 → 100：pptx_utils 5119（手写 OOXML，本机装不上 python-pptx）· ppt_editorial 4105 · ppt_templates 3126 · ppt_promo 2777 · video_templates 1871 · doc_render 1516 · skill_importer 1439 · asr_lexicon / asr_proofread 同音字纠错 · citation_formats · cnki_thesis<br /><br />tools/builtin 10 → 22：asset · bgm · fileinfo · inspect_extra · knowledge · mcp · media · skill · thesis · video · voice · web</div>
+  <aside class="notes">后端体积的大头是技能资产与文档排版引擎，不是业务逻辑。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="11">
+  <div class="slide-header">
+    <h2 class="slide-title">后端 B4 · API、安全与外部接入</h2>
+    <span class="slide-tag">11</span>
+  </div>
+  <div class="content-body">新端点模块：auth / account（登录与会话）· knowledge（检索、统计、知识域、文档、目录、片段定位）· sites · code_runner · dictation 听写 · download · i18n · update<br /><br />安全层：api/rate_limit 登录防爆破 · security_headers · transport_security · local_guard<br /><br />core 新增 stages · call_journal · fingerprint · json_repair · pricing · redaction · skill_meta · subprocess_utils · tool_args</div>
+  <aside class="notes">登录这条线是后端最晚补上的：先是展示页，后是登录页，再是限流与防爆破。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="12">
+  <div class="slide-header">
+    <h2 class="slide-title">遗留与风险（6 条）</h2>
+    <span class="slide-tag">12</span>
+  </div>
+  <div class="content-body">1 · CHANGELOG 自 11-10 停更：51 个提交（含 11-14 → 12-13 的全部工作）没有一条变更记录<br />2 · 展示页两套实现：静态 welcome.html 已上线，React 版 features/landing 未接路由，需要定夺<br />3 · welcome.html 单文件 13.8 MB：内联媒体首开慢、每次构建产物都变、难缓存<br />4 · 41 个已装技能的正文全量拼进 system prompt，上下文预算要持续盯<br />5 · 多会话并行改同一 worktree：提交前固定先 git status，曾出现「提交时另一个会话正在写」<br />6 · 本机 python-pptx 离线装不上，PPT 走手写 OOXML 只能取文字——技能里写「用 python-pptx」即事实错误</div>
+  <aside class="notes">第 1 条和第 2 条建议尽快处理。</aside>
+</section>
+<section class="slide layout-standard align-left" data-index="13">
+  <div class="slide-header">
+    <h2 class="slide-title">这些结论是怎么验的</h2>
+    <span class="slide-tag">13</span>
+  </div>
+  <div class="content-body">基线：git rev-list -1 --before=2026-11-14 HEAD → 45fbcaf；git log -1 HEAD → 9919da5<br />改动量：git diff --shortstat 45fbcaf..HEAD -- frontend / -- backend<br />增删改：git diff --name-status 45fbcaf..HEAD -- frontend | awk &#39;{print substr($0,1,1)}&#39; | sort | uniq -c<br />行数：按 .ts/.tsx 与 .py 分别统计，技能资产另计<br />新页面域：git ls-tree -r --name-only HEAD -- frontend/src/features/{landing,knowledge,auth}<br />思考链：读 backend/app/agents/*.py 的模块 docstring<br />落地页未接路由：grep -rn LandingPage frontend/src（除自身目录无命中）<br />CHANGELOG 停更：grep -cE &#39;2026-11-1[1-9]|2026-12-&#39; CHANGELOG.md → 0</div>
+  <aside class="notes">全部是只读命令，可直接重跑复算。</aside>
+</section>
+    </div>
+  </div>
+</div>
+<div class="progress-bar"></div>
+<div class="slide-number"></div>
+<script>
+
+(function() {
+  'use strict';
+
+  // 固定舞台缩放：内容按 1920×1080 排版，整体等比缩到视口里。
+  // 这样幻灯片在任何屏幕上都是 16:9，手机上是上下加黑边而不是把版心拉变形。
+  function fitStage() {
+    var stage = document.querySelector('.stage');
+    if (!stage) return;
+    var scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    document.documentElement.style.setProperty('--stage-scale', String(scale));
+  }
+  fitStage();
+  window.addEventListener('resize', fitStage);
+
+  const slides = document.querySelectorAll('.slide');
+  const progressBar = document.querySelector('.progress-bar');
+  const slideNumber = document.querySelector('.slide-number');
+  let currentIndex = 0;
+  const totalSlides = slides.length;
+
+  function showSlide(index) {
+    if (index < 0 || index >= totalSlides) return;
+    slides.forEach(function(slide, i) {
+      slide.classList.toggle('active', i === index);
+    });
+    currentIndex = index;
+    updateProgress();
+    updateSlideNumber();
+  }
+
+  function updateProgress() {
+    if (progressBar) {
+      const percent = totalSlides > 1 ? (currentIndex / (totalSlides - 1)) * 100 : 100;
+      progressBar.style.width = percent + '%';
+    }
+  }
+
+  function updateSlideNumber() {
+    if (slideNumber) {
+      slideNumber.textContent = (currentIndex + 1) + ' / ' + totalSlides;
+    }
+  }
+
+  function nextSlide() { showSlide(currentIndex + 1); }
+  function prevSlide() { showSlide(currentIndex - 1); }
+
+  // 键盘导航
+  document.addEventListener('keydown', function(e) {
+    switch(e.key) {
+      case 'ArrowRight':
+      case 'ArrowDown':
+      case 'PageDown':
+      case ' ':
+        e.preventDefault();
+        nextSlide();
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+      case 'PageUp':
+        e.preventDefault();
+        prevSlide();
+        break;
+      case 'Home':
+        e.preventDefault();
+        showSlide(0);
+        break;
+      case 'End':
+        e.preventDefault();
+        showSlide(totalSlides - 1);
+        break;
+    }
+  });
+
+  // 点击导航
+  document.addEventListener('click', function(e) {
+    const x = e.clientX;
+    const width = window.innerWidth;
+    if (x > width * 0.75) {
+      nextSlide();
+    } else if (x < width * 0.25) {
+      prevSlide();
+    }
+  });
+
+  // 触摸滑动支持
+  let touchStartX = 0;
+  document.addEventListener('touchstart', function(e) {
+    touchStartX = e.changedTouches[0].clientX;
+  });
+
+  document.addEventListener('touchend', function(e) {
+    const diff = e.changedTouches[0].clientX - touchStartX;
+    if (Math.abs(diff) > 50) {
+      if (diff < 0) nextSlide();
+      else prevSlide();
+    }
+  });
+
+  // 初始化
+  showSlide(0);
+})();
+
+
+</script>
+</body>
+</html>

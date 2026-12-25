@@ -19,6 +19,7 @@ import {
   type PreviewPanelWidth,
 } from '../../artifacts';
 import { PREVIEW_SLIDE_SETTLE_MS } from '../../artifacts/preview-width';
+import { skillDisplayName } from '../../skills/api';
 import type { TimelineItem } from '../state/types';
 import type { ArtifactItem } from '../state/workbench';
 
@@ -59,7 +60,7 @@ export function collectUsedSkills(timeline: TimelineItem[] | undefined): Session
     const name = String(output.name ?? input.name ?? '').trim();
     if (!name || seen.has(name)) continue;
     seen.add(name);
-    const title = String(output.title ?? input.title ?? name).trim() || name;
+    const title = skillDisplayName(name, String(output.title ?? input.title ?? name).trim() || name);
     skills.push({ name, title });
   }
   return skills;
@@ -267,7 +268,7 @@ export function RightPanel({
     return (
       <div
         ref={previewShellRef}
-        className="flex h-full min-w-0 flex-col bg-surface"
+        className="flex h-full min-w-0 flex-col bg-transparent"
         data-closing={closingPreview ? 'true' : undefined}
       >
         <ArtifactInlinePreview
@@ -283,7 +284,7 @@ export function RightPanel({
   const sectionCount = sections.length + (usedSkills.length > 0 ? 1 : 0);
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-surface">
+    <div className="flex h-full min-w-0 flex-col bg-transparent">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
         <IconFile size={15} className="shrink-0 text-muted" />
         <span className="text-regular font-semibold text-ink">产物仓库</span>

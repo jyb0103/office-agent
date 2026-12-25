@@ -31,6 +31,34 @@ export interface CatalogSkill extends SkillItem {
   installed: boolean;
 }
 
+/**
+ * 从 GitHub 导入的 16 个英文技能：页面展示中文名，但技能目录 / SKILL.md / 启停与详情
+ * 请求仍一律使用原英文 name（后端内核完全不动）。
+ */
+export const SKILL_DISPLAY_NAMES: Record<string, string> = {
+  'data-analysis': '数据分析',
+  'data-cleaning': '数据清洗',
+  'data-visualization': '数据可视化',
+  'exploratory-data-analysis': '探索性数据分析',
+  'spreadsheet-analysis': '表格分析',
+  'chatbot-conversation-design': '对话机器人设计',
+  'email-drafting': '邮件撰写',
+  'meeting-scheduler': '会议日程安排',
+  'meeting-transcription': '会议转写',
+  'blog-post-writing': '博客文章写作',
+  copywriting: '文案写作',
+  'technical-writing': '技术写作',
+  'file-organization': '文件整理',
+  'pdf-processing': 'PDF 处理',
+  'deep-research': '深度研究',
+  'mcp-server-building': 'MCP 服务搭建',
+};
+
+/** 仅用于界面展示：优先用中文映射，找不到就回落到原 title / name。 */
+export function skillDisplayName(name: string, fallback?: string): string {
+  return SKILL_DISPLAY_NAMES[name] ?? (fallback?.trim() || name);
+}
+
 export interface SkillList {
   skills: SkillItem[];
   prompt_chars: number;
@@ -49,7 +77,10 @@ function normalize(raw: unknown): SkillItem[] {
     return [
       {
         name: record.name,
-        title: typeof record.title === 'string' && record.title ? record.title : record.name,
+        title: skillDisplayName(
+          record.name,
+          typeof record.title === 'string' && record.title ? record.title : record.name,
+        ),
         description: typeof record.description === 'string' ? record.description : '',
         triggers: Array.isArray(record.triggers)
           ? record.triggers.filter((item): item is string => typeof item === 'string')
@@ -122,7 +153,10 @@ function normalizeTrash(raw: unknown): TrashSkill[] {
       {
         id: record.id,
         name: typeof record.name === 'string' ? record.name : record.id,
-        title: typeof record.title === 'string' ? record.title : record.id,
+        title: skillDisplayName(
+          typeof record.name === 'string' ? record.name : record.id,
+          typeof record.title === 'string' ? record.title : record.id,
+        ),
         description: typeof record.description === 'string' ? record.description : '',
         category: typeof record.category === 'string' ? record.category : '',
         source: typeof record.source === 'string' ? record.source : '',
@@ -333,7 +367,10 @@ function normalizeGithubItems(raw: unknown): GithubSkillItem[] {
     return [
       {
         name: record.name,
-        title: typeof record.title === 'string' ? record.title : '',
+        title: skillDisplayName(
+          record.name,
+          typeof record.title === 'string' ? record.title : record.name,
+        ),
         slug: typeof record.slug === 'string' ? record.slug : '',
         verdict:
           record.verdict === 'fail' || record.verdict === 'warn' ? record.verdict : 'pass',

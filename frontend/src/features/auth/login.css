@@ -527,6 +527,11 @@
   padding-right: 62px;
 }
 
+.oa-login-field input.oa-login-secret {
+  -webkit-text-security: disc;
+  text-security: disc;
+}
+
 .oa-login-eye {
   position: absolute;
   top: 50%;
@@ -987,12 +992,15 @@
   width: 54px;
   height: 54px;
   border-radius: 16px;
-  border: 1px solid rgba(62, 90, 154, 0.34);
-  background: #fff
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232e467e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z'/%3E%3Cpath d='M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z'/%3E%3C/svg%3E")
-    center / 26px 26px no-repeat;
-  box-shadow: 0 12px 24px -12px rgba(46, 70, 126, 0.68), 0 2px 5px rgba(24, 34, 58, 0.08),
-    inset 0 1px 0 #fff;
+  border: 1px solid rgba(24, 34, 58, 0.44);
+    background-color: #b3bdcc;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z'/%3E%3Cpath d='M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #c6ccd6 0%, #98a3b3 100%);
+  background-position: center, center;
+  background-size: 26px 26px, 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: 0 12px 24px -12px rgba(46, 70, 126, 0.55), 0 2px 5px rgba(24, 34, 58, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
   cursor: grab;
   transition: transform 0.2s var(--oa-ease), box-shadow 0.25s ease, border-color 0.25s ease,
     background-color 0.25s ease;
@@ -1026,12 +1034,15 @@
   width: 54px;
   height: 54px;
   border-radius: 16px;
-  border: 1px solid rgba(62, 90, 154, 0.34);
-  background: #fff
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232e467e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z'/%3E%3Cpath d='M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z'/%3E%3C/svg%3E")
-    center / 26px 26px no-repeat;
-  box-shadow: 0 12px 24px -12px rgba(46, 70, 126, 0.68), 0 2px 5px rgba(24, 34, 58, 0.08),
-    inset 0 1px 0 #fff;
+  border: 1px solid rgba(24, 34, 58, 0.44);
+    background-color: #b3bdcc;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z'/%3E%3Cpath d='M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2z'/%3E%3C/svg%3E"),
+    linear-gradient(180deg, #c6ccd6 0%, #98a3b3 100%);
+  background-position: center, center;
+  background-size: 26px 26px, 100% 100%;
+  background-repeat: no-repeat;
+  box-shadow: 0 12px 24px -12px rgba(46, 70, 126, 0.55), 0 2px 5px rgba(24, 34, 58, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.75);
   cursor: grab;
 }
 
@@ -1175,6 +1186,65 @@
 
   .oa-login-submit::after {
     display: none;
+  }
+}
+
+/* R132：矮视口（1280×720、1366×768 等）下登录卡片 + 信任条 + 页脚会超过一屏，
+   页脚被裁在首屏外。这里只收紧纵向间距与控件高度，结构、配色与交互都不变，
+   让整页重新落在一屏内。 */
+@media (max-height: 840px) and (min-width: 561px) {
+  .oa-login {
+    gap: 14px;
+    padding: 84px 24px 24px;
+  }
+
+  .oa-login-card {
+    padding: 28px 36px 24px;
+  }
+
+  .oa-login-steps {
+    margin-bottom: 14px;
+  }
+
+  .oa-login-mark {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 12px;
+    border-radius: 13px;
+  }
+
+  .oa-login-mark svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .oa-login-card h1 {
+    font-size: 27px;
+  }
+
+  .oa-login-sub {
+    margin-top: 6px;
+  }
+
+  .oa-login-body {
+    margin-top: 18px;
+  }
+
+  .oa-login-field {
+    margin-bottom: 12px;
+  }
+
+  .oa-login-field input {
+    height: 44px;
+  }
+
+  .oa-login-submit {
+    height: 48px;
+    margin-top: 6px;
+  }
+
+  .oa-login-links {
+    margin-top: 10px;
   }
 }
 

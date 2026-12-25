@@ -57,10 +57,12 @@ export function PageShell({
       className={`oa-canvas flex h-dvh flex-col ${className}`.trim()}
       style={{ paddingTop: 'var(--titlebar-h, 0px)' }}
     >
-      {/* 顶栏（R51 照搬预览稿）：品牌区 min-width 250（logo 28 / 品牌名 15-700 / 竖线 / 标题 17-700），
-          页签在「品牌区」与「右侧按钮」之间 margin:auto 居中（预览稿 .tabs），不再绝对居中。 */}
-      <header className="oa-topbar relative flex h-[62px] shrink-0 items-center gap-2.5 border-b border-line px-[26px]">
-        <div className="flex min-w-[250px] shrink-0 items-center gap-2.5">
+      {/* 顶栏（R51 照搬预览稿）：品牌区在 ≥1024 时 min-width 250（logo 28 / 品牌名 15-700 / 竖线 / 标题 17-700）。
+          R131：页签在 ≥1024 时相对整条顶栏固定居中；两侧品牌区与动作区用 justify-between 分居两端。
+          R132：<1024 改成两行 grid——第一行品牌 + 动作，第二行页签独占整行居中，
+          避免 768 档位页签被两侧挤成竖排；同时品牌区不再强制 250 宽，375 下不再溢出。 */}
+      <header className="oa-topbar relative grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2.5 gap-y-1.5 border-b border-line px-4 py-2 lg:flex lg:h-[62px] lg:justify-between lg:gap-2.5 lg:px-[26px] lg:py-0">
+        <div className="flex min-w-0 shrink-0 items-center gap-2.5 max-[1023px]:col-start-1 max-[1023px]:row-start-1 lg:min-w-[250px]">
           <Tooltip label="回到工作台" side="bottom">
             <Link to="/" viewTransition className="flex shrink-0 items-center gap-2.5">
               <IconLogo size={28} className="oa-logo" />
@@ -74,11 +76,15 @@ export function PageShell({
           <h1 className="shrink-0 whitespace-nowrap text-[17px] leading-none font-bold text-ink">{title}</h1>
         </div>
 
-        {/* 页签：预览稿 .tab（高 34 / r11 / padding 0 15 / 12.5px，gap 6），
-            <1240 空间不够时才退回占位居中，免得压到右侧按钮。 */}
-        <NavLinks className="mx-auto hidden items-center gap-1.5 md:flex max-[1240px]:static max-[1240px]:min-w-0 max-[1240px]:flex-1 max-[1240px]:justify-center max-[1240px]:px-4" />
+        {/* 页签：预览稿 .tab（高 34 / r11 / padding 0 15 / 12.5px，gap 6）。
+            R131：≥1024 时脱离左右两侧的 flex 流，按整条顶栏绝对居中——
+            各页右侧动作按钮宽度不同（如 /skills 多一个「导入技能」），
+            用 mx-auto 会被挤偏，导致切页时页签左右移动。
+            R132：768–1023 档位不再塞进第一行，而是独占第二行、整行居中；
+            各页页签中心都与页面中心对齐，也不再把文字压成竖排。 */}
+        <NavLinks className="relative mx-auto hidden items-center justify-center gap-1.5 md:flex max-[1023px]:col-span-2 max-[1023px]:row-start-2 max-[1023px]:w-full max-[1023px]:px-0 min-[1024px]:absolute min-[1024px]:left-1/2 min-[1024px]:top-1/2 min-[1024px]:-translate-x-1/2 min-[1024px]:-translate-y-1/2" />
 
-        <div className="oa-topbar-actions flex shrink-0 items-center gap-2">
+        <div className="oa-topbar-actions flex shrink-0 items-center gap-2 max-[1023px]:col-start-2 max-[1023px]:row-start-1 max-[1023px]:justify-end">
           {/* 每个页面都能一键回工作台，不只靠左上角 logo。
               窄屏这条与 logo 重复且最占地方，收掉。
               1500 以下折中：只留一个圆形返回图标，把 90px 的文字胶囊压到 32px，

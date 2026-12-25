@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, ClassVar
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, PrivateAttr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 显式重导出（`as` 形式）：其它模块从 config 读这两个根是设计意图，不是顺手蹭到的
@@ -49,6 +49,16 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    # 只有真正由调用方显式传入 upload_dir / artifact_dir（测试夹具、部署脚本）时才为 True。
+    # pydantic-settings 会把 .env 里的值也算进 model_fields_set，不能直接拿它判断，
+    # 否则日常启动会误用 storage-overrides.local.json，重启/重新登录后路径看似回到默认。
+    _explicit_storage_dirs: bool = PrivateAttr(default=False)
+
+    def __init__(self, **values: Any) -> None:
+        explicit = "upload_dir" in values or "artifact_dir" in values
+        super().__init__(**values)
+        self._explicit_storage_dirs = explicit
 
     # ---- 应用 ----
     app_name: str = "office-agent-backend"
@@ -373,24 +383,44 @@ class Settings(BaseSettings):
             return Path(override).expanduser()
         # 构造时显式指了 uploads / artifacts 目录（测试夹具、部署脚本）：以构造参数为准，
         # 覆盖文件放在它旁边，绝不读取真实用户在设置页存下的 data/storage-overrides.json。
-        if "artifact_dir" in self.model_fields_set or "upload_dir" in self.model_fields_set:
+        if self._explicit_storage_dirs:
             base = Path(self.artifact_dir or self.upload_dir)
             if not base.is_absolute():
                 base = DATA_ROOT / base
             return base.parent / "storage-overrides.local.json"
-        return self.resolve_data_path("./data/storage-overrides.json")
+        return DATA_ROOT / "data" / "storage-overrides.json"
 
     def storage_overrides(self) -> dict[str, str]:
         path = self.storage_overrides_path
-        if not path.exists():
-            return {}
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
-        if not isinstance(data, dict):
-            return {}
-        return {str(key): str(value) for key, value in data.items() if value}
+        data: dict[str, str] = {}
+        if path.exists():
+            try:
+                raw = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raw = {}
+            if isinstance(raw, dict):
+                data = {str(key): str(value) for key, value in raw.items() if value}
+        # 兼容旧版本：开发运行时曾把覆盖写到 .local.json，升级后统一读主文件。
+        # 首次读取时把旧文件合并进来并改名归档，避免两条路径来回切换导致“重新登录回默认”。
+        if not self._explicit_storage_dirs and not (self.storage_overrides_file or "").strip():
+            legacy = DATA_ROOT / "data" / "storage-overrides.local.json"
+            if legacy.exists() and legacy != path:
+                try:
+                    legacy_raw = json.loads(legacy.read_text(encoding="utf-8"))
+                    if isinstance(legacy_raw, dict):
+                        legacy_data = {
+                            str(key): str(value) for key, value in legacy_raw.items() if value
+                        }
+                        if legacy_data:
+                            data.update(legacy_data)
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            path.write_text(
+                                json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+                            )
+                    legacy.replace(legacy.with_name(legacy.name + ".migrated"))
+                except (OSError, ValueError):
+                    pass
+        return data
 
     def set_storage_dir(self, kind: str, value: str | None) -> Path:
         """设置/清除 uploads | artifacts 目录覆盖；返回最终生效的绝对路径。"""

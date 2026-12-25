@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { RAIL_SCROLL_INSET, railMetricsForHeight } from './railMetrics';
+import { RAIL_SCROLL_INSET, RAIL_SHELL_PAD_Y, railMetricsForHeight } from './railMetrics';
 
 describe('railMetricsForHeight', () => {
-  it('768 视口：整体按 768/800 收紧，导航 371 / 会话 312', () => {
+  it('768 视口：整体按 768/800 收紧，导航 371 / 会话 285', () => {
     expect(railMetricsForHeight(768)).toMatchObject({
       navHeight: 371,
-      sessionHeight: 312,
+      sessionHeight: 285,
       brandHeight: 49.81,
       newButtonHeight: 38.4,
       searchHeight: 32,
@@ -37,16 +37,17 @@ describe('railMetricsForHeight', () => {
     expect(railMetricsForHeight(960)).toMatchObject(expected);
     expect(railMetricsForHeight(1080)).toMatchObject(expected);
     expect(railMetricsForHeight(1440)).toMatchObject(expected);
-    expect(railMetricsForHeight(960).sessionHeight).toBe(485);
-    expect(railMetricsForHeight(1080).sessionHeight).toBe(605);
-    expect(railMetricsForHeight(1440).sessionHeight).toBe(965);
+    expect(railMetricsForHeight(800).sessionHeight).toBe(298);
+    expect(railMetricsForHeight(960).sessionHeight).toBe(458);
+    expect(railMetricsForHeight(1080).sessionHeight).toBe(578);
+    expect(railMetricsForHeight(1440).sessionHeight).toBe(938);
   });
 
   it('导航 + 会话 + 固定扣减 恰好铺满视口（误差不超过 1px 的取整）', () => {
     for (const height of [768, 800, 960, 1080, 1440]) {
       const tighten = Math.min(1, Math.max(0.85, height / 800));
       const metrics = railMetricsForHeight(height);
-      const diff = height - (metrics.navHeight + metrics.sessionHeight + RAIL_SCROLL_INSET * tighten);
+      const diff = height - (metrics.navHeight + metrics.sessionHeight + RAIL_SCROLL_INSET * tighten + RAIL_SHELL_PAD_Y);
       expect(Math.abs(diff)).toBeLessThanOrEqual(1);
     }
   });

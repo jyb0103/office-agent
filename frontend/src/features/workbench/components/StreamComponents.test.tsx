@@ -6,6 +6,7 @@
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { setThinkingView } from '../../../shared/lib/thinking-pref';
 import { Markdown } from '../../../shared/ui/Markdown';
 import { promptsApi } from '../api/prompts';
@@ -774,7 +775,11 @@ describe('StatusBar', () => {
       onToggleLeftPanel: () => {},
       ...overrides,
     };
-    const view = render(<StatusBar {...props} />);
+    const view = render(
+      <MemoryRouter>
+        <StatusBar {...props} />
+      </MemoryRouter>,
+    );
     return { ...props, unmount: view.unmount };
   }
 

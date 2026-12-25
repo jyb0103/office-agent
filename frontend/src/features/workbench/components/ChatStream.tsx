@@ -412,10 +412,12 @@ export function ChatStream({
                 {replies.map(bubble)}
                 {showContinue ? (
                   <div className="flex flex-wrap items-center gap-2.5 px-2.5 pt-0.5">
+                    {/* R131：从前的高饱和主按钮太抢眼；改成与正文工具行一致的
+                        轻描边次级按钮，保留播放图标作为动作提示，不再抢占回答的视觉重心。 */}
                     <Button
-                      variant="primary"
+                      variant="secondary"
                       size="sm"
-                      leading={<IconPlay size={13} />}
+                      leading={<IconPlay size={12} />}
                       onClick={() => onContinue?.(taskText)}
                     >
                       继续工作

@@ -76,14 +76,17 @@ export function ImportMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label="导入技能"
+        title="导入技能"
         onClick={() => setOpen((v) => !v)}
-        className="pill-surface inline-flex h-8 shrink-0 select-none items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-mini font-medium whitespace-nowrap text-ink-soft transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="pill-surface inline-flex h-8 shrink-0 select-none items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-mini font-medium whitespace-nowrap text-ink-soft transition-colors duration-150 hover:border-line-strong hover:bg-surface-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand max-sm:px-2.5"
       >
         <IconPlus size={13} />
-        导入技能
+        {/* R132：<640 只留 + 图标（aria-label 兜底无障碍名称） */}
+        <span className="max-sm:hidden">导入技能</span>
         <IconChevronDown
           size={12}
-          className={`text-muted transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`text-muted transition-transform max-sm:hidden ${open ? 'rotate-180' : ''}`}
         />
       </button>
       {open

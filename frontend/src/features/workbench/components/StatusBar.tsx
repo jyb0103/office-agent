@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { friendlyEngineReason } from '../../../shared/lib/engine-reason';
 import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import {
@@ -78,7 +79,7 @@ export function StatusBar({
   return (
     /* 顶栏与对话区同底（bg-surface）：主区是近白面板，顶栏必须跟着它，
        否则灰顶栏会在白面板上压出一道暗横条。 */
-    <header className="wb-topbar shrink-0 border-b border-line bg-surface">
+    <header className="wb-topbar relative shrink-0 border-b border-line bg-surface">
       {/*
         标题行：产品名 + 运行模式。
         以前这条横跨整个窗口，左栏被压到下面一截；现在它属于**对话区**，
@@ -228,17 +229,26 @@ export function StatusBar({
         </div>
       ) : null}
 
+      {/* R131：降级提示改成顶栏下沿的一枚小胶囊，只短暂停留 2 秒；
+          不再用横贯整个对话区的黄色横幅压住首条消息。 */}
       {degradedVisible ? (
-        <div className="flex min-h-8 items-start gap-2 border-b border-warn-line bg-warn-soft px-4 py-1 text-caption text-warn">
-          <IconAlertTriangle size={13} className="mt-[3px] shrink-0" />
-          <span className="min-w-0">
-            <b className="font-semibold">本轮使用本地稳妥模式生成</b>
-            ：内容由本地整理，不会产生任何费用。
-            <span className="text-warn/80">
-              {' '}
-              —— 去「设置 → 模型」完成连接测试后即可切回真实模型。
+        <div className="pointer-events-none absolute inset-x-0 top-full z-30 flex justify-center px-3">
+          <div
+            className="pointer-events-auto mt-2 inline-flex max-w-full items-center gap-1.5 rounded-full border border-warn-line bg-warn-soft px-3 py-1 text-caption text-warn shadow-card"
+            title="本轮使用本地稳妥模式生成：内容由本地整理，不会产生任何费用。去「设置 → 模型」完成连接测试后即可切回真实模型。"
+          >
+            <IconAlertTriangle size={12} className="shrink-0" />
+            <span className="truncate">
+              <b className="font-semibold">本地稳妥模式</b> · 不会产生任何费用
             </span>
-          </span>
+            <span className="text-warn/50">|</span>
+            <Link
+              to="/settings"
+              className="shrink-0 font-medium underline decoration-warn/40 underline-offset-2 hover:decoration-warn"
+            >
+              去设置 → 模型
+            </Link>
+          </div>
         </div>
       ) : null}
     </header>

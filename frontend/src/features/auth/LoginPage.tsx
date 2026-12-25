@@ -173,7 +173,8 @@ export function LoginPage() {
     reset: { title: { lead: '重置', accent: '账号与密码' }, action: '重置并重新登录' },
   };
   const subtitles: Record<Mode, string> = {
-    login: '欢迎回来，登录后继续你的工作台。',
+    // R133：登录标题已说明一切，不再放“欢迎回来…”的重复副标题
+    login: '',
     setup: '第一次使用，先创建一个只属于这台电脑的管理员账号。',
     reset: '忘记密码时直接在这台电脑上重置，原有会话会全部失效。',
   };
@@ -221,18 +222,23 @@ export function LoginPage() {
             onBack={backToForm}
           />
         ) : (
-        <form className="oa-login-card oa-login-swap" onSubmit={(event) => void submit(event)} noValidate>
+        <form
+          className="oa-login-card oa-login-swap"
+          onSubmit={(event) => void submit(event)}
+          autoComplete="off"
+          noValidate
+        >
           {mode === 'login' && <LoginSteps active={1} />}
           <div className="oa-login-head">
             <span className="oa-login-mark" aria-hidden="true">
               <SparkleGlyph />
             </span>
-            <p className="oa-login-eyebrow">Office Agent · 本机工作台</p>
+            {/* R133：去掉与页脚重复的 eyebrow 与登录重复副标题，只留有信息量的标题 */}
             <h1>
               {copy.title.lead}
               <span className="oa-login-title-grad">{copy.title.accent}</span>
             </h1>
-            <p className="oa-login-sub">{subtitles[mode]}</p>
+            {subtitles[mode] ? <p className="oa-login-sub">{subtitles[mode]}</p> : null}
           </div>
 
           <div className="oa-login-body">
@@ -242,7 +248,9 @@ export function LoginPage() {
                 <input
                   type="text"
                   name="username"
-                  autoComplete="username"
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
                   placeholder="3–64 位字母、数字或点"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
@@ -273,10 +281,18 @@ export function LoginPage() {
             <label className="oa-login-field">
               <span className="oa-login-label">{mode === 'login' ? '密码' : '新密码'}</span>
               <span className="oa-login-input-wrap has-eye">
+                {/* 本机管理员账号密码只在本机校验，不交给浏览器密码库：
+                    用 text + CSS 掩码代替 type="password"，Edge/Chrome 不会再把这里
+                    识别成可保存的登录表单（之前每次登录后都会弹「保存 browser 登录记录」）。 */}
                 <input
-                  type={visible ? 'text' : 'password'}
+                  type="text"
                   name="password"
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                  className={visible ? undefined : 'oa-login-secret'}
+                  autoComplete="off"
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  data-lpignore="true"
                   placeholder="至少 12 位，至少两类字符"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}

@@ -975,10 +975,13 @@ export function SkillsPage() {
             variant="secondary"
             size="sm"
             loading={refreshing}
+            aria-label="刷新"
+            title="刷新"
             onClick={() => void refreshAll()}
             leading={<IconRefresh size={13} />}
           >
-            {refreshing ? '刷新中' : '刷新'}
+            {/* R132：<640 只留图标，避免顶栏动作区在 375 下溢出 */}
+            <span className="max-sm:hidden">{refreshing ? '刷新中' : '刷新'}</span>
           </Button>
         </span>
       }
