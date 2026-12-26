@@ -285,6 +285,38 @@ describe('ArtifactsPage 两个分类维度', () => {
     expect(screen.getByRole('button', { name: /^类型/ })).toHaveTextContent('PDF');
   });
 
+  it('录音筛选按 total 翻完所有分页，不漏掉第 2 页里的音频', async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) =>
+      artifact({ artifact_id: `u${i}`, type: 'upload', filename: `资料${i}.docx` }),
+    );
+    const page2 = [
+      artifact({ artifact_id: 'u_wav', type: 'upload', filename: '后半录音.wav' }),
+      ...Array.from({ length: 39 }, (_, i) =>
+        artifact({ artifact_id: `v${i}`, type: 'upload', filename: `资料b${i}.png` }),
+      ),
+    ];
+    listMock.mockImplementation(async (q: { page?: number } = {}) => ({
+      data:
+        q.page === 2
+          ? { artifacts: page2, total: 140, page: 2, page_size: 100 }
+          : { artifacts: page1, total: 140, page: 1, page_size: 100 },
+      traceId: null,
+    }));
+    renderPage();
+    await screen.findByText('资料0.docx');
+    openMenu(/^类型/);
+
+    fireEvent.click(screen.getByRole('button', { name: /^录音/ }));
+
+    expect(await screen.findByText('后半录音.wav')).toBeInTheDocument();
+    expect(screen.queryByText('资料0.docx')).toBeNull();
+    await waitFor(() =>
+      expect(listMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ type: 'upload', includeUploads: true, page: 2, pageSize: 100 }),
+      ),
+    );
+  });
+
   it('会话维度按所属对话归类：点会话只列那次对话的产物', async () => {
     threadsMock.mockResolvedValue({
       data: {

@@ -25,7 +25,7 @@ import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 import { ExtensionTrash } from './components/ExtensionTrash';
 import { RecycleEmpty } from './components/RecycleEmpty';
 import { artifactTypeStyle } from './type-style';
-import type { ArtifactListQuery, TrashItem } from './api';
+import type { ArtifactListData, ArtifactListQuery, TrashItem } from './api';
 import type { PreviewTarget } from './components/preview-parse';
 import type { ArtifactOut, ThreadOut } from '../../shared/api/types';
 import type { TrashSkill } from '../skills';
@@ -39,7 +39,7 @@ type RecycleMode = 'artifacts' | 'extensions';
  * 类型筛选里有两类值不是「文件格式」，而是「产物从哪来」：
  * - recording：录音/音频素材（后端 type=upload，按扩展名再筛一次）；
  * - meeting：会议纪要类 Word（docx 里按 extra.template=meeting 或文件名再筛一次）。
- * 后端没有这两种聚合类型，所以请求仍走原参数，筛完再在前端分页——
+ * 后端没有这两种聚合类型，所以请求仍走原参数，拉全量再在前端筛、在前端分页——
  * 只对这两类做，普通格式仍是后端分页，数据逻辑不变。
  */
 const SPECIAL_FILTERS = {
@@ -49,6 +49,31 @@ const SPECIAL_FILTERS = {
 type SpecialFilter = keyof typeof SPECIAL_FILTERS;
 const isSpecialFilter = (value: string): value is SpecialFilter =>
   value === 'recording' || value === 'meeting';
+/** 特殊筛选每页向后端要满 100 条（后端 page_size 上限），再按 total 把剩余页拉完。 */
+const SPECIAL_FILTER_PAGE_SIZE = 100;
+
+/**
+ * 录音 / 会议摘要没有后端聚合类型，只能先拿全量候选再在前端细分。
+ * 上传素材已超过 100 条，只拉第一页会漏掉第 2 页以后的录音/纪要，所以按 total 翻完所有页。
+ * 普通格式不走这里，仍按当前页向后端要。
+ */
+async function listAllArtifactsForSpecialFilter(
+  query: ArtifactListQuery,
+): Promise<ArtifactListData> {
+  const first = await artifactsApi.listArtifacts(query);
+  const pageSize = Math.max(1, first.data.page_size || SPECIAL_FILTER_PAGE_SIZE);
+  const pageCount = Math.ceil(first.data.total / pageSize);
+  if (pageCount <= 1) return first.data;
+  const rest = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) =>
+      artifactsApi.listArtifacts({ ...query, page: index + 2 }),
+    ),
+  );
+  return {
+    ...first.data,
+    artifacts: [first.data.artifacts, ...rest.map((item) => item.data.artifacts)].flat(),
+  };
+}
 
 const AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'm4a', 'aac', 'flac', 'ogg', 'amr', 'wma', 'opus']);
 
@@ -221,9 +246,9 @@ export function ArtifactsPage() {
       threadId: threadId || undefined,
       type: special ? special.requestType : type || undefined,
       includeUploads: special?.includeUploads || undefined,
-      // 特殊类型要拿到全量再在前端筛；普通格式仍按当前页向后端要
+      // 特殊类型要拿到全量再在前端筛（按 total 翻完所有页）；普通格式仍按当前页向后端要
       page: special ? 1 : page,
-      pageSize: special ? 100 : pageSize,
+      pageSize: special ? SPECIAL_FILTER_PAGE_SIZE : pageSize,
     }),
     [page, pageSize, special, threadId, type],
   );
@@ -233,16 +258,17 @@ export function ArtifactsPage() {
     setLoadError(null);
     try {
       // 回收站数量只是辅助信息：它读失败也不该让整个列表报错
-      const [response, trashResult] = await Promise.all([
-        artifactsApi.listArtifacts(query),
+      const [responseData, trashResult] = await Promise.all([
+        special
+          ? listAllArtifactsForSpecialFilter(query)
+          : artifactsApi.listArtifacts(query).then((item) => item.data),
         Promise.resolve()
           .then(() => artifactsApi.listTrash(1, 100))
           .catch(() => null),
       ]);
-      // 录音 / 会议摘要：后端只有 upload、docx 两个粗类型，拿到后按元数据细分。
-      // 这两类目前把一页拉满（100 条）再切页，普通格式不经过这里。
-      let rows = response.data.artifacts;
-      let totalCount = response.data.total;
+      // 录音 / 会议摘要：后端只有 upload、docx 两个粗类型，拿到全量后按元数据细分再在前端切页。
+      let rows = responseData.artifacts;
+      let totalCount = responseData.total;
       if (type === 'recording') {
         rows = rows.filter(isAudioArtifact);
         totalCount = rows.length;
