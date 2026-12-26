@@ -32,7 +32,7 @@ function makeAuth(overrides: Record<string, unknown> = {}) {
 }
 
 function fillCredentials(password = PASSWORD) {
-  fireEvent.change(screen.getByPlaceholderText('3–64 位字母、数字或点'), {
+  fireEvent.change(screen.getByPlaceholderText('3–64 位字母、数字、点、_ 或 -'), {
     target: { value: 'admin' },
   });
   fireEvent.change(screen.getByPlaceholderText('至少 12 位，至少两类字符'), {
@@ -190,7 +190,7 @@ describe('LoginPage 登录前的人机测验', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /返回上一步/ }));
     expect(screen.getByRole('heading', { name: '登录工作台' })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('3–64 位字母、数字或点')).toHaveValue('admin');
+    expect(screen.getByPlaceholderText('3–64 位字母、数字、点、_ 或 -')).toHaveValue('admin');
     expect(signIn).not.toHaveBeenCalled();
   });
 

@@ -1152,7 +1152,9 @@ function ArtifactTypeMenu({
                 aria-expanded={flyout === 'office'}
                 onMouseEnter={() => setFlyout('office')}
                 onFocus={() => setFlyout('office')}
-                onClick={() => setFlyout(flyout === 'office' ? null : 'office')}
+                // 鼠标悬停会先把小类浮层打开，点击时再 toggle 会把浮层点没（触屏点按同样经过 mouseenter）；
+                // 所以点击只负责打开，关闭交给移出/选小类/Esc 收起整个面板。
+                onClick={() => setFlyout('office')}
                 className={`flex h-8 w-full shrink-0 items-center gap-2 rounded-control px-2 text-left text-caption transition-colors ${
                   officeActive
                     ? 'bg-brand-soft font-medium text-brand-strong'

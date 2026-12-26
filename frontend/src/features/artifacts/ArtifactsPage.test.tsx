@@ -246,6 +246,17 @@ describe('ArtifactsPage 两个分类维度', () => {
     expect(screen.queryByLabelText('按类型筛选')).toBeNull();
   });
 
+  it('点击办公文档不会把悬停打开的小类浮层点没（触屏点按同样可用）', async () => {
+    renderPage();
+    await screen.findByText('报告.txt');
+    openMenu(/^类型/);
+    const office = screen.getByRole('button', { name: /办公文档/ });
+    // 真实鼠标/触屏点按前都会先触发 mouseenter，浮层已被打开，随后 click 不能 toggle 关闭
+    fireEvent.mouseEnter(office);
+    fireEvent.click(office);
+    expect(screen.getByRole('menuitemradio', { name: 'PDF' })).toBeInTheDocument();
+  });
+
   it('类型面板高度跟内容走，最多 6 行，多了只在面板内部滚动', async () => {
     renderPage();
     expect(await screen.findByText('报告.txt')).toBeInTheDocument();

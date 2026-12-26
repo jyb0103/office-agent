@@ -251,7 +251,7 @@ export function LoginPage() {
                   autoComplete="off"
                   autoCapitalize="off"
                   spellCheck={false}
-                  placeholder="3–64 位字母、数字或点"
+                  placeholder="3–64 位字母、数字、点、_ 或 -"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                   disabled={busy}
