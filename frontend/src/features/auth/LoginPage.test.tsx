@@ -91,6 +91,33 @@ describe('LoginPage 忘记密码直接重置', () => {
     expect(screen.getByRole('button', { name: /登录工作台/ })).toBeInTheDocument();
   });
 
+  it('本地校验失败时把错误关联到对应输入框（aria-invalid / aria-describedby）', () => {
+    render(<LoginPage />);
+    const username = screen.getByPlaceholderText('3–64 位字母、数字、点、_ 或 -');
+    const password = screen.getByPlaceholderText('至少 12 位，至少两类字符');
+    expect(username).toHaveAttribute('aria-invalid', 'false');
+    expect(password).toHaveAttribute('aria-invalid', 'false');
+
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveAttribute('id', 'oa-login-error');
+    expect(alert).toHaveTextContent('账号需要 3–64 位');
+    expect(username).toHaveAttribute('aria-invalid', 'true');
+    expect(username).toHaveAttribute('aria-describedby', 'oa-login-error');
+    expect(password).toHaveAttribute('aria-invalid', 'false');
+    expect(password).not.toHaveAttribute('aria-describedby');
+
+    // 账号合法、密码不足：错误改挂密码框，账号框恢复非错误态
+    fireEvent.change(username, { target: { value: 'admin' } });
+    fireEvent.change(password, { target: { value: 'short' } });
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('密码需要 12–128 位');
+    expect(username).toHaveAttribute('aria-invalid', 'false');
+    expect(username).not.toHaveAttribute('aria-describedby');
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+    expect(password).toHaveAttribute('aria-describedby', 'oa-login-error');
+  });
+
   it('撞上「管理员账号已存在」时自动切回登录并给出重置指引', async () => {
     Object.assign(
       mocks.auth,

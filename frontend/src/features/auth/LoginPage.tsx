@@ -35,6 +35,9 @@ export function LoginPage() {
   const [capsLock, setCapsLock] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  /** 错误归属字段：本地账号/密码校验把错误态挂到对应输入框（aria-invalid / aria-describedby），
+   *  后端/网络等整表错误保持为 null 只走 role="alert"。 */
+  const [errorField, setErrorField] = useState<'username' | 'password' | null>(null);
   const [errorKey, setErrorKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -79,31 +82,37 @@ export function LoginPage() {
     );
   }
 
-  const fail = (message: string) => {
+  const clearError = () => {
+    setError('');
+    setErrorField(null);
+  };
+
+  const fail = (message: string, field: 'username' | 'password' | null = null) => {
     setNotice('');
     setError(message);
+    setErrorField(field);
     setErrorKey((value) => value + 1);
   };
 
   const switchMode = (next: Mode) => {
     setMode(next);
     setStep('form');
-    setError('');
+    clearError();
     setNotice('');
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setError('');
+    clearError();
     setNotice('');
     const nameError = validateUsernameLocal(username);
     if (nameError) {
-      fail(nameError);
+      fail(nameError, 'username');
       return;
     }
     const passwordError = validatePasswordLocal(password);
     if (passwordError) {
-      fail(passwordError);
+      fail(passwordError, 'password');
       return;
     }
     if (mode === 'login') {
@@ -141,7 +150,7 @@ export function LoginPage() {
 
   const completeLogin = async () => {
     setBusy(true);
-    setError('');
+    clearError();
     setNotice('');
     const name = username.trim().toLowerCase();
     try {
@@ -159,7 +168,7 @@ export function LoginPage() {
 
   const backToForm = () => {
     setStep('form');
-    setError('');
+    clearError();
     setNotice('');
   };
 
@@ -254,6 +263,8 @@ export function LoginPage() {
                   placeholder="3–64 位字母、数字、点、_ 或 -"
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
+                  aria-invalid={errorField === 'username'}
+                  aria-describedby={errorField === 'username' ? 'oa-login-error' : undefined}
                   disabled={busy}
                 />
               </span>
@@ -296,6 +307,8 @@ export function LoginPage() {
                   placeholder="至少 12 位，至少两类字符"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
+                  aria-invalid={errorField === 'password'}
+                  aria-describedby={errorField === 'password' ? 'oa-login-error' : undefined}
                   onKeyUp={trackCapsLock}
                   onKeyDown={trackCapsLock}
                   disabled={busy}
@@ -324,7 +337,7 @@ export function LoginPage() {
             )}
 
             {error && (
-              <p className="oa-login-error" role="alert" key={errorKey}>
+              <p className="oa-login-error" id="oa-login-error" role="alert" key={errorKey}>
                 {error}
               </p>
             )}
