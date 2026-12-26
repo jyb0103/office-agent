@@ -40,6 +40,39 @@ describe('buildThreadMarkdown', () => {
     expect(md).toContain('# 未命名会话');
     expect(md).not.toContain('/threads/');
   });
+
+  it('传入 messages 时导出完整对话正文与角色分段', () => {
+    const md = buildThreadMarkdown({
+      title: '周报',
+      messageCount: 2,
+      messages: [
+        { role: 'user', content: '把这份材料整理成周报' },
+        { role: 'assistant', content: '本周完成了三件事：……' },
+      ],
+    });
+    expect(md).toContain('## 对话内容');
+    expect(md).toContain('### 用户\n\n把这份材料整理成周报');
+    expect(md).toContain('### 助手\n\n本周完成了三件事：……');
+  });
+
+  it('传入产物清单时列出文件名、类型与大小', () => {
+    const md = buildThreadMarkdown({
+      title: '周报',
+      artifactCount: 1,
+      messages: [],
+      artifacts: [{ filename: '周报.docx', type: 'docx', size: 2048 }],
+    });
+    expect(md).toContain('## 产物');
+    expect(md).toContain('- 周报.docx（docx · 2.0 KB）');
+  });
+
+  it('有 messages 数组但没有正文时明确写暂无消息记录，不伪造内容', () => {
+    const md = buildThreadMarkdown({
+      title: '空会话',
+      messages: [{ role: 'user', content: '   ' }],
+    });
+    expect(md).toContain('（暂无消息记录）');
+  });
 });
 
 describe('safeFilename', () => {

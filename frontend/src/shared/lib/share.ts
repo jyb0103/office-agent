@@ -33,14 +33,42 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+export interface ExportMessage {
+  role: string;
+  content: string;
+}
+
+export interface ExportArtifact {
+  filename: string;
+  type?: string;
+  artifact_type?: string;
+  size?: number;
+}
+
 export interface ExportDocMeta {
   title: string;
   updatedAt?: string;
   messageCount?: number;
   artifactCount?: number;
+  /** 传入时导出完整对话正文；不传则只导出摘要（兼容旧的纯元数据调用）。 */
+  messages?: ExportMessage[];
+  artifacts?: ExportArtifact[];
 }
 
-/** 导出成 .md：给对方一份能离线看、也能再编辑的会话摘要。 */
+const ROLE_LABELS: Record<string, string> = {
+  user: '用户',
+  assistant: '助手',
+  system: '系统',
+};
+
+function formatExportSize(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return '';
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / 1024 / 1024).toFixed(2)} MB`;
+}
+
+/** 导出成 .md：给对方一份带完整对话正文、产物清单和基本信息的离线文档。 */
 export function buildThreadMarkdown(meta: ExportDocMeta): string {
   const lines = [`# ${meta.title || '未命名会话'}`, ''];
   if (meta.updatedAt) lines.push(`- 最近更新：${meta.updatedAt}`);
@@ -48,7 +76,30 @@ export function buildThreadMarkdown(meta: ExportDocMeta): string {
   if (typeof meta.artifactCount === 'number' && meta.artifactCount > 0) {
     lines.push(`- 产物数：${meta.artifactCount}`);
   }
-  lines.push('', '---', '', '由 Office Agent 导出。');
+  lines.push('', '---', '');
+  if (meta.messages) {
+    lines.push('## 对话内容', '');
+    let written = 0;
+    for (const message of meta.messages) {
+      const content = (message.content ?? '').trim();
+      if (!content) continue;
+      const label = ROLE_LABELS[message.role] ?? message.role ?? '消息';
+      lines.push(`### ${label}`, '', content, '');
+      written += 1;
+    }
+    if (written === 0) lines.push('（暂无消息记录）', '');
+  }
+  if (meta.artifacts && meta.artifacts.length > 0) {
+    lines.push('## 产物', '');
+    for (const artifact of meta.artifacts) {
+      const type = artifact.type || artifact.artifact_type || '';
+      const size = typeof artifact.size === 'number' ? formatExportSize(artifact.size) : '';
+      const extra = [type, size].filter(Boolean).join(' · ');
+      lines.push(`- ${artifact.filename}${extra ? `（${extra}）` : ''}`);
+    }
+    lines.push('');
+  }
+  lines.push('---', '', '由 Office Agent 导出。');
   return lines.join('\n');
 }
 
