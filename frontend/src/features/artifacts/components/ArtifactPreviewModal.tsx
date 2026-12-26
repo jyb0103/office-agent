@@ -11,6 +11,7 @@ import {
   IconExternal,
   IconShield,
   IconSpinner,
+  IconVolume,
 } from '../../../shared/ui/Icons';
 import { Button, IconButton, Modal } from '../../../shared/ui/primitives';
 import { artifactsApi } from '../api';
@@ -62,6 +63,7 @@ function PreviewNotice({
  * - csv：解析成表格（首行当表头），比一串逗号好读
  * - xlsx：后端 openpyxl 读表渲染 HTML 表格（只读前若干行）
  * - pdf：浏览器内置阅读器（iframe 指向下载流，带 `inline=1` 否则会被当附件下载）
+ * - 音频（录音/配音/配乐）：浏览器原生播放器（走同一条 inline 流，支持进度拖动与音量）
  * 另外提供「用系统程序打开」：装了 WPS 就会用 WPS 打开原文件，改完直接存盘。
  *
  * 版式（第六十轮）：
@@ -157,6 +159,34 @@ export function ArtifactPreviewContent({
             src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
             label={artifact.filename}
           />
+        </div>
+      ) : kind === 'audio' ? (
+        // 音频素材（会议录音、配音、配乐）此前落到「不能内嵌预览」，只能下载；
+        // 这里直接挂浏览器原生播放器，走与图片/视频相同的 inline 鉴权流。
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center ${
+            inline ? 'p-4' : 'p-6 sm:p-10'
+          }`}
+        >
+          <div
+            data-testid="preview-audio"
+            className={`flex w-full max-w-[34rem] flex-col items-center gap-5 rounded-panel border border-line bg-surface ${
+              inline ? 'px-4 py-5' : 'px-6 py-8'
+            }`}
+          >
+            <span className="grid h-14 w-14 place-items-center rounded-full bg-accent-soft text-accent">
+              <IconVolume size={24} />
+            </span>
+            {/* 录音 / 配音没有字幕轨，浏览器对纯音频也不展示字幕入口；规则只针对带画面的媒体，这里按音频语义豁免 */}
+            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+            <audio
+              controls
+              preload="metadata"
+              src={artifactsApi.artifactInlineUrl(artifact.artifact_id)}
+              aria-label={`播放 ${artifact.filename}`}
+              className="w-full"
+            />
+          </div>
         </div>
       ) : kind === 'pdf' || kind === 'html' ? (
         <div className={`min-h-0 flex-1 ${full || inline ? '' : 'p-3 sm:p-4'}`}>

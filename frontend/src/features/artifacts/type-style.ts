@@ -7,6 +7,7 @@ import {
   IconSlides,
   IconText,
   IconVideo,
+  IconVolume,
 } from '../../shared/ui/Icons';
 import type { ComponentType } from 'react';
 
@@ -42,6 +43,11 @@ export const ARTIFACT_TYPE_STYLE: Record<
     tile: 'bg-accent-soft text-accent',
     chip: 'bg-accent-soft text-accent',
     icon: IconVideo,
+  },
+  audio: {
+    tile: 'bg-accent-soft text-accent',
+    chip: 'bg-accent-soft text-accent',
+    icon: IconVolume,
   },
   upload: {
     tile: 'bg-accent-soft text-accent',

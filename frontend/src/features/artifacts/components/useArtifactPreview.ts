@@ -29,8 +29,11 @@ export function useArtifactPreview(
   const [opening, setOpening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const kind = previewKind(artifact.type, artifact.filename);
-  const typeLabel = ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type.toUpperCase();
-  const style = artifactTypeStyle(artifact.type);
+  const typeLabel =
+    kind === 'audio'
+      ? (ARTIFACT_TYPE_LABELS.audio ?? '音频')
+      : (ARTIFACT_TYPE_LABELS[artifact.type] ?? artifact.type.toUpperCase());
+  const style = artifactTypeStyle(kind === 'audio' ? 'audio' : artifact.type);
   const TypeIcon = style.icon;
   const deferHeavyMs = options?.deferHeavyMs ?? 0;
 
@@ -127,8 +130,14 @@ export function useArtifactPreview(
           setState('ready');
           return;
         }
-        if (type === 'pdf' || type === 'html' || type === 'image' || type === 'video') {
-          // PDF/HTML/图片/视频同样等宽度动画落位后再挂载，避免首帧解码与展开动画重叠
+        if (
+          type === 'pdf' ||
+          type === 'html' ||
+          type === 'image' ||
+          type === 'video' ||
+          type === 'audio'
+        ) {
+          // PDF/HTML/图片/视频/音频同样等宽度动画落位后再挂载，避免首帧解码与展开动画重叠
           await waitForHeavySlot();
           if (controller.signal.aborted) return;
           setState('ready');

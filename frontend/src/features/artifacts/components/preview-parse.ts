@@ -430,13 +430,18 @@ const PREVIEWABLE = new Set([
   'avi',
 ]);
 
+/** 音频素材走浏览器原生播放器：浏览器认的是扩展名，统一归成 audio。 */
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'm4a', 'ogg', 'oga', 'aac', 'flac', 'opus', 'weba']);
+
 /**
  * 上传进来的素材后端只记成 upload，看不出是 Word 还是 PDF。
  * 卡片上虽然统一显示「上传文件」，预览时按扩展名还原真实类型，别让用户白点一次。
+ * 音频（录音、配音、配乐）单独归一成 audio，弹窗与右栏共用同一个播放器分支。
  */
 export function previewKind(type: string, filename: string): string {
-  if (PREVIEWABLE.has(type)) return type;
   const ext = filename.split('.').pop()?.toLowerCase() ?? '';
+  if (type === 'audio' || AUDIO_EXTS.has(ext)) return 'audio';
+  if (PREVIEWABLE.has(type)) return type;
   return PREVIEWABLE.has(ext) ? ext : 'other';
 }
 

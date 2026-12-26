@@ -373,6 +373,28 @@ describe('ArtifactPreviewModal', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('音频：upload + .wav 走浏览器原生播放器，不再落到「不支持内嵌预览」', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <ArtifactPreviewModal
+        artifact={artifact({ type: 'upload', filename: '会议录音.wav' })}
+        onClose={vi.fn()}
+      />,
+    );
+
+    const audio = (await waitFor(() => {
+      const element = document.querySelector('audio');
+      expect(element).not.toBeNull();
+      return element;
+    })) as HTMLAudioElement;
+    expect(audio.getAttribute('src')).toBe('/api/v1/artifacts/a1/download?inline=1');
+    expect(audio.controls).toBe(true);
+    expect(screen.queryByText(/该类型暂不支持内嵌预览/)).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('xlsx：走后端表格预览（HTML 表格直接注入）', async () => {
     fetchOk('<table><tbody><tr><td>单元格</td></tr></tbody></table>');
     render(

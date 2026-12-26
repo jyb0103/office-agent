@@ -132,6 +132,7 @@ export const ARTIFACT_TYPE_LABELS: Record<string, string> = {
   html: '网页',
   image: '图片',
   video: '视频',
+  audio: '音频',
   upload: '上传文件',
 };
 
@@ -142,7 +143,7 @@ export function artifactTypeTone(type: string): ArtifactTone {
   if (type === 'docx' || type === 'html') return 'brand';
   if (type === 'xlsx' || type === 'csv') return 'ok';
   if (type === 'pdf' || type === 'pptx') return 'warn';
-  if (type === 'image' || type === 'video') return 'accent';
+  if (type === 'image' || type === 'video' || type === 'audio') return 'accent';
   if (type === 'md') return 'accent';
   return 'neutral';
 }
