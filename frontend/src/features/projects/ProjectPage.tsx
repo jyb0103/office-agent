@@ -124,7 +124,7 @@ export function ProjectPage() {
           <p className="truncate font-mono text-caption text-faint">{project?.path ?? projectId}</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={() => void openFolder()}>
+          <Button variant="ghost" size="sm" disabled={status === 'error'} onClick={() => void openFolder()}>
             打开文件夹
           </Button>
           <Button
@@ -145,26 +145,28 @@ export function ProjectPage() {
       ) : null}
 
       <div className="mx-auto flex min-h-0 w-full max-w-[62rem] flex-1 flex-col px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-line bg-surface px-2">
-            <IconSearch size={13} className="shrink-0 text-faint" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="按文件名筛选"
-              aria-label="按文件名筛选"
-              className="min-w-0 flex-1 bg-transparent text-caption text-ink placeholder:text-faint focus:outline-none"
-            />
+        {status === 'error' ? null : (
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-line bg-surface px-2">
+              <IconSearch size={13} className="shrink-0 text-faint" />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="按文件名筛选"
+                aria-label="按文件名筛选"
+                className="min-w-0 flex-1 bg-transparent text-caption text-ink placeholder:text-faint focus:outline-none"
+              />
+            </div>
+            <span className="shrink-0 text-caption text-faint">
+              {filtered.length} / {files.length} 个文档
+            </span>
+            {selected.length > 0 ? (
+              <Button variant="ghost" size="sm" onClick={() => setSelected([])}>
+                清空选择
+              </Button>
+            ) : null}
           </div>
-          <span className="shrink-0 text-caption text-faint">
-            {filtered.length} / {files.length} 个文档
-          </span>
-          {selected.length > 0 ? (
-            <Button variant="ghost" size="sm" onClick={() => setSelected([])}>
-              清空选择
-            </Button>
-          ) : null}
-        </div>
+        )}
 
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto rounded-card border border-line bg-surface">
           {status === 'loading' ? (
@@ -259,7 +261,7 @@ export function ProjectPage() {
 
         <p className="mt-2 flex items-center gap-1.5 text-caption text-faint">
           <IconAlertTriangle size={11} className="shrink-0" />
-          这里只读取文件名与大小；点「开始」后由 Agent 读取内容，不会改动原文件。
+          这里只读取文件名与大小；点右上角「开始」按钮后由 Agent 读取内容，不会改动原文件。
           {selected.length > 0 ? (
             <IconButton label="清除选择" className="ml-1 h-5 w-5" onClick={() => setSelected([])}>
               <span className="text-[calc(10px*var(--font-scale))]">×</span>
