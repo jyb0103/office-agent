@@ -126,7 +126,8 @@ export type StorageKind = 'uploads' | 'artifacts';
 export interface StoragePathOut {
   path: string;
   exists: boolean;
-  files: number;
+  /** 目录内文件数；请求时关闭 with_counts 则返回 null（未统计）。 */
+  files: number | null;
 }
 
 export interface StoragePathsOut {
@@ -243,18 +244,26 @@ export const settingsApi = {
     return requestV1<SettingsOut>('/settings', 'GET', { signal });
   },
 
-  /** 本机存储目录：上传素材 / 产物的绝对路径 + 文件数（设置页要能真访问）。 */
-  async getStoragePaths(signal?: AbortSignal): Promise<ApiResponse<StoragePathsOut>> {
+  /**
+   * 本机存储目录：上传素材 / 产物的绝对路径 + 文件数（设置页要能真访问）。
+   * withCounts=false 时后端只查路径、不递归扫描目录，返回 files=null；
+   * 设置页只展示路径，避免大产物目录（数万文件）拖慢首屏。
+   */
+  async getStoragePaths(
+    signal?: AbortSignal,
+    withCounts = true,
+  ): Promise<ApiResponse<StoragePathsOut>> {
     if (isMockMode()) {
       return {
         data: {
-          uploads: { path: 'data/uploads', exists: true, files: 0 },
-          artifacts: { path: 'data/artifacts', exists: true, files: 0 },
+          uploads: { path: 'data/uploads', exists: true, files: withCounts ? 0 : null },
+          artifacts: { path: 'data/artifacts', exists: true, files: withCounts ? 0 : null },
         },
         traceId: 'mock-trace',
       };
     }
-    return requestV1<StoragePathsOut>('/storage/paths', 'GET', { signal });
+    const query = withCounts ? '' : '?with_counts=false';
+    return requestV1<StoragePathsOut>(`/storage/paths${query}`, 'GET', { signal });
   },
 
   /** 在系统文件管理器里打开目录（后端只允许 uploads / artifacts 两个固定目录）。 */

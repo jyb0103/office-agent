@@ -193,7 +193,8 @@ export function SettingsPage() {
       settingsApi.getSettings(),
       settingsApi.listModels(),
       settingsApi.health(),
-      settingsApi.getStoragePaths(),
+      // 设置页只需要目录路径，不展示文件数：跳过对产物大目录的递归统计，避免拖慢首屏。
+      settingsApi.getStoragePaths(undefined, false),
     ]);
     if (settingsResult.status === 'rejected') {
       setLoadError(errorMessage(settingsResult.reason));

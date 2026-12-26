@@ -29,6 +29,24 @@ def test_paths_return_absolute_dirs(client: httpx.Client) -> None:
         assert isinstance(body[kind]["files"], int)
 
 
+def test_paths_without_counts_skips_directory_scan(
+    client: httpx.Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """设置页只显示路径时可关闭文件数统计：不扫描大目录，files 显式返回 null。"""
+
+    def boom(_path: Path) -> int:
+        raise AssertionError("with_counts=false 时不应递归统计目录")
+
+    monkeypatch.setattr(storage_module, "_count_files", boom)
+    response = client.get("/api/v1/storage/paths", params={"with_counts": "false"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    for kind in ("uploads", "artifacts"):
+        assert Path(body[kind]["path"]).is_absolute()
+        assert body[kind]["exists"] is True
+        assert body[kind]["files"] is None
+
+
 def test_reveal_opens_configured_dir(client: httpx.Client, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[str] = []
     monkeypatch.setattr(

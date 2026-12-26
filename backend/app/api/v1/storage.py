@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ...core.config import Settings
@@ -243,16 +243,30 @@ async def make_storage_dir(request: Request, body: StorageBrowseMkdirIn) -> dict
     "/storage/paths",
     summary="本机存储目录（绝对路径 / 是否存在 / 文件数）",
 )
-async def get_storage_paths(request: Request, container: ContainerDep) -> dict[str, Any]:
+async def get_storage_paths(
+    request: Request,
+    container: ContainerDep,
+    with_counts: bool = Query(
+        default=True,
+        description="是否递归统计目录内文件数；设置页只显示路径时传 false 可跳过大目录扫描",
+    ),
+) -> dict[str, Any]:
     settings = container.settings_service.settings
     result: dict[str, Any] = {"trace_id": request.state.trace_id}
     for kind in ("uploads", "artifacts"):
         path = _dir_for(settings, kind)  # type: ignore[arg-type]
-        exists = path.exists()
+        exists = await asyncio.to_thread(path.exists)
+        if not exists:
+            files: int | None = 0
+        elif with_counts:
+            files = await asyncio.to_thread(_count_files, path)
+        else:
+            # 显式 null 表示“本次未统计”，不能拿 0 冒充空目录。
+            files = None
         result[kind] = {
             "path": str(path),
             "exists": exists,
-            "files": await asyncio.to_thread(_count_files, path) if exists else 0,
+            "files": files,
         }
     return result
 

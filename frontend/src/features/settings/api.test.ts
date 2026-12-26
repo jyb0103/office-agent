@@ -356,6 +356,41 @@ describe('存储目录接口', () => {
     state.mockMode = false;
   });
 
+  it('getStoragePaths 默认请求文件数，withCounts=false 时带查询参数且接受 null', async () => {
+    const pathsBody = {
+      trace_id: 't0',
+      uploads: { path: 'E:/11111', exists: true, files: 158 },
+      artifacts: { path: 'E:/新建文件夹', exists: true, files: 32145 },
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(200, pathsBody)),
+    );
+    const api = await freshSettingsApi();
+    await api.getStoragePaths();
+    let [url, init] = lastCall();
+    expect(url).toContain('/storage/paths');
+    expect(url).not.toContain('with_counts');
+    expect(init.method ?? 'GET').toBe('GET');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, {
+          trace_id: 't0b',
+          uploads: { path: 'E:/11111', exists: true, files: null },
+          artifacts: { path: 'E:/新建文件夹', exists: true, files: null },
+        }),
+      ),
+    );
+    const api2 = await freshSettingsApi();
+    const skipped = await api2.getStoragePaths(undefined, false);
+    [url, init] = lastCall();
+    expect(url).toContain('/storage/paths?with_counts=false');
+    expect(init.method ?? 'GET').toBe('GET');
+    expect(skipped.data.artifacts.files).toBeNull();
+  });
+
   it('setStoragePath 走 PUT /storage/paths，body 带 kind 与绝对路径', async () => {
     vi.stubGlobal(
       'fetch',
