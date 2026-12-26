@@ -111,7 +111,7 @@ export function EmptyState({
         </button>
 
         {/* 三张常用提示词卡：点卡片只填入输入框；右上角铅笔可替换成自己的常用任务。 */}
-        <div className="wb-sug-grid mt-3 grid w-full gap-2.5 sm:grid-cols-3">
+        <div className="wb-sug-grid mt-3 grid w-full gap-2.5 lg:grid-cols-3">
           {starters.map((starter, index) => (
             <div key={starter.id} className="group relative min-w-0">
               <button

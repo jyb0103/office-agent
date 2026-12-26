@@ -3206,7 +3206,9 @@ html.dark {
   margin-top: calc(20px / 0.9);
   gap: calc(7px / 0.9);
   padding: 0;
-  flex-wrap: nowrap;
+  /* 允许换行：768 宽（侧栏展开后主区约 380px）与 390 手机宽度下，工具栏一排放不下，
+     nowrap 会把模型/语音/增强/发送直接挤出面板被裁掉。宽度足够时仍是一排，桌面端不变。 */
+  flex-wrap: wrap;
 }
 .wb-canvas .wb-composer-actions {
   gap: calc(7px / 0.9);
@@ -3309,8 +3311,12 @@ html.dark {
 .au-canvas .grid.gap-4 {
   gap: 12px;
 }
-.au-canvas div[class*='1.7fr'] {
-  grid-template-columns: minmax(0, 1.62fr) minmax(300px, 1fr);
+/* 两栏（每日趋势 + 运行质量）只在 lg（≥1024）生效，与 Tailwind 的 lg:grid-cols-[...] 一致；
+   此前无条件写死 1.62fr + minmax(300px,1fr)，390 手机宽度下第一列被压成 0，两张卡重叠。 */
+@media (min-width: 1024px) {
+  .au-canvas div[class*='1.7fr'] {
+    grid-template-columns: minmax(0, 1.62fr) minmax(300px, 1fr);
+  }
 }
 
 /* 筛选总概括框：预览稿 .filter-panel（padding 12 14 / r18），下拉 .select（h30 r9 fs11.5） */
