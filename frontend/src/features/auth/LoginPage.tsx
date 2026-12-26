@@ -1,7 +1,13 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errorMessage } from '../../shared/lib/api';
-import { validatePasswordLocal, validateUsernameLocal } from './api';
+import {
+  DEFAULT_PASSWORD_MIN_LENGTH,
+  DEFAULT_USERNAME_MIN_LENGTH,
+  USERNAME_MAX_LENGTH,
+  validatePasswordLocal,
+  validateUsernameLocal,
+} from './api';
 import { useAuth } from './auth-context';
 import { SparkleGlyph } from './BrandGlyph';
 import { HumanCheck, LoginSteps } from './HumanCheck';
@@ -43,6 +49,10 @@ export function LoginPage() {
   const [scrolled, setScrolled] = useState(false);
 
   const hasAccount = !auth.loading && !auth.bootstrapAvailable;
+  // 最小长度策略由后端 /auth/me 下发（Settings.auth_*_min_length），
+  // 旧测试桩/旧响应缺字段时回落到默认 12 / 3，避免提示与校验写死在后端调策略后失真。
+  const passwordMinLength = auth.passwordMinLength ?? DEFAULT_PASSWORD_MIN_LENGTH;
+  const usernameMinLength = auth.usernameMinLength ?? DEFAULT_USERNAME_MIN_LENGTH;
 
   useEffect(() => {
     if (!auth.loading && auth.bootstrapAvailable && !auth.authenticated) setMode('setup');
@@ -105,12 +115,12 @@ export function LoginPage() {
     event.preventDefault();
     clearError();
     setNotice('');
-    const nameError = validateUsernameLocal(username);
+    const nameError = validateUsernameLocal(username, usernameMinLength);
     if (nameError) {
       fail(nameError, 'username');
       return;
     }
-    const passwordError = validatePasswordLocal(password);
+    const passwordError = validatePasswordLocal(password, passwordMinLength);
     if (passwordError) {
       fail(passwordError, 'password');
       return;
@@ -260,7 +270,7 @@ export function LoginPage() {
                   autoComplete="off"
                   autoCapitalize="off"
                   spellCheck={false}
-                  placeholder="3–64 位字母、数字、点、_ 或 -"
+                  placeholder={`${usernameMinLength}–${USERNAME_MAX_LENGTH} 位字母、数字、点、_ 或 -`}
                   value={username}
                   onChange={(event) => setUsername(event.target.value)}
                   aria-invalid={errorField === 'username'}
@@ -304,7 +314,7 @@ export function LoginPage() {
                   autoCorrect="off"
                   spellCheck={false}
                   data-lpignore="true"
-                  placeholder="至少 12 位，至少两类字符"
+                  placeholder={`至少 ${passwordMinLength} 位，至少两类字符`}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   aria-invalid={errorField === 'password'}

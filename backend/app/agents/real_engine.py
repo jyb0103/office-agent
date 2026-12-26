@@ -68,13 +68,13 @@ from .knowledge_planner import KnowledgePlanner
 from .mock_engine import MockEngine
 from .model_router import ChatResult, ModelRouter, ModelUnavailableError
 from .policy import (
-    MAX_BLOCKS_PER_RUN,
     REASON_DESTRUCTIVE,
     REASON_HOLD,
     REASON_LONG_MESSAGE,
     REASON_RETRACTED,
     REASON_UNSURE,
     decide_write,
+    policy_from_settings,
     stop_hint,
 )
 from .reading import (
@@ -3317,6 +3317,7 @@ class RealEngine:
 
         if writes:
             frame = getattr(ctx, "task_frame", None)
+            write_policy = policy_from_settings(getattr(self.router, "settings", None))
             gate = decide_write(
                 spec.risk.value,
                 self._reading or TurnReading(),
@@ -3331,6 +3332,7 @@ class RealEngine:
                 task_family=getattr(frame, "task_family", "") if frame is not None else "",
                 target_paths=self._target_paths(args),
                 overwrite=bool(getattr(frame, "overwrite", False)) if frame is not None else False,
+                policy=write_policy,
             )
             if gate.trace is not None:
                 ctx.gate_trace.append(gate.trace.to_dict())
@@ -3338,7 +3340,7 @@ class RealEngine:
                 self._write_blocks += 1
                 self._last_gate_reason = gate.reason
                 hint = gate.hint
-                if self._write_blocks >= MAX_BLOCKS_PER_RUN:
+                if self._write_blocks >= write_policy.max_blocks_per_run:
                     # 它明显在反复冲同一个门：把话说明白，别再试工具了。
                     self._write_disabled = True
                     hint = stop_hint(self._reading or TurnReading())

@@ -59,13 +59,33 @@ class UsageService:
         self,
         thread_id: str | None = None,
         range_key: str | None = "7d",
-        limit: int = 500,
+        limit: int | None = None,
     ) -> dict[str, Any]:
         days, normalized_range = self.parse_range(range_key)
+        # 汇总必须覆盖时间范围内的全部 run：以前默认只取最近 500 条，30 天
+        # 超过 500 次运行后，最早的十几次会被静默截掉，每日趋势图和供应商统计
+        # 都少算。`limit` 只保留给显式要截断的旧调用方；默认/0/负数都按全量取。
+        try:
+            capped_limit = int(limit) if limit is not None else 0
+        except (TypeError, ValueError):
+            capped_limit = 0
+        if capped_limit > 0:
+            fetch_limit = capped_limit
+        else:
+            fetch_limit = 0
+            count = getattr(self.runs, "count", None)
+            if callable(count):
+                try:
+                    fetch_limit = max(1, int(count(thread_id=thread_id)))
+                except (TypeError, ValueError):
+                    fetch_limit = 0
+            if fetch_limit <= 0:
+                # 测试替身等没有 count() 的仓库：给一个足够大的上限
+                fetch_limit = 100_000
         runs = (
-            self.runs.list_by_thread(thread_id, limit=limit)
+            self.runs.list_by_thread(thread_id, limit=fetch_limit)
             if thread_id
-            else self.runs.list_recent(limit=limit)
+            else self.runs.list_recent(limit=fetch_limit)
         )
         if days is not None:
             cutoff = (now_dt() - timedelta(days=days)).isoformat(timespec="seconds")

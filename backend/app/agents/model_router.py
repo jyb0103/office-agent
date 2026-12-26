@@ -153,7 +153,9 @@ class UsageAccumulator:
     budget: int = TOKEN_BUDGET_PER_RUN
     # 每次外部调用的回执（provider / model / request_id / tokens / 延迟）。
     # 只留最近 N 条：一次运行最多十来次调用，全留也不占地方，但别让它无限长。
+    # 上限由 Settings.model_receipt_limit 注入，默认沿用 RECEIPT_LIMIT。
     receipts: list[dict[str, Any]] = field(default_factory=list)
+    receipt_limit: int = RECEIPT_LIMIT
 
     def add(self, result: ChatResult) -> None:
         self.calls += 1
@@ -182,7 +184,7 @@ class UsageAccumulator:
         bucket["cache_hit_tokens"] = int(bucket["cache_hit_tokens"]) + result.cache_hit_tokens
         bucket["cache_miss_tokens"] = int(bucket["cache_miss_tokens"]) + result.cache_miss_tokens
         bucket["cost_cny"] = round(float(bucket["cost_cny"]) + result.cost_cny, 6)
-        if len(self.receipts) < RECEIPT_LIMIT:
+        if len(self.receipts) < max(1, int(self.receipt_limit)):
             self.receipts.append(
                 {
                     "provider": result.provider,
@@ -269,8 +271,9 @@ class ModelRouter:
         *,
         providers: dict[str, ModelProvider] | None = None,
         price_table: dict[str, Any] | None = None,
-        retry_backoff_seconds: float = RETRY_BACKOFF_SECONDS,
-        probe_cache_ttl: float = PROBE_CACHE_TTL_SECONDS,
+        retry_backoff_seconds: float | None = None,
+        probe_cache_ttl: float | None = None,
+        circuit_cooldown_seconds: float | None = None,
     ) -> None:
         self.settings = settings
         self._http_factory = http_client_factory
@@ -278,14 +281,39 @@ class ModelRouter:
         # None = 跟随 backend/config/model_prices.yaml（每次按 mtime 取最新）；
         # 测试/灰度传入固定表时用传入的那份。
         self._prices = price_table
-        self._retry_backoff = max(0.0, retry_backoff_seconds)
-        self._probe_ttl = max(0.0, probe_cache_ttl)
+        # 显式入参 > Settings.model_* > 模块常量。测试/灰度可继续传参覆盖。
+        backoff = (
+            retry_backoff_seconds
+            if retry_backoff_seconds is not None
+            else getattr(settings, "model_retry_backoff_seconds", RETRY_BACKOFF_SECONDS)
+        )
+        probe_ttl = (
+            probe_cache_ttl
+            if probe_cache_ttl is not None
+            else getattr(settings, "model_probe_cache_ttl_seconds", PROBE_CACHE_TTL_SECONDS)
+        )
+        cooldown = (
+            circuit_cooldown_seconds
+            if circuit_cooldown_seconds is not None
+            else getattr(
+                settings, "model_circuit_cooldown_seconds", CIRCUIT_COOLDOWN_SECONDS
+            )
+        )
+        self._retry_backoff = max(0.0, float(backoff))
+        self._probe_ttl = max(0.0, float(probe_ttl))
+        self._circuit_cooldown = max(0.0, float(cooldown))
+        self._receipt_limit = max(
+            1, int(getattr(settings, "model_receipt_limit", RECEIPT_LIMIT))
+        )
         self._probe_cache: dict[str, tuple[bool, str, float]] = {}
         self._circuit_open_until: dict[str, float] = {}
         self._preferred: str | None = None
         self._degraded = False
         self._attempts: list[dict[str, Any]] = []
-        self._usage = UsageAccumulator(budget=self.settings.model_token_budget)
+        self._usage = UsageAccumulator(
+            budget=self.settings.model_token_budget,
+            receipt_limit=self._receipt_limit,
+        )
         # 实例身份：ContextVar 里的槽位要能认出「这只计属于哪个路由」
         self._instance_key = next(_ROUTER_KEYS)
 
@@ -413,7 +441,10 @@ class ModelRouter:
 
         只影响当前任务（asyncio Task 会复制上下文），不同会话并发跑互不串账。
         """
-        meter = UsageAccumulator(budget=self.settings.model_token_budget)
+        meter = UsageAccumulator(
+            budget=self.settings.model_token_budget,
+            receipt_limit=self._receipt_limit,
+        )
         _CURRENT_METER.set(_MeterSlot(owner=self._instance_key, meter=meter))
         self._usage = meter  # 保留进程级引用，兼容「没有上下文」的脚本/测试调用
         # 首选供应商 / 降级标记 / 尝试记录同样按本次运行隔离。
@@ -850,11 +881,11 @@ class ModelRouter:
         return True
 
     def _open_circuit(self, name: str) -> None:
-        self._circuit_open_until[name] = time.monotonic() + CIRCUIT_COOLDOWN_SECONDS
+        self._circuit_open_until[name] = time.monotonic() + self._circuit_cooldown
         logger.info(
             "供应商熔断（鉴权失败） provider=%s cooldown=%ss",
             name,
-            CIRCUIT_COOLDOWN_SECONDS,
+            self._circuit_cooldown,
             extra={"event": "provider_circuit_open", "provider": name},
         )
 

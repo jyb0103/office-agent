@@ -115,6 +115,27 @@ class Settings(BaseSettings):
     context_max_turn_chars: int = 1200
     # 折叠摘要的总长度上限
     context_summary_chars: int = 800
+
+    # ---- 模型路由与重试（agents/model_router.py）----
+    # 单供应商可重试错误退避秒数、探测缓存 TTL、鉴权失败熔断冷却秒数、单次运行回执上限。
+    # 以前写死在 model_router.py 模块常量里，调参必须改代码重启。
+    model_retry_backoff_seconds: float = Field(default=1.0, ge=0.0, le=60.0)
+    model_probe_cache_ttl_seconds: float = Field(default=60.0, ge=0.0, le=3600.0)
+    model_circuit_cooldown_seconds: float = Field(default=60.0, ge=0.0, le=3600.0)
+    model_receipt_limit: int = Field(default=40, ge=1, le=500)
+
+    # ---- 写盘门控（agents/policy.py）----
+    # 三个档位的放行把握度下限 + 破坏性动作 / 长消息加码 + 同一轮最多拦几次。
+    # 默认值与 policy.py 的既有常量逐项一致；改环境变量即可调整而不必改代码。
+    gate_always_ask_authorized_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    gate_always_ask_direct_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    gate_min_authorized_confidence: float = Field(default=0.72, ge=0.0, le=1.0)
+    gate_min_direct_confidence: float = Field(default=0.75, ge=0.0, le=1.0)
+    gate_min_destructive_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    gate_fallback_destructive_confidence: float = Field(default=0.9, ge=0.0, le=1.0)
+    gate_min_long_message_confidence: float = Field(default=0.85, ge=0.0, le=1.0)
+    gate_max_blocks_per_run: int = Field(default=2, ge=1, le=10)
+
     # 各家 Key（只从环境读取）
     deepseek_api_key: str = ""
     # 通义千问：qwen_api_key（QWEN_API_KEY）兼顾 DASHSCOPE_API_KEY（旧名）

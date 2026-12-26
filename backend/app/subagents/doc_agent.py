@@ -26,7 +26,7 @@ def _gate(ctx: ToolContext, spec: Any) -> dict[str, Any] | None:
     没有 reading（不知道用户这一轮到底说了什么）时按不放行处理：宁可让子智能体
     回一句「先说明打算」，也不要凭空写一份用户没要的文件。
     """
-    from ..agents.policy import decide_write
+    from ..agents.policy import decide_write, policy_from_settings
     from ..agents.reading import TurnReading
 
     reading = getattr(ctx, "reading", None) or TurnReading()
@@ -36,6 +36,7 @@ def _gate(ctx: ToolContext, spec: Any) -> dict[str, Any] | None:
         spec.risk.value,
         reading,
         message=str(getattr(ctx, "message", "") or ""),
+        policy=policy_from_settings(getattr(ctx, "settings", None)),
     )
     if gate.allow:
         return None

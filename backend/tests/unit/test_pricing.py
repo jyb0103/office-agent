@@ -180,6 +180,41 @@ def test_summary_counts_requests_not_runs() -> None:
     assert "账单" in summary["price_note"]
 
 
+class _CountingRepo(_Repo):
+    """带 count() 的仓库替身：验证 summary 先查总数再取全量，而不是默认只取 500 条。"""
+
+    def __init__(self, runs: list[Run], total: int | None = None) -> None:
+        super().__init__(runs)
+        self._total = len(runs) if total is None else total
+        self.list_limits: list[int] = []
+
+    def count(self, thread_id: str | None = None, status: str | None = None) -> int:
+        return self._total
+
+    def list_recent(self, limit: int = 500, offset: int = 0) -> list[Run]:
+        self.list_limits.append(limit)
+        return self._runs[:limit]
+
+
+def test_summary_default_aggregates_all_runs_beyond_legacy_500_cap() -> None:
+    """30 天 517 次运行时，汇总不能只取前 500 条把最早十几次静默截掉。"""
+    runs = [_run(id=f"r_{i}", thread_id="t_many") for i in range(517)]
+    repo = _CountingRepo(runs)
+    summary = UsageService(repo).summary(range_key="all")  # type: ignore[arg-type]
+    assert summary["runs"] == 517
+    assert summary["real_runs"] == 517
+    assert repo.list_limits == [517]
+    assert summary["cost_cny"] == round(517 * 1.0, 6)
+
+
+def test_summary_explicit_limit_still_caps_for_legacy_callers() -> None:
+    runs = [_run(id=f"r_{i}", thread_id="t_many") for i in range(517)]
+    repo = _CountingRepo(runs)
+    summary = UsageService(repo).summary(range_key="all", limit=500)  # type: ignore[arg-type]
+    assert summary["runs"] == 500
+    assert repo.list_limits == [500]
+
+
 def test_mock_runs_never_enter_the_bill() -> None:
     mock = _run(
         id="r_2",

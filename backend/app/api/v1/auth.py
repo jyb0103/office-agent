@@ -161,6 +161,10 @@ async def auth_status(
         "display_name": user.display_name if user else "",
         "bootstrap_available": not has_users,
         "next": "" if authenticated else "/login",
+        # 与 AuthService 的校验下限保持一致；登录页用它们渲染提示与本地校验，
+        # 避免后端调高策略后前端仍提示「至少 12 位」并放行短密码。
+        "password_min_length": max(8, int(getattr(settings, "auth_password_min_length", 12))),
+        "username_min_length": max(3, int(getattr(settings, "auth_username_min_length", 3))),
     }
 
 

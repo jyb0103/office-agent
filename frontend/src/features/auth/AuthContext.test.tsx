@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('./api', () => ({
+  DEFAULT_PASSWORD_MIN_LENGTH: 12,
+  DEFAULT_USERNAME_MIN_LENGTH: 3,
   authApi: {
     status: mocks.status,
     login: vi.fn(),
@@ -45,7 +47,12 @@ function Probe() {
       : auth.authenticated
         ? 'in'
         : 'out';
-  return <div data-testid="state">{state}</div>;
+  return (
+    <div>
+      <div data-testid="state">{state}</div>
+      <div data-testid="policy">{`${auth.usernameMinLength}:${auth.passwordMinLength}`}</div>
+    </div>
+  );
 }
 
 beforeEach(() => {
@@ -97,5 +104,28 @@ describe('AuthProvider 登录态判定', () => {
       window.dispatchEvent(new CustomEvent('oa:unauthorized'));
     });
     await waitFor(() => expect(screen.getByTestId('state')).toHaveTextContent('out'));
+  });
+
+  it('把 /auth/me 下发的账号密码下限透传给登录页，缺字段回落 3 / 12', async () => {
+    mocks.status.mockResolvedValueOnce({
+      ...signedIn(),
+      passwordMinLength: 16,
+      usernameMinLength: 4,
+    });
+    const { unmount } = render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('policy')).toHaveTextContent('4:16'));
+    unmount();
+
+    mocks.status.mockResolvedValueOnce(signedIn());
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('policy')).toHaveTextContent('3:12'));
   });
 });

@@ -924,7 +924,7 @@ export function AuditPage() {
       const rangeRes = await auditApi.getUsageSummary({
         threadId: threadId || undefined,
         range,
-        limit: 500,
+        // 不传 limit：让后端按范围内全部运行聚合，避免超过 500 次运行后少算。
       });
       setUsage(rangeRes.data);
       if (threadId) {

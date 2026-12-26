@@ -127,6 +127,71 @@ _KNOWN_RISK = frozenset({"low", "high"})
 
 
 @dataclass(frozen=True)
+class WritePolicy:
+    """一次写盘门控使用的阈值集合。
+
+    以前这些数值都写死在模块常量里，调门槛只能改源码重启。现在默认值仍来自上面的
+    常量（不传 policy 时行为与旧版逐项一致），运行时由 `policy_from_settings()` 从
+    `Settings.gate_*` 读取，改 `.env` / 环境变量即可生效。
+    """
+
+    mode_bars: dict[str, tuple[float, float]] = field(
+        default_factory=lambda: {key: tuple(value) for key, value in MODE_BARS.items()}
+    )
+    min_destructive_confidence: float = MIN_DESTRUCTIVE_CONFIDENCE
+    fallback_destructive_confidence: float = 0.9
+    max_blocks_per_run: int = MAX_BLOCKS_PER_RUN
+    min_authorized_confidence: float = MIN_AUTHORIZED_CONFIDENCE
+    min_authorized_confidence_long: float = MIN_AUTHORIZED_CONFIDENCE_LONG
+
+    def bar_for(self, mode: str) -> tuple[float, float]:
+        return self.mode_bars.get(_norm_mode(mode, self), self.mode_bars["risky"])
+
+
+DEFAULT_WRITE_POLICY = WritePolicy()
+
+
+def policy_from_settings(settings: object | None) -> WritePolicy:
+    """从 Settings 读取门控阈值；缺字段（测试替身/旧配置）时回落到默认常量。"""
+
+    if settings is None:
+        return DEFAULT_WRITE_POLICY
+
+    def _num(name: str, fallback: float) -> float:
+        value = getattr(settings, name, None)
+        try:
+            return float(value) if value is not None else fallback
+        except (TypeError, ValueError):
+            return fallback
+
+    always_auth = _num("gate_always_ask_authorized_confidence", MODE_BARS["always_ask"][0])
+    always_direct = _num("gate_always_ask_direct_confidence", MODE_BARS["always_ask"][1])
+    risky_auth = _num("gate_min_authorized_confidence", MODE_BARS["risky"][0])
+    risky_direct = _num("gate_min_direct_confidence", MODE_BARS["risky"][1])
+    blocks = getattr(settings, "gate_max_blocks_per_run", MAX_BLOCKS_PER_RUN)
+    try:
+        blocks_int = max(1, int(blocks))
+    except (TypeError, ValueError):
+        blocks_int = MAX_BLOCKS_PER_RUN
+    return WritePolicy(
+        mode_bars={
+            "always_ask": (always_auth, always_direct),
+            "risky": (risky_auth, risky_direct),
+            "all_allow": (0.0, 0.0),
+        },
+        min_destructive_confidence=_num(
+            "gate_min_destructive_confidence", MIN_DESTRUCTIVE_CONFIDENCE
+        ),
+        fallback_destructive_confidence=_num("gate_fallback_destructive_confidence", 0.9),
+        max_blocks_per_run=blocks_int,
+        min_authorized_confidence=risky_auth,
+        min_authorized_confidence_long=_num(
+            "gate_min_long_message_confidence", MIN_AUTHORIZED_CONFIDENCE_LONG
+        ),
+    )
+
+
+@dataclass(frozen=True)
 class GateTrace:
     """一次门控判断的完整凭据。
 
@@ -235,6 +300,7 @@ def _evaluate_write(
     effect: str = "output",
     mode: str = "risky",
     continuing: bool = False,
+    policy: WritePolicy | None = None,
 ) -> GateDecision:
     """这一步要不要放行。
 
@@ -276,7 +342,8 @@ def _evaluate_write(
             )
         return GateDecision(allow=False, reason=reason, hint=hint)
 
-    bar_authorized, bar_direct = MODE_BARS.get(_norm_mode(mode), MODE_BARS["risky"])
+    active_policy = policy or DEFAULT_WRITE_POLICY
+    bar_authorized, bar_direct = active_policy.bar_for(_norm_mode(mode, active_policy))
 
     # 第三档：会动已有文件。这一档不看「他让你动手了没有」，看「他是不是
     # 冲这件事说的」。一句「你看着弄」能担保「再生成一版」，担保不了
@@ -285,11 +352,11 @@ def _evaluate_write(
     # 这一档必须排在 all_allow 前面：放手档只该放开「写新产物」，不该把
     # 删除 / 覆盖也一并放开。用户选的是「别拿把握度挡我」，不是「别管我删什么」。
     if effect == "destructive":
-        required = max(bar_authorized, MIN_DESTRUCTIVE_CONFIDENCE)
+        required = max(bar_authorized, active_policy.min_destructive_confidence)
         if reading.source == "fallback":
             # 理解模型不可用时，破坏性动作再多要一档把握：兜底本来就只是
             # 认出「直接生成」这类短语，不足以担保「删掉旧稿」。
-            required = max(required, 0.9)
+            required = max(required, active_policy.fallback_destructive_confidence)
         if reading.commitment == COMMIT_AUTHORIZED and reading.confidence >= required:
             return GateDecision(allow=True, reason=REASON_AUTHORIZED)
         return GateDecision(
@@ -302,18 +369,22 @@ def _evaluate_write(
             ),
         )
 
-    if _norm_mode(mode) == "all_allow":
+    if _norm_mode(mode, active_policy) == "all_allow":
         # 他自己把门开到最大：只保留上面那两道「先别 / 算了」，以及破坏性动作
         # 的独立门槛。写新产物的把握度不再挡他。
         return GateDecision(allow=True, reason=REASON_ALL_ALLOW)
 
     if reading.commitment == COMMIT_AUTHORIZED:
-        bar = bar_authorized
-        if len(message or "") > TRUNCATION_ELEVATE_CHARS:
-            bar = max(bar, MIN_AUTHORIZED_CONFIDENCE_LONG)
+        base_bar = bar_authorized
+        is_long = len(message or "") > TRUNCATION_ELEVATE_CHARS
+        bar = base_bar
+        if is_long:
+            bar = max(bar, active_policy.min_authorized_confidence_long)
         if reading.confidence >= bar:
             return GateDecision(allow=True, reason=REASON_AUTHORIZED)
-        if bar > MIN_AUTHORIZED_CONFIDENCE:
+        # 只有「长消息把门槛抬高」导致被拦时才归因为长消息；短消息在谨慎档
+        # 没过 0.85 线属于把握不足，不能误报成「超过拍板分析窗口」。
+        if is_long and bar > base_bar:
             return GateDecision(
                 allow=False,
                 reason=REASON_LONG_MESSAGE,
@@ -365,14 +436,16 @@ def decide_write(
     target_paths: tuple[str, ...] = (),
     overwrite: bool = False,
     authorization_quote: str = "",
+    policy: WritePolicy | None = None,
 ) -> GateDecision:
     """门控入口：判断 + 记录凭据。
 
     真正的判定仍在 `_evaluate_write`，这里只负责给每次判断附一条 `GateTrace`。
     这样加字段不会改变任何既有分支，旧测试和旧调用方读 `allow / reason / hint`
-    仍照常工作。
+    仍照常工作。`policy` 不传时使用模块默认阈值，行为与改造前一致。
     """
     started = time.perf_counter()
+    active_policy = policy or DEFAULT_WRITE_POLICY
     # 「覆盖原文件」不是普通写产物：工具的效果分类器可能只看到「写」，
     # 没看到用户要求改写的是已有文件。这里把 overwrite 并进效果轴，
     # 让破坏性门槛真正拦住它。
@@ -384,6 +457,7 @@ def decide_write(
         effect=effective_effect,
         mode=mode,
         continuing=continuing,
+        policy=active_policy,
     )
     effect_value = (
         effective_effect if effective_effect in ("read", "output", "destructive") else "destructive"
@@ -402,7 +476,7 @@ def decide_write(
     trace = GateTrace(
         decision="allow" if decision.allow else "deny",
         reason=decision.reason,
-        mode=_norm_mode(mode),
+        mode=_norm_mode(mode, active_policy),
         risk=(spec_risk or "").strip().lower() or "unknown",
         effect=effect_value,
         stance=reading.stance,
@@ -425,9 +499,10 @@ def decide_write(
     return replace(decision, trace=trace)
 
 
-def _norm_mode(mode: str) -> str:
+def _norm_mode(mode: str, policy: WritePolicy | None = None) -> str:
     value = (mode or "").strip().lower()
-    return value if value in MODE_BARS else "risky"
+    bars = (policy or DEFAULT_WRITE_POLICY).mode_bars
+    return value if value in bars else "risky"
 
 
 def stop_hint(reading: TurnReading) -> str:
@@ -459,11 +534,14 @@ def reason_label(reason: str) -> str:
 
 
 __all__ = [
+    "DEFAULT_WRITE_POLICY",
     "MAX_BLOCKS_PER_RUN",
     "MIN_AUTHORIZED_CONFIDENCE",
     "MIN_AUTHORIZED_CONFIDENCE_LONG",
     "MIN_DESTRUCTIVE_CONFIDENCE",
     "MODE_BARS",
+    "WritePolicy",
+    "policy_from_settings",
     "REASON_ALL_ALLOW",
     "REASON_AUTHORIZED",
     "REASON_CONTINUING",
