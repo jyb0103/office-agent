@@ -126,6 +126,10 @@ def _ctx(tmp_path: Path) -> ToolContext:
 def test_create_video_reuses_existing_same_name_video(monkeypatch, tmp_path: Path) -> None:
     """会话里已经有同名成片就别再渲染一遍。"""
     monkeypatch.setattr(media_render, "runtime_ready", lambda: (True, ""))
+    # R92 起复用前会检查历史成片是否有音轨；测试里的虚拟产物没有落盘 mp4，直接放行音轨探测。
+    from app.services import video_audio
+
+    monkeypatch.setattr(video_audio, "has_audio_stream", lambda _path: True)
 
     def boom(*_args, **_kwargs):
         raise AssertionError("同名成片不该重新渲染")

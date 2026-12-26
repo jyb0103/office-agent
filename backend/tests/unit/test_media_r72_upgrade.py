@@ -62,6 +62,7 @@ def test_theme_choice_recognizes_new_genres_and_abstract_titles() -> None:
 
 
 def test_ppt_theme_gate_asks_instead_of_silent_default(tmp_path: Path) -> None:
+    # R106 起：简单需求不反问配色，未命中题材规则时按内容气质自动回退建议主题。
     ctx = _ctx(tmp_path)
     res = generate_report(
         ctx,
@@ -69,9 +70,10 @@ def test_ppt_theme_gate_asks_instead_of_silent_default(tmp_path: Path) -> None:
         body="## 新的开始\n- 先把第一步走稳\n",
         format="pptx",
     )
-    assert res["ok"] is False and res["code"] == "needs_confirmation"
-    assert res["field"] == "theme" and res["options"]
-    assert not ctx.artifacts.items  # type: ignore[attr-defined]
+    assert res.get("ok") is not False
+    auto_extra = ctx.artifacts.items[-1].extra  # type: ignore[attr-defined]
+    assert auto_extra["theme"] == "极简"
+    assert "自动匹配" in auto_extra["theme_reason"]
 
     explicit = generate_report(
         ctx,
@@ -92,7 +94,7 @@ def test_ppt_theme_gate_asks_instead_of_silent_default(tmp_path: Path) -> None:
     )
     assert accepted.get("ok") is not False
     extra = ctx.artifacts.items[-1].extra  # type: ignore[attr-defined]
-    assert extra["theme"] == "商务蓝" and "默认" in extra["theme_reason"]
+    assert extra["theme"] == "极简" and "自动匹配" in extra["theme_reason"]
 
 
 def test_ppt_abstract_title_uses_prompt_theme_hints(tmp_path: Path) -> None:

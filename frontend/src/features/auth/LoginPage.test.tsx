@@ -82,7 +82,12 @@ describe('LoginPage 忘记密码直接重置', () => {
     expect(screen.queryByText('安全连接')).toBeNull();
     expect(screen.queryByText('会话与凭据保护')).toBeNull();
     expect(screen.queryByLabelText('本机实测能力')).toBeNull();
-    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    // R136：密码框改用 text + CSS 掩码抑制浏览器的保存密码弹窗，不再使用 type="password"。
+    expect(screen.getAllByRole('textbox')).toHaveLength(2);
+    const password = document.querySelector('input[name="password"]');
+    expect(password).toHaveAttribute('type', 'text');
+    expect(password).toHaveClass('oa-login-secret');
+    expect(password).toHaveAttribute('autocomplete', 'off');
     expect(screen.getByRole('button', { name: /登录工作台/ })).toBeInTheDocument();
   });
 

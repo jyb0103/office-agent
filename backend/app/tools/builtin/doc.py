@@ -2867,7 +2867,21 @@ def _pptx_pages_from_markdown(
         # 结论副题：正文节首段是一句短判断时，提到标题下，不再混进要点
         page_subtitle = explicit_sub
         para_items = list(paras)
-        if para_items and bullets and len(para_items[0]) <= 96 and not _card_like(para_items[0]) and not page_subtitle:
+        # {kpi} 节首说明常写成「示例口径：……」这种带冒号的句子，_card_like 会误判成卡片；
+        # 只要它本身不是 KPI 条目，就应提取为副题，否则 hint=="kpi" 时会被静默丢弃。
+        kpi_intro = bool(
+            para_items
+            and hint == "kpi"
+            and bullets
+            and not _kpi_like(para_items[0])
+        )
+        if (
+            para_items
+            and bullets
+            and len(para_items[0]) <= 96
+            and not page_subtitle
+            and (kpi_intro or not _card_like(para_items[0]))
+        ):
             page_subtitle = _clip_phrase(para_items.pop(0), 68)
         elif para_items and hint in ("cards", "kpi") and len(para_items) >= 2 and len(para_items[0]) <= 96 and not page_subtitle:
             first_is_kpi = _kpi_like(para_items[0]) and not str(para_items[0]).rstrip().endswith("。")
