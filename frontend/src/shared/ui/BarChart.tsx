@@ -143,9 +143,11 @@ function LinePlot({
   const linePath = points
     .map((item, index) => `${index === 0 ? 'M' : 'L'} ${item.x.toFixed(2)} ${item.y.toFixed(2)}`)
     .join(' ');
+  const firstPoint = points[0];
+  const lastPoint = points[points.length - 1];
   const areaPath =
-    points.length > 1
-      ? `${linePath} L ${points[points.length - 1]!.x.toFixed(2)} 100 L ${points[0]!.x.toFixed(2)} 100 Z`
+    points.length > 1 && firstPoint && lastPoint
+      ? `${linePath} L ${lastPoint.x.toFixed(2)} 100 L ${firstPoint.x.toFixed(2)} 100 Z`
       : '';
 
   return (

@@ -9,12 +9,11 @@
  * 为什么不用等分：两个分段的文案长度差得多（「回收站 6」vs「插件与技能回收 4」），
  * 等分会让滑块比文字宽或窄，压不住。这里按真实按钮的 offsetLeft / offsetWidth 量。
  *
- * 为什么要等元素出现：这几块控件都挂在异步数据的卡片里。首屏数据还没回来时
- * 容器根本不存在，之前 `if (!container) return` 直接退出，effect 又只依赖 activeKey，
- * 于是滑块永远停在 `ready=false`（透明、0 宽）——表现就是「默认选中那一档没有白底，
- * 手动点一下才出来」。这里改成等容器挂上来再量，最多等 3 秒。
+ * 为什么用回调 ref + state 存容器：这几块控件都挂在异步数据的卡片里，
+ * 容器可能晚于组件挂载才出现；容器节点进入 state 会让 effect 自动重跑并测量，
+ * 不再需要轮询 rAF，也不会在渲染期间暴露/读取 ref 对象。
  */
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 
 export interface IndicatorBox {
   left: number;
@@ -23,48 +22,29 @@ export interface IndicatorBox {
 }
 
 export function useSlidingIndicator<T extends HTMLElement = HTMLDivElement>(activeKey: string) {
-  const containerRef = useRef<T>(null);
+  const [container, setContainer] = useState<T | null>(null);
   const [box, setBox] = useState<IndicatorBox>({ left: 0, width: 0, ready: false });
 
   useLayoutEffect(() => {
-    let frame = 0;
-    let observer: ResizeObserver | null = null;
-    /** 当前被观察的节点：容器被整块替换过（条件渲染）时要换观测对象。 */
-    let watched: HTMLElement | null = null;
+    if (!container) return;
 
     const measure = () => {
-      const host = containerRef.current;
-      const el = host?.querySelector<HTMLElement>('[data-active="true"]');
-      if (!host || !el) return;
+      const el = container.querySelector<HTMLElement>('[data-active="true"]');
+      if (!el) return;
       // 首帧不带上一次的位置，否则滑块会从容器左端飞过来；量到就标记 ready。
       setBox({ left: el.offsetLeft, width: el.offsetWidth, ready: true });
-      if (watched !== host) {
-        observer?.disconnect();
-        observer = new ResizeObserver(measure);
-        observer.observe(host);
-        watched = host;
-      }
     };
 
-    // 卡片随数据异步挂载：ref 为空时逐帧重试，避免「默认态没有滑块」。
-    const startedAt = performance.now();
-    const boot = () => {
-      if (containerRef.current) {
-        measure();
-        return;
-      }
-      if (performance.now() - startedAt < 3000) frame = requestAnimationFrame(boot);
-    };
-    boot();
-
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
     // 字体缩放（设置页的界面缩放滑块）会改按钮宽度，窗口尺寸变化也一并重量。
     window.addEventListener('resize', measure);
     return () => {
-      cancelAnimationFrame(frame);
-      observer?.disconnect();
+      observer.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [activeKey]);
+  }, [activeKey, container]);
 
-  return { containerRef, box };
+  return { setContainer, box };
 }

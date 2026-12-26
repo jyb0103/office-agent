@@ -13,6 +13,7 @@ import { RightPanel } from './RightPanel';
 import type { ArtifactItem } from '../state/workbench';
 
 vi.mock('../../artifacts', () => ({
+  PREVIEW_SLIDE_SETTLE_MS: 380,
   ArtifactCard: ({ artifact, onPreview }: { artifact: ArtifactItem; onPreview?: (artifact: ArtifactItem) => void }) => (
     <button data-testid="artifact-card" type="button" onClick={() => onPreview?.(artifact)}>
       {artifact.filename}

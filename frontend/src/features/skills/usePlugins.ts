@@ -12,8 +12,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { asRecord, errorMessage, requestV1 } from '../../shared/lib/api';
-import type { AccentTone } from '../../shared/ui/category-tone';
 import { toolsApi } from './toolsApi';
+import type { AccentTone } from '../../shared/ui/category-tone';
 
 export interface ToolInfo {
   name: string;

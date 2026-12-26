@@ -2,8 +2,8 @@
 import { providerLabel } from '../../../shared/config/providers';
 import { IconExternal, IconKey, IconLink } from '../../../shared/ui/Icons';
 import { Badge, Button, Card } from '../../../shared/ui/primitives';
-import type { ElementType } from 'react';
 import type { ModelOut } from '../api';
+import type { ElementType } from 'react';
 
 export function ModelListCard({
   models,

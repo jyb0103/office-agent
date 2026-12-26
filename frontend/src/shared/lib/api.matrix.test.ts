@@ -210,14 +210,17 @@ describe('请求构造', () => {
 
 describe('quiet 后台请求', () => {
   it('在途期间不计入顶部光带，普通请求照常计数', async () => {
-    let release: (() => void) | null = null;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
+    const gate: { promise: Promise<void>; release: (() => void) | null } = {
+      promise: Promise.resolve(),
+      release: null,
+    };
+    gate.promise = new Promise<void>((resolve) => {
+      gate.release = resolve;
     });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {
-        await gate;
+        await gate.promise;
         return makeResponse(200, 'envelope');
       }),
     );
@@ -228,7 +231,7 @@ describe('quiet 后台请求', () => {
     const normal = requestWithBase('/api/v1', '/threads', 'GET');
     expect(currentInflight()).toBe(1);
 
-    release!();
+    if (gate.release) gate.release();
     await Promise.all([quiet, normal]);
     expect(currentInflight()).toBe(0);
   });

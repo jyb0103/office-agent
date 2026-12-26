@@ -9,13 +9,13 @@
  * 不进界面（见 skillReadable.ts），段落之间留空、首行缩进两字符。
  */
 import { useMemo, useState } from 'react';
+import { DetailReader } from '../../../shared/ui/DetailReader';
 import { IconCollapse, IconExpand, IconSpinner } from '../../../shared/ui/Icons';
 import { Markdown } from '../../../shared/ui/Markdown';
 import { Button, IconButton, Modal } from '../../../shared/ui/primitives';
-import { DetailReader } from '../../../shared/ui/DetailReader';
-import type { ReaderItem } from '../../../shared/ui/DetailReader';
-import { useSkillDetail } from '../useSkillDetail';
 import { readableSkillBody, splitSkillSections } from '../skillReadable';
+import { useSkillDetail } from '../useSkillDetail';
+import type { ReaderItem } from '../../../shared/ui/DetailReader';
 import type { CatalogSkill } from '../api';
 
 export function SkillDetailModal({

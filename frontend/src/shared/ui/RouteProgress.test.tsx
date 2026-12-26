@@ -1,7 +1,7 @@
 import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RouteProgress } from './RouteProgress';
 import { beginRequest, currentInflight, endRequest } from '../lib/net-activity';
+import { RouteProgress } from './RouteProgress';
 
 /**
  * 光带的三条硬规则：

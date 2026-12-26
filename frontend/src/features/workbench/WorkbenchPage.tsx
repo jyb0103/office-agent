@@ -31,8 +31,8 @@ import { EmptyState } from './components/EmptyState';
 import { RightPanel } from './components/RightPanel';
 import { RunSummaryCard } from './components/RunSummaryCard';
 import { StatusBar } from './components/StatusBar';
-import { usePanelSlide } from './use-panel-slide';
 import { useWorkbench } from './state/useWorkbench';
+import { usePanelSlide } from './use-panel-slide';
 import type { ApprovalMode } from '../../shared/config/approval-modes';
 import type { DocStyle } from '../../shared/config/doc-style';
 import type { OutputFormat } from '../../shared/config/output-formats';
@@ -108,9 +108,8 @@ export function WorkbenchPage() {
       setDrafts((prev) => {
         if (value) return prev[draftKey] === value ? prev : { ...prev, [draftKey]: value };
         if (!(draftKey in prev)) return prev;
-        const next = { ...prev };
-        delete next[draftKey];
-        return next;
+        const { [draftKey]: _discard, ...rest } = prev;
+        return rest;
       });
     },
     [draftKey],

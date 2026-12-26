@@ -8,8 +8,8 @@
  * 缓存键是「包数 + 每个包的 id/updatedAt/篇幅」算出的指纹：任何一份内容
  * 改动，指纹就变，自然失效；没改动就直接用上次的结论，0 请求。
  */
-import type { KnowledgeReviewItem, KnowledgeReviewResponse } from './contracts';
 import type { KnowledgePackReviewInput } from './api';
+import type { KnowledgeReviewItem, KnowledgeReviewResponse } from './contracts';
 
 const STORAGE_KEY = 'oa.knowledge.review.v1';
 

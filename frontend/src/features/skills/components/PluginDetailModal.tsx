@@ -13,13 +13,13 @@
  * （参数名、函数名、目录约定）不进界面，每项能力换成一句中文人话。
  */
 import { useMemo, useState } from 'react';
+import { DetailReader } from '../../../shared/ui/DetailReader';
 import { IconCollapse, IconExpand, IconSpinner } from '../../../shared/ui/Icons';
 import { Button, IconButton, Modal } from '../../../shared/ui/primitives';
-import { DetailReader } from '../../../shared/ui/DetailReader';
-import type { ReaderItem } from '../../../shared/ui/DetailReader';
-import { toolLabel } from '../toolLabels';
 import { toolCopy, TOOL_DETAILS } from '../toolCopy';
 import { groupTools } from '../toolGroups';
+import { toolLabel } from '../toolLabels';
+import type { ReaderItem } from '../../../shared/ui/DetailReader';
 import type { PluginInfo } from '../usePlugins';
 
 /** 把「什么时候用：……」拆成一段段短句：一屏读下来不觉得是一堵字墙。

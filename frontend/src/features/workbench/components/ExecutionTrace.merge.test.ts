@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-
 import { compactTraceDetails } from './ExecutionTrace';
 import type { TraceDetail } from './ExecutionTrace';
 

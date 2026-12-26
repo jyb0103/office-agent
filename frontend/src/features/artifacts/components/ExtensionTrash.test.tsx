@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ExtensionTrash } from './ExtensionTrash';
-import type { PluginInfo } from '../../skills/usePlugins';
-import type { TrashSkill } from '../../skills';
+import type { PluginInfo, TrashSkill } from '../../skills';
 
 const AT = '2026-12-01T08:00:00.000Z';
 

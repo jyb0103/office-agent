@@ -5,8 +5,8 @@
  * 容易写、但恰好是分支最密集的一层（流式中 / 折叠 / 降级 / 断线 / 未连接…）。
  */
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setThinkingView } from '../../../shared/lib/thinking-pref';
 import { Markdown } from '../../../shared/ui/Markdown';
 import { promptsApi } from '../api/prompts';

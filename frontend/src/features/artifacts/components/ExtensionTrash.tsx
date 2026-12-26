@@ -14,7 +14,6 @@
  */
 import { useEffect, useState } from 'react';
 import { formatDateTime } from '../../../shared/lib/format';
-import { Button, Card } from '../../../shared/ui/primitives';
 import {
   IconBook,
   IconInbox,
@@ -22,10 +21,10 @@ import {
   IconRotate,
   IconTrash,
 } from '../../../shared/ui/Icons';
+import { Button, Card } from '../../../shared/ui/primitives';
 import { PagedGrid, PagedPager } from './PagedGrid';
 import { RecycleEmpty } from './RecycleEmpty';
-import type { TrashSkill } from '../../skills';
-import type { PluginInfo } from '../../skills/usePlugins';
+import type { PluginInfo, TrashSkill } from '../../skills';
 import type { ReactNode } from 'react';
 
 /** 每一段回收各自分页，一页 6 个（三列两行）；不超过 6 个不出现翻页按钮。 */

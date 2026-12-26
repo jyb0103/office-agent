@@ -19,8 +19,7 @@ import { Button, Card, CardEmpty, CardError, CardLoading } from '../../shared/ui
 import { Select } from '../../shared/ui/Select';
 import { useSlidingIndicator } from '../../shared/ui/useSlidingIndicator';
 import { sessionsApi } from '../sessions';
-import { skillsApi } from '../skills';
-import { usePlugins } from '../skills/usePlugins';
+import { skillsApi, usePlugins } from '../skills';
 import { ARTIFACT_TYPES, ARTIFACT_TYPE_LABELS, artifactsApi } from './api';
 import { ArtifactPreviewModal } from './components/ArtifactPreviewModal';
 import { ExtensionTrash } from './components/ExtensionTrash';
@@ -97,8 +96,10 @@ export function ArtifactsPage() {
   const [view, setView] = useState<ViewKey>('active');
   const [recycleMode, setRecycleMode] = useState<RecycleMode>('artifacts');
   // 两处分段控件各要一块滑块：主视图（全部产物 / 回收站）与回收站二级（产物 / 插件与技能）
-  const viewSlide = useSlidingIndicator<HTMLDivElement>(view);
-  const trashSlide = useSlidingIndicator<HTMLDivElement>(recycleMode);
+  const { setContainer: setViewSlide, box: viewSlideBox } =
+    useSlidingIndicator<HTMLDivElement>(view);
+  const { setContainer: setTrashSlide, box: trashSlideBox } =
+    useSlidingIndicator<HTMLDivElement>(recycleMode);
   const [type, setType] = useState('');
   /** 哪个维度的选项面板正展开（同一时刻只开一个，两个面板叠在一起会互相挡） */
   const [menu, setMenu] = useState<'type' | 'session' | null>(null);
@@ -587,15 +588,15 @@ export function ArtifactsPage() {
                白底不再挂在选中项上，改由容器里一块绝对定位的滑块承担，
                切换时滑块左右平移过去，而不是「这块灭、那块亮」的硬跳。 */}
           <div
-            ref={viewSlide.containerRef}
+            ref={setViewSlide}
             className="pill-slot relative flex items-center gap-0.5 rounded-[10px] border border-line bg-surface-sunken p-[3px]"
           >
             <span
               aria-hidden
               className={`pill-knob pointer-events-none absolute top-[3px] bottom-[3px] rounded-[7px] bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
-                viewSlide.box.ready ? 'opacity-100' : 'opacity-0'
+                viewSlideBox.ready ? 'opacity-100' : 'opacity-0'
               }`}
-              style={{ left: viewSlide.box.left, width: viewSlide.box.width }}
+              style={{ left: viewSlideBox.left, width: viewSlideBox.width }}
             />
             {viewTabs.map((tab) => {
               const active = view === tab.key;
@@ -629,15 +630,15 @@ export function ArtifactsPage() {
               {/* 二级切换：和上面「全部产物 / 回收站」同一套分段控件语言（浅槽 + 白色滑片），
                   不再一块白底里塞一块淡蓝，两个分段叠在一起时层级才分得清。 */}
               <div
-                ref={trashSlide.containerRef}
+                ref={setTrashSlide}
                 className="pill-slot relative flex items-center gap-0.5 rounded-[10px] border border-line bg-surface-sunken p-[3px]"
               >
                 <span
                   aria-hidden
                   className={`pill-knob pointer-events-none absolute top-[3px] bottom-[3px] rounded-[7px] bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
-                    trashSlide.box.ready ? 'opacity-100' : 'opacity-0'
+                    trashSlideBox.ready ? 'opacity-100' : 'opacity-0'
                   }`}
-                  style={{ left: trashSlide.box.left, width: trashSlide.box.width }}
+                  style={{ left: trashSlideBox.left, width: trashSlideBox.width }}
                 />
                 {[
                   { key: 'artifacts' as const, label: '产物回收', count: activeTrashCount },
@@ -1200,6 +1201,7 @@ function ArtifactTypeMenu({
             <div
               role="menu"
               aria-label="办公文档类型"
+              tabIndex={-1}
               onMouseLeave={() => setFlyout(null)}
               className="absolute top-0 left-full z-40 ml-2 w-[12.5rem] rounded-card border border-line bg-surface p-2 shadow-pop"
             >

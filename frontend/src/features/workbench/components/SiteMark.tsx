@@ -6,7 +6,6 @@
  * 实测教育机构的子站常年不配 icon link，回退不是兜底，而是常态。
  */
 import { useEffect, useState } from 'react';
-
 import { API_V1_BASE } from '../../../shared/config/runtime';
 
 /** 字母徽标的取法：`www.zknu.edu.cn` 取「zk」，`jgx.zknu.edu.cn` 取「jg」。 */

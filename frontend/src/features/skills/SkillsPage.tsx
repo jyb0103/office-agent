@@ -27,7 +27,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { TONE_STYLES, toneForCategory } from '../../shared/ui/category-tone';
-import type { AccentTone } from '../../shared/ui/category-tone';
 import {
   IconBook,
   IconCheckCircle,
@@ -56,7 +55,6 @@ import {
 } from '../../shared/ui/Icons';
 import { Markdown } from '../../shared/ui/Markdown';
 import { PageShell } from '../../shared/ui/PageShell';
-import { useCountUp } from '../../shared/ui/useCountUp';
 import {
   Button,
   CardError,
@@ -65,18 +63,20 @@ import {
   Modal,
   Tooltip,
 } from '../../shared/ui/primitives';
+import { useCountUp } from '../../shared/ui/useCountUp';
 import { promptPacksApi } from './api';
 import { GithubImportDialog } from './components/GithubImportDialog';
 import { ImportMenu } from './components/ImportMenu';
 import { PluginDetailModal } from './components/PluginDetailModal';
 import { SkillDetailModal } from './components/SkillDetailModal';
 import { SkillImportGuide } from './components/SkillImportGuide';
+import { PLUGIN_ICONS, SKILL_ICONS, UniqueGlyph } from './skillIcons';
 import { toolLabel } from './toolLabels';
 import { usePlugins } from './usePlugins';
 import { useSkills } from './useSkills';
-import { PLUGIN_ICONS, SKILL_ICONS, UniqueGlyph } from './skillIcons';
 import type { CatalogSkill, PromptPack, SkillItem } from './api';
 import type { PluginInfo } from './usePlugins';
+import type { AccentTone } from '../../shared/ui/category-tone';
 import type { ReactNode } from 'react';
 
 // 340px 起：1280 宽下排三列（和参考的商店列表一致），再窄自动降到两列/一列

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { errorMessage } from '../../../shared/lib/api';
 import {
   REASONING_EFFORTS,
   readReasoningEffort,
   writeReasoningEffort,
   type ReasoningEffort,
 } from '../../../shared/config/reasoning';
+import { errorMessage } from '../../../shared/lib/api';
 import { IconCheck, IconChevronDown, IconChevronRight, IconSparkle } from '../../../shared/ui/Icons';
 import { Badge } from '../../../shared/ui/primitives';
 import { settingsApi } from '../../settings';
@@ -126,7 +126,11 @@ function ModelPanel({
   const [picked, setPicked] = useState<string | null>(null);
   const active = picked ?? current;
   const [effort, setEffort] = useState<ReasoningEffort>(readReasoningEffort);
-  const activeEffort = REASONING_EFFORTS.find((item) => item.key === effort)!;
+  const activeEffort = REASONING_EFFORTS.find((item) => item.key === effort) ?? {
+    key: effort,
+    label: effort,
+    note: '',
+  };
 
   const chooseEffort = (next: ReasoningEffort) => {
     setEffort(next);

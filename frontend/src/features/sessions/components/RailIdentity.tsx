@@ -12,8 +12,8 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { probeDistFreshness } from '../../../shared/lib/dist-freshness';
 import { ApiError } from '../../../shared/lib/api';
+import { probeDistFreshness } from '../../../shared/lib/dist-freshness';
 import { toggleTheme, useTheme } from '../../../shared/lib/theme';
 import { FloatingMenu } from '../../../shared/ui/FloatingMenu';
 import {
@@ -205,7 +205,9 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
    * FloatingMenu 的「点击外部」「Esc」监听依赖 onClose，每次渲染换引用会反复重装监听。
    */
   const latest = useRef({ editing: false, commit: async () => {} });
-  latest.current = { editing, commit: commitName };
+  useEffect(() => {
+    latest.current = { editing, commit: commitName };
+  }, [editing, commitName]);
   const closeMenu = useCallback(() => {
     if (latest.current.editing) void latest.current.commit();
     setOpen(false);

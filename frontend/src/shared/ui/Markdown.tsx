@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { errorMessage } from '../lib/api';
 import { isRunnableLang, runPythonCode } from '../lib/code-run';
-import type { CodeRunResult } from '../lib/code-run';
 import { parseInline, parseMarkdown } from '../lib/markdown';
-import type { MarkdownBlock } from '../lib/markdown';
 import { IconSpinner, IconTerminal } from './Icons';
+import type { CodeRunResult } from '../lib/code-run';
+import type { MarkdownBlock } from '../lib/markdown';
 
 function Inline({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const tokens = useMemo(() => parseInline(text, streaming), [text, streaming]);

@@ -11,9 +11,9 @@
  * TTL 之内复用上次数值，超出才真正发请求。
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { auditApi } from '../../audit';
+import { settingsApi } from '../../settings';
 import type { ModelBalanceOut, ModelOut } from '../../../shared/api/types';
-import { auditApi } from '../../audit/api';
-import { settingsApi } from '../../settings/api';
 
 /** 余额多久算过期。调大 = 更省供应商调用，调小 = 数字更实时 */
 export const BALANCE_TTL_MS = 60_000;

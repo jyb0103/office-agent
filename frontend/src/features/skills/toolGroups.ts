@@ -16,6 +16,12 @@ export interface ToolGroupMeta {
   blurb: string;
 }
 
+const OTHER_GROUP_META: ToolGroupMeta = {
+  key: 'other',
+  label: '其他能力',
+  blurb: '还没归类的零散能力',
+};
+
 export const TOOL_GROUP_META: Record<string, ToolGroupMeta> = {
   read: { key: 'read', label: '读素材', blurb: '先把手上有什么看清楚，后面才谈得上加工' },
   build: { key: 'build', label: '出成稿', blurb: '按模板把内容落成能直接交付的文件' },
@@ -30,7 +36,7 @@ export const TOOL_GROUP_META: Record<string, ToolGroupMeta> = {
   video: { key: 'video', label: '视频', blurb: '从合成清单到成片的一整条线' },
   image: { key: 'image', label: '图片', blurb: '三种改图方式，按需要挑一种' },
   dispatch: { key: 'dispatch', label: '技能调度', blurb: '由系统替你挑技能，不用自己翻目录' },
-  other: { key: 'other', label: '其他能力', blurb: '还没归类的零散能力' },
+  other: OTHER_GROUP_META,
 };
 
 /** 工具名 → 分组。按用途归类，不按插件归属，跨插件同名能力落在同一组。 */
@@ -94,7 +100,7 @@ export function groupTools<T extends { name: string }>(tools: T[]): ToolGroup<T>
     buckets.get(key)?.push(tool);
   }
   return order.map((key) => ({
-    meta: TOOL_GROUP_META[key] ?? TOOL_GROUP_META.other!,
+    meta: TOOL_GROUP_META[key] ?? OTHER_GROUP_META,
     tools: buckets.get(key) ?? [],
   }));
 }

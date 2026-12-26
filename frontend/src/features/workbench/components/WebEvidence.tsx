@@ -396,7 +396,13 @@ export function WebEvidence({
 
   if (searches.length === 0 && fetches.length === 0) return null;
 
-  let index = 0;
+  // 序号用纯前缀和算，不在 JSX 回调里改写外部变量（避免渲染后继续改闭包变量）。
+  const searchOffsets = shownSearches.map((_, groupIndex) =>
+    shownSearches
+      .slice(0, groupIndex)
+      .reduce((sum, group) => sum + group.shown.length, 0),
+  );
+  const fetchOffset = shownSearches.reduce((sum, group) => sum + group.shown.length, 0);
 
   return (
     <section
@@ -425,7 +431,7 @@ export function WebEvidence({
             ) : null}
           </div>
 
-          {shownSearches.map((search) => {
+          {shownSearches.map((search, groupIndex) => {
             const rest = search.results.length - search.shown.length;
             const mix = [search.engine, search.shown.length ? `${search.shown.length} 条` : '']
               .filter(Boolean)
@@ -438,12 +444,11 @@ export function WebEvidence({
                   </span>
                   {mix ? <span className="shrink-0 text-[11px] text-faint">{mix}</span> : null}
                 </div>
-                {search.shown.map((result) => {
-                  index += 1;
+                {search.shown.map((result, rowIndex) => {
                   return (
                     <SourceRow
                       key={`${search.id}-${result.ref ?? result.title}`}
-                      index={index}
+                      index={(searchOffsets[groupIndex] ?? 0) + rowIndex + 1}
                       tier={result.tier}
                       label={result.label}
                       title={result.title}
@@ -469,12 +474,11 @@ export function WebEvidence({
               <div className="border-b border-line/60 px-2.5 py-1.5 text-[11px] text-faint">
                 已打开原文
               </div>
-              {fetches.map((fetch) => {
-                index += 1;
+              {fetches.map((fetch, fetchIndex) => {
                 return (
                   <SourceRow
                     key={fetch.id}
-                    index={index}
+                    index={fetchOffset + fetchIndex + 1}
                     tier={fetch.tier}
                     label={fetch.label}
                     title={fetch.title}

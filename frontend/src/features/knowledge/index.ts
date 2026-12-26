@@ -1,5 +1,10 @@
 export { KnowledgePage } from './KnowledgePage';
 export {
+  KNOWLEDGE_PACKS,
+  KNOWLEDGE_TOTAL_PACKS,
+  KNOWLEDGE_TOTAL_RESOURCES,
+} from './knowledgePacks';
+export {
   findKnowledge,
   knowledgeCollections,
   knowledgeDocuments,

@@ -137,7 +137,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['*.config.{ts,js}', 'scripts/**/*.{mjs,cjs,js}', 'e2e/**/*.ts'],
+    files: ['*.config.{ts,js}', 'scripts/**/*.{mjs,cjs,js}', 'e2e/**/*.ts', '_shot_*.mjs'],
     languageOptions: {
       // 巡检脚本用 node 跑，但 page.evaluate 的回调体是在浏览器里执行的（document 等）
       globals: { ...globals.node, ...globals.browser },

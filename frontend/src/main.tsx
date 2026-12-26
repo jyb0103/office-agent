@@ -1,10 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './app/App';
+import { initI18n } from './shared/i18n';
 import { logBuildInfo } from './shared/lib/build-info';
 import { installDropGuard } from './shared/lib/drop-guard';
 import { initTheme } from './shared/lib/theme';
-import { initI18n } from './shared/i18n';
 import './styles/tokens.css';
 
 /**

@@ -16,10 +16,10 @@ import {
   ArtifactInlinePreview,
   artifactsApi,
   artifactTypeStyle,
+  PREVIEW_SLIDE_SETTLE_MS,
   type PreviewPanelWidth,
 } from '../../artifacts';
-import { PREVIEW_SLIDE_SETTLE_MS } from '../../artifacts/preview-width';
-import { skillDisplayName } from '../../skills/api';
+import { skillDisplayName } from '../../skills';
 import type { TimelineItem } from '../state/types';
 import type { ArtifactItem } from '../state/workbench';
 

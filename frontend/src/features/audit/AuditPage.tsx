@@ -907,7 +907,8 @@ export function AuditPage() {
   const [detail, setDetail] = useState<'cost' | 'tokens' | null>(null);
   /** 每日趋势的画法：默认柱状，折线用于看走势 */
   const [chartMode, setChartMode] = useState<'bar' | 'line'>('line');
-  const chartSlide = useSlidingIndicator<HTMLDivElement>(chartMode);
+  const { setContainer: setChartSlide, box: chartSlideBox } =
+    useSlidingIndicator<HTMLDivElement>(chartMode);
 
   useEffect(() => {
     void sessionsApi
@@ -1133,7 +1134,7 @@ export function AuditPage() {
                     {/* 视图切换贴着标题下的横线右上角：不占正文宽度，也不跟日期图例抢位置 */}
                     <div className="mt-0.5 flex justify-end">
                       <div
-                        ref={chartSlide.containerRef}
+                        ref={setChartSlide}
                         role="group"
                         aria-label="图表类型"
                         className="pill-slot relative inline-flex items-center rounded-full border border-line bg-surface-soft p-0.5"
@@ -1141,9 +1142,9 @@ export function AuditPage() {
                         <span
                           aria-hidden
                           className={`pill-knob pointer-events-none absolute top-0.5 bottom-0.5 rounded-full bg-surface shadow-card transition-[left,width] duration-[280ms] ease-[cubic-bezier(0.22,0.8,0.28,1)] ${
-                            chartSlide.box.ready ? 'opacity-100' : 'opacity-0'
+                            chartSlideBox.ready ? 'opacity-100' : 'opacity-0'
                           }`}
-                          style={{ left: chartSlide.box.left, width: chartSlide.box.width }}
+                          style={{ left: chartSlideBox.left, width: chartSlideBox.width }}
                         />
                         {[
                           { key: 'line' as const, label: '折线型' },

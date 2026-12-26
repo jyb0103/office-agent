@@ -1,8 +1,8 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { GithubImportDialog } from './GithubImportDialog';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { skillsApi } from '../api';
+import { GithubImportDialog } from './GithubImportDialog';
 import type { GithubImportResult, GithubSkillItem } from '../api';
 
 vi.mock('../api', () => ({

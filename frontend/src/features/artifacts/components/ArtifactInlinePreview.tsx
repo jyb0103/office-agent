@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { formatBytes, formatDateTime } from '../../../shared/lib/format';
 import { IconDownload, IconExpand, IconShield, IconX } from '../../../shared/ui/Icons';
 import { Button, IconButton } from '../../../shared/ui/primitives';
-import { OpenWithMenu } from './OpenWithMenu';
 import {
   PREVIEW_SLIDE_SETTLE_MS,
   PREVIEW_WIDTH_OPTIONS,
@@ -14,6 +13,7 @@ import {
   useArtifactPreview,
   type PreviewTarget,
 } from './ArtifactPreviewModal';
+import { OpenWithMenu } from './OpenWithMenu';
 
 /**
  * 右栏内嵌预览（第六十轮改版）：

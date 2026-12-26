@@ -4,7 +4,7 @@
  * 运行事件是顺序流：一条微输出（micro）之后、下一条微输出之前发生的工具调用，
  * 就是这一步真正做的事。这里只做只读整理，不改事件本身，也不猜没有发生的动作。
  */
-import { toolLabel } from '../../skills/toolLabels';
+import { toolLabel } from '../../skills';
 import type { TimelineItem } from './types';
 
 /** 工具名 → 主对话里给人看的短动作。没登记的仍走统一短标签。 */

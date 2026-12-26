@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { PREVIEW_REST_WIDTH, PREVIEW_SLIDE_MS } from '../artifacts/preview-width';
+import { PREVIEW_REST_WIDTH, PREVIEW_SLIDE_MS } from '../artifacts';
 
 /**
  * 右侧栏宽度动效（R71：纯 CSS width 过渡，内部内容随宽度实时重排）。

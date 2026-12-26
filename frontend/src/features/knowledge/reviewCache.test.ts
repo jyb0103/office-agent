@@ -2,8 +2,8 @@
  * 整库审查的会话缓存：内容没变就别再问一遍后端。
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { KnowledgePackReviewInput } from './api';
 import { readReviewCache, reviewFingerprint, writeReviewCache } from './reviewCache';
+import type { KnowledgePackReviewInput } from './api';
 
 function pack(overrides: Partial<KnowledgePackReviewInput> = {}): KnowledgePackReviewInput {
   return {

@@ -576,12 +576,12 @@ export function ExecutionTrace({
   const [now, setNow] = useState(() => Date.now());
   // 运行中刚挂载、时间线里连用户消息都还没落下来的那一瞬：
   // 用挂载时刻兜底，计时从 0 开始走，不出现「空着」再突然跳数字。
-  const mountedAt = useRef(now);
+  const [mountedAt] = useState(now);
   const { started: windowStart, ended } = useMemo(
     () => runWindow(timeItems ?? items, micros),
     [timeItems, items, micros],
   );
-  const started = windowStart ?? (active ? mountedAt.current : undefined);
+  const started = windowStart ?? (active ? mountedAt : undefined);
 
   useEffect(() => {
     if (!active) return;

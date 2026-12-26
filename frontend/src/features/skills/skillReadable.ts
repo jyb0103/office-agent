@@ -46,7 +46,7 @@ function readableSentence(text: string): string {
 /** 删词之后的收尾：空括号、并列的分隔符、行尾多余空格。 */
 function tidy(text: string): string {
   return text
-    .replace(/[（(][\s/、+＋|\-]*[)）]/g, '')
+    .replace(/[（(][\s/、+＋|-]*[)）]/g, '')
     .replace(/[+＋]\s*([，。；、])/g, '$1')
     .replace(/([，、；])\s*([，、；])/g, '$2')
     // 中文行之间残留的空格（Markdown 软换行会带一个空格进来）：中文与中文之间不该有空格。

@@ -2,10 +2,9 @@
 // 占主包近三成。它只在一个 docx 预览真正打开时才用得上，所以走动态 import，
 // 让 Vite 拆成独立 chunk：不点预览就不用下载、不用解析。
 // 这里的类型只是编译期用，擦除后不进运行包。
-type MammothLib = typeof import('mammoth');
 import { useEffect, useState } from 'react';
-import { errorMessage } from '../../../shared/lib/api';
 import { apiAuthHeaders } from '../../../shared/config/runtime';
+import { errorMessage } from '../../../shared/lib/api';
 import { saveRemoteFile } from '../../../shared/lib/download';
 import { formatBytes, formatDateTime } from '../../../shared/lib/format';
 import {
@@ -20,9 +19,12 @@ import {
 import { Button, IconButton, Modal } from '../../../shared/ui/primitives';
 import { ARTIFACT_TYPE_LABELS, artifactsApi } from '../api';
 import { artifactTypeStyle } from '../type-style';
-import { VideoPreview } from './VideoPreview';
 import { OpenWithMenu } from './OpenWithMenu';
+import { VideoPreview } from './VideoPreview';
+import type * as MammothModule from 'mammoth';
 import type { ComponentType, ReactNode } from 'react';
+
+type MammothLib = typeof MammothModule;
 
 type PreviewState = 'loading' | 'ready' | 'error';
 

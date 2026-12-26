@@ -8,8 +8,8 @@
  */
 import { act, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { UsageSummary } from '../state/workbench';
 import { RunSummaryCard } from './RunSummaryCard';
+import type { UsageSummary } from '../state/workbench';
 
 describe('RunSummaryCard', () => {
   const usage = {

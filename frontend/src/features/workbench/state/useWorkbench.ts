@@ -3,16 +3,16 @@
  * 组件本身不 fetch，只通过这里暴露的方法驱动。
  */
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { readReasoningEffort } from '../../../shared/config/reasoning';
 import {
   isMockMode,
   RUN_MODE_OVERRIDE,
   SSE_MAX_RECONNECTS,
   SSE_RECONNECT_BASE_DELAY_MS,
 } from '../../../shared/config/runtime';
-import { readReasoningEffort } from '../../../shared/config/reasoning';
+import { getLang } from '../../../shared/i18n';
 import { ApiError, endpointUnavailableMessage, errorMessage } from '../../../shared/lib/api';
 import { onArtifactsChanged } from '../../../shared/lib/artifacts-signal';
-import { getLang } from '../../../shared/i18n';
 import { mockCreateThread, mockListThreads, runMockStream } from '../../../shared/lib/mock-run';
 import { parseRunEvent } from '../../../shared/types/events';
 import { artifactsApi, maxUploadBytesForFile } from '../../artifacts';
@@ -547,12 +547,10 @@ export function useWorkbench() {
       const ids = [...new Set(threadIds.filter(Boolean))];
       if (ids.length === 0) return false;
       try {
-        let deleted = 0;
         for (let start = 0; start < ids.length; start += BULK_DELETE_CHUNK) {
-          const response = await sessionsApi.bulkDeleteThreads(
+          await sessionsApi.bulkDeleteThreads(
             ids.slice(start, start + BULK_DELETE_CHUNK),
           );
-          deleted += response.data.deleted;
         }
         const activeRemoved = threadIdRef.current !== null && ids.includes(threadIdRef.current);
         dispatch({ type: 'sessions/removedMany', threadIds: ids });

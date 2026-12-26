@@ -7,8 +7,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
-import { SessionList } from './SessionList';
 import { accountApi } from '../api/account';
+import { SessionList } from './SessionList';
 import type { SessionListProps } from './SessionList';
 import type { ThreadSummary } from '../../../shared/types/api';
 
@@ -162,13 +162,16 @@ describe('最近会话：批量清理', () => {
     expect(screen.getByRole('button', { name: '全选 3 条' })).toBeInTheDocument();
 
     const boxes = screen.getAllByRole('checkbox');
-    fireEvent.click(boxes[0]!);
-    fireEvent.click(boxes[2]!, { shiftKey: true });
+    const firstBox = boxes[0];
+    const thirdBox = boxes[2];
+    if (!firstBox || !thirdBox) throw new Error('批量选择测试需要 3 个会话复选框');
+    fireEvent.click(firstBox);
+    fireEvent.click(thirdBox, { shiftKey: true });
     expect(screen.getByRole('button', { name: '删除选中（3）' })).toBeInTheDocument();
     expect(boxes.every((box) => box.getAttribute('aria-checked') === 'true')).toBe(true);
 
     // 再点一次最后一个已选项，只取消该行
-    fireEvent.click(boxes[2]!);
+    fireEvent.click(thirdBox);
     expect(screen.getByRole('button', { name: '删除选中（2）' })).toBeInTheDocument();
   });
 
@@ -229,7 +232,9 @@ describe('最近会话：批量清理', () => {
     expect(screen.queryByRole('button', { name: /删除选中/ })).toBeNull();
     expect(screen.getByText('勾选会话后可批量删除')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('checkbox')[0]!);
+    const firstBox = screen.getAllByRole('checkbox')[0];
+    if (!firstBox) throw new Error('批量选择测试需要至少 1 个会话复选框');
+    fireEvent.click(firstBox);
     expect(screen.getByRole('button', { name: '删除选中（1）' })).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });

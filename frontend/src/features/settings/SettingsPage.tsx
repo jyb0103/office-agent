@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  KNOWLEDGE_PACKS,
-  KNOWLEDGE_TOTAL_PACKS,
-  KNOWLEDGE_TOTAL_RESOURCES,
-} from '../knowledge/knowledgePacks';
 import { providerLabel } from '../../shared/config/providers';
 import { errorMessage } from '../../shared/lib/api';
 import {
@@ -49,6 +44,11 @@ import {
 import { PageShell } from '../../shared/ui/PageShell';
 import { Badge, Button, Card, CardError, CardLoading } from '../../shared/ui/primitives';
 import { Select } from '../../shared/ui/Select';
+import {
+  KNOWLEDGE_PACKS,
+  KNOWLEDGE_TOTAL_PACKS,
+  KNOWLEDGE_TOTAL_RESOURCES,
+} from '../knowledge';
 import { settingsApi } from './api';
 import { DirPickerModal } from './components/DirPickerModal';
 import { EndpointModal } from './components/EndpointModal';

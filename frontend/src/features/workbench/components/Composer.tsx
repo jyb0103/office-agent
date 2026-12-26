@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { ClipboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import {
   APPROVAL_MODES,
@@ -46,8 +45,8 @@ import {
 import { IconButton, Tooltip } from '../../../shared/ui/primitives';
 import { Select } from '../../../shared/ui/Select';
 import { uploadTypeLabel } from '../../artifacts';
-import { promptsApi } from '../api/prompts';
 import { dictationApi } from '../api/dictation';
+import { promptsApi } from '../api/prompts';
 import { ComposerQuickAccess } from './ComposerQuickAccess';
 import { DocStylePanel } from './DocStylePanel';
 import { QueuedMessages } from './QueuedMessages';
@@ -55,6 +54,7 @@ import type { ApprovalMode } from '../../../shared/config/approval-modes';
 import type { DocStyle } from '../../../shared/config/doc-style';
 import type { OutputFormat } from '../../../shared/config/output-formats';
 import type { QueuedMessage, UploadItem } from '../state/workbench';
+import type { ClipboardEvent } from 'react';
 import type {
   ChangeEvent,
   ComponentType,
@@ -1267,6 +1267,8 @@ export function Composer({
    * 这个回调必须保持稳定：ComposerMic 的卸载清理依赖它，
    * 如果每次输入都换一个新函数，父组件一重渲染就会触发清理，把录音和「流光」一起掐掉。
    */
+  // textareaRef.current 是有意只在调用时读取的可变 ref；依赖 ref 身份本身才能保持回调稳定。
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization
   const handleVoiceListening = useCallback((next: boolean) => {
     if (next) {
       const element = textareaRef.current;
@@ -1290,6 +1292,8 @@ export function Composer({
    * 传进来的是「这句话到目前为止的样子」，所以这里是覆盖那一段而不是往后追加——
    * 追加会让同一句话在一片重复里越滚越长。锚点之外的原文（前缀/后缀）原样保留。
    */
+  // 同上：回调稳定优先，textareaRef.current 只在调用时读取。
+  /* eslint-disable react-hooks/preserve-manual-memoization */
   const handleVoiceText = useCallback(
     (text: string) => {
       const anchor = voiceAnchorRef.current;
@@ -1309,6 +1313,7 @@ export function Composer({
     },
     [onChange, textareaRef],
   );
+  /* eslint-enable react-hooks/preserve-manual-memoization */
 
   useEffect(() => {
     const element = textareaRef.current;
