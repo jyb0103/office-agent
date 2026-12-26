@@ -1,4 +1,8 @@
 import { createContext, useContext } from 'react';
+import {
+  DEFAULT_PASSWORD_MIN_LENGTH,
+  DEFAULT_USERNAME_MIN_LENGTH,
+} from './api';
 import type { AuthResult, AuthStatus } from './api';
 
 export interface AuthState extends AuthStatus {
@@ -21,6 +25,8 @@ export const EMPTY_AUTH: AuthState = {
   displayName: '',
   bootstrapAvailable: false,
   next: '',
+  passwordMinLength: DEFAULT_PASSWORD_MIN_LENGTH,
+  usernameMinLength: DEFAULT_USERNAME_MIN_LENGTH,
   loading: false,
   known: true,
   probeFailed: false,
@@ -31,6 +37,8 @@ export const EMPTY_AUTH: AuthState = {
     displayName: '',
     bootstrapAvailable: false,
     next: '',
+    passwordMinLength: DEFAULT_PASSWORD_MIN_LENGTH,
+    usernameMinLength: DEFAULT_USERNAME_MIN_LENGTH,
   }),
   signIn: async () => ({ username: '', displayName: '' }),
   signUp: async () => ({ username: '', displayName: '' }),

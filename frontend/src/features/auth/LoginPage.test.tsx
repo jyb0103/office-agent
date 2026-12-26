@@ -243,3 +243,29 @@ describe('LoginPage 登录前的人机测验', () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 });
+
+describe('LoginPage 最小长度跟随后端 /auth/me 策略', () => {
+  it('按配置渲染提示并本地拦住不足下限的密码', () => {
+    Object.assign(
+      mocks.auth,
+      makeAuth({ passwordMinLength: 16, usernameMinLength: 4 }),
+    );
+    render(<LoginPage />);
+
+    const username = screen.getByPlaceholderText('4–64 位字母、数字、点、_ 或 -');
+    const password = screen.getByPlaceholderText('至少 16 位，至少两类字符');
+
+    fireEvent.change(username, { target: { value: 'abc' } });
+    fireEvent.change(password, { target: { value: 'Abcdef123456' } });
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('账号需要 4–64 位');
+    expect(username).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(username, { target: { value: 'admin' } });
+    fireEvent.click(screen.getByRole('button', { name: /登录工作台/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('密码需要 16–128 位');
+    expect(screen.getByRole('heading', { name: '登录工作台' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '人机测验' })).toBeNull();
+    expect(password).toHaveAttribute('aria-invalid', 'true');
+  });
+});

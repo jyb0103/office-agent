@@ -14,10 +14,14 @@ from app.agents.policy import (
     REASON_CONTINUING,
     REASON_DESTRUCTIVE,
     REASON_HOLD,
+    REASON_LONG_MESSAGE,
     REASON_NOT_COMMITTED,
     REASON_RETRACTED,
+    REASON_UNSURE,
     decide_write,
+    policy_from_settings,
 )
+from types import SimpleNamespace
 from app.agents.reading import (
     COMMIT_AUTHORIZED,
     COMMIT_NONE,
@@ -163,3 +167,66 @@ def test_unknown_mode_falls_back_to_standard() -> None:
     assert MODE_BARS["risky"] == (0.72, 0.75)
     reading = _reading(COMMIT_AUTHORIZED, confidence=0.8)
     assert _gate(reading, mode="放行吧").allow is True
+
+
+def test_cautious_mode_short_message_denied_as_unsure_not_long() -> None:
+    """谨慎档下短消息没过 0.85 线，是把握不足，不能误报「超过拍板分析窗口」。"""
+    decision = _gate(_reading(COMMIT_AUTHORIZED, confidence=0.8), mode="always_ask")
+    assert decision.allow is False
+    assert decision.reason == REASON_UNSURE
+    assert "拍板分析窗口" not in (decision.hint or "")
+
+
+def test_long_message_elevation_reason_only_when_threshold_raised() -> None:
+    long_message = "把标题改成深蓝 " + ("补充材料" * 560)  # > 拍板分析窗口 2000 字
+    decision = _gate(
+        _reading(COMMIT_AUTHORIZED, confidence=0.8),
+        mode="risky",
+        message=long_message,
+    )
+    assert decision.allow is False
+    assert decision.reason == REASON_LONG_MESSAGE
+    assert "拍板分析窗口" in (decision.hint or "")
+
+
+def test_policy_from_settings_tunes_gate_thresholds_without_code_change() -> None:
+    """门控阈值走 Settings.gate_*：默认值不变，调高后同一句话被拦。"""
+    reading = _reading(COMMIT_AUTHORIZED, confidence=0.8)
+    assert _gate(reading, mode="risky").allow is True
+
+    settings = SimpleNamespace(
+        gate_always_ask_authorized_confidence=0.9,
+        gate_always_ask_direct_confidence=0.9,
+        gate_min_authorized_confidence=0.85,
+        gate_min_direct_confidence=0.85,
+        gate_min_destructive_confidence=0.95,
+        gate_fallback_destructive_confidence=0.95,
+        gate_min_long_message_confidence=0.9,
+        gate_max_blocks_per_run=4,
+    )
+    policy = policy_from_settings(settings)
+    assert policy.max_blocks_per_run == 4
+    decision = _gate(reading, mode="risky")
+    assert decision.allow is True  # _gate 未传 policy → 默认阈值
+
+    tuned = decide_write(
+        "high",
+        reading,
+        message=MSG,
+        effect="output",
+        mode="risky",
+        policy=policy,
+    )
+    assert tuned.allow is False
+    assert tuned.reason == REASON_UNSURE
+
+    destructive = decide_write(
+        "high",
+        _reading(COMMIT_AUTHORIZED, confidence=0.9),
+        message="删掉旧稿",
+        effect="destructive",
+        mode="risky",
+        policy=policy,
+    )
+    assert destructive.allow is False
+    assert destructive.reason == REASON_DESTRUCTIVE

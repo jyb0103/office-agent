@@ -36,6 +36,23 @@ def make_app(tmp_path: Path, **overrides: object):
     return create_app(settings)
 
 
+def test_auth_status_exposes_configured_min_lengths(tmp_path: Path) -> None:
+    """账号/密码最小长度由 Settings 下发到 /auth/me，登录页不再写死 12 / 3。"""
+    app = make_app(tmp_path, auth_password_min_length=16, auth_username_min_length=4)
+    with TestClient(app, base_url="https://testserver") as client:
+        default_body = client.get("/api/v1/auth/me").json()
+        assert default_body["password_min_length"] == 16
+        assert default_body["username_min_length"] == 4
+
+    default_dir = tmp_path / "default"
+    default_dir.mkdir(exist_ok=True)
+    app_default = make_app(default_dir, auth_password_min_length=12, auth_username_min_length=3)
+    with TestClient(app_default, base_url="https://testserver") as client:
+        body = client.get("/api/v1/auth/me").json()
+        assert body["password_min_length"] == 12
+        assert body["username_min_length"] == 3
+
+
 def test_login_cookie_session_rotation_and_logout(tmp_path: Path) -> None:
     app = make_app(tmp_path)
     with TestClient(app, base_url="https://testserver") as client:

@@ -409,7 +409,10 @@ export function searchKnowledgePacks(
   category: string | null = null,
   page = 0,
   domain: string | null = null,
+  /** 浏览态每批条数：默认 BROWSE_PAGE_SIZE；高视口下页面按可用高度调大，让列表铺满一屏 */
+  browseSize: number = BROWSE_PAGE_SIZE,
 ): KnowledgeSearchResult {
+  const batch = Math.max(1, Math.floor(browseSize) || BROWSE_PAGE_SIZE);
   /* 先按领域圈定范围，再按子分类收窄。
      领域一定要参与过滤：只选中领域却不过滤，标题写着「领域 · 合规与法务」、
      列表还是随便翻翻的那几条，读者点域等于没点。 */
@@ -424,10 +427,10 @@ export function searchKnowledgePacks(
   const q = query.trim().toLowerCase();
 
   if (!q) {
-    const pageCount = Math.max(1, Math.ceil(pool.length / BROWSE_PAGE_SIZE));
+    const pageCount = Math.max(1, Math.ceil(pool.length / batch));
     const safePage = ((page % pageCount) + pageCount) % pageCount;
     return {
-      hits: pool.slice(safePage * BROWSE_PAGE_SIZE, (safePage + 1) * BROWSE_PAGE_SIZE).map((pack) => ({
+      hits: pool.slice(safePage * batch, (safePage + 1) * batch).map((pack) => ({
         pack,
         score: null,
         snippet: pack.summary,

@@ -743,9 +743,10 @@ export function Modal({
             : `rounded-card border border-line shadow-pop ${
                 size === 'preview'
                   ? // 预览窗是「放大的卡片」，不是第二个全屏：
-                    // 宽度最多 980px（窄屏 92vw），高度封顶 46rem 且上下各留出约 3rem 遮罩，
-                    // 打开后四周看得见背后的页面、点外面就能关；真要铺满看细节点标题栏的「全窗口查看」。
-                    'h-[min(calc(100dvh-var(--titlebar-h,0px)-6rem),46rem)] max-h-none max-w-[min(92vw,980px)]'
+                    // R71d 用户反馈：预览窗太扁太长（980px 宽、高度封顶 46rem），16:9 的 PPT 一页都露不全。
+                    // 收窄到 820px、纵向几乎占满（上下各只留约 1.25rem 遮罩），整页幻灯片能一屏看全；
+                    // 真要铺满细节仍可点标题栏的「全窗口查看」。
+                    'h-[min(calc(100dvh-var(--titlebar-h,0px)-2.5rem),56rem)] max-h-none max-w-[min(92vw,820px)]'
                   : `max-h-[calc(100dvh-2rem)] ${
                       /*
                         宽档也给固定像素：文档预览要在弹窗里留出「桌面上一张纸」的关系，

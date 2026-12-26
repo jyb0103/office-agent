@@ -30,13 +30,14 @@ async def usage_summary(
     container: ContainerDep,
     range_key: str = Query(default="7d", alias="range", pattern="^(7d|30d|today|all)$"),
     thread_id: str | None = Query(default=None),
-    limit: int = Query(default=500, ge=1, le=5000),
+    # 0（默认）= 汇总时间范围内的全部 run；正数仅为兼容旧调用方的显式截断。
+    limit: int = Query(default=0, ge=0, le=50000),
 ) -> dict[str, Any]:
     summary = await asyncio.to_thread(
         container.usage.summary,
         thread_id=thread_id,
         range_key=range_key,
-        limit=limit,
+        limit=limit or None,
     )
     return {
         "trace_id": request.state.trace_id,

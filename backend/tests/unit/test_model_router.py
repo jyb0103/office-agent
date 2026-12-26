@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
-from app.agents.model_router import ModelRouter, ModelUnavailableError
+from app.agents.model_router import ChatResult, ModelRouter, ModelUnavailableError, UsageAccumulator
 from app.core.config import Settings
 from app.providers import ErrorCategory, ProviderError, ProviderResult, ToolCall
 
@@ -97,6 +97,50 @@ def build_router(*providers: FakeProvider, settings: Settings | None = None) -> 
         retry_backoff_seconds=0,
         probe_cache_ttl=60,
     )
+
+
+def test_router_operational_params_come_from_settings() -> None:
+    """重试退避 / 探测缓存 / 熔断冷却 / 回执上限由 Settings 注入，不再写死在模块常量。"""
+    settings = make_settings(
+        model_retry_backoff_seconds=0.25,
+        model_probe_cache_ttl_seconds=12,
+        model_circuit_cooldown_seconds=3,
+        model_receipt_limit=2,
+    )
+    router = ModelRouter(settings, price_table=PRICES)
+    assert router._retry_backoff == 0.25
+    assert router._probe_ttl == 12
+    assert router._circuit_cooldown == 3
+    meter = router.begin_run()
+    assert meter.receipt_limit == 2
+    for index in range(3):
+        meter.add(
+            ChatResult(
+                text="ok",
+                provider="deepseek",
+                model="deepseek-chat",
+                prompt_tokens=1,
+                completion_tokens=1,
+                request_id=f"req_{index}",
+            )
+        )
+    assert len(meter.receipts) == 2
+    assert [item["request_id"] for item in meter.receipts] == ["req_0", "req_1"]
+
+
+def test_explicit_router_args_override_settings() -> None:
+    settings = make_settings(model_retry_backoff_seconds=9, model_probe_cache_ttl_seconds=99)
+    router = ModelRouter(
+        settings,
+        price_table=PRICES,
+        retry_backoff_seconds=0,
+        probe_cache_ttl=5,
+        circuit_cooldown_seconds=7,
+    )
+    assert router._retry_backoff == 0
+    assert router._probe_ttl == 5
+    assert router._circuit_cooldown == 7
+    assert UsageAccumulator().receipt_limit == 40
 
 
 def test_fallback_on_auth_error_switches_provider() -> None:

@@ -1141,6 +1141,10 @@ class AuthStatusOut(BaseModel):
     display_name: str = ""
     bootstrap_available: bool = False
     next: str = ""
+    # 账号/密码最小长度策略（来自 Settings.auth_*_min_length）：登录页据此显示提示与本地校验，
+    # 不再硬编码 12 / 3。缺省值保持与旧版一致的 12 / 3。
+    password_min_length: int = 12
+    username_min_length: int = 3
 
 
 class AuthSetupIn(BaseModel):

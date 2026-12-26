@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   IconBook,
   IconChevronRight,
@@ -19,6 +19,7 @@ import {
 import { reviewKnowledgePacks } from './api';
 import { KnowledgePackModal } from './KnowledgePackModal';
 import {
+  BROWSE_PAGE_SIZE,
   KNOWLEDGE_CATEGORY_DOMAIN_FULL,
   KNOWLEDGE_EFFECTIVE_DOMAINS,
   KNOWLEDGE_DOMAIN_BY_ID,
@@ -376,15 +377,12 @@ function DomainNav({
       {showTitle ? <SectionLabel>按领域翻</SectionLabel> : null}
 
       {/* 域竖排成一列：每域一行，整行都是点按区，计数靠右对齐。
-          高度按 6 行封顶（用户要求）：一屏先给 6 个领域，剩下的靠滚。
-          列表再长也不把左栏卡片撑高——领域栏是导航，不是正文，
-          它一高，下面的分类区和右栏全被推下去。
-          6 行 ≈ 6×29 + 5 间隔 ≈ 192px；html 的 font-size 是「界面缩放」
-          （默认 90%），1rem ≈ 14.4px，所以写 13.4rem 而不是 12rem。
+          卡片按 10 个领域自然排完即止（R71b 用户反馈：限高 6 行 + 拉高到视口底会在卡内留下大片空白）；
+          只有领域数多到超过卡片 34rem 上限时才由 flex-1 + min-h-0 触发内部滚动。
           滚动条走 .scroll-quiet：不滚的时候看不见，指针进来才浮出来。 */}
       <ScrollBox
         ariaLabel="领域列表"
-        className="scroll-quiet mt-2 max-h-[12.2rem] min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5"
+        className="scroll-quiet mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto pr-0.5"
       >
         {KNOWLEDGE_EFFECTIVE_DOMAINS.map((domain) => {
           const on = domain.id === activeDomain;
@@ -451,6 +449,9 @@ function DomainNav({
   );
 }
 
+/** 一屏最多展示的知识包条数（用户要求：一次最多 5 个，不再按高度无限加）。 */
+const BROWSE_MAX_PER_SCREEN = 5;
+
 export function KnowledgePage() {
   const [query, setQuery] = useState('');
   const [domain, setDomain] = useState<string | null>(null);
@@ -459,11 +460,47 @@ export function KnowledgePage() {
   const [selected, setSelected] = useState<KnowledgePack | null>(null);
   /* 准入结论：按知识包 id 存。判定在后端，页面只展示，不自己下结论。 */
   const [reviews, setReviews] = useState<Record<string, KnowledgeReviewItem>>({});
+  /** 浏览态每批条数：默认 4；高视口按列表实测可容纳的条数自动调大，让「随便翻翻」铺到视口底 */
+  const [batchSize, setBatchSize] = useState(BROWSE_PAGE_SIZE);
+  const listColRef = useRef<HTMLDivElement | null>(null);
   const result = useMemo(
-    () => searchKnowledgePacks(query, category, page, domain),
-    [query, category, page, domain],
+    () => searchKnowledgePacks(query, category, page, domain, batchSize),
+    [query, category, page, domain, batchSize],
   );
   const browsing = result.level === 'browsing';
+
+  /**
+   * 一屏铺满：量左列列表实际可用高度，换算能放几张知识卡，作为「随便翻翻」的每批条数。
+   * 小窗口（测得放不下 4 张）维持 4 条 + 整页滚动，行为与原来一致；大屏才加条数。
+   */
+  useLayoutEffect(() => {
+    if (!browsing) return;
+    const sync = () => {
+      const col = listColRef.current;
+      if (!col) return;
+      const list = col.querySelector<HTMLElement>('[data-kb-list]');
+      const card = col.querySelector<HTMLElement>('.knowledge-pack-card');
+      if (!list || !card) return;
+      const cardH = card.offsetHeight;
+      if (!cardH) return;
+      const gap = Number.parseFloat(getComputedStyle(list).rowGap || '0') || 10;
+      const fit = Math.floor((col.clientHeight + gap) / (cardH + gap));
+      /* 上限 5 条（用户要求：一屏最多展示 5 个知识包，6 个太多）；小窗口仍保持默认 4 条 */
+      const next = Math.max(BROWSE_PAGE_SIZE, Math.min(fit, BROWSE_MAX_PER_SCREEN));
+      setBatchSize((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && listColRef.current) {
+      ro = new ResizeObserver(sync);
+      ro.observe(listColRef.current);
+    }
+    window.addEventListener('resize', sync);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', sync);
+    };
+  }, [browsing, domain, category]);
 
   /**
    * 整库一次审完。
@@ -520,9 +557,10 @@ export function KnowledgePage() {
   return (
     <PageShell
       title="知识库"
+      fill
       description="面向办公文档与论文写作的专题知识库。"
     >
-      <div className="kb-canvas">
+      <div className="kb-canvas flex min-h-0 flex-1 flex-col">
       {/* 页面级总概括框：整页最顶上、铺满一整栏，描边走 summary-frame 的彩色渐变。
           原来那条 1px 顶边渐变线换掉了——它只在顶边有一道，浅色下几乎看不见。 */}
       <Card className="summary-frame mb-3 px-4 py-2.5">
@@ -598,7 +636,10 @@ export function KnowledgePage() {
         </div>
       </Card>
 
-      <div className="grid gap-x-4 lg:grid-cols-[minmax(0,1fr)_232px]">
+      {/* 一屏铺满：第二行（列表 + 右栏）吃掉主区剩余高度，底部不再空一大截。
+          用 minmax(min-content, 1fr)：内容比视口高时行照常被内容撑开、整页滚动（小窗口行为不变）；
+          内容比视口矮时才把余量给到这一行。 */}
+      <div className="grid min-h-0 flex-1 gap-x-4 lg:grid-cols-[minmax(0,1fr)_232px] lg:grid-rows-[auto_minmax(min-content,1fr)]">
         {/* 第一行：左列工具条 / 右栏标题。两行网格让右栏卡片的上沿自动跟左列首卡齐平，
             标题正好落进原来那截 36px 的空白里。 */}
         <div className="mb-2 flex items-baseline gap-2.5">
@@ -646,9 +687,16 @@ export function KnowledgePage() {
           <span className="text-note text-faint">{KNOWLEDGE_EFFECTIVE_DOMAINS.length} 个领域</span>
         </div>
 
-        <div>
+        <div ref={listColRef} className="flex min-h-0 flex-col">
           {result.hits.length ? (
-            <div className="space-y-2.5">
+            <div
+              data-kb-list
+              className={
+                browsing
+                  ? 'flex min-h-0 flex-1 flex-col justify-between gap-2.5'
+                  : 'space-y-2.5'
+              }
+            >
               {result.hits.map((item, index) => (
                 <PackCard
                   key={item.pack.id}
@@ -671,7 +719,8 @@ export function KnowledgePage() {
             「关于这个库」这个模块整块删掉了：它讲的是「这个库是什么」，
             而这件事页面描述、工具条统计和「按领域翻」三处都已经在讲，
             留着只是把右栏撑到超出视口。现在右栏只留一个真正有用的入口。 */}
-        <aside className="mt-6 flex flex-col gap-4 lg:col-start-2 lg:row-start-2 lg:mt-0">
+        {/* self-start：右栏卡片按自身内容定高（10 个领域列完即止），不被左列拉高、卡内底部不留一大片空白 */}
+        <aside className="mt-6 flex flex-col gap-4 lg:col-start-2 lg:row-start-2 lg:mt-0 lg:self-start">
           <DomainNav
             showTitle={false}
             activeDomain={domain}

@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestV1 } from '../../shared/lib/api';
 import { onBackendStatus } from '../../shared/lib/backend-status';
-import { authApi } from './api';
+import {
+  authApi,
+  DEFAULT_PASSWORD_MIN_LENGTH,
+  DEFAULT_USERNAME_MIN_LENGTH,
+} from './api';
 import { AuthContext, RECHECK_DELAY_MS } from './auth-context';
 import type { AuthStatus } from './api';
 import type { AuthState } from './auth-context';
@@ -138,6 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       displayName: status?.displayName ?? '',
       bootstrapAvailable: status?.bootstrapAvailable ?? false,
       next: status?.next ?? '/login',
+      passwordMinLength: status?.passwordMinLength ?? DEFAULT_PASSWORD_MIN_LENGTH,
+      usernameMinLength: status?.usernameMinLength ?? DEFAULT_USERNAME_MIN_LENGTH,
       loading,
       known: status !== null,
       probeFailed,

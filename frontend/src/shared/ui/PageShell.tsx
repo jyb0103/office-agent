@@ -3,6 +3,7 @@ import { FEATURE_FLAGS, NAV_ITEMS } from '../config/feature-flags';
 import { toggleTheme, useTheme } from '../lib/theme';
 import { IconChevronLeft, IconLogo, IconMoon, IconSun } from './Icons';
 import { IconButton, Tooltip } from './primitives';
+import { usePageCanvasScale } from './usePageCanvasScale';
 import type { ReactNode } from 'react';
 
 /** 顶部导航项：位置固定，不随各页右侧动作按钮变化而左右移动。 */
@@ -39,6 +40,7 @@ export function PageShell({
   description,
   actions,
   className = '',
+  fill = false,
   children,
 }: {
   title: string;
@@ -46,17 +48,38 @@ export function PageShell({
   actions?: ReactNode;
   /** 页面级样式作用域钩子（如设置页 .st-canvas） */
   className?: string;
+  /** 内容区把视口剩余高度吃满（产物页 / 知识库做「一屏铺满」时打开；默认关，其它页版式不变） */
+  fill?: boolean;
   children: ReactNode;
 }) {
   const theme = useTheme();
+  /* 宽屏整页缩放：>1920 的视口按 vw / --page-design-width 放大，≤1920 恒为 1（版式原样） */
+  const scale = usePageCanvasScale();
 
   return (
     /* 独立窗口里给窗口按钮让位：外壳底色顶到窗口最上沿，不留浏览器画的标题栏
        （网页态 --titlebar-h 是 0，样式与之前完全一致） */
     <div
-      className={`oa-canvas flex h-dvh flex-col ${className}`.trim()}
+      className={`oa-canvas h-dvh ${className}`.trim()}
       style={{ paddingTop: 'var(--titlebar-h, 0px)' }}
     >
+      {/* 万屏缩放框：布板先按 1/scale 放大、再缩回 scale，视觉上铺满窗口、四周不露灰边。
+          scale=1 时不写内联样式，与改造前一模一样。 */}
+      <div
+        className="flex h-full w-full flex-col"
+        data-testid="page-scale-frame"
+        data-scale={scale}
+        style={
+          scale === 1
+            ? undefined
+            : {
+                width: `${100 / scale}%`,
+                height: `${100 / scale}%`,
+                transform: `scale(${scale})`,
+                transformOrigin: 'top left',
+              }
+        }
+      >
       {/* 顶栏（R51 照搬预览稿）：品牌区在 ≥1024 时 min-width 250（logo 28 / 品牌名 15-700 / 竖线 / 标题 17-700）。
           R131：页签在 ≥1024 时相对整条顶栏固定居中；两侧品牌区与动作区用 justify-between 分居两端。
           R132：<1024 改成两行 grid——第一行品牌 + 动作，第二行页签独占整行居中，
@@ -113,8 +136,13 @@ export function PageShell({
       <main className="page-main min-h-0 flex-1 overflow-y-auto">
         {/* 内容区照预览稿铺满版心：1920 下与预览同宽（原来锁 1280 居中，两侧各空 320，
             和预览图对不上）；超宽屏到 1880 封顶，不至于无限拉长。
-            R51：内边距改预览稿 .content 的 18 / 26 / 20。 */}
-        <div className="mx-auto w-full max-w-[1880px] px-[26px] pt-[18px] pb-[20px]">
+            R51：内边距改预览稿 .content 的 18 / 26 / 20。
+            fill=true 时容器至少撑满主区高度，页面内部用 flex-1 把剩余空间吃干净（底部不留白）。 */}
+        <div
+          className={`mx-auto w-full max-w-[1880px] px-[26px] pt-[18px] pb-[20px] ${
+            fill ? 'flex min-h-full flex-col' : ''
+          }`.trim()}
+        >
           {description ? (
             /* R51：导语改预览稿 .lead（12.5px / 1.5），不限宽，下边距 14（预览稿 .content 的 gap） */
             <p className="mb-[14px] text-[12.5px] leading-[1.5] text-muted">{description}</p>
@@ -122,6 +150,7 @@ export function PageShell({
           {children}
         </div>
       </main>
+      </div>
     </div>
   );
 }
