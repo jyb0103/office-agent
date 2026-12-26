@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import shutil
 from pathlib import Path
 
 from ..core.config import Settings
@@ -75,14 +76,37 @@ class LocalFileStorage:
     def exists(self, path: str) -> bool:
         return bool(path) and Path(path).exists()
 
+    @staticmethod
+    def _move_file(source: Path, target: Path) -> bool:
+        """同盘 rename，跨盘退化为 copy2 + unlink。
+
+        Windows 下上传目录/产物目录常被配置到 D:/E: 盘，而回收站仍在程序数据盘，
+        `Path.replace` 跨盘会报 WinError 17（不是文件被占用）；shutil.move 在
+        os.rename 失败后会复制并删除源文件，回收与恢复都必须走这条兜底。
+        """
+        if not source.exists() or target.exists():
+            return False
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                source.replace(target)
+            except OSError:
+                shutil.move(str(source), str(target))
+            return target.exists() and not source.exists()
+        except (OSError, shutil.Error):
+            # 复制中途失败时别在回收站留下半截文件，保持原文件可重试。
+            if source.exists() and target.exists():
+                with contextlib.suppress(OSError):
+                    target.unlink()
+            return False
+
     def trash(self, path: str) -> str:
         """软删配套：把文件移入 data/trash/（保留原文件名 + 短 ID，避免重名）。"""
         source = Path(path)
         if not source.exists():
             return ""
         target = self.trash_root / f"{new_id('t')}_{safe_filename(source.name)}"
-        with contextlib.suppress(OSError):
-            source.replace(target)
+        if self._move_file(source, target):
             return str(target)
         return ""
 
@@ -100,12 +124,7 @@ class LocalFileStorage:
         target = Path(to_path)
         if target.exists():
             return False
-        try:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            source.replace(target)
-            return True
-        except OSError:
-            return False
+        return self._move_file(source, target)
 
     def delete_file(self, path: str) -> None:
         """彻底删除单个文件（回收站「永久删除」用，只接受 trash 内的路径）。"""

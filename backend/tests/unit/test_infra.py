@@ -41,6 +41,39 @@ def test_local_storage_paths(tmp_path: Path):
     assert storage.preview_path(artifact_path).name == "周报.preview.html"
 
 
+def test_trash_and_restore_cross_device_fallback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """存储目录在 E: 盘、回收站在 C: 盘时，Path.replace 会跨盘报错，应退化为复制后删除。"""
+    import os
+
+    settings = Settings(
+        database_url=f"sqlite:///{tmp_path / 'db.sqlite'}",
+        upload_dir=str(tmp_path / "uploads"),
+        artifact_dir=str(tmp_path / "artifacts"),
+        trash_dir=str(tmp_path / "trash"),
+    )
+    storage = LocalFileStorage(settings)
+    source = tmp_path / "uploads" / "跨盘文件.txt"
+    source.write_text("跨盘内容", encoding="utf-8")
+
+    def _exdev(self: Path, target: Path) -> None:
+        raise OSError(18, "Invalid cross-device link")
+
+    def _exdev_rename(src: object, dst: object) -> None:
+        raise OSError(18, "Invalid cross-device link")
+
+    monkeypatch.setattr(Path, "replace", _exdev)
+    monkeypatch.setattr(os, "rename", _exdev_rename)
+
+    moved = storage.trash(str(source))
+    assert moved
+    assert Path(moved).exists() and not source.exists()
+    assert Path(moved).read_text(encoding="utf-8") == "跨盘内容"
+
+    assert storage.restore_file(moved, str(source)) is True
+    assert source.exists() and not Path(moved).exists()
+    assert source.read_text(encoding="utf-8") == "跨盘内容"
+
+
 def test_parser_supported_exts():
     # 支持列表与格式表同源：解析器能读的，必须就是白名单允许上传的
     from app.domain.formats import UPLOAD_EXTS
