@@ -992,7 +992,7 @@ export function useWorkbench() {
         }
       }
     },
-    [loadSessions, notify, refreshAssets, reloadThread],
+    [loadSessions, refreshAssets, reloadThread],
   );
 
   const sendMessage = useCallback(

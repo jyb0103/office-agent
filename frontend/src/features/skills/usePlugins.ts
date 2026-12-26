@@ -547,7 +547,7 @@ export function usePlugins(): PluginsState {
         setBusyId(null);
       }
     },
-    [tools],
+    [tools, fetchTools],
   );
 
   const deletePlugin = useCallback(
@@ -578,7 +578,7 @@ export function usePlugins(): PluginsState {
         setBusyId(null);
       }
     },
-    [tools],
+    [tools, fetchTools],
   );
 
   const restorePlugin = useCallback(
@@ -607,7 +607,7 @@ export function usePlugins(): PluginsState {
         setBusyId(null);
       }
     },
-    [tools],
+    [tools, fetchTools],
   );
 
   const purgePlugin = useCallback(async (pluginId: string) => {

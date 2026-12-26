@@ -6,7 +6,8 @@
  */
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { collectWebEvidence, WebEvidence } from './WebEvidence';
+import { collectWebEvidence } from './web-evidence-data';
+import { WebEvidence } from './WebEvidence';
 import type { TimelineItem } from '../state/workbench';
 
 const AT = '2026-12-09T10:00:00.000Z';

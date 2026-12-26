@@ -241,7 +241,7 @@ export function WorkbenchPage() {
       // 清掉路由 state，刷新后不会重复带入
       navigate('/', { replace: true, state: null });
     },
-    [navigate],
+    [navigate, setDraft],
   );
 
   useEffect(() => {

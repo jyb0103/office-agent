@@ -1,58 +1,11 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { requestV1 } from '../../shared/lib/api';
 import { onBackendStatus } from '../../shared/lib/backend-status';
-import { authApi, type AuthResult, type AuthStatus } from './api';
-
-interface AuthState extends AuthStatus {
-  loading: boolean;
-  /** 是否已经从服务端拿到过确定的登录态；网络失败时为 false，不能据此判定未登录。 */
-  known: boolean;
-  /** 首次确认登录态失败（通常是本机服务短暂重启/网络抖动）。 */
-  probeFailed: boolean;
-  refresh: () => Promise<AuthStatus>;
-  signIn: (username: string, password: string) => Promise<AuthResult>;
-  signUp: (username: string, password: string, displayName: string) => Promise<AuthResult>;
-  resetAccount: (username: string, password: string) => Promise<void>;
-  signOut: () => Promise<void>;
-}
-
-const EMPTY: AuthState = {
-  authenticated: true,
-  authRequired: false,
-  username: '',
-  displayName: '',
-  bootstrapAvailable: false,
-  next: '',
-  loading: false,
-  known: true,
-  probeFailed: false,
-  refresh: async () => ({
-    authenticated: true,
-    authRequired: false,
-    username: '',
-    displayName: '',
-    bootstrapAvailable: false,
-    next: '',
-  }),
-  signIn: async () => ({ username: '', displayName: '' }),
-  signUp: async () => ({ username: '', displayName: '' }),
-  resetAccount: async () => undefined,
-  signOut: async () => undefined,
-};
-
-const AuthContext = createContext<AuthState>(EMPTY);
-
-/** 401 后的复核间隔：避开会话轮换/浏览器写 Cookie 的瞬时窗口。 */
-const RECHECK_DELAY_MS = 250;
+import { authApi } from './api';
+import { AuthContext, RECHECK_DELAY_MS } from './auth-context';
+import type { AuthStatus } from './api';
+import type { AuthState } from './auth-context';
+import type { ReactNode } from 'react';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus | null>(null);
@@ -198,8 +151,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthState {
-  return useContext(AuthContext);
 }

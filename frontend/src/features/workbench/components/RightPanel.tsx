@@ -48,7 +48,7 @@ export interface SessionSkill {
 }
 
 /** 从时间线提取本会话实际打开过的技能（成功的 skill.open，按 name 去重保序）。 */
-export function collectUsedSkills(timeline: TimelineItem[] | undefined): SessionSkill[] {
+function collectUsedSkills(timeline: TimelineItem[] | undefined): SessionSkill[] {
   const seen = new Set<string>();
   const skills: SessionSkill[] = [];
   for (const item of timeline ?? []) {

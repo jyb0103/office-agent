@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderTextDoc } from './ArtifactPreviewModal';
+import { renderTextDoc } from './preview-parse';
 
 /**
  * TXT 预览的结构还原。

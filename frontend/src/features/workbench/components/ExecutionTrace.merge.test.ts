@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compactTraceDetails } from './ExecutionTrace';
-import type { TraceDetail } from './ExecutionTrace';
+import { compactTraceDetails } from './trace-compact';
+import type { TraceDetail } from './trace-types';
 
 /** 造一条检索明细：真实场景里 node 是 ToolCard，这里只要不参与断言。 */
 function search(key: string, site: string | undefined, hits: number, ms: number, engine = '360'): TraceDetail {

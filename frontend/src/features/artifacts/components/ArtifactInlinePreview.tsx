@@ -7,13 +7,10 @@ import {
   PREVIEW_WIDTH_OPTIONS,
   type PreviewPanelWidth,
 } from '../preview-width';
-import {
-  ArtifactPreviewContent,
-  ArtifactPreviewModal,
-  useArtifactPreview,
-  type PreviewTarget,
-} from './ArtifactPreviewModal';
+import { ArtifactPreviewContent, ArtifactPreviewModal } from './ArtifactPreviewModal';
 import { OpenWithMenu } from './OpenWithMenu';
+import { useArtifactPreview } from './useArtifactPreview';
+import type { PreviewTarget } from './preview-parse';
 
 /**
  * 右栏内嵌预览（第六十轮改版）：

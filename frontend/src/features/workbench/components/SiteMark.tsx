@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { API_V1_BASE } from '../../../shared/config/runtime';
 
 /** 字母徽标的取法：`www.zknu.edu.cn` 取「zk」，`jgx.zknu.edu.cn` 取「jg」。 */
-export function siteBadge(host: string): string {
+function siteBadge(host: string): string {
   const parts = host.split('.').filter(Boolean);
   const pick = (parts[0] === 'www' ? parts[1] : parts[0]) || host;
   const alnum = pick.replace(/[^a-z0-9]/gi, '');
@@ -19,7 +19,7 @@ export function siteBadge(host: string): string {
 /** 同一主机名固定一个色相，让字母徽标在多次运行之间也能认出来。 */
 const HUES = [212, 262, 158, 32, 348, 190, 282, 96];
 
-export function siteHue(host: string): number {
+function siteHue(host: string): number {
   let acc = 0;
   for (let index = 0; index < host.length; index += 1) {
     acc = (acc * 31 + host.charCodeAt(index)) % 9973;

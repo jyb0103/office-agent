@@ -26,7 +26,7 @@ import { ExtensionTrash } from './components/ExtensionTrash';
 import { RecycleEmpty } from './components/RecycleEmpty';
 import { artifactTypeStyle } from './type-style';
 import type { ArtifactListQuery, TrashItem } from './api';
-import type { PreviewTarget } from './components/ArtifactPreviewModal';
+import type { PreviewTarget } from './components/preview-parse';
 import type { ArtifactOut, ThreadOut } from '../../shared/api/types';
 import type { TrashSkill } from '../skills';
 import type { ReactNode, Ref } from 'react';

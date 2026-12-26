@@ -20,7 +20,7 @@ const BRAND_CASE: Record<string, string> = {
   mock: 'Mock',
 };
 
-export function prettyModelName(name: string): string {
+function prettyModelName(name: string): string {
   return name
     .split('-')
     .map((part) => {

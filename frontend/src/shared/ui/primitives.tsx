@@ -298,7 +298,7 @@ const TIP_RADIUS = {
 let overlayDepth = 0;
 export const TOOLTIP_DISMISS_EVENT = 'oa:tooltip-dismiss';
 
-export function noteOverlayOpen(): () => void {
+function noteOverlayOpen(): () => void {
   overlayDepth += 1;
   if (overlayDepth === 1) window.dispatchEvent(new Event(TOOLTIP_DISMISS_EVENT));
   return () => {

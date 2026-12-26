@@ -1063,6 +1063,11 @@ function ComposerMic({
     if (mode === 'local') stopLocal();
     else stopBrowser();
   };
+  // 全局监听 effect 只依赖 listening：最新 stopCurrent 放进 ref，避免每次渲染重装监听。
+  const stopCurrentRef = useRef(stopCurrent);
+  useEffect(() => {
+    stopCurrentRef.current = stopCurrent;
+  });
 
   const toggle = async () => {
     if (disabled || transcribing) return;
@@ -1085,11 +1090,11 @@ function ComposerMic({
       // 用户按的这一个键只用来「停」，不再落进输入框，避免出现半截字符
       event.preventDefault();
       event.stopPropagation();
-      stopCurrent();
+      stopCurrentRef.current();
     };
     const onPointerDown = (event: PointerEvent) => {
       if (inMicButton(event.target)) return;
-      stopCurrent();
+      stopCurrentRef.current();
     };
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('pointerdown', onPointerDown, true);
@@ -1097,7 +1102,7 @@ function ComposerMic({
       window.removeEventListener('keydown', onKeyDown, true);
       window.removeEventListener('pointerdown', onPointerDown, true);
     };
-  }, [listening, mode]);
+  }, [listening]);
 
   // 录音期间每 250ms 走一次秒表：麦克风只有 28px，不塞数字，放进 tooltip
   useEffect(() => {

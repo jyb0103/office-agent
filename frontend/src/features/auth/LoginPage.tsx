@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errorMessage } from '../../shared/lib/api';
 import { validatePasswordLocal, validateUsernameLocal } from './api';
-import { useAuth } from './AuthContext';
+import { useAuth } from './auth-context';
 import { SparkleGlyph } from './BrandGlyph';
 import { HumanCheck, LoginSteps } from './HumanCheck';
 import './login.css';

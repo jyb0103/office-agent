@@ -163,9 +163,9 @@ export default defineConfig(({ mode, command }) => {
   if (command === 'serve') {
     // 启动时把真实代理目标打出来。换了后端端口却忘记同步 VITE_API_TARGET 时，
     // 页面照样渲染成功、只是数据全空——看着像「页面没出来」，而终端这行能一眼抓到。
-    console.log(`\n  [oa] API 代理 → ${apiTarget}`);
+    console.warn(`\n  [oa] API 代理 → ${apiTarget}`);
     if (!env.VITE_API_TARGET) {
-      console.log('  [oa] 未设 VITE_API_TARGET，用的是默认 8000\n');
+      console.warn('  [oa] 未设 VITE_API_TARGET，用的是默认 8000\n');
     }
   }
 

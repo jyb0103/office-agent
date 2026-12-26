@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }));
-vi.mock('./AuthContext', () => ({ useAuth: () => mocks.auth }));
+vi.mock('./auth-context', () => ({ useAuth: () => mocks.auth }));
 
 const PASSWORD = 'Recovered-Pass-2026';
 

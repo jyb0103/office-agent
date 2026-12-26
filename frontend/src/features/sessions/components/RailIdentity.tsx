@@ -207,7 +207,7 @@ export function RailIdentity({ compact = false, total = 0 }: RailIdentityProps) 
   const latest = useRef({ editing: false, commit: async () => {} });
   useEffect(() => {
     latest.current = { editing, commit: commitName };
-  }, [editing, commitName]);
+  });
   const closeMenu = useCallback(() => {
     if (latest.current.editing) void latest.current.commit();
     setOpen(false);

@@ -1,7 +1,8 @@
 /** 登录态守卫：首次探测失败/单次 401 都不能直接判定未登录（否则会被踢到展示页）。 */
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from './AuthContext';
+import { useAuth } from './auth-context';
+import { AuthProvider } from './AuthContext';
 
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),

@@ -15,7 +15,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { IconChevronLeft, IconChevronRight } from '../../../shared/ui/Icons';
 import type { ReactNode } from 'react';
 
-export function chunkPages<T>(items: T[], pageSize: number): T[][] {
+function chunkPages<T>(items: T[], pageSize: number): T[][] {
   const size = Math.max(1, pageSize);
   const pages: T[][] = [];
   for (let index = 0; index < items.length; index += size) {

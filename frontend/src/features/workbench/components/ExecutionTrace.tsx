@@ -6,46 +6,15 @@ import { DeepThought } from './DeepThought';
 import { MicroThinking } from './MicroThinking';
 import { PlanTraceRows } from './PlanTraceRows';
 import { SiteMark } from './SiteMark';
-import { collectWebEvidence, WebEvidence } from './WebEvidence';
+import { compactTraceDetails, rowOf } from './trace-compact';
+import { collectWebEvidence } from './web-evidence-data';
+import { WebEvidence } from './WebEvidence';
+import type { TraceDetail, TraceRow } from './trace-types';
 import type { PlanSnapshot } from '../../../shared/types/view';
 import type { TimelineItem } from '../state/workbench';
-import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 
 type ThinkingLine = Extract<TimelineItem, { kind: 'thinking' }>;
-
-export interface TraceDetail {
-  key: string;
-  /** 保持原始 kind，子入口的说明文字才能写「工具调用 / 计划」而不是笼统一句。 */
-  kind: TimelineItem['kind'];
-  /** 工具名：完成态按工具类型收敛重复行，避免 10 条检索把页面拉长。 */
-  toolName?: string;
-  /**
-   * 这次检索真正落到的站点（完整主机名）。
-   * 有它才能把「同一个站被搜了两次」并成一行，也才能挂上站点图标；
-   * 运行中的工具还没有结果，这里为空，此时退回按工具名收敛。
-   */
-  site?: string;
-  /** 实际出结果的引擎：360 / bing。 */
-  engine?: string;
-  /** 本次结果条数、其中官方/专业条数。 */
-  hits?: number;
-  authoritative?: number;
-  /** 本次耗时；合并行要把同站点的多次累加。 */
-  durationMs?: number;
-  node: ReactNode;
-}
-
-/** 明细层渲染用的一行：可能代表一次调用，也可能代表同站点的多次调用。 */
-interface TraceRow {
-  key: string;
-  detail: TraceDetail;
-  /** 归并了几次调用；单次为 1。 */
-  merged: number;
-  hits: number;
-  authoritative: number;
-  durationMs: number;
-  engines: string[];
-}
 
 export type TracePhase = 'running' | 'waiting' | 'done' | 'failed';
 
@@ -443,72 +412,6 @@ function DeepThoughtCard({
       ) : null}
     </div>
   );
-}
-
-/** 单次调用折成一行；合并行也用这个起点，再往叠加统计。 */
-function rowOf(detail: TraceDetail, merged = 1): TraceRow {
-  return {
-    key: detail.key,
-    detail,
-    merged,
-    hits: detail.hits ?? 0,
-    authoritative: detail.authoritative ?? 0,
-    durationMs: detail.durationMs ?? 0,
-    engines: detail.engine ? [detail.engine] : [],
-  };
-}
-
-/**
- * 完成态默认只留每种工具的最后一次成功步骤，检索则按站点归并。
- *
- * 真实联网任务常有 6–10 次 `web.search`，逐行摊开会把「深度思考 / 来源卡」
- * 挤到几屏之外；来源数据本身在 WebEvidence 里完整保留，这里只收敛过程明细。
- *
- * 检索的重复有两种：同一种工具做了很多次，和同一个站点被搜了很多次。
- * 后者才是用户眼里的「重复」——查的都是同一所学校，门户、教务处、学院各一条，
- * 就该一行说完；换了站点才是真正新开一条，也才配得上另一个图标。
- */
-export function compactTraceDetails(details: TraceDetail[]): {
-  items: TraceRow[];
-  hidden: number;
-} {
-  if (details.length <= 4) {
-    return { items: details.map((detail) => rowOf(detail)), hidden: 0 };
-  }
-  const seenTools = new Set<string>();
-  const kept: TraceRow[] = [];
-  const bySite = new Map<string, TraceRow>();
-  for (let index = details.length - 1; index >= 0; index -= 1) {
-    const detail = details[index];
-    if (!detail) continue;
-    const groupKey = detail.site ? `${detail.toolName || ''}|${detail.site}` : '';
-    if (groupKey) {
-      const existing = bySite.get(groupKey);
-      if (existing) {
-        existing.merged += 1;
-        existing.hits += detail.hits ?? 0;
-        existing.authoritative += detail.authoritative ?? 0;
-        existing.durationMs += detail.durationMs ?? 0;
-        if (detail.engine && !existing.engines.includes(detail.engine)) {
-          // 从后往前扫，越晚遇到的越早发生；插到前面才是时间顺序。
-          existing.engines.unshift(detail.engine);
-        }
-        continue;
-      }
-      const row = rowOf(detail);
-      bySite.set(groupKey, row);
-      kept.push(row);
-      continue;
-    }
-    if (detail.kind === 'tool' && detail.toolName) {
-      if (seenTools.has(detail.toolName)) continue;
-      seenTools.add(detail.toolName);
-    }
-    kept.push(rowOf(detail));
-  }
-  kept.reverse();
-  // 被并掉的是「行数差」，不是「次数差」：6 行同站点收成 1 行，hidden 就是 5。
-  return { items: kept, hidden: details.length - kept.length };
 }
 
 export function ExecutionTrace({
